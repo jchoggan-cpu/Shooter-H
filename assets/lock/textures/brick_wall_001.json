@@ -1,0 +1,16 @@
+{
+  "id": "brick_wall_001",
+  "name": "Brick Wall 001",
+  "authors": [
+    "Rob Tuytel",
+    "Dimitrios Savva"
+  ],
+  "source": "https://polyhaven.com/a/brick_wall_001",
+  "license": "CC0-1.0",
+  "sizeMetres": 3,
+  "files": {
+    "textures/brick_wall_001/color.jpg": "955d2d4500eb549be0f2873305782798",
+    "textures/brick_wall_001/normal.jpg": "be151875ed0897fc716aeef6daac8bd5",
+    "textures/brick_wall_001/roughness.jpg": "618ceca60a4321aecc6d61eebe53d551"
+  }
+}

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { Euler, Quaternion, Vector3 } from 'three';
 import { boundary, boxAt, groundSlab, ramp } from './mapBuilders';
-import { worldAabb } from './mapGeometry';
+import { modelCollisionBox, worldAabb } from './mapGeometry';
+import { MODELS } from './assetRegistry.generated';
 import type { GameMap, Solid } from './mapTypes';
 import { validateMap } from './mapValidation';
 
@@ -102,6 +103,30 @@ describe('validateMap', () => {
     const errs = validateMap(m);
     expect(errs.join()).toMatch(/"out" sticks out/);
     expect(errs.join()).not.toMatch(/mountain/);
+  });
+});
+
+describe('models', () => {
+  const id = Object.keys(MODELS)[0] as keyof typeof MODELS;
+
+  it('collide as their bounding box, scaled and placed at the model origin', () => {
+    const b = modelCollisionBox({ id: 'm', role: 'prop', shape: 'model', model: id, position: [10, 0, 5], scale: 2 });
+    const { min, max } = MODELS[id];
+    expect(b.size[1]).toBeCloseTo((max[1] - min[1]) * 2);
+    expect(b.position[0]).toBeCloseTo(10 + (max[0] + min[0]));
+    expect(b.position[1]).toBeCloseTo(max[1] + min[1]);
+  });
+
+  it('are rejected when unknown', () => {
+    const m = baseMap();
+    m.solids.push({ id: 'ghost', role: 'prop', shape: 'model', model: 'no_such_model', position: [3, 0, 0] });
+    expect(validateMap(m).join()).toMatch(/unknown model "no_such_model"/);
+  });
+
+  it('reject an unknown texture set', () => {
+    const m = baseMap();
+    m.materials.m = { color: '#fff', texture: { set: 'no_such_texture' } };
+    expect(validateMap(m).join()).toMatch(/unknown texture set "no_such_texture"/);
   });
 });
 

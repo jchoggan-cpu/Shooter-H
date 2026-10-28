@@ -1,6 +1,6 @@
 import { PLAYER } from '../../config/constants';
 import { BOUNDARY_HEIGHT } from './mapBuilders';
-import { worldAabb } from './mapGeometry';
+import { isModelId, worldAabb } from './mapGeometry';
 import { hasCollider, type GameMap, type Solid, type Vec3 } from './mapTypes';
 import { isTextureSet } from './textures';
 
@@ -38,9 +38,14 @@ export function validateMap(map: GameMap): string[] {
   for (const s of map.solids) {
     if (ids.has(s.id)) err(`duplicate solid id "${s.id}"`);
     ids.add(s.id);
-    if (!map.materials[s.material]) err(`solid "${s.id}" uses unknown material "${s.material}"`);
+    if (s.shape === 'model') {
+      if (!isModelId(s.model)) err(`solid "${s.id}" uses unknown model "${s.model}"`);
+    } else if (!map.materials[s.material]) err(`solid "${s.id}" uses unknown material "${s.material}"`);
     const dims =
-      s.shape === 'box' ? s.size : s.shape === 'sphere' ? [s.radius] : [s.radius, s.height];
+      s.shape === 'box' ? s.size
+      : s.shape === 'sphere' ? [s.radius]
+      : s.shape === 'model' ? [s.scale ?? 1]
+      : [s.radius, s.height];
     if (dims.some((d) => !(d > 0))) err(`solid "${s.id}" has a non-positive dimension`);
     if ([...s.position, ...(s.rotation ?? [])].some((v) => !Number.isFinite(v)))
       err(`solid "${s.id}" has a non-finite position or rotation`);
@@ -48,7 +53,7 @@ export function validateMap(map: GameMap): string[] {
 
   for (const [name, def] of Object.entries(map.materials)) {
     if (def.texture && !isTextureSet(def.texture.set)) err(`material "${name}" uses unknown texture set "${def.texture.set}"`);
-    if (def.texture && !(def.texture.tile > 0)) err(`material "${name}" needs a positive texture tile size`);
+    if (def.texture?.tile !== undefined && !(def.texture.tile > 0)) err(`material "${name}" needs a positive texture tile size`);
   }
 
   // Budgets.
@@ -100,7 +105,7 @@ export function validateMap(map: GameMap): string[] {
     const [x, y, z] = sp.position;
     if (Math.abs(x) > half - 1 || Math.abs(z) > half - 1) err(`spawn "${sp.id}" is outside the playable area`);
     const standsOn = solidBoxes.some(
-      ({ s, b }) => !s.dynamic && !s.rotation && Math.abs(b.max[1] - y) < 0.05 && x >= b.min[0] && x <= b.max[0] && z >= b.min[2] && z <= b.max[2],
+      ({ s, b }) => !s.dynamic && !s.rotation && s.shape !== 'model' && Math.abs(b.max[1] - y) < 0.05 && x >= b.min[0] && x <= b.max[0] && z >= b.min[2] && z <= b.max[2],
     );
     if (!standsOn) err(`spawn "${sp.id}" is not standing on a flat solid surface`);
     const body = playerBox(sp.position);

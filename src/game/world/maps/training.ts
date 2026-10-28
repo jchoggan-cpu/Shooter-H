@@ -26,6 +26,9 @@ const solids: Solid[] = [
   boxAt('crate-drop-1', 'prop', 'crate', 4, 10, [1, 1, 1], 6, { dynamic: true }),
   boxAt('crate-drop-2', 'prop', 'crate', 4.3, 10.2, [1, 1, 1], 8, { dynamic: true }),
   boxAt('crate-drop-3', 'prop', 'crate', 3.8, 9.8, [1, 1, 1], 10, { dynamic: true }),
+  { id: 'mcrate-1', role: 'prop', shape: 'model', model: 'wooden_crate_01', position: [3, 0, 12], scale: 1.5 },
+  { id: 'mcrate-2', role: 'prop', shape: 'model', model: 'wooden_crate_01', position: [-3, 0, 12], rotation: [0, 0.6, 0], scale: 1.5 },
+  { id: 'mcrate-3', role: 'prop', shape: 'model', model: 'wooden_crate_01', position: [-1, 3, 11], dynamic: true, scale: 1.5 },
   // Spawn pad markers.
   { id: 'pad-south', role: 'decor', shape: 'cylinder', material: 'spawn', position: [0, 0.01, 16], radius: 0.8, height: 0.02 },
   { id: 'pad-north', role: 'decor', shape: 'cylinder', material: 'spawn', position: [0, 0.01, -16], radius: 0.8, height: 0.02 },
@@ -39,7 +42,7 @@ export const trainingMap: GameMap = {
   materials: {
     boundary: { color: '#000000' },
     floor: { color: '#3d4451' },
-    wall: { color: '#8a93a6' },
+    wall: { color: '#ffffff', texture: { set: 'brick_wall_001' } },
     cover: { color: '#c2884a' },
     crate: { color: '#b5651d' },
     spawn: { color: '#38d27a', emissive: '#38d27a', emissiveIntensity: 0.6, opacity: 0.7 },

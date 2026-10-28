@@ -1,0 +1,35 @@
+// Shared paths and helpers for the asset scripts.
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+export const MANIFEST_DIR = join(ROOT, 'assets', 'manifests');
+/** One small JSON file per asset (assets/lock/<kind>/<id>.json), so parallel fetches never clash. */
+export const LOCK_DIR = join(ROOT, 'assets', 'lock');
+export const TEXTURE_DIR = join(ROOT, 'public', 'textures');
+export const MODEL_DIR = join(ROOT, 'public', 'models');
+export const REGISTRY_PATH = join(ROOT, 'src', 'game', 'world', 'assetRegistry.generated.ts');
+export const CREDITS_PATH = join(ROOT, 'public', 'CREDITS.md');
+
+export const md5 = (buf) => createHash('md5').update(buf).digest('hex');
+export const md5File = (path) => md5(readFileSync(path));
+export const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
+export const TEXTURE_CHANNELS = ['color', 'normal', 'roughness'];
+
+/** Reads every lock entry: { textures: { id: entry }, models: { id: entry } }, sorted by id. */
+export function readLock() {
+  const lock = { textures: {}, models: {} };
+  for (const kind of Object.keys(lock)) {
+    const dir = join(LOCK_DIR, kind);
+    if (!existsSync(dir)) continue;
+    for (const f of readdirSync(dir).filter((f) => f.endsWith('.json')).sort()) lock[kind][f.slice(0, -5)] = readJson(join(dir, f));
+  }
+  return lock;
+}
+
+export function writeLockEntry(kind, id, entry) {
+  mkdirSync(join(LOCK_DIR, kind), { recursive: true });
+  writeFileSync(join(LOCK_DIR, kind, `${id}.json`), JSON.stringify(entry, null, 2) + '\n');
+}

@@ -8,7 +8,7 @@ import {
   type Texture,
 } from 'three';
 import type { MaterialDef } from './mapTypes';
-import { textureUrl } from './textures';
+import { textureSizeMetres, textureUrl } from './textures';
 
 const loader = new TextureLoader();
 const cache = new Map<string, Texture>();
@@ -85,7 +85,7 @@ export function makeMaterial(def: MaterialDef): MeshStandardMaterial {
     depthWrite: !transparent,
   });
   if (def.texture) {
-    const { set, tile, normalScale = 1 } = def.texture;
+    const { set, tile = textureSizeMetres(def.texture.set), normalScale = 1 } = def.texture;
     material.map = loadTexture(set, 'color');
     material.normalMap = loadTexture(set, 'normal');
     material.normalScale = new Vector2(normalScale, normalScale);

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useLoader } from '@react-three/fiber';
 import {
   BoxGeometry,
   ConeGeometry,
@@ -6,25 +7,30 @@ import {
   Euler,
   InstancedMesh,
   Matrix4,
+  Mesh,
   MeshStandardMaterial,
   Quaternion,
   SphereGeometry,
   Vector3,
   type BufferGeometry,
+  type Material,
 } from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { BallCollider, ConeCollider, CuboidCollider, CylinderCollider, RigidBody } from '@react-three/rapier';
+import { collisionShape, modelCollisionBox } from './mapGeometry';
 import { makeMaterial } from './materials';
-import { castsShadow, hasCollider, type GameMap, type Solid } from './mapTypes';
+import { castsShadow, hasCollider, isVisible, type GameMap, type ModelSolid, type PrimitiveSolid, type Solid } from './mapTypes';
+import { modelUrl } from './textures';
 
 // Unit-sized geometries shared by every map; each instance is scaled to its solid's size.
-const UNIT_GEOMETRY: Record<Solid['shape'], BufferGeometry> = {
+const UNIT_GEOMETRY: Record<PrimitiveSolid['shape'], BufferGeometry> = {
   box: new BoxGeometry(1, 1, 1),
   cylinder: new CylinderGeometry(1, 1, 1, 20),
   cone: new ConeGeometry(1, 1, 16),
   sphere: new SphereGeometry(1, 20, 14),
 };
 
-function unitScale(s: Solid): [number, number, number] {
+function unitScale(s: PrimitiveSolid): [number, number, number] {
   switch (s.shape) {
     case 'box':
       return s.size;
@@ -36,43 +42,67 @@ function unitScale(s: Solid): [number, number, number] {
   }
 }
 
-/** One draw call for every static solid sharing a shape, material and shadow setting. */
-function InstancedGroup({
-  solids,
+/** Transform of a solid: primitives scale their unit geometry, models scale uniformly. */
+function solidMatrix(s: Solid): Matrix4 {
+  const scale = s.shape === 'model' ? new Vector3().setScalar(s.scale ?? 1) : new Vector3(...unitScale(s));
+  return new Matrix4().compose(
+    new Vector3(...s.position),
+    new Quaternion().setFromEuler(new Euler(...(s.rotation ?? [0, 0, 0]))),
+    scale,
+  );
+}
+
+/** One draw call for many copies of one geometry + material, each with its own transform. */
+function Instances({
+  geometry,
   material,
+  matrices,
   shadow,
 }: {
-  solids: Solid[];
-  material: MeshStandardMaterial;
+  geometry: BufferGeometry;
+  material: Material;
+  matrices: Matrix4[];
   shadow: boolean;
 }) {
   const ref = useRef<InstancedMesh>(null);
 
   useLayoutEffect(() => {
     const mesh = ref.current!;
-    const m = new Matrix4();
-    const q = new Quaternion();
-    solids.forEach((s, i) => {
-      q.setFromEuler(new Euler(...(s.rotation ?? [0, 0, 0])));
-      m.compose(new Vector3(...s.position), q, new Vector3(...unitScale(s)));
-      mesh.setMatrixAt(i, m);
-    });
+    matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
     mesh.instanceMatrix.needsUpdate = true;
     mesh.computeBoundingSphere(); // so frustum culling sees every instance, not just the origin
-  }, [solids]);
+  }, [matrices]);
+
+  return <instancedMesh ref={ref} args={[geometry, material, matrices.length]} castShadow={shadow} receiveShadow />;
+}
+
+/**
+ * Every static copy of one model, instanced per mesh part: a model made of three meshes costs
+ * three draw calls however many times it appears.
+ */
+function ModelInstances({ model, solids, shadow }: { model: string; solids: ModelSolid[]; shadow: boolean }) {
+  const gltf = useLoader(GLTFLoader, modelUrl(model));
+  const parts = useMemo(() => {
+    gltf.scene.updateMatrixWorld(true);
+    const meshes: Mesh[] = [];
+    gltf.scene.traverse((o) => o instanceof Mesh && meshes.push(o));
+    return meshes.map((mesh) => ({
+      mesh,
+      matrices: solids.map((s) => solidMatrix(s).multiply(mesh.matrixWorld)),
+    }));
+  }, [gltf, solids]);
 
   return (
-    <instancedMesh
-      ref={ref}
-      args={[UNIT_GEOMETRY[solids[0].shape], material, solids.length]}
-      castShadow={shadow}
-      receiveShadow
-    />
+    <>
+      {parts.map(({ mesh, matrices }) => (
+        <Instances key={mesh.uuid} geometry={mesh.geometry} material={mesh.material as Material} matrices={matrices} shadow={shadow} />
+      ))}
+    </>
   );
 }
 
-function SolidCollider({ s, local = false }: { s: Solid; local?: boolean }) {
-  // Inside a dynamic RigidBody the collider sits at the body's origin; static colliders carry their own transform.
+function SolidCollider({ s, local = false }: { s: PrimitiveSolid; local?: boolean }) {
+  // Inside a dynamic RigidBody the collider is placed relative to the body; static colliders carry their own transform.
   const props = local ? {} : { position: s.position, rotation: s.rotation };
   switch (s.shape) {
     case 'box':
@@ -86,11 +116,30 @@ function SolidCollider({ s, local = false }: { s: Solid; local?: boolean }) {
   }
 }
 
-function DynamicSolid({ s, material }: { s: Solid; material: MeshStandardMaterial }) {
+function DynamicPrimitive({ s, material }: { s: PrimitiveSolid; material: MeshStandardMaterial }) {
   return (
     <RigidBody type="dynamic" colliders={false} position={s.position} rotation={s.rotation} userData={{ id: s.id, role: s.role }}>
       <SolidCollider s={s} local />
-      <mesh geometry={UNIT_GEOMETRY[s.shape]} material={material} scale={unitScale(s)} castShadow receiveShadow />
+      {isVisible(s) && <mesh geometry={UNIT_GEOMETRY[s.shape]} material={material} scale={unitScale(s)} castShadow receiveShadow />}
+    </RigidBody>
+  );
+}
+
+function DynamicModel({ s }: { s: ModelSolid }) {
+  const gltf = useLoader(GLTFLoader, modelUrl(s.model));
+  const scene = useMemo(() => {
+    const clone = gltf.scene.clone();
+    clone.traverse((o) => {
+      if (o instanceof Mesh) o.castShadow = o.receiveShadow = true;
+    });
+    return clone;
+  }, [gltf]);
+  // The collider box in the body's own frame: offset from the origin by the box centre, unrotated.
+  const box = modelCollisionBox({ ...s, position: [0, 0, 0], rotation: undefined });
+  return (
+    <RigidBody type="dynamic" colliders={false} position={s.position} rotation={s.rotation} userData={{ id: s.id, role: s.role }}>
+      <CuboidCollider args={[box.size[0] / 2, box.size[1] / 2, box.size[2] / 2]} position={box.position} />
+      {isVisible(s) && <primitive object={scene} scale={s.scale ?? 1} />}
     </RigidBody>
   );
 }
@@ -101,16 +150,23 @@ export function MapRenderer({ map }: { map: GameMap }) {
     [map],
   );
 
-  const { groups, staticColliders, dynamic } = useMemo(() => {
-    const byKey = new Map<string, Solid[]>();
+  const { primitiveGroups, modelGroups, staticColliders, dynamic } = useMemo(() => {
+    const primitives = new Map<string, PrimitiveSolid[]>();
+    const models = new Map<string, ModelSolid[]>();
     for (const s of map.solids) {
-      if (s.dynamic || s.role === 'boundary') continue;
-      const key = `${s.shape}|${s.material}|${castsShadow(s)}`;
-      byKey.set(key, [...(byKey.get(key) ?? []), s]);
+      if (s.dynamic || !isVisible(s)) continue;
+      if (s.shape === 'model') {
+        const key = `${s.model}|${castsShadow(s)}`;
+        models.set(key, [...(models.get(key) ?? []), s]);
+      } else {
+        const key = `${s.shape}|${s.material}|${castsShadow(s)}`;
+        primitives.set(key, [...(primitives.get(key) ?? []), s]);
+      }
     }
     return {
-      groups: [...byKey.entries()],
-      staticColliders: map.solids.filter((s) => !s.dynamic && hasCollider(s)),
+      primitiveGroups: [...primitives.entries()].map(([key, solids]) => ({ key, solids, matrices: solids.map(solidMatrix) })),
+      modelGroups: [...models.entries()],
+      staticColliders: map.solids.filter((s) => !s.dynamic && hasCollider(s)).map((s) => ({ id: s.id, shape: collisionShape(s) })),
       dynamic: map.solids.filter((s) => s.dynamic),
     };
   }, [map]);
@@ -121,18 +177,27 @@ export function MapRenderer({ map }: { map: GameMap }) {
 
   return (
     <group>
-      {groups.map(([key, solids]) => (
-        <InstancedGroup key={key} solids={solids} material={materials[solids[0].material]} shadow={castsShadow(solids[0])} />
+      {primitiveGroups.map(({ key, solids, matrices }) => (
+        <Instances
+          key={key}
+          geometry={UNIT_GEOMETRY[solids[0].shape]}
+          material={materials[solids[0].material]}
+          matrices={matrices}
+          shadow={castsShadow(solids[0])}
+        />
+      ))}
+      {modelGroups.map(([key, solids]) => (
+        <ModelInstances key={key} model={solids[0].model} solids={solids} shadow={castsShadow(solids[0])} />
       ))}
       {/* Every static collider lives on one fixed body: cheap for the physics engine. */}
       <RigidBody type="fixed" colliders={false} userData={{ role: 'world' }}>
-        {staticColliders.map((s) => (
-          <SolidCollider key={s.id} s={s} />
+        {staticColliders.map(({ id, shape }) => (
+          <SolidCollider key={id} s={shape} />
         ))}
       </RigidBody>
-      {dynamic.map((s) => (
-        <DynamicSolid key={s.id} s={s} material={materials[s.material]} />
-      ))}
+      {dynamic.map((s) =>
+        s.shape === 'model' ? <DynamicModel key={s.id} s={s} /> : <DynamicPrimitive key={s.id} s={s} material={materials[s.material]} />,
+      )}
     </group>
   );
 }

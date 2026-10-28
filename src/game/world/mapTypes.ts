@@ -21,21 +21,41 @@ interface SolidBase {
   position: Vec3;
   /** Euler XYZ in radians. Optional; most solids are axis-aligned. */
   rotation?: Vec3;
-  /** Key into the map's `materials` table. */
-  material: string;
   /** Pushed around by physics (crates, barrels). Default false. */
   dynamic?: boolean;
   /** Override whether it blocks movement. Default: true for every role except 'decor' and 'boundary' is always solid. */
   collider?: boolean;
   /** Override shadow casting. Default true except for decor. */
   castShadow?: boolean;
+  /** Collider only, nothing drawn: e.g. a simple trunk collider under a detailed tree model. */
+  invisible?: boolean;
 }
 
-export type Solid =
-  | (SolidBase & { shape: 'box'; size: Vec3 })
-  | (SolidBase & { shape: 'cylinder'; radius: number; height: number })
-  | (SolidBase & { shape: 'cone'; radius: number; height: number })
-  | (SolidBase & { shape: 'sphere'; radius: number });
+/** Primitive shapes coloured or textured by a map material. */
+interface PrimitiveBase extends SolidBase {
+  /** Key into the map's `materials` table. */
+  material: string;
+}
+
+export type PrimitiveSolid =
+  | (PrimitiveBase & { shape: 'box'; size: Vec3 })
+  | (PrimitiveBase & { shape: 'cylinder'; radius: number; height: number })
+  | (PrimitiveBase & { shape: 'cone'; radius: number; height: number })
+  | (PrimitiveBase & { shape: 'sphere'; radius: number });
+
+/**
+ * A detailed 3D model from public/models (see MODELS in assetRegistry.generated.ts), carrying its own
+ * textures. `position` is the model's origin, which for Poly Haven models is the centre of its base.
+ * Its collider is its bounding box unless `collider: false` (add invisible primitives for a tighter fit).
+ */
+export interface ModelSolid extends SolidBase {
+  shape: 'model';
+  model: string;
+  /** Uniform scale, default 1 (Poly Haven models are real-world size). */
+  scale?: number;
+}
+
+export type Solid = PrimitiveSolid | ModelSolid;
 
 export interface MaterialDef {
   color: string;
@@ -52,8 +72,8 @@ export interface MaterialDef {
    */
   texture?: {
     set: string;
-    /** Metres covered by one repeat of the texture. */
-    tile: number;
+    /** Metres covered by one repeat of the texture. Default: the real size of the photographed area. */
+    tile?: number;
     /** Strength of the surface relief, default 1. */
     normalScale?: number;
   };
@@ -131,3 +151,4 @@ export interface GameMap {
 
 export const hasCollider = (s: Solid) => s.role === 'boundary' || (s.collider ?? s.role !== 'decor');
 export const castsShadow = (s: Solid) => s.role !== 'boundary' && (s.castShadow ?? s.role !== 'decor');
+export const isVisible = (s: Solid) => s.role !== 'boundary' && !s.invisible;

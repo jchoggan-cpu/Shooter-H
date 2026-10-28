@@ -1,0 +1,14 @@
+{
+  "id": "wooden_crate_01",
+  "name": "Wooden Crate 01",
+  "authors": [
+    "James Ray Cock"
+  ],
+  "source": "https://polyhaven.com/a/wooden_crate_01",
+  "license": "CC0-1.0",
+  "maxTriangles": 3000,
+  "sourceTriangles": 6576,
+  "files": {
+    "models/wooden_crate_01.glb": "9777297f4c53393e93870c5a4202910b"
+  }
+}

@@ -1,0 +1,58 @@
+import { boundary, boxAt, groundSlab } from '../mapBuilders';
+import type { GameMap, Solid } from '../mapTypes';
+
+/** The original Phase 1 arena: a plain, well-lit box for testing mechanics. */
+const SIZE = 40;
+
+const solids: Solid[] = [
+  groundSlab('floor', SIZE, 'floor'),
+  ...boundary(SIZE),
+  // Visible perimeter walls.
+  boxAt('wall-north', 'structure', 'wall', 0, -SIZE / 2 + 0.5, [SIZE, 4, 1]),
+  boxAt('wall-south', 'structure', 'wall', 0, SIZE / 2 - 0.5, [SIZE, 4, 1]),
+  boxAt('wall-east', 'structure', 'wall', SIZE / 2 - 0.5, 0, [1, 4, SIZE - 2]),
+  boxAt('wall-west', 'structure', 'wall', -SIZE / 2 + 0.5, 0, [1, 4, SIZE - 2]),
+  // Cover.
+  boxAt('cover-centre', 'structure', 'cover', 0, 0, [4, 3, 4]),
+  boxAt('cover-low-west', 'cover', 'cover', -8, 6, [6, 1.2, 0.6]),
+  boxAt('cover-low-east', 'cover', 'cover', 8, 6, [6, 1.2, 0.6]),
+  boxAt('cover-low-north', 'cover', 'cover', 0, -10, [8, 1.2, 0.6]),
+  boxAt('pillar-nw', 'structure', 'cover', -12, -12, [2, 4, 2]),
+  boxAt('pillar-ne', 'structure', 'cover', 12, -12, [2, 4, 2]),
+  // Crates: a fixed stack, and three loose ones dropped on load to show physics running.
+  boxAt('crate-stack-1', 'prop', 'crate', -14, 4, [1, 1, 1]),
+  boxAt('crate-stack-2', 'prop', 'crate', -13, 4, [1, 1, 1]),
+  boxAt('crate-stack-3', 'prop', 'crate', -13.5, 4, [1, 1, 1], 1),
+  boxAt('crate-drop-1', 'prop', 'crate', 4, 10, [1, 1, 1], 6, { dynamic: true }),
+  boxAt('crate-drop-2', 'prop', 'crate', 4.3, 10.2, [1, 1, 1], 8, { dynamic: true }),
+  boxAt('crate-drop-3', 'prop', 'crate', 3.8, 9.8, [1, 1, 1], 10, { dynamic: true }),
+  // Spawn pad markers.
+  { id: 'pad-south', role: 'decor', shape: 'cylinder', material: 'spawn', position: [0, 0.01, 16], radius: 0.8, height: 0.02 },
+  { id: 'pad-north', role: 'decor', shape: 'cylinder', material: 'spawn', position: [0, 0.01, -16], radius: 0.8, height: 0.02 },
+];
+
+export const trainingMap: GameMap = {
+  id: 'training',
+  name: 'Training Ground',
+  description: 'A plain walled yard for testing movement and weapons.',
+  size: SIZE,
+  materials: {
+    boundary: { color: '#000000' },
+    floor: { color: '#3d4451' },
+    wall: { color: '#8a93a6' },
+    cover: { color: '#c2884a' },
+    crate: { color: '#b5651d' },
+    spawn: { color: '#38d27a', emissive: '#38d27a', emissiveIntensity: 0.6, opacity: 0.7 },
+  },
+  theme: {
+    sky: '#87a8c9',
+    fog: { color: '#87a8c9', near: 30, far: 90 },
+    hemisphere: { sky: '#dfe9ff', ground: '#3d4451', intensity: 1.0 },
+    sun: { position: [15, 25, 10], color: '#ffffff', intensity: 1.6 },
+  },
+  solids,
+  spawnPoints: [
+    { id: 'spawn-south', position: [0, 0, 16], yaw: 0 },
+    { id: 'spawn-north', position: [0, 0, -16], yaw: Math.PI },
+  ],
+};

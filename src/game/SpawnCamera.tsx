@@ -2,7 +2,7 @@ import { useLayoutEffect } from 'react';
 import { useThree } from '@react-three/fiber';
 import { PLAYER } from '../config/constants';
 import { useMouseLook } from '../hooks/useMouseLook';
-import type { SpawnPoint } from './world/arenaLayout';
+import type { SpawnPoint } from './world/mapTypes';
 
 /**
  * Phase 1 stand-in for the player: a camera fixed at the spawn point's eye height with

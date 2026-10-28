@@ -21,14 +21,60 @@ body,
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 1rem;
+  padding: 1rem;
+  box-sizing: border-box;
   background: rgba(0, 0, 0, 0.55);
   color: #fff;
-  cursor: pointer;
   user-select: none;
 }
 
+.map-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.75rem;
+  width: min(900px, 100%);
+}
+
+.map-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.9rem;
+  text-align: left;
+  font: inherit;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.map-card span {
+  font-size: 0.85rem;
+  opacity: 0.75;
+}
+
+.map-card.selected {
+  border-color: #38d27a;
+  background: rgba(56, 210, 122, 0.18);
+}
+
+.play {
+  padding: 0.7rem 3rem;
+  font: inherit;
+  font-size: 1.2rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #0b1a10;
+  background: #38d27a;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
 .overlay h1 {
-  margin: 0 0 0.5rem;
+  margin: 0;
   font-size: 3rem;
   letter-spacing: 0.1em;
 }

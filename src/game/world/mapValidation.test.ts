@@ -1,0 +1,110 @@
+import { describe, expect, it } from 'vitest';
+import { Euler, Quaternion, Vector3 } from 'three';
+import { boundary, boxAt, groundSlab, ramp } from './mapBuilders';
+import { worldAabb } from './mapGeometry';
+import type { GameMap, Solid } from './mapTypes';
+import { validateMap } from './mapValidation';
+
+const baseMap = (extra: Partial<GameMap> = {}): GameMap => ({
+  id: 't',
+  name: 'T',
+  description: '',
+  size: 20,
+  materials: { m: { color: '#fff' }, boundary: { color: '#000' } },
+  theme: {
+    sky: '#000',
+    fog: { color: '#000', near: 1, far: 2 },
+    hemisphere: { sky: '#fff', ground: '#000', intensity: 1 },
+    sun: { position: [1, 1, 1], color: '#fff', intensity: 1 },
+  },
+  solids: [groundSlab('g', 20, 'm'), ...boundary(20)],
+  spawnPoints: [
+    { id: 'a', position: [0, 0, 5], yaw: 0 },
+    { id: 'b', position: [0, 0, -5], yaw: 0 },
+  ],
+  ...extra,
+});
+
+describe('validateMap', () => {
+  it('accepts a minimal valid map', () => {
+    expect(validateMap(baseMap())).toEqual([]);
+  });
+
+  it('catches a missing boundary side', () => {
+    const m = baseMap();
+    m.solids = m.solids.filter((s) => s.id !== 'boundary-east');
+    expect(validateMap(m)).toContain('t: no boundary wall on the east side');
+  });
+
+  it('catches a missing floor', () => {
+    const m = baseMap();
+    m.solids = m.solids.filter((s) => s.role !== 'ground');
+    expect(validateMap(m).join()).toMatch(/no ground solid/);
+  });
+
+  it('catches a spawn inside a wall', () => {
+    const m = baseMap();
+    m.solids.push(boxAt('w', 'structure', 'm', 0, 5, [2, 3, 2]));
+    expect(validateMap(m).join()).toMatch(/spawn "a" overlaps "w"/);
+  });
+
+  it('catches a spawn floating in the air', () => {
+    const m = baseMap({ spawnPoints: [{ id: 'a', position: [0, 2, 5], yaw: 0 }, { id: 'b', position: [0, 0, -5], yaw: 0 }] });
+    expect(validateMap(m).join()).toMatch(/spawn "a" is not standing/);
+  });
+
+  it('accepts a spawn on top of a platform', () => {
+    const m = baseMap({ spawnPoints: [{ id: 'a', position: [0, 3, 5], yaw: 0 }, { id: 'b', position: [0, 0, -5], yaw: 0 }] });
+    m.solids.push(boxAt('plat', 'ground', 'm', 0, 5, [4, 3, 4]));
+    expect(validateMap(m)).toEqual([]);
+  });
+
+  it('catches duplicate ids, unknown materials and bad sizes', () => {
+    const m = baseMap();
+    m.solids.push(boxAt('g', 'prop', 'nope', 3, 3, [0, 1, 1]));
+    const errs = validateMap(m).join('\n');
+    expect(errs).toMatch(/duplicate solid id "g"/);
+    expect(errs).toMatch(/unknown material "nope"/);
+    expect(errs).toMatch(/non-positive dimension/);
+  });
+
+  it('catches colliding geometry outside the walls, but allows decor there', () => {
+    const m = baseMap();
+    m.solids.push(boxAt('out', 'structure', 'm', 30, 0, [2, 2, 2]));
+    m.solids.push(boxAt('mountain', 'decor', 'm', 60, 0, [20, 20, 20]));
+    const errs = validateMap(m);
+    expect(errs.join()).toMatch(/"out" sticks out/);
+    expect(errs.join()).not.toMatch(/mountain/);
+  });
+});
+
+describe('worldAabb', () => {
+  it('grows to fit a rotated box', () => {
+    const s: Solid = { id: 'r', role: 'prop', shape: 'box', material: 'm', position: [0, 0, 0], size: [2, 2, 2], rotation: [0, Math.PI / 4, 0] };
+    const b = worldAabb(s);
+    expect(b.max[0]).toBeCloseTo(Math.SQRT2);
+    expect(b.max[1]).toBeCloseTo(1);
+  });
+});
+
+describe('ramp', () => {
+  /** World position of a corner of the ramp's top face. */
+  const topPoint = (s: Extract<Solid, { shape: 'box' }>, lx: number, lz: number) =>
+    new Vector3(lx * s.size[0] / 2, s.size[1] / 2, lz * s.size[2] / 2)
+      .applyQuaternion(new Quaternion().setFromEuler(new Euler(...s.rotation!)))
+      .add(new Vector3(...s.position));
+
+  it.each(['+x', '-x', '+z', '-z'] as const)('runs from base height to base+rise along %s', (dir) => {
+    const s = ramp('r', 'm', 2, 3, 4, 6, 2, dir, 1) as Extract<Solid, { shape: 'box' }>;
+    const sign = dir[0] === '+' ? 1 : -1;
+    const alongX = dir[1] === 'x';
+    // Low end and high end of the top surface, centre line.
+    const low = alongX ? topPoint(s, -sign, 0) : topPoint(s, 0, -sign);
+    const high = alongX ? topPoint(s, sign, 0) : topPoint(s, 0, sign);
+    expect(low.y).toBeCloseTo(1);
+    expect(high.y).toBeCloseTo(3);
+    expect(low.x).toBeCloseTo(2);
+    expect(low.z).toBeCloseTo(3);
+    expect(alongX ? high.x : high.z).toBeCloseTo(alongX ? 2 + sign * 6 : 3 + sign * 6);
+  });
+});

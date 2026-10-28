@@ -1,2 +1,19 @@
 # Shooter-H
-1st-person shooter game in the style of Fortnite or CounterStrike
+
+1st-person shooter game in the style of Fortnite or Counter-Strike, running in the browser.
+
+## Run it
+
+You need Node.js 22.22.0 (see `.nvmrc`).
+
+```
+npm ci
+npm run dev
+```
+
+Open http://localhost:5173, click to capture the mouse, and look around. Press Esc to release the mouse.
+Add `?debug` to the URL to see physics collider outlines.
+
+`npm run check` runs the typecheck, tests and production build (the same thing CI runs).
+
+See `docs/ARCHITECTURE.md` for the design and phase plan.

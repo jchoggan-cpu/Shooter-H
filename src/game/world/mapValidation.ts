@@ -2,6 +2,7 @@ import { PLAYER } from '../../config/constants';
 import { BOUNDARY_HEIGHT } from './mapBuilders';
 import { worldAabb } from './mapGeometry';
 import { hasCollider, type GameMap, type Solid, type Vec3 } from './mapTypes';
+import { isTextureSet } from './textures';
 
 /** Performance budgets; every map must stay within them. */
 export const MAP_LIMITS = {
@@ -43,6 +44,11 @@ export function validateMap(map: GameMap): string[] {
     if (dims.some((d) => !(d > 0))) err(`solid "${s.id}" has a non-positive dimension`);
     if ([...s.position, ...(s.rotation ?? [])].some((v) => !Number.isFinite(v)))
       err(`solid "${s.id}" has a non-finite position or rotation`);
+  }
+
+  for (const [name, def] of Object.entries(map.materials)) {
+    if (def.texture && !isTextureSet(def.texture.set)) err(`material "${name}" uses unknown texture set "${def.texture.set}"`);
+    if (def.texture && !(def.texture.tile > 0)) err(`material "${name}" needs a positive texture tile size`);
   }
 
   // Budgets.

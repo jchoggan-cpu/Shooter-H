@@ -45,6 +45,18 @@ export interface MaterialDef {
   emissiveIntensity?: number;
   /** < 1 makes the material transparent (glass, holograms). */
   opacity?: number;
+  /**
+   * A photo-based surface texture (see TEXTURE_SETS in textures.ts). It is projected in world space,
+   * so it tiles at the same real-world size on every solid however that solid is scaled.
+   * `color` tints it: use '#ffffff' for the texture's own colours.
+   */
+  texture?: {
+    set: string;
+    /** Metres covered by one repeat of the texture. */
+    tile: number;
+    /** Strength of the surface relief, default 1. */
+    normalScale?: number;
+  };
 }
 
 export interface PointLightDef {
@@ -65,6 +77,35 @@ export interface MapTheme {
   pointLights?: PointLightDef[];
   /** Background star field (for space or night skies). */
   stars?: { count: number; radius: number; color: string };
+  /**
+   * Image-based lighting from a small HDR photo of a real place: gives every surface realistic
+   * ambient light and reflections. Not shown as the background.
+   */
+  environment?: { hdri: HdriName; intensity: number };
+  /** A physically based sky dome instead of the flat `sky` colour. Angles in degrees. */
+  physicalSky?: { elevation: number; azimuth: number; turbidity: number; rayleigh: number };
+  /** Screen effects. Any omitted field uses POST_DEFAULTS in MapEffects.tsx. */
+  post?: Partial<PostSettings>;
+}
+
+/** HDR environments bundled by @pmndrs/assets (CC0, from Poly Haven). */
+export type HdriName =
+  | 'apartment' | 'bridge' | 'city' | 'dawn' | 'esplanade' | 'forest' | 'hall' | 'lab' | 'lobby'
+  | 'night' | 'park' | 'sky' | 'studio' | 'sunrise' | 'sunset' | 'venice' | 'warehouse' | 'workshop';
+
+export interface PostSettings {
+  /** Ambient occlusion: darkens creases and contact points. 0 disables it. */
+  aoIntensity: number;
+  /** How far (metres) occlusion reaches. */
+  aoRadius: number;
+  /** Glow around bright and emissive surfaces. 0 disables it. */
+  bloomIntensity: number;
+  /** Brightness (0..1+) above which a pixel starts to glow. */
+  bloomThreshold: number;
+  /** Darkened screen edges, 0..1. */
+  vignette: number;
+  /** Colour saturation adjustment, -1..1. */
+  saturation: number;
 }
 
 export interface SpawnPoint {

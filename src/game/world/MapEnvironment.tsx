@@ -1,8 +1,67 @@
-import { useLayoutEffect, useMemo } from 'react';
+import { useEffect, useLayoutEffect, useMemo } from 'react';
 import { useThree } from '@react-three/fiber';
-import { BufferAttribute, BufferGeometry, Color, Fog } from 'three';
+import { BufferAttribute, BufferGeometry, Color, Fog, MathUtils, PMREMGenerator, Vector3 } from 'three';
+import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
+import { Sky } from 'three/examples/jsm/objects/Sky.js';
+import { HDRI } from './hdri';
 import { seededRandom } from './mapBuilders';
 import type { MapTheme } from './mapTypes';
+
+/** Loads the map's HDR photo, pre-filters it for lighting, and sets it as the scene's environment light. */
+function ImageBasedLighting({ hdri, intensity }: NonNullable<MapTheme['environment']>) {
+  const { scene, gl } = useThree();
+
+  useEffect(() => {
+    let cancelled = false;
+    const pmrem = new PMREMGenerator(gl);
+    let disposeTarget = () => {};
+    HDRI[hdri]()
+      .then(({ default: url }) => new EXRLoader().loadAsync(url))
+      .then((texture) => {
+        if (cancelled) return texture.dispose();
+        const target = pmrem.fromEquirectangular(texture);
+        texture.dispose();
+        scene.environment = target.texture;
+        disposeTarget = () => target.dispose();
+      })
+      .catch((e) => console.error(`Could not load environment "${hdri}"`, e));
+    return () => {
+      cancelled = true;
+      scene.environment = null;
+      disposeTarget();
+      pmrem.dispose();
+    };
+  }, [hdri, scene, gl]);
+
+  useLayoutEffect(() => {
+    scene.environmentIntensity = intensity;
+  }, [scene, intensity]);
+
+  return null;
+}
+
+/** Physically based sky dome (Preetham model). */
+function PhysicalSky({ elevation, azimuth, turbidity, rayleigh }: NonNullable<MapTheme['physicalSky']>) {
+  const sky = useMemo(() => {
+    const s = new Sky();
+    s.scale.setScalar(450); // inside the camera's far plane
+    return s;
+  }, []);
+
+  useLayoutEffect(() => {
+    const u = sky.material.uniforms;
+    u.turbidity.value = turbidity;
+    u.rayleigh.value = rayleigh;
+    u.mieCoefficient.value = 0.005;
+    u.mieDirectionalG.value = 0.8;
+    const sunDir = new Vector3().setFromSphericalCoords(1, MathUtils.degToRad(90 - elevation), MathUtils.degToRad(azimuth));
+    u.sunPosition.value.copy(sunDir);
+  }, [sky, elevation, azimuth, turbidity, rayleigh]);
+
+  useEffect(() => () => sky.material.dispose(), [sky]);
+
+  return <primitive object={sky} />;
+}
 
 function Stars({ count, radius, color }: NonNullable<MapTheme['stars']>) {
   const geometry = useMemo(() => {
@@ -48,7 +107,9 @@ export function MapEnvironment({ theme, size }: { theme: MapTheme; size: number 
         color={sun.color}
         intensity={sun.intensity}
         castShadow
-        shadow-mapSize={[2048, 2048]}
+        shadow-mapSize={[4096, 4096]}
+        shadow-radius={3}
+        shadow-normalBias={0.02}
         shadow-camera-left={-extent}
         shadow-camera-right={extent}
         shadow-camera-top={extent}
@@ -60,6 +121,8 @@ export function MapEnvironment({ theme, size }: { theme: MapTheme; size: number 
         <pointLight key={i} position={l.position} color={l.color} intensity={l.intensity} distance={l.distance} decay={2} />
       ))}
       {theme.stars && <Stars {...theme.stars} />}
+      {theme.environment && <ImageBasedLighting {...theme.environment} />}
+      {theme.physicalSky && <PhysicalSky {...theme.physicalSky} />}
     </>
   );
 }

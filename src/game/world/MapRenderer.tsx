@@ -13,7 +13,8 @@ import {
   type BufferGeometry,
 } from 'three';
 import { BallCollider, ConeCollider, CuboidCollider, CylinderCollider, RigidBody } from '@react-three/rapier';
-import { castsShadow, hasCollider, type GameMap, type MaterialDef, type Solid } from './mapTypes';
+import { makeMaterial } from './materials';
+import { castsShadow, hasCollider, type GameMap, type Solid } from './mapTypes';
 
 // Unit-sized geometries shared by every map; each instance is scaled to its solid's size.
 const UNIT_GEOMETRY: Record<Solid['shape'], BufferGeometry> = {
@@ -33,20 +34,6 @@ function unitScale(s: Solid): [number, number, number] {
     case 'sphere':
       return [s.radius, s.radius, s.radius];
   }
-}
-
-function makeMaterial(def: MaterialDef) {
-  const transparent = (def.opacity ?? 1) < 1;
-  return new MeshStandardMaterial({
-    color: def.color,
-    roughness: def.roughness ?? 0.85,
-    metalness: def.metalness ?? 0,
-    emissive: def.emissive ?? '#000000',
-    emissiveIntensity: def.emissiveIntensity ?? 1,
-    transparent,
-    opacity: def.opacity ?? 1,
-    depthWrite: !transparent,
-  });
 }
 
 /** One draw call for every static solid sharing a shape, material and shadow setting. */

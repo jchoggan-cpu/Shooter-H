@@ -6,7 +6,7 @@
 
 New to this? Follow the step-by-step Windows guide in [`docs/GETTING_STARTED.md`](docs/GETTING_STARTED.md).
 
-You need Node.js 22.22.0 (see `.nvmrc`).
+You need Node.js 22 (22.12 or newer) or 24. CI tests 22.22.0 and 24.19.0.
 
 ```
 npm ci

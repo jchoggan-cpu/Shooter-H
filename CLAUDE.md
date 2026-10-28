@@ -11,7 +11,8 @@ and Zustand. Architecture and phase plan: `docs/ARCHITECTURE.md`.
 
 ## Conventions
 
-- Every dependency is pinned to an exact version (`.npmrc` has `save-exact=true`). Node is pinned in `.nvmrc`.
+- Every dependency is pinned to an exact version (`.npmrc` has `save-exact=true`). Node 22.22.0 is pinned in `.nvmrc`;
+  `engines` also accepts Node 24 because the owner runs 24.19.0, and CI tests both exact versions.
 - GitHub Actions are pinned by commit SHA with the version in a trailing comment.
 - Tuning numbers live in `src/config/constants.ts`; maps are data in `src/game/world/maps/`
   (format in `mapTypes.ts`, helpers in `mapBuilders.ts`). Every map must pass `validateMap`.

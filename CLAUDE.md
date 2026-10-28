@@ -33,4 +33,6 @@ and Zustand. Architecture and phase plan: `docs/ARCHITECTURE.md`.
 
 ## Manual steps ledger
 
-None yet.
+| Step | Where | How to verify |
+| --- | --- | --- |
+| Allow the cloud environment to reach CC0 asset hosts: `polyhaven.com`, `api.polyhaven.com`, `dl.polyhaven.org`, `ambientcg.com`, `kenney.nl` (only needed when fetching new assets; committed assets need nothing) | claude.ai project settings → Cloud environment → Network access → Allowed domains | `curl -sI https://api.polyhaven.com/assets` returns 200 from a cloud session |

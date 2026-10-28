@@ -1,0 +1,15 @@
+{
+  "id": "metal_tool_chest",
+  "name": "Metal Tool Chest",
+  "authors": [
+    "Yann Kervran",
+    "John Hutcheson"
+  ],
+  "source": "https://polyhaven.com/a/metal_tool_chest",
+  "license": "CC0-1.0",
+  "maxTriangles": 4000,
+  "sourceTriangles": 13360,
+  "files": {
+    "models/metal_tool_chest.glb": "d2bf260ec733c37cb4541441b159e613"
+  }
+}

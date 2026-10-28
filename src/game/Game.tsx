@@ -13,9 +13,9 @@ import { SpawnCamera } from './SpawnCamera';
 const params = new URLSearchParams(window.location.search);
 /** `?debug` draws physics collider outlines. */
 const debugPhysics = params.has('debug');
-/** `?spawn=<n>` starts at the n-th spawn point (0-based) instead of the first. */
-/** `?lowfx` turns off screen effects (ambient occlusion, bloom) for slower computers. */
+/** `?lowfx` turns off screen effects (ambient occlusion, bloom) and halves shadow detail for slower computers. */
 const lowFx = params.has('lowfx');
+/** `?spawn=<n>` starts at the n-th spawn point (0-based) instead of the first. */
 const spawnIndex = Math.max(0, Math.floor(Number(params.get('spawn') ?? 0)) || 0);
 
 export function Game() {
@@ -31,7 +31,7 @@ export function Game() {
     >
       {/* Keyed by map so switching maps builds a fresh scene and physics world. */}
       <group key={map.id}>
-        <MapEnvironment theme={map.theme} size={map.size} />
+        <MapEnvironment theme={map.theme} size={map.size} shadowMapSize={lowFx ? 2048 : 4096} />
         {/* Rapier loads a WebAssembly module, so the physics world mounts inside Suspense. */}
         <Suspense fallback={null}>
           <Physics gravity={PHYSICS.gravity} timeStep={PHYSICS.timeStep} debug={debugPhysics}>

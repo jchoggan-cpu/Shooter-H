@@ -1,0 +1,15 @@
+{
+  "id": "metal_plate",
+  "name": "Metal Plate",
+  "authors": [
+    "Rob Tuytel"
+  ],
+  "source": "https://polyhaven.com/a/metal_plate",
+  "license": "CC0-1.0",
+  "sizeMetres": 0.5,
+  "files": {
+    "textures/metal_plate/color.jpg": "bd9daf4c04046ca392a38b8df955ed26",
+    "textures/metal_plate/normal.jpg": "d379e66130ad6ccff217ac9b13de935d",
+    "textures/metal_plate/roughness.jpg": "6e1c8672d804b90546a23db621515b16"
+  }
+}

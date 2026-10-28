@@ -1,5 +1,5 @@
 import { boundary, boxAt, coneAt, cylinderAt, groundSlab, prefixIds, ramp, seededRandom } from '../mapBuilders';
-import type { GameMap, Solid, Vec3 } from '../mapTypes';
+import type { GameMap, ModelSolid, Solid, Vec3 } from '../mapTypes';
 
 /**
  * Orbital Station: an open deck of a station in orbit, mirrored north/south between two team spawns.
@@ -166,6 +166,19 @@ function mirrorZ(prefix: string, solids: Solid[]): Solid[] {
   );
 }
 
+/** A detailed model standing on the deck (or on `y`), turned `yaw` radians about the vertical axis. */
+function modelAt(
+  id: string,
+  model: string,
+  x: number,
+  z: number,
+  yaw = 0,
+  extra: Partial<ModelSolid> & { y?: number } = {},
+): ModelSolid {
+  const { y = 0, ...rest } = extra;
+  return { id, role: 'prop', shape: 'model', model, position: [x, y, z], rotation: [0, yaw, 0], ...rest };
+}
+
 // ---------------------------------------------------------------------------------------------
 // Deck, hull and backdrop
 // ---------------------------------------------------------------------------------------------
@@ -320,12 +333,12 @@ function catwalk(): Solid[] {
   const w = 3;
   const t = 0.3;
   const out: Solid[] = [
-    boxAt('deck', 'ground', 'metal', x, 0, [w, t, len], CATWALK_Y - t),
+    boxAt('deck', 'ground', 'tread', x, 0, [w, t, len], CATWALK_Y - t),
     // Central balcony on the reactor side.
-    boxAt('balcony', 'ground', 'metal', x + w / 2 + 2, 0, [4, t, 7], CATWALK_Y - t),
+    boxAt('balcony', 'ground', 'tread', x + w / 2 + 2, 0, [4, t, 7], CATWALK_Y - t),
     boxAt('balcony-cover', 'cover', 'hull', x + w / 2 + 3.7, 0, [0.4, 1.1, 4], CATWALK_Y),
-    ramp('ramp-n', 'metal', x, -26, w, 8, CATWALK_Y, '+z'),
-    ramp('ramp-s', 'metal', x, 26, w, 8, CATWALK_Y, '-z'),
+    ramp('ramp-n', 'tread', x, -26, w, 8, CATWALK_Y, '+z'),
+    ramp('ramp-s', 'tread', x, 26, w, 8, CATWALK_Y, '-z'),
     // Under-deck glow strip.
     boxAt('glow', 'decor', 'glowMagenta', x, 0, [0.2, 0.06, len - 1], CATWALK_Y - t - 0.07),
   ];
@@ -468,6 +481,7 @@ function serverRoomProps(): Solid[] {
   }
   out.push(...rack('rack-c0', 41.5, 26), ...rack('rack-c1', 41.5, 28.5));
   out.push(...consoleAt('desk', 39, 18, Math.PI, 'glowMagenta'));
+  out.push(modelAt('shelves', 'steel_frame_shelves_01', MOD_X1 - WALL_T - 0.27, 16.4, -Math.PI / 2, { scale: 0.1 }));
   return out;
 }
 
@@ -480,6 +494,7 @@ function commandRoomProps(): Solid[] {
     boxAt('holo', 'decor', 'holo', 37, 23, [2.4, 1.2, 1.4], 0.92),
     boxAt('locker-1', 'prop', 'rack', 42.8, 28, [1, 2.2, 1.6]),
     boxAt('locker-2', 'prop', 'rack', 42.8, 30, [1, 2.2, 1.6]),
+    modelAt('shelves', 'steel_frame_shelves_01', MOD_X1 - WALL_T - 0.27, 16.4, -Math.PI / 2, { scale: 0.1 }),
   ];
 }
 
@@ -502,11 +517,45 @@ function corridor(): Solid[] {
 function alleyHalf(): Solid[] {
   return [
     ...container('cont-alley', 49, 10, 'contOrange', true),
-    boxAt('tank', 'structure', 'hullDark', 50, 24, [3, 3, 3]),
+    boxAt('tank', 'structure', 'tank', 50, 24, [3, 3, 3]),
     cylinderAt('tank-pipe', 'structure', 'metal', 47.8, 24, 0.4, 3),
     boxAt('crate-alley', 'prop', 'crate', 47, 36, [1.4, 1.4, 1.4]),
     ...container('cont-exit', 36, 39, 'contTeal'),
   ];
+}
+
+/**
+ * Station equipment set against the hull and module walls (south half; mirrored): electrical boxes,
+ * pipe runs, gas cylinders, shelving and tools. It sits out of the lanes, so it dresses the map
+ * without changing how it plays. Pipe runs are wall decor with no collider.
+ */
+function equipmentHalf(): Solid[] {
+  const wallZ = HALF - 0.8; // inner face of the south hull
+  const wallX = HALF - 0.8; // inner face of the east hull
+  const out: Solid[] = [];
+  // Electrical boxes between the hull ribs, facing into the deck.
+  for (const x of [-25, 5, 28]) out.push(modelAt(`ebox${x}`, 'utility_box_02', x, wallZ - 0.23, Math.PI));
+  out.push(modelAt('ebox-alley', 'utility_box_02', wallX - 0.23, 16, -Math.PI / 2));
+  // Pipe runs up the hull walls.
+  // The model's origin is its centre, so lift it by half its height to stand it on the deck.
+  const pipe = (id: string, x: number, z: number, yaw: number) =>
+    modelAt(id, 'modular_industrial_pipes_01', x, z, yaw, { role: 'decor', y: 1.6, scale: 1.6 });
+  for (const x of [-5, 35, 45]) out.push(pipe(`pipes${x}`, x, wallZ - 0.21, Math.PI));
+  out.push(pipe('pipes-alley', wallX - 0.21, 35, -Math.PI / 2));
+  // Gas cylinders racked beside the alley tank and the dock containers.
+  for (const [i, x] of [49.2, 49.85, 50.5].entries()) {
+    out.push(modelAt(`gas-alley${i}`, 'propane_tank', x, 22.1, i * 1.3, { scale: 1.6 }));
+  }
+  for (const [i, z] of [24.2, 24.85, 25.5].entries()) {
+    out.push(modelAt(`gas-dock${i}`, 'propane_tank', -50.2, z, i * 0.9, { scale: 1.6 }));
+  }
+  // Docking bay workshop corner against the hull, and a generator by the gantry leg.
+  out.push(modelAt('shelves-dock', 'steel_frame_shelves_01', -46, wallZ - 0.27, Math.PI, { scale: 0.1 }));
+  out.push(modelAt('toolchest-dock', 'metal_tool_chest', -44.2, wallZ - 0.25, Math.PI));
+  out.push(modelAt('drum-dock1', 'Barrel_01', -48.6, wallZ - 0.4, 0.4, { scale: 1.2 }));
+  out.push(modelAt('drum-dock2', 'barrel_03', -49.4, wallZ - 1.0, 1.1, { scale: 1.1 }));
+  out.push(modelAt('generator-dock', 'portable_generator', -47, 11.6, 0.3));
+  return out;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -539,8 +588,10 @@ function dynamicProps(): Solid[] {
     const jx = (rand() - 0.5) * 0.6;
     const jz = (rand() - 0.5) * 0.6;
     if (i % 2 === 0) {
-      out.push(cylinderAt(`canister${i}`, 'prop', 'canister', x + jx, z + jz, 0.35, 1.1, 0, { dynamic: true }));
-      out.push(cylinderAt(`canister${i}b`, 'prop', 'canister', x + jx + 0.8, z + jz, 0.35, 1.1, 0, { dynamic: true }));
+      // Steel drums, about the size of the old 0.7 m x 1.1 m canisters; they collide as their boxes.
+      const yaw = i * 0.7;
+      out.push(modelAt(`canister${i}`, 'Barrel_01', x + jx, z + jz, yaw, { dynamic: true, scale: 1.2 }));
+      out.push(modelAt(`canister${i}b`, 'barrel_03', x + jx + 0.8, z + jz, -yaw, { dynamic: true, scale: 1.1 }));
     } else {
       out.push(boxAt(`hover${i}`, 'prop', 'hoverCrate', x + jx, z + jz, [0.9, 0.9, 0.9], 0.3, { dynamic: true }));
     }
@@ -579,6 +630,8 @@ const solids: Solid[] = [
   ...corridor(),
   ...prefixIds('alley-s', alleyHalf()),
   ...mirrorZ('alley-n', alleyHalf()),
+  ...prefixIds('equip-s', equipmentHalf()),
+  ...mirrorZ('equip-n', equipmentHalf()),
   ...dynamicProps(),
   ...spawnPads(),
 ];
@@ -590,26 +643,30 @@ export const stationMap: GameMap = {
   size: SIZE,
   materials: {
     boundary: { color: '#000000' },
-    deckA: { color: '#3a414c', roughness: 0.55, metalness: 0.5 },
-    deckB: { color: '#59616d', roughness: 0.5, metalness: 0.5 },
-    hull: { color: '#c4cad3', roughness: 0.45, metalness: 0.4 },
-    hullDark: { color: '#2b313b', roughness: 0.5, metalness: 0.6 },
-    metal: { color: '#7d8794', roughness: 0.4, metalness: 0.6 },
-    rail: { color: '#9aa3ae', roughness: 0.35, metalness: 0.7 },
+    // Scuffed painted steel deck plating, with concrete-cast panels in a checker and inside the modules.
+    deckA: { color: '#9aa4b4', metalness: 0.45, texture: { set: 'blue_metal_plate', tile: 2.5 } },
+    deckB: { color: '#a9b1bd', metalness: 0.1, texture: { set: 'hangar_concrete_floor' } },
+    // Diamond tread plate on the catwalk and its ramps.
+    tread: { color: '#c4cbd6', metalness: 0.8, texture: { set: 'metal_plate', tile: 0.6 } },
+    // Light painted, ribbed hull panels; dark concrete for structural ribs, pillars and ceilings.
+    hull: { color: '#c9d1dc', metalness: 0.55, texture: { set: 'painted_metal_shutter', tile: 3.5 } },
+    hullDark: { color: '#6f7887', metalness: 0.1, texture: { set: 'concrete_floor_worn_001' } },
+    metal: { color: '#d4dbe4', metalness: 0.4, texture: { set: 'blue_metal_plate', tile: 1.5 } },
+    rail: { color: '#aeb8c6', metalness: 0.6, texture: { set: 'blue_metal_plate', tile: 1.5 } },
     glass: { color: '#7fc8ff', roughness: 0.05, metalness: 0.1, opacity: 0.18 },
     holo: { color: '#55e0ff', emissive: '#22b8ff', emissiveIntensity: 0.8, opacity: 0.3 },
-    glowCyan: { color: '#5ef2ff', emissive: '#2ee6ff', emissiveIntensity: 1.4 },
-    glowMagenta: { color: '#ff5ee0', emissive: '#ff2ad4', emissiveIntensity: 1.3 },
-    glowAmber: { color: '#ffc061', emissive: '#ffa21f', emissiveIntensity: 1.2 },
-    reactor: { color: '#7ff6ff', emissive: '#1fd8ff', emissiveIntensity: 1.1, roughness: 0.3 },
-    shuttle: { color: '#e4e7ec', roughness: 0.35, metalness: 0.3 },
-    shuttleDark: { color: '#4a5260', roughness: 0.4, metalness: 0.5 },
-    contOrange: { color: '#c0622c', roughness: 0.6, metalness: 0.3 },
-    contTeal: { color: '#2f7f86', roughness: 0.6, metalness: 0.3 },
-    crate: { color: '#8a8f6a', roughness: 0.7, metalness: 0.2 },
-    rack: { color: '#3a414d', roughness: 0.5, metalness: 0.5 },
-    canister: { color: '#e6b42e', roughness: 0.4, metalness: 0.5 },
-    hoverCrate: { color: '#d8dde4', emissive: '#2ee6ff', emissiveIntensity: 0.25, roughness: 0.4, metalness: 0.4 },
+    glowCyan: { color: '#5ef2ff', emissive: '#2ee6ff', emissiveIntensity: 1.6 },
+    glowMagenta: { color: '#ff5ee0', emissive: '#ff2ad4', emissiveIntensity: 1.5 },
+    glowAmber: { color: '#ffc061', emissive: '#ffa21f', emissiveIntensity: 1.4 },
+    reactor: { color: '#7ff6ff', emissive: '#1fd8ff', emissiveIntensity: 1.5, roughness: 0.3 },
+    shuttle: { color: '#ffffff', metalness: 0.3, texture: { set: 'concrete_floor_worn_001', tile: 3, normalScale: 0.5 } },
+    shuttleDark: { color: '#66707f', metalness: 0.6, texture: { set: 'blue_metal_plate', tile: 1.5 } },
+    contOrange: { color: '#ffb48a', metalness: 0.5, texture: { set: 'box_profile_metal_sheet', tile: 2.4 } },
+    contTeal: { color: '#8adbe0', metalness: 0.5, texture: { set: 'container_side', tile: 2.4 } },
+    crate: { color: '#c9ccb4', metalness: 0.5, texture: { set: 'green_metal_rust', tile: 1.4 } },
+    rack: { color: '#6a7382', metalness: 0.7, texture: { set: 'blue_metal_plate', tile: 1.5 } },
+    tank: { color: '#c6ccd4', metalness: 0.6, texture: { set: 'rusty_metal_sheet' } },
+    hoverCrate: { color: '#d8dde4', emissive: '#2ee6ff', emissiveIntensity: 0.25, roughness: 0.35, metalness: 0.6 },
     planet: { color: '#2f6bb8', emissive: '#0c2650', emissiveIntensity: 0.6, roughness: 0.9 },
     atmosphere: { color: '#7fc0ff', emissive: '#3f8fff', emissiveIntensity: 0.4, opacity: 0.18 },
     moon: { color: '#a7a9ad', roughness: 0.95 },
@@ -617,8 +674,8 @@ export const stationMap: GameMap = {
   theme: {
     sky: '#02030a',
     fog: { color: '#060a1a', near: 160, far: 900 },
-    hemisphere: { sky: '#b4c4e4', ground: '#3a4252', intensity: 1.4 },
-    sun: { position: [-45, 60, 25], color: '#e8f0ff', intensity: 2.8 },
+    hemisphere: { sky: '#b4c4e4', ground: '#3a4252', intensity: 0.6 },
+    sun: { position: [-45, 60, 25], color: '#e8f0ff', intensity: 1.8 },
     pointLights: [
       { position: [0, 6, 0], color: '#2ee6ff', intensity: 120, distance: 30 },
       { position: [-40, 6, 0], color: '#ff3ad8', intensity: 90, distance: 28 },
@@ -630,6 +687,9 @@ export const stationMap: GameMap = {
       { position: [0, 5, -44], color: '#ff3ad8', intensity: 50, distance: 24 },
     ],
     stars: { count: 2600, radius: 450, color: '#ffffff' },
+    // Reflections and soft fill from an industrial interior; the background stays black space.
+    environment: { hdri: 'warehouse', intensity: 0.9 },
+    post: { bloomIntensity: 0.8, bloomThreshold: 0.75, aoIntensity: 2.2 },
   },
   solids,
   // Interleaved so ?spawn=0..3 shows both teams: even = south team (faces north), odd = north team.

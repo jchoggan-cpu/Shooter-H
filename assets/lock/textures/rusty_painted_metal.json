@@ -1,0 +1,15 @@
+{
+  "id": "rusty_painted_metal",
+  "name": "Rusty Painted Metal",
+  "authors": [
+    "Amal Kumar"
+  ],
+  "source": "https://polyhaven.com/a/rusty_painted_metal",
+  "license": "CC0-1.0",
+  "sizeMetres": 2.200000047683716,
+  "files": {
+    "textures/rusty_painted_metal/color.jpg": "3846f5567b6e7985b275a6b3867a648f",
+    "textures/rusty_painted_metal/normal.jpg": "b5a2c2b08219304dcd4e0b00837f3e2d",
+    "textures/rusty_painted_metal/roughness.jpg": "4d1a17deece24665d877f818b59b7d38"
+  }
+}

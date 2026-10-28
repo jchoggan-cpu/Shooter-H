@@ -1,0 +1,15 @@
+{
+  "id": "brick_wall_10",
+  "name": "Brick Wall 10",
+  "authors": [
+    "Dimitrios Savva"
+  ],
+  "source": "https://polyhaven.com/a/brick_wall_10",
+  "license": "CC0-1.0",
+  "sizeMetres": 1.8999998569488525,
+  "files": {
+    "textures/brick_wall_10/color.jpg": "31bed4677b97c5feb8773a9198e6aa25",
+    "textures/brick_wall_10/normal.jpg": "f7ebd2ad116d92426df06f069c19bfec",
+    "textures/brick_wall_10/roughness.jpg": "26b9d3af16e7858ddfb9e0554b0809a3"
+  }
+}

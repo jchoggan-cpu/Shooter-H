@@ -1,0 +1,24 @@
+{
+  "textures": [
+    "asphalt_02",
+    "concrete_pavement",
+    "concrete_wall_006",
+    "dirty_concrete",
+    "brick_wall_10",
+    "rubble",
+    "rusty_painted_metal",
+    "rusty_metal_02",
+    "green_metal_rust",
+    "weathered_planks"
+  ],
+  "models": [
+    { "id": "concrete_road_barrier", "maxTriangles": 2000 },
+    { "id": "covered_car", "maxTriangles": 6000 },
+    { "id": "street_lamp_01", "maxTriangles": 3000 },
+    { "id": "Barrel_01", "maxTriangles": 1500 },
+    { "id": "old_tyre", "maxTriangles": 1000 },
+    { "id": "trashbag", "maxTriangles": 1200 },
+    { "id": "utility_box_01", "maxTriangles": 1500 },
+    { "id": "rollershutter_door", "maxTriangles": 1200 }
+  ]
+}

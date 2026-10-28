@@ -1,0 +1,14 @@
+{
+  "id": "street_lamp_01",
+  "name": "Street Lamp 01",
+  "authors": [
+    "Josh Dean"
+  ],
+  "source": "https://polyhaven.com/a/street_lamp_01",
+  "license": "CC0-1.0",
+  "maxTriangles": 3000,
+  "sourceTriangles": 30610,
+  "files": {
+    "models/street_lamp_01.glb": "41e2968fcd0b550b62a6abf85e34cad3"
+  }
+}

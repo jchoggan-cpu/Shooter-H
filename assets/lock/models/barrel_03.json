@@ -1,0 +1,14 @@
+{
+  "id": "barrel_03",
+  "name": "Barrel 03",
+  "authors": [
+    "Serhii Khromov"
+  ],
+  "source": "https://polyhaven.com/a/barrel_03",
+  "license": "CC0-1.0",
+  "maxTriangles": 1500,
+  "sourceTriangles": 1473,
+  "files": {
+    "models/barrel_03.glb": "ad489419b2bc3b771877740c997ba07a"
+  }
+}

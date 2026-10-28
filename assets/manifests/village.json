@@ -1,0 +1,28 @@
+{
+  "textures": [
+    "forrest_ground_01",
+    "stony_dirt_path",
+    "river_small_rocks",
+    "rock_wall_02",
+    "wooden_rough_planks",
+    "weathered_planks",
+    "roof_07",
+    "mossy_stone_wall",
+    "pine_bark",
+    "snow_02"
+  ],
+  "models": [
+    {
+      "id": "rock_face_02",
+      "maxTriangles": 2000
+    },
+    {
+      "id": "mountainside",
+      "maxTriangles": 6000
+    },
+    {
+      "id": "tree_stump_01",
+      "maxTriangles": 1500
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "id": "concrete_wall_006",
+  "name": "Concrete Wall 006",
+  "authors": [
+    "Dario Barresi",
+    "Charlotte Baglioni"
+  ],
+  "source": "https://polyhaven.com/a/concrete_wall_006",
+  "license": "CC0-1.0",
+  "sizeMetres": 2,
+  "files": {
+    "textures/concrete_wall_006/color.jpg": "62ac61307a3321ecec26e1abd045f2ab",
+    "textures/concrete_wall_006/normal.jpg": "337cf8d33598e1ecd036ef3727a4b36d",
+    "textures/concrete_wall_006/roughness.jpg": "660e38696f8c92d1585b17b7cc01cc06"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "id": "container_side",
+  "name": "Container Side",
+  "authors": [
+    "Dimitrios Savva"
+  ],
+  "source": "https://polyhaven.com/a/container_side",
+  "license": "CC0-1.0",
+  "sizeMetres": 1.940000057220459,
+  "files": {
+    "textures/container_side/color.jpg": "af4c3140ca86cfba8bbe4d8bf85c5064",
+    "textures/container_side/normal.jpg": "4162f65b9d8661fea8a57b43ce0b3963",
+    "textures/container_side/roughness.jpg": "356d2b9a3c19c2c8d0124e365acd274c"
+  }
+}

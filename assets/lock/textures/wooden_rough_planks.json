@@ -1,0 +1,15 @@
+{
+  "id": "wooden_rough_planks",
+  "name": "Wooden Rough Planks",
+  "authors": [
+    "Rob Tuytel"
+  ],
+  "source": "https://polyhaven.com/a/wooden_rough_planks",
+  "license": "CC0-1.0",
+  "sizeMetres": 2,
+  "files": {
+    "textures/wooden_rough_planks/color.jpg": "1dc74439279ce87ec9a5fbbc19d88025",
+    "textures/wooden_rough_planks/normal.jpg": "e64fff04201d321d0e08db4b3ee846df",
+    "textures/wooden_rough_planks/roughness.jpg": "adb3ed3451a1c5ad49a75559e780efc7"
+  }
+}

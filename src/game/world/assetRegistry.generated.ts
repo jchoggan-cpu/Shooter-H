@@ -3,14 +3,374 @@
 
 /** Photo texture sets in public/textures/<id>/ (color, normal, roughness). sizeMetres = real-world tile size. */
 export const TEXTURE_SETS = {
+  "asphalt_02": {
+    "name": "Asphalt 02",
+    "sizeMetres": 3.000000238418579
+  },
+  "blue_metal_plate": {
+    "name": "Blue Metal Plate",
+    "sizeMetres": 2.5
+  },
+  "box_profile_metal_sheet": {
+    "name": "Box Profile Metal Sheet",
+    "sizeMetres": 2
+  },
   "brick_wall_001": {
     "name": "Brick Wall 001",
     "sizeMetres": 3
+  },
+  "brick_wall_10": {
+    "name": "Brick Wall 10",
+    "sizeMetres": 1.8999998569488525
+  },
+  "concrete_floor_worn_001": {
+    "name": "Concrete Floor Worn 001",
+    "sizeMetres": 3
+  },
+  "concrete_pavement": {
+    "name": "Concrete Pavement",
+    "sizeMetres": 1.8000000715255737
+  },
+  "concrete_wall_006": {
+    "name": "Concrete Wall 006",
+    "sizeMetres": 2
+  },
+  "container_side": {
+    "name": "Container Side",
+    "sizeMetres": 1.940000057220459
+  },
+  "dirty_concrete": {
+    "name": "Dirty Concrete",
+    "sizeMetres": 3
+  },
+  "forrest_ground_01": {
+    "name": "Forest Ground 01",
+    "sizeMetres": 2
+  },
+  "green_metal_rust": {
+    "name": "Green Metal Rust",
+    "sizeMetres": 1
+  },
+  "hangar_concrete_floor": {
+    "name": "Hangar Concrete Floor",
+    "sizeMetres": 2
+  },
+  "metal_plate": {
+    "name": "Metal Plate",
+    "sizeMetres": 0.5
+  },
+  "mossy_stone_wall": {
+    "name": "Mossy Stone Wall",
+    "sizeMetres": 1.9999996423721313
+  },
+  "painted_metal_shutter": {
+    "name": "Painted Metal Shutter",
+    "sizeMetres": 2
+  },
+  "pine_bark": {
+    "name": "Pine Bark",
+    "sizeMetres": 1.9999996423721313
+  },
+  "river_small_rocks": {
+    "name": "River Small Rocks",
+    "sizeMetres": 2.9000000953674316
+  },
+  "rock_wall_02": {
+    "name": "Rock Wall 02",
+    "sizeMetres": 2
+  },
+  "roof_07": {
+    "name": "Roof 07",
+    "sizeMetres": 2
+  },
+  "rubble": {
+    "name": "Rubble",
+    "sizeMetres": 2
+  },
+  "rusty_metal_02": {
+    "name": "Rusty Metal 02",
+    "sizeMetres": 1
+  },
+  "rusty_metal_sheet": {
+    "name": "Rusty Metal Sheet",
+    "sizeMetres": 1.9999996423721313
+  },
+  "rusty_painted_metal": {
+    "name": "Rusty Painted Metal",
+    "sizeMetres": 2.200000047683716
+  },
+  "snow_02": {
+    "name": "Snow 02",
+    "sizeMetres": 2
+  },
+  "stony_dirt_path": {
+    "name": "Stony Dirt Path",
+    "sizeMetres": 2.1700000762939453
+  },
+  "weathered_planks": {
+    "name": "Weathered Planks",
+    "sizeMetres": 2
+  },
+  "wooden_rough_planks": {
+    "name": "Wooden Rough Planks",
+    "sizeMetres": 2
   }
 } as const;
 
 /** Models in public/models/<id>.glb. min/max = bounding box in metres at scale 1. */
 export const MODELS = {
+  "Barrel_01": {
+    "name": "Barrel_01",
+    "min": [
+      -0.282,
+      -0.007,
+      -0.282
+    ],
+    "max": [
+      0.282,
+      0.873,
+      0.282
+    ],
+    "triangles": 2000
+  },
+  "barrel_03": {
+    "name": "Barrel 03",
+    "min": [
+      -0.317,
+      0,
+      -0.319
+    ],
+    "max": [
+      0.317,
+      0.93,
+      0.319
+    ],
+    "triangles": 1473
+  },
+  "concrete_road_barrier": {
+    "name": "Concrete Road Barrier",
+    "min": [
+      -0.774,
+      -0.008,
+      -0.295
+    ],
+    "max": [
+      0.77,
+      0.822,
+      0.344
+    ],
+    "triangles": 2000
+  },
+  "covered_car": {
+    "name": "Covered Car",
+    "min": [
+      -0.847,
+      0.006,
+      -2.166
+    ],
+    "max": [
+      0.941,
+      1.411,
+      2.209
+    ],
+    "triangles": 5995
+  },
+  "metal_tool_chest": {
+    "name": "Metal Tool Chest",
+    "min": [
+      -0.369,
+      0.001,
+      -0.197
+    ],
+    "max": [
+      0.315,
+      0.653,
+      0.21
+    ],
+    "triangles": 3990
+  },
+  "modular_industrial_pipes_01": {
+    "name": "Modular Industrial Pipes 01",
+    "min": [
+      -0.704,
+      -1.002,
+      -0.128
+    ],
+    "max": [
+      0.699,
+      0.952,
+      0.179
+    ],
+    "triangles": 7074
+  },
+  "mountainside": {
+    "name": "Mountainside",
+    "min": [
+      -5.022,
+      -0.2,
+      -3.681
+    ],
+    "max": [
+      5.17,
+      10.32,
+      1.566
+    ],
+    "triangles": 5999
+  },
+  "old_tyre": {
+    "name": "Old Tyre",
+    "min": [
+      -0.3,
+      -0.3,
+      -0.083
+    ],
+    "max": [
+      0.3,
+      0.3,
+      0.082
+    ],
+    "triangles": 1000
+  },
+  "portable_generator": {
+    "name": "Portable Generator",
+    "min": [
+      -0.415,
+      0.002,
+      -0.282
+    ],
+    "max": [
+      0.4,
+      0.577,
+      0.282
+    ],
+    "triangles": 6065
+  },
+  "propane_tank": {
+    "name": "Propane Tank",
+    "min": [
+      -0.169,
+      0,
+      -0.169
+    ],
+    "max": [
+      0.169,
+      0.554,
+      0.169
+    ],
+    "triangles": 2000
+  },
+  "rock_face_02": {
+    "name": "Rock Face 02",
+    "min": [
+      -2.261,
+      -0.139,
+      -1.188
+    ],
+    "max": [
+      0.449,
+      2.332,
+      0.939
+    ],
+    "triangles": 2000
+  },
+  "rollershutter_door": {
+    "name": "Rollershutter Door",
+    "min": [
+      -0.54,
+      0,
+      -0.001
+    ],
+    "max": [
+      2.54,
+      2.4,
+      0.299
+    ],
+    "triangles": 1104
+  },
+  "steel_frame_shelves_01": {
+    "name": "Steel Frame Shelves 01",
+    "min": [
+      -5.487,
+      -0.011,
+      -2.511
+    ],
+    "max": [
+      5.487,
+      21.394,
+      2.511
+    ],
+    "triangles": 4348
+  },
+  "street_lamp_01": {
+    "name": "Street Lamp 01",
+    "min": [
+      -0.351,
+      0,
+      -0.193
+    ],
+    "max": [
+      0.352,
+      3.87,
+      0.193
+    ],
+    "triangles": 3163
+  },
+  "trashbag": {
+    "name": "Trashbag",
+    "min": [
+      -0.26,
+      -0.001,
+      -0.24
+    ],
+    "max": [
+      0.268,
+      0.571,
+      0.223
+    ],
+    "triangles": 1200
+  },
+  "tree_stump_01": {
+    "name": "Tree Stump 01",
+    "min": [
+      -0.784,
+      -0.193,
+      -0.759
+    ],
+    "max": [
+      0.641,
+      0.378,
+      0.829
+    ],
+    "triangles": 1499
+  },
+  "utility_box_01": {
+    "name": "Utility Box 01",
+    "min": [
+      -0.26,
+      0,
+      -0.21
+    ],
+    "max": [
+      0.26,
+      1.12,
+      0.221
+    ],
+    "triangles": 1500
+  },
+  "utility_box_02": {
+    "name": "Utility Box 02",
+    "min": [
+      -0.46,
+      0.001,
+      -0.21
+    ],
+    "max": [
+      0.46,
+      1.12,
+      0.222
+    ],
+    "triangles": 3000
+  },
   "wooden_crate_01": {
     "name": "Wooden Crate 01",
     "min": [

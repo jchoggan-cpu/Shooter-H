@@ -1,0 +1,15 @@
+{
+  "id": "concrete_pavement",
+  "name": "Concrete Pavement",
+  "authors": [
+    "Charlotte Baglioni"
+  ],
+  "source": "https://polyhaven.com/a/concrete_pavement",
+  "license": "CC0-1.0",
+  "sizeMetres": 1.8000000715255737,
+  "files": {
+    "textures/concrete_pavement/color.jpg": "b7a0d071a3406d55a1c3e9a73a06df03",
+    "textures/concrete_pavement/normal.jpg": "025a1d4e910cf3e5b3d63ada43a791d8",
+    "textures/concrete_pavement/roughness.jpg": "e5a0fc9831bad12c7b3779179aa706f7"
+  }
+}

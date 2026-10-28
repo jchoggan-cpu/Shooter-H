@@ -4,9 +4,9 @@ This guide assumes no coding experience. You only do steps 1 and 2 once.
 
 ## 1. Install Node.js (once)
 
-Node.js is the program that runs the game's development tools. Version 22 or 24 works (the project is tested on
+Node.js is the program that runs the game's development tools. Version 22 (22.21 or newer) or 24 (24.5 or newer) works (the project is tested on
 22.22.0 and 24.19.0). **Already have one?** Check first: open a Command Prompt (step 3 just below explains how) and type
-`node --version`. If it prints `v22.something` (22.12 or newer) or `v24.something`, skip to section 2.
+`node --version`. If it prints `v22.21` or newer, or `v24.5` or newer, skip to section 2.
 
 1. Download the installer: https://nodejs.org/dist/v22.22.0/node-v22.22.0-x64.msi
 2. Double-click the downloaded file and click **Next** through the installer, keeping the defaults.
@@ -70,7 +70,8 @@ Command Prompt and press **Ctrl + C**.
 | What you see | What to do |
 | --- | --- |
 | `'node' is not recognized` or `'npm' is not recognized` | Node.js isn't installed or the window was opened before installing. Close it and open a new one. |
-| `Unsupported engine` / `EBADENGINE` | Your Node.js is too old or too new. Run `node --version`; you need 22 (22.12 or newer) or 24. Install from section 1. |
+| `Unsupported engine` / `EBADENGINE` | Your Node.js is too old or too new. Run `node --version`; you need 22.21+ or 24.5+. Install from section 1. |
 | `npm ERR! enoent ... package.json` | The Command Prompt isn't inside the game folder. Redo step 3. |
 | `Port 5173 is already in use` | The game is already running in another Command Prompt. Use that one, or close it first. |
 | The page is blank or black | Make sure you're on Chrome or Edge, and try refreshing the page. |
+| The game is slow or choppy | Add `?lowfx` to the end of the address (`http://localhost:5173/?lowfx`) to turn off the heavier effects. |

@@ -1,0 +1,14 @@
+{
+  "id": "concrete_road_barrier",
+  "name": "Concrete Road Barrier",
+  "authors": [
+    "Amal Kumar"
+  ],
+  "source": "https://polyhaven.com/a/concrete_road_barrier",
+  "license": "CC0-1.0",
+  "maxTriangles": 2000,
+  "sourceTriangles": 60928,
+  "files": {
+    "models/concrete_road_barrier.glb": "431d9157e2ea549941f22f333add91b8"
+  }
+}

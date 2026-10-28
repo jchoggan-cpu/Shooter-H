@@ -1,0 +1,15 @@
+{
+  "id": "rubble",
+  "name": "Rubble",
+  "authors": [
+    "Amal Kumar"
+  ],
+  "source": "https://polyhaven.com/a/rubble",
+  "license": "CC0-1.0",
+  "sizeMetres": 2,
+  "files": {
+    "textures/rubble/color.jpg": "122abdafa123de51425f4041e7a5da9a",
+    "textures/rubble/normal.jpg": "039c7f07e4a8b2b588a767bd27aa8b75",
+    "textures/rubble/roughness.jpg": "9411655e9e02eeb0be4ec429caeb73a8"
+  }
+}

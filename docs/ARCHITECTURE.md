@@ -28,11 +28,17 @@ src/
     Game.tsx              <Canvas> + <Physics> root; composes everything below
     SpawnCamera.tsx       Phase 1 stand-in for the player: camera at the spawn point with mouse look
     world/
-      mapTypes.ts         the map data format (solids, materials, theme, spawn points)
+      mapTypes.ts         the map data format (solids, models, materials, theme, spawn points)
       mapBuilders.ts      helpers maps compose: boundary, ground slab, boxes, ramps, seeded scatter
+      mapGeometry.ts      bounding boxes and model collision boxes (pure, used by validation)
       mapValidation.ts    structural checks every map must pass (run by the unit tests)
-      MapRenderer.tsx     instanced meshes + one fixed physics body for all static colliders
-      MapEnvironment.tsx  per-map sky, fog, sun, accent lights, star field
+      MapRenderer.tsx     instanced meshes and models + one fixed physics body for all static colliders
+      materials.ts        material factory; world-space texture projection
+      textures.ts         texture/model URLs and lookups
+      assetRegistry.generated.ts  typed ids + model bounds (generated, never hand-edited)
+      hdri.ts             lazy imports of the bundled HDR environments
+      MapEnvironment.tsx  per-map sky, fog, sun, accent lights, star field, image-based light
+      MapEffects.tsx      post-processing chain
       maps/               one file per map + index.ts registry
     player/      (P2)     Player controller, movement math
     weapons/     (P3)     Weapon view-model, hitscan + grenade projectile
@@ -40,6 +46,9 @@ src/
     props/       (P4)     destructible props
   ui/                     DOM overlay drawn over the canvas (start screen + map picker, HUD in P3)
   net/         (later)    useSocket, useNetworkSync, message types
+public/textures, public/models   downloaded CC0 assets (see section 6)
+assets/manifests, assets/lock     which assets each map uses; checksums and credits per asset
+scripts/assets/                   fetch and registry scripts
 ```
 
 ## 3. How a frame runs
@@ -55,7 +64,7 @@ That keeps React re-renders out of the hot loop.
 ## 4. Systems by phase
 
 ### Phase 1: Foundation (this PR)
-- Canvas, renderer (PCF shadows, antialiasing), lighting and fog.
+- Canvas, renderer (PCF shadows; SMAA anti-aliasing in the effect chain, MSAA when effects are off), lighting and fog.
 - Rapier physics world with game-tuned gravity, fixed 60 Hz step, `?debug` URL flag to draw colliders.
 - `usePointerLock` hook (Pointer Lock API, state mirrored into the store) and `useMouseLook` (yaw/pitch with pitch clamp).
 - Multi-map environment system (see section 5): Downtown Ruins, Mountain Pass, Orbital Station and a plain
@@ -92,12 +101,13 @@ That keeps React re-renders out of the hot loop.
 
 ## 5. Maps
 
-A map is **data**, not code: a `GameMap` lists primitive solids (box, cylinder, cone, sphere), each with a
-role (`ground`, `structure`, `cover`, `prop`, `decor`, `boundary`), a material key and optional rotation, plus a
-theme (sky, fog, sun, up to 8 accent lights, optional stars) and spawn points.
+A map is **data**, not code: a `GameMap` lists solids, each with a role (`ground`, `structure`, `cover`, `prop`,
+`decor`, `boundary`) and optional rotation. A solid is either a primitive (box, cylinder, cone, sphere) with a
+material key, or a `model` with a model id and scale. The map also has a theme (sky, fog, sun, image-based
+light, up to 8 accent lights, optional stars and physical sky, effect settings) and spawn points.
 
-- **Rendering:** solids sharing a shape and material become one `InstancedMesh`, so a map with hundreds of
-  pieces costs a few dozen draw calls.
+- **Rendering:** primitives sharing a shape and material become one `InstancedMesh`, and every copy of a model
+  shares one `InstancedMesh` per mesh part, so a map with over a thousand pieces costs about 70 to 110 draw calls.
 - **Physics:** every static collider sits on a single fixed Rapier body. `dynamic` solids (crates, barrels,
   debris) get their own bodies. `decor` has no collider.
 - **Validation:** `validateMap` checks every registered map in the unit tests: unique ids, known materials,
@@ -106,7 +116,27 @@ theme (sky, fog, sun, up to 8 accent lights, optional stars) and spawn points.
   A new map is covered the moment it is added to `maps/index.ts`.
 - **URL helpers:** `?map=<id>` picks the map and `?spawn=<n>` the spawn point (useful for screenshots).
 
-## 6. Running locally
+## 6. Graphics and assets
+
+- **Lighting:** each map's theme picks an HDR environment photo (CC0, bundled via `@pmndrs/assets`) for
+  image-based light and reflections, a shadow-casting sun with 4K soft shadows sized to the map, optional
+  physical sky dome and up to 8 accent lights.
+- **Screen effects** (`MapEffects.tsx`): ambient occlusion (N8AO), bloom, AgX tone mapping, saturation,
+  vignette and SMAA anti-aliasing, tunable per map. `?lowfx` turns them off for slow machines.
+- **Textures:** a material can name a photo texture set (colour, normal, roughness). Textures are
+  box-mapped in world space, so a brick is the same size on a kerb and a tower however the solid is scaled.
+- **Models:** `shape: 'model'` places a detailed glTF model; static copies are instanced per mesh part.
+  Models collide as their bounding box unless the map supplies `invisible` primitive colliders instead.
+- **Asset pipeline:** all textures and models are CC0 from Poly Haven.
+  - `assets/manifests/<map>.json` lists the ids each map needs.
+  - `npm run assets:fetch` downloads new ones (1K textures; models simplified to a triangle budget and
+    packed as `.glb`) and writes a checksum + credit record per asset to `assets/lock/`.
+  - `npm run assets:registry` regenerates `src/game/world/assetRegistry.generated.ts` (typed ids,
+    model bounds) and `public/CREDITS.md` offline.
+  - `npm run check` (and so CI) fails if the registry or credits are stale or any asset file's
+    checksum differs from its lock record.
+
+## 7. Running locally
 
 ```
 npm ci

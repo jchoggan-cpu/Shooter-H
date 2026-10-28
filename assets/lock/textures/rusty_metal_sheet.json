@@ -1,0 +1,15 @@
+{
+  "id": "rusty_metal_sheet",
+  "name": "Rusty Metal Sheet",
+  "authors": [
+    "Amal Kumar"
+  ],
+  "source": "https://polyhaven.com/a/rusty_metal_sheet",
+  "license": "CC0-1.0",
+  "sizeMetres": 1.9999996423721313,
+  "files": {
+    "textures/rusty_metal_sheet/color.jpg": "ccbfebdd62b6d021d1b3f890ab0e5a6d",
+    "textures/rusty_metal_sheet/normal.jpg": "ace5dbc3f612ed8f46e70a0bef3c162e",
+    "textures/rusty_metal_sheet/roughness.jpg": "91bd71b5e125d6a1a0143ed84bb7acb6"
+  }
+}

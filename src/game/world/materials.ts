@@ -13,6 +13,12 @@ import { textureSizeMetres, textureUrl } from './textures';
 const loader = new TextureLoader();
 const cache = new Map<string, Texture>();
 
+/** Frees every loaded texture image from the GPU; called when a map is unloaded. */
+export function disposeTextures() {
+  for (const tex of cache.values()) tex.dispose();
+  cache.clear();
+}
+
 /** Loads (once) and configures one texture image; it fills in asynchronously. */
 function loadTexture(set: string, channel: 'color' | 'normal' | 'roughness'): Texture {
   const key = `${set}/${channel}`;
@@ -37,7 +43,7 @@ const CHUNKS = ['normal_fragment_begin', 'normal_fragment_maps', 'map_fragment',
  * scaled per instance, so ordinary uv coordinates would stretch textures; this keeps a brick the
  * same size on a kerb and on a tower.
  */
-function applyBoxMapping(material: MeshStandardMaterial, tile: number) {
+function applyBoxMapping(material: MeshStandardMaterial, tile: number, local: boolean) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.boxTile = { value: tile };
     shader.vertexShader = shader.vertexShader
@@ -51,8 +57,14 @@ function applyBoxMapping(material: MeshStandardMaterial, tile: number) {
           boxPos = instanceMatrix * boxPos;
           boxN = mat3( instanceMatrix ) * boxN;
         #endif
-        vBoxPos = ( modelMatrix * boxPos ).xyz;
-        vBoxNormal = mat3( modelMatrix ) * boxN;`,
+        ${
+          local
+            ? // Moving bodies: project in the mesh's own (scaled) space so the texture travels with it.
+              `vBoxPos = boxPos.xyz * vec3( length( modelMatrix[0].xyz ), length( modelMatrix[1].xyz ), length( modelMatrix[2].xyz ) );
+               vBoxNormal = boxN;`
+            : `vBoxPos = ( modelMatrix * boxPos ).xyz;
+               vBoxNormal = mat3( modelMatrix ) * boxN;`
+        }`,
       );
     let frag = shader.fragmentShader.replace(
       'void main() {',
@@ -68,11 +80,15 @@ function applyBoxMapping(material: MeshStandardMaterial, tile: number) {
     for (const chunk of CHUNKS) frag = frag.replace(`#include <${chunk}>`, ShaderChunk[chunk].replace(UV_VARYINGS, 'boxUv'));
     shader.fragmentShader = frag;
   };
-  // Materials with different tile sizes compile to the same source; key the program cache on it.
-  material.customProgramCacheKey = () => `box-${tile}`;
+  // The tile size is a uniform, so only the projection space changes the compiled program.
+  material.customProgramCacheKey = () => (local ? 'box-local' : 'box-world');
 }
 
-export function makeMaterial(def: MaterialDef): MeshStandardMaterial {
+/**
+ * `local` is for dynamic (moving) solids: their texture is projected in their own space so it stays
+ * attached as they tumble, instead of sliding across them as a world-space projection would.
+ */
+export function makeMaterial(def: MaterialDef, local = false): MeshStandardMaterial {
   const transparent = (def.opacity ?? 1) < 1;
   const material = new MeshStandardMaterial({
     color: def.color,
@@ -92,7 +108,7 @@ export function makeMaterial(def: MaterialDef): MeshStandardMaterial {
     material.roughnessMap = loadTexture(set, 'roughness');
     // The roughness map multiplies `roughness`, so 1 lets the texture decide.
     material.roughness = def.roughness ?? 1;
-    applyBoxMapping(material, tile);
+    applyBoxMapping(material, tile, local);
   }
   return material;
 }

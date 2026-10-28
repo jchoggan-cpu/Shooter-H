@@ -1,0 +1,15 @@
+{
+  "id": "snow_02",
+  "name": "Snow 02",
+  "authors": [
+    "Rob Tuytel"
+  ],
+  "source": "https://polyhaven.com/a/snow_02",
+  "license": "CC0-1.0",
+  "sizeMetres": 2,
+  "files": {
+    "textures/snow_02/color.jpg": "fc54766c6b36ff298699115a619d440b",
+    "textures/snow_02/normal.jpg": "f16b5701f9ad521cdd6af10c1d6d2b48",
+    "textures/snow_02/roughness.jpg": "1dbae0269e53dbf80d4fd1c4335f25a2"
+  }
+}

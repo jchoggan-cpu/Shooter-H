@@ -1,0 +1,15 @@
+{
+  "id": "asphalt_02",
+  "name": "Asphalt 02",
+  "authors": [
+    "Rob Tuytel"
+  ],
+  "source": "https://polyhaven.com/a/asphalt_02",
+  "license": "CC0-1.0",
+  "sizeMetres": 3.000000238418579,
+  "files": {
+    "textures/asphalt_02/color.jpg": "fa19772d4817754c3efab708c651f5a8",
+    "textures/asphalt_02/normal.jpg": "338da8de636ea36133170578cac82e8e",
+    "textures/asphalt_02/roughness.jpg": "ec80a2929797c1b3ffc121c4f665585a"
+  }
+}

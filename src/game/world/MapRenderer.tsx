@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { Component, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useLoader } from '@react-three/fiber';
 import {
   BoxGeometry,
@@ -14,11 +14,12 @@ import {
   Vector3,
   type BufferGeometry,
   type Material,
+  type Texture,
 } from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { BallCollider, ConeCollider, CuboidCollider, CylinderCollider, RigidBody } from '@react-three/rapier';
 import { collisionShape, modelCollisionBox } from './mapGeometry';
-import { makeMaterial } from './materials';
+import { disposeTextures, makeMaterial } from './materials';
 import { castsShadow, hasCollider, isVisible, type GameMap, type ModelSolid, type PrimitiveSolid, type Solid } from './mapTypes';
 import { modelUrl } from './textures';
 
@@ -52,6 +53,45 @@ function solidMatrix(s: Solid): Matrix4 {
   );
 }
 
+/** glTFs loaded for the current map, so they can be freed from the GPU when the map unloads. */
+const loadedModels = new Map<string, GLTF>();
+
+function useModel(id: string): GLTF {
+  const url = modelUrl(id);
+  const gltf = useLoader(GLTFLoader, url);
+  loadedModels.set(url, gltf);
+  return gltf;
+}
+
+function disposeModels() {
+  for (const [url, gltf] of loadedModels) {
+    gltf.scene.traverse((o) => {
+      if (!(o instanceof Mesh)) return;
+      o.geometry.dispose();
+      for (const m of [o.material].flat() as MeshStandardMaterial[]) {
+        for (const value of Object.values(m)) if ((value as Texture)?.isTexture) (value as Texture).dispose();
+        m.dispose();
+      }
+    });
+    useLoader.clear(GLTFLoader, url);
+  }
+  loadedModels.clear();
+}
+
+/** A model that fails to load (missing or corrupt file) is skipped and logged instead of crashing the scene. */
+class ModelErrorBoundary extends Component<{ model: string; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(error: unknown) {
+    console.error(`Could not load model "${this.props.model}"`, error);
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
 /** One draw call for many copies of one geometry + material, each with its own transform. */
 function Instances({
   geometry,
@@ -81,7 +121,7 @@ function Instances({
  * three draw calls however many times it appears.
  */
 function ModelInstances({ model, solids, shadow }: { model: string; solids: ModelSolid[]; shadow: boolean }) {
-  const gltf = useLoader(GLTFLoader, modelUrl(model));
+  const gltf = useModel(model);
   const parts = useMemo(() => {
     gltf.scene.updateMatrixWorld(true);
     const meshes: Mesh[] = [];
@@ -126,7 +166,7 @@ function DynamicPrimitive({ s, material }: { s: PrimitiveSolid; material: MeshSt
 }
 
 function DynamicModel({ s }: { s: ModelSolid }) {
-  const gltf = useLoader(GLTFLoader, modelUrl(s.model));
+  const gltf = useModel(s.model);
   const scene = useMemo(() => {
     const clone = gltf.scene.clone();
     clone.traverse((o) => {
@@ -147,6 +187,11 @@ function DynamicModel({ s }: { s: ModelSolid }) {
 export function MapRenderer({ map }: { map: GameMap }) {
   const materials = useMemo(
     () => Object.fromEntries(Object.entries(map.materials).map(([k, def]) => [k, makeMaterial(def)])),
+    [map],
+  );
+  // Dynamic solids get their own copies whose textures move with them (see makeMaterial).
+  const localMaterials = useMemo(
+    () => Object.fromEntries(Object.entries(map.materials).map(([k, def]) => [k, makeMaterial(def, true)])),
     [map],
   );
 
@@ -173,7 +218,14 @@ export function MapRenderer({ map }: { map: GameMap }) {
 
   // Free GPU programs when the map changes. Disposing is safe even under StrictMode's dev-only
   // remount: three.js re-uploads a disposed material the next time it is drawn.
-  useLayoutEffect(() => () => Object.values(materials).forEach((m) => m.dispose()), [materials]);
+  useLayoutEffect(
+    () => () => {
+      [...Object.values(materials), ...Object.values(localMaterials)].forEach((m) => m.dispose());
+      disposeTextures();
+      disposeModels();
+    },
+    [materials, localMaterials],
+  );
 
   return (
     <group>
@@ -187,7 +239,9 @@ export function MapRenderer({ map }: { map: GameMap }) {
         />
       ))}
       {modelGroups.map(([key, solids]) => (
-        <ModelInstances key={key} model={solids[0].model} solids={solids} shadow={castsShadow(solids[0])} />
+        <ModelErrorBoundary key={key} model={solids[0].model}>
+          <ModelInstances model={solids[0].model} solids={solids} shadow={castsShadow(solids[0])} />
+        </ModelErrorBoundary>
       ))}
       {/* Every static collider lives on one fixed body: cheap for the physics engine. */}
       <RigidBody type="fixed" colliders={false} userData={{ role: 'world' }}>
@@ -196,7 +250,13 @@ export function MapRenderer({ map }: { map: GameMap }) {
         ))}
       </RigidBody>
       {dynamic.map((s) =>
-        s.shape === 'model' ? <DynamicModel key={s.id} s={s} /> : <DynamicPrimitive key={s.id} s={s} material={materials[s.material]} />,
+        s.shape === 'model' ? (
+          <ModelErrorBoundary key={s.id} model={s.model}>
+            <DynamicModel s={s} />
+          </ModelErrorBoundary>
+        ) : (
+          <DynamicPrimitive key={s.id} s={s} material={localMaterials[s.material]} />
+        ),
       )}
     </group>
   );

@@ -1,0 +1,14 @@
+{
+  "id": "Barrel_01",
+  "name": "Barrel_01",
+  "authors": [
+    "Jorge Camacho"
+  ],
+  "source": "https://polyhaven.com/a/Barrel_01",
+  "license": "CC0-1.0",
+  "maxTriangles": 2000,
+  "sourceTriangles": 2682,
+  "files": {
+    "models/Barrel_01.glb": "9a69eb65a7493c0f5266e2e05c2bedfd"
+  }
+}

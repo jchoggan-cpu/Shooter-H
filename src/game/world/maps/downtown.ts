@@ -1,6 +1,6 @@
 import { Euler, Quaternion, Vector3 } from 'three';
 import { boundary, boxAt, coneAt, cylinderAt, groundSlab, ramp, seededRandom } from '../mapBuilders';
-import type { GameMap, PointLightDef, Solid, SolidRole, Vec3 } from '../mapTypes';
+import type { GameMap, ModelSolid, PointLightDef, Solid, SolidRole, Vec3 } from '../mapTypes';
 
 /**
  * Downtown Ruins: a wrecked city centre on a hazy afternoon. Teams spawn in the south and north
@@ -50,6 +50,22 @@ function place(prefix: string, cx: number, cz: number, yaw: number, parts: Solid
     const e = new Euler().setFromQuaternion(q, 'XYZ');
     return { ...out, rotation: [e.x, e.y, e.z] as Vec3 };
   });
+}
+
+/** Collider only: keeps a primitive's exact blocking shape under a detailed model that draws the visuals. */
+const hide = (s: Solid): Solid => ({ ...s, invisible: true });
+
+/** A detailed model whose origin is the centre of its base. Decor models have no collider. */
+function model(
+  id: string,
+  name: string,
+  role: SolidRole,
+  position: Vec3,
+  yaw = 0,
+  scale = 1,
+  extra: Partial<Pick<ModelSolid, 'rotation' | 'dynamic' | 'collider' | 'castShadow'>> = {},
+): ModelSolid {
+  return { id, role, shape: 'model', model: name, position, rotation: yaw ? [0, yaw, 0] : undefined, scale, ...extra };
 }
 
 /** Mirror a group through the map centre (the 180° point symmetry between the two halves). */
@@ -202,22 +218,23 @@ function rubblePile(id: string, cx: number, cz: number, radius: number, count: n
 // Street props (authored around their own origin, then `place`d)
 // ---------------------------------------------------------------------------------------------
 
-/** A wrecked car, 4.2 m long along local z. `burnt` cars are rust and soot; others faded paint. */
+/**
+ * A wrecked car, 4.2 m long along local z. `burnt` cars are a rusted shell on old tyres; the others
+ * are abandoned under a dust cover (a detailed model over the same invisible body/cabin colliders).
+ */
 function car(burnt = true): Solid[] {
-  const body = burnt ? 'rust' : 'paint2';
-  const wheel = (id: string, x: number, z: number): Solid => ({
-    id,
-    role: 'decor',
-    shape: 'cylinder',
-    material: 'soot',
-    position: [x, 0.33, z],
-    radius: 0.33,
-    height: 0.24,
-    rotation: [0, 0, Math.PI / 2],
-  });
+  // Old tyre model: 0.6 m across, axle along its local z; turned so the axle runs along x.
+  const wheel = (id: string, x: number, z: number): Solid => ({ ...model(id, 'old_tyre', 'decor', [x, 0.33, z], Math.PI / 2, 1.1), castShadow: true });
+  if (!burnt)
+    return [
+      // Colliders fitted to the model at 1.05 scale: a full-length body to the bonnet line, the cabin hump to the roof (1.48 m).
+      hide(boxAt('body', 'prop', 'paint2', 0, 0.02, [1.86, 0.95, 4.55])),
+      hide(boxAt('cabin', 'prop', 'paint2', 0, -0.42, [1.76, 0.53, 1.9], 0.95)),
+      model('covered', 'covered_car', 'decor', [-0.05, 0, 0], 0, 1.05, { castShadow: true }),
+    ];
   return [
-    boxAt('body', 'prop', body, 0, 0, [1.9, 0.8, 4.2], 0.28),
-    boxAt('cabin', 'prop', burnt ? 'soot' : 'window', 0, -0.2, [1.66, 0.62, 2.1], 1.08),
+    boxAt('body', 'prop', 'rust', 0, 0, [1.9, 0.8, 4.2], 0.28),
+    boxAt('cabin', 'prop', 'soot', 0, -0.2, [1.66, 0.62, 2.1], 1.08),
     wheel('w1', -0.86, 1.35),
     wheel('w2', 0.86, 1.35),
     wheel('w3', -0.86, -1.35),
@@ -227,16 +244,8 @@ function car(burnt = true): Solid[] {
 
 /** A city bus lying on its side: 11 m long along local x, 2.5 m tall, roof facing -z. */
 function bus(): Solid[] {
-  const wheel = (id: string, x: number, y: number): Solid => ({
-    id,
-    role: 'decor',
-    shape: 'cylinder',
-    material: 'soot',
-    position: [x, y, 1.62],
-    radius: 0.5,
-    height: 0.3,
-    rotation: [Math.PI / 2, 0, 0],
-  });
+  // Old tyre model (axle along its local z, which is already the bus's up-facing side), centred on the axle.
+  const wheel = (id: string, x: number, y: number): Solid => ({ ...model(id, 'old_tyre', 'decor', [x, y, 1.62], 0, 1.67), castShadow: true });
   return [
     boxAt('body', 'cover', 'bus', 0, 0, [11, 2.5, 3]),
     // The window side now faces the sky; front and rear windscreens on the ends.
@@ -251,30 +260,39 @@ function bus(): Solid[] {
   ];
 }
 
-/** Concrete jersey barrier, 3 m long along local x. */
+/** Concrete jersey barrier, 3 m long along local x: two barrier models over the original colliders. */
 const jersey = (): Solid[] => [
-  boxAt('base', 'cover', 'barrier', 0, 0, [3, 0.5, 0.7]),
-  boxAt('top', 'cover', 'barrier', 0, 0, [3, 0.45, 0.32], 0.5),
+  hide(boxAt('base', 'cover', 'barrier', 0, 0, [3, 0.5, 0.7])),
+  hide(boxAt('top', 'cover', 'barrier', 0, 0, [3, 0.45, 0.32], 0.5)),
+  model('m1', 'concrete_road_barrier', 'decor', [-0.76, 0, -0.03], 0, 1.1, { castShadow: true }),
+  model('m2', 'concrete_road_barrier', 'decor', [0.76, 0, -0.03], 0, 1.1, { castShadow: true }),
 ];
+
+const LAMP_SCALE = 1.65; // the lamp model is 3.9 m tall; the colliders were authored for a 6.5 m pole
 
 /** Street light, standing (arm toward +x) or toppled flat along local +x. */
 function streetLight(toppled = false): Solid[] {
   if (!toppled)
     return [
-      cylinderAt('pole', 'prop', 'metal', 0, 0, 0.12, 6.5),
-      boxAt('arm', 'decor', 'metal', 0.8, 0, [1.6, 0.1, 0.12], 6.3),
-      boxAt('head', 'decor', 'metal', 1.5, 0, [0.6, 0.16, 0.3], 6.15),
+      hide(cylinderAt('pole', 'prop', 'metal', 0, 0, 0.12, 6.5)),
+      model('lamp', 'street_lamp_01', 'decor', [0, 0, 0], 0, LAMP_SCALE, { castShadow: true }),
     ];
   return [
-    { id: 'pole', role: 'prop', shape: 'cylinder', material: 'metal', position: [3.25, 0.13, 0], radius: 0.12, height: 6.5, rotation: [0, 0, Math.PI / 2] },
+    // Lying along +x with the cross-arm flat, its lantern resting on the ground (drawn up to 0.63 m).
+    hide({ id: 'pole', role: 'prop', shape: 'cylinder', material: 'metal', position: [3.3, 0.31, 0], radius: 0.22, height: 6.4, rotation: [0, 0, Math.PI / 2] }),
+    hide(boxAt('lantern', 'prop', 'metal', 6.15, 0, [0.9, 0.63, 0.63])),
     boxAt('base', 'prop', 'metal', 0, 0, [0.5, 0.35, 0.5]),
-    boxAt('head', 'decor', 'metal', 6.5, 0.6, [0.6, 0.3, 0.16], 0, { rotation: [0.3, 0, 0] }),
+    model('lamp', 'street_lamp_01', 'decor', [0.1, 0.31, 0], 0, LAMP_SCALE, { rotation: [Math.PI / 2, 0, -Math.PI / 2], castShadow: true }),
   ];
 }
 
 const dumpster = (): Solid[] => [
   boxAt('bin', 'prop', 'dumpster', 0, 0, [2, 1.3, 1.2]),
   boxAt('lid', 'decor', 'dumpster', 0, -0.3, [2.04, 0.06, 1.0], 1.38, { rotation: [-0.5, 0, 0] }),
+  // Bin bags spilling out beside it (purely visual).
+  model('bag-1', 'trashbag', 'decor', [1.35, 0, 0.25], 0.4),
+  model('bag-2', 'trashbag', 'decor', [1.5, 0, -0.35], 2.1, 0.9),
+  model('bag-3', 'trashbag', 'decor', [-1.3, 0, 0.45], 1.2, 1.1),
 ];
 
 /** Fire visual: two emissive cones. Pair with a point light in the theme. */
@@ -322,7 +340,10 @@ const billboard = (): Solid[] => [
   boxAt('leg-b', 'prop', 'metal', 2.2, 0.6, [0.16, 0.16, 1.6], 0, { rotation: [-0.3, 0, 0] }),
 ];
 
-const barrelFire = (): Solid[] => [cylinderAt('barrel', 'prop', 'metal', 0, 0, 0.35, 0.9), ...flames(0.9, 0.6)];
+const barrelFire = (): Solid[] => [model('barrel', 'Barrel_01', 'prop', [0, 0, 0], 0, 1.1), ...flames(0.95, 0.6)];
+
+/** Steel drum, dynamic so it can be knocked over (collides as its box). */
+const barrel = (id: string, x: number, z: number, base = 0.1, yaw = 0): Solid => model(id, 'Barrel_01', 'prop', [x, base, z], yaw, 1.1, { dynamic: true });
 
 // ---------------------------------------------------------------------------------------------
 // Ground: asphalt, raised sidewalks, lane markings, cracks
@@ -363,7 +384,7 @@ function streets(): Solid[] {
     out.push(boxAt(`crack-${i}`, 'decor', 'crack', x, z, [0.12 + rand() * 0.15, 0.02, 2 + rand() * 4], 0.008, { rotation: [0, rand() * Math.PI, 0] }));
   }
   for (let i = 0; i < 8; i++) {
-    out.push({ id: `pothole-${i}`, role: 'decor', shape: 'cylinder', material: 'crack', position: [(rand() - 0.5) * 16, 0.014, (rand() - 0.5) * 70], radius: 0.6 + rand() * 0.9, height: 0.024 });
+    out.push({ id: `pothole-${i}`, role: 'decor', shape: 'cylinder', material: 'pothole', position: [(rand() - 0.5) * 16, 0.014, (rand() - 0.5) * 70], radius: 0.6 + rand() * 0.9, height: 0.024 });
   }
   return out;
 }
@@ -405,7 +426,7 @@ function officeTower(seed: number): Solid[] {
     boxAt('sofa2', 'prop', 'paint2', -31, -31, [0.9, 0.8, 2.2], KERB, { rotation: [0, 0.3, 0] }),
     boxAt('crate-a', 'prop', 'wood', -19.5, -12.5, [1, 1, 1], KERB + 0.2, { dynamic: true }),
     boxAt('crate-b', 'prop', 'wood', -20.2, -13.6, [0.8, 0.8, 0.8], KERB + 0.2, { dynamic: true }),
-    cylinderAt('barrel-a', 'prop', 'metal', -33, -21.5, 0.35, 0.9, KERB + 0.1, { dynamic: true }),
+    barrel('barrel-a', -33, -21.5, KERB + 0.1),
     ...rubblePile('lobby-rubble', -27.5, -32.5, 1.6, 5, 1.0, seed + 1),
   ];
   // Window grids on all four faces of the office storeys.
@@ -554,6 +575,14 @@ function southHalfDressing(): Solid[] {
     ...place('lamp-e', 12, 22, Math.PI, streetLight()),
     ...place('lamp-e2', 11.8, 6.5, Math.PI, streetLight()),
 
+    // Street clutter (visual only): utility cabinets against walls, dumped tyres.
+    model('util-1', 'utility_box_01', 'decor', [-15.57, KERB, 26.4], Math.PI / 2, 1, { castShadow: true }),
+    model('util-2', 'utility_box_01', 'decor', [-35.43, KERB, 12], -Math.PI / 2, 1, { castShadow: true }),
+    model('util-3', 'utility_box_01', 'decor', [46.77, KERB, 20], -Math.PI / 2, 1, { castShadow: true }),
+    model('tyre-1', 'old_tyre', 'decor', [-38.6, 0.083, 18.2], 0, 1, { rotation: [Math.PI / 2, 0, 0.4] }),
+    model('tyre-2', 'old_tyre', 'decor', [-38.5, 0.25, 18.3], 0, 1, { rotation: [Math.PI / 2 - 0.15, 0, 1.2] }),
+    model('tyre-3', 'old_tyre', 'decor', [6.2, 0.3, 30.4], 0.5, 1, { rotation: [0.2, 0.5, 0] }),
+    model('tyre-4', 'old_tyre', 'decor', [41.2, 0.083, 30.8], 0, 1, { rotation: [Math.PI / 2, 0, 0] }),
     // West alley (south half).
     ...place('wa-dumpster-1', -43.5, 31, Math.PI / 2, dumpster()),
     boxAt('wa-crates-1', 'prop', 'wood', -39.5, 22, [1.2, 1.2, 1.2]),
@@ -576,8 +605,8 @@ function southHalfDressing(): Solid[] {
     ...place('wa-truck', -43.2, 19, 0.12, truck()),
     boxAt('ea-pallets-1', 'prop', 'wood', 37.6, 30, [1.4, 1.2, 1.4]),
     boxAt('ea-pallets-2', 'prop', 'wood', 37.6, 30.1, [1.3, 1.1, 1.3], 1.2, { rotation: [0, 0.3, 0] }),
-    cylinderAt('ea-barrel-1', 'prop', 'metal', 39.2, 33.5, 0.35, 0.9, 0.1, { dynamic: true }),
-    cylinderAt('ea-barrel-2', 'prop', 'metal', 39.9, 34.1, 0.35, 0.9, 0.1, { dynamic: true }),
+    barrel('ea-barrel-1', 39.2, 33.5),
+    barrel('ea-barrel-2', 39.9, 34.1, 0.1, 0.7),
 
     // Cross street, east and west of the bus.
     ...place('cs-car-w', -25, 2, Math.PI / 2 - 0.2, car(false)),
@@ -640,8 +669,11 @@ function outerBuildings(): Solid[] {
     out.push(boxSpan(id, 'structure', h > 12 ? 'concrete' : 'brick', -55, -47, z0, z1, 0, h));
     out.push(boxSpan(`${id}-cornice`, 'decor', 'trim', -47.3, -46.95, z0, z1, h - 0.6, h - 0.2));
     out.push(...(h > 12 ? windowBands(`${id}-win`, '+x', -47, z0, z1, 4.4, h - 0.8) : windowGrid(`${id}-win`, '+x', -47, z0 + 0.6, z1 - 0.6, 4.4, h - 0.8, rand, 4.2, 3.6)));
-    // Boarded shop fronts at street level.
-    out.push(boxSpan(`${id}-board`, 'decor', 'wood', -46.99, -46.95, z0 + 2.5, z1 - 2.5, 0.6, 2.8));
+    // Shuttered shop fronts at street level: two roller shutters (3.1 m wide, 0.3 m deep; set into the wall so the front is 0.02 m proud).
+    const zc = (z0 + z1) / 2;
+    for (const [k, dz] of [-1.7, 1.7].entries())
+      out.push(model(`${id}-shutter-${k}`, 'rollershutter_door', 'decor', [-47.28, KERB, zc + dz + 1.0], Math.PI / 2, 1, { castShadow: false }));
+    out.push(boxSpan(`${id}-shutter-lintel`, 'decor', 'rust', -47.02, -46.95, zc - 3.4, zc + 3.4, KERB + 2.4, KERB + 2.7));
   }
   // A collapsed one: rubble spilling into the alley from the gap.
   out.push(...rubblePile('w-spill', -45.2, -24.5, 2, 6, 1.6, 51, true));
@@ -728,34 +760,38 @@ export const downtownMap: GameMap = {
   size: SIZE,
   materials: {
     boundary: { color: '#000000' },
-    asphalt: { color: '#55514b', roughness: 0.95 },
-    sidewalk: { color: '#8f897e', roughness: 0.95 },
+    // Photo textures (Poly Haven, CC0) on every large surface; tints only nudge them toward the haze.
+    asphalt: { color: '#d6d0c6', texture: { set: 'asphalt_02', tile: 4 } },
+    sidewalk: { color: '#bfb8ac', texture: { set: 'concrete_pavement' } },
     paint: { color: '#a8a496', roughness: 0.9 },
     lineYellow: { color: '#a8904a', roughness: 0.9 },
-    crack: { color: '#1e1c1a', roughness: 1 },
-    concrete: { color: '#8a8378', roughness: 0.92 },
-    brick: { color: '#80624f', roughness: 0.92 },
-    trim: { color: '#57524b', roughness: 0.85 },
-    window: { color: '#262a2e', roughness: 0.5 },
-    rubble: { color: '#625a50', roughness: 1 },
-    barrier: { color: '#a29c90', roughness: 0.9 },
-    rust: { color: '#5a3424', roughness: 0.9, metalness: 0.2 },
-    paint2: { color: '#4f5a63', roughness: 0.7, metalness: 0.2 },
-    soot: { color: '#1c1917', roughness: 1 },
-    metal: { color: '#5f6366', roughness: 0.6, metalness: 0.15 },
-    bus: { color: '#9a8640', roughness: 0.8, metalness: 0.2 },
-    dumpster: { color: '#3d5545', roughness: 0.8 },
-    wood: { color: '#7a5b3c', roughness: 0.9 },
+    crack: { color: '#3a3632', texture: { set: 'rubble', tile: 1 } },
+    pothole: { color: '#6e675e', texture: { set: 'rubble', tile: 1.2, normalScale: 2 } },
+    concrete: { color: '#e2dbd0', texture: { set: 'concrete_wall_006', tile: 3.5 } },
+    brick: { color: '#e6d6c8', texture: { set: 'brick_wall_10' } },
+    trim: { color: '#8a837a', texture: { set: 'dirty_concrete', tile: 2 } },
+    window: { color: '#262a2e', roughness: 0.35, metalness: 0.3 },
+    rubble: { color: '#b4aa9c', texture: { set: 'rubble', tile: 1.6, normalScale: 1.4 } },
+    barrier: { color: '#d4cdc2', texture: { set: 'dirty_concrete' } },
+    rust: { color: '#ffffff', texture: { set: 'rusty_painted_metal', tile: 1.8 }, metalness: 0.3 },
+    paint2: { color: '#7d8c97', texture: { set: 'rusty_metal_02', tile: 1.5 }, metalness: 0.3 },
+    soot: { color: '#2c2724', texture: { set: 'rusty_painted_metal', tile: 1.2 } },
+    metal: { color: '#8d8f90', texture: { set: 'rusty_metal_02', tile: 1 }, metalness: 0.4 },
+    bus: { color: '#ecd068', texture: { set: 'rusty_metal_02', tile: 3 }, metalness: 0.3 },
+    dumpster: { color: '#ffffff', texture: { set: 'green_metal_rust', tile: 1.3 }, metalness: 0.3 },
+    wood: { color: '#ffffff', texture: { set: 'weathered_planks', tile: 1.2 } },
     tarp: { color: '#3f5a6e', roughness: 0.95 },
     fire: { color: '#ff6a1a', emissive: '#ff5a10', emissiveIntensity: 2.2 },
     ember: { color: '#ffc04a', emissive: '#ffb030', emissiveIntensity: 2.5 },
-    skyline: { color: '#6b655d', roughness: 1 },
+    skyline: { color: '#a29a8c', texture: { set: 'concrete_wall_006', tile: 6 } },
   },
   theme: {
-    sky: '#a39c8f',
-    fog: { color: '#988f80', near: 30, far: 160 },
-    hemisphere: { sky: '#ddd5c6', ground: '#8c8171', intensity: 1.4 },
-    sun: { position: [-30, 80, 12], color: '#f2e4ca', intensity: 1.9 },
+    sky: '#9d968a',
+    fog: { color: '#9a9284', near: 25, far: 150 },
+    hemisphere: { sky: '#d9d1c2', ground: '#7d7365', intensity: 0.6 },
+    sun: { position: [-30, 80, 12], color: '#f0dcbc', intensity: 1.5 },
+    environment: { hdri: 'city', intensity: 0.55 },
+    post: { saturation: -0.12, vignette: 0.4, bloomThreshold: 0.85 },
     pointLights: [
       fire(-4.5, 2.6, 33.3),
       fire(4.5, 2.6, -33.3),

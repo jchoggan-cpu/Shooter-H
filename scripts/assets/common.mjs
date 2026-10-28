@@ -33,3 +33,18 @@ export function writeLockEntry(kind, id, entry) {
   mkdirSync(join(LOCK_DIR, kind), { recursive: true });
   writeFileSync(join(LOCK_DIR, kind, `${id}.json`), JSON.stringify(entry, null, 2) + '\n');
 }
+
+/** Union of every assets/manifests/*.json: texture ids, and model ids with the largest triangle budget asked for. */
+export function loadManifests(defaultMaxTriangles) {
+  const textures = new Set();
+  const models = new Map();
+  for (const file of readdirSync(MANIFEST_DIR).filter((f) => f.endsWith('.json'))) {
+    const m = readJson(join(MANIFEST_DIR, file));
+    for (const id of m.textures ?? []) textures.add(id);
+    for (const entry of m.models ?? []) {
+      const { id, maxTriangles = defaultMaxTriangles } = typeof entry === 'string' ? { id: entry } : entry;
+      models.set(id, Math.max(models.get(id) ?? 0, maxTriangles));
+    }
+  }
+  return { textures: [...textures].sort(), models: [...models].sort(([a], [b]) => a.localeCompare(b)) };
+}

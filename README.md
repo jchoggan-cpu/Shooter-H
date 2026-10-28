@@ -6,7 +6,7 @@
 
 New to this? Follow the step-by-step Windows guide in [`docs/GETTING_STARTED.md`](docs/GETTING_STARTED.md).
 
-You need Node.js 22 (22.12 or newer) or 24. CI tests 22.22.0 and 24.19.0.
+You need Node.js 22 (22.21 or newer) or 24 (24.5 or newer). CI tests 22.22.0 and 24.19.0.
 
 ```
 npm ci
@@ -17,6 +17,7 @@ Open http://localhost:5173, pick a map, press Play to capture the mouse, and loo
 Add `?debug` to the URL to see physics collider outlines, or `?map=station` (also `downtown`, `village`,
 `training`) to jump straight to a map.
 
-`npm run check` runs the typecheck, tests and production build (the same thing CI runs).
+`npm run check` runs the asset checks, typecheck, tests and production build (the same thing CI runs).
+If the game runs slowly, add `?lowfx` to the address to turn off the heavier visual effects.
 
 See `docs/ARCHITECTURE.md` for the design and phase plan.

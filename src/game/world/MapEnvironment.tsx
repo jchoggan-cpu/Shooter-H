@@ -9,7 +9,8 @@ import type { MapTheme } from './mapTypes';
 
 /** Loads the map's HDR photo, pre-filters it for lighting, and sets it as the scene's environment light. */
 function ImageBasedLighting({ hdri, intensity }: NonNullable<MapTheme['environment']>) {
-  const { scene, gl } = useThree();
+  const scene = useThree((s) => s.scene);
+  const gl = useThree((s) => s.gl);
 
   useEffect(() => {
     let cancelled = false;
@@ -58,7 +59,7 @@ function PhysicalSky({ elevation, azimuth, turbidity, rayleigh }: NonNullable<Ma
     u.sunPosition.value.copy(sunDir);
   }, [sky, elevation, azimuth, turbidity, rayleigh]);
 
-  useEffect(() => () => sky.material.dispose(), [sky]);
+  useEffect(() => () => (sky.material.dispose(), sky.geometry.dispose()), [sky]);
 
   return <primitive object={sky} />;
 }
@@ -87,7 +88,7 @@ function Stars({ count, radius, color }: NonNullable<MapTheme['stars']>) {
 }
 
 /** Sky, fog and lights for a map. `size` sizes the sun's shadow area to cover the whole map. */
-export function MapEnvironment({ theme, size }: { theme: MapTheme; size: number }) {
+export function MapEnvironment({ theme, size, shadowMapSize = 4096 }: { theme: MapTheme; size: number; shadowMapSize?: number }) {
   const { sky, fog, hemisphere, sun } = theme;
   // The sun's view of a square map is widest along its diagonal, so cover half the diagonal plus a margin.
   const extent = size * Math.SQRT1_2 + 5;
@@ -107,7 +108,7 @@ export function MapEnvironment({ theme, size }: { theme: MapTheme; size: number 
         color={sun.color}
         intensity={sun.intensity}
         castShadow
-        shadow-mapSize={[4096, 4096]}
+        shadow-mapSize={[shadowMapSize, shadowMapSize]}
         shadow-radius={3}
         shadow-normalBias={0.02}
         shadow-camera-left={-extent}

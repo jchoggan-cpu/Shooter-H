@@ -1,0 +1,14 @@
+{
+  "id": "rollershutter_door",
+  "name": "Rollershutter Door",
+  "authors": [
+    "MP"
+  ],
+  "source": "https://polyhaven.com/a/rollershutter_door",
+  "license": "CC0-1.0",
+  "maxTriangles": 1200,
+  "sourceTriangles": 1104,
+  "files": {
+    "models/rollershutter_door.glb": "eda7723886facf2099595b24e6f5091f"
+  }
+}

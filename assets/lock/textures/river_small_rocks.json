@@ -1,0 +1,16 @@
+{
+  "id": "river_small_rocks",
+  "name": "River Small Rocks",
+  "authors": [
+    "Rob Tuytel",
+    "Rico Cilliers"
+  ],
+  "source": "https://polyhaven.com/a/river_small_rocks",
+  "license": "CC0-1.0",
+  "sizeMetres": 2.9000000953674316,
+  "files": {
+    "textures/river_small_rocks/color.jpg": "723ee7172c9d0e98d286473ef443033c",
+    "textures/river_small_rocks/normal.jpg": "e12850ba2aa71fe93a45ddd8ad03b6f4",
+    "textures/river_small_rocks/roughness.jpg": "29add24dad5c5bb8fa5d4cce4c4ced4a"
+  }
+}

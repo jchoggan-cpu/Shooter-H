@@ -1,0 +1,15 @@
+{
+  "id": "mossy_stone_wall",
+  "name": "Mossy Stone Wall",
+  "authors": [
+    "Amal Kumar"
+  ],
+  "source": "https://polyhaven.com/a/mossy_stone_wall",
+  "license": "CC0-1.0",
+  "sizeMetres": 1.9999996423721313,
+  "files": {
+    "textures/mossy_stone_wall/color.jpg": "ae70425d2aec4b8f454dc1762c1ec881",
+    "textures/mossy_stone_wall/normal.jpg": "e7e6c0318498ddb0bc0ece957ee2d86d",
+    "textures/mossy_stone_wall/roughness.jpg": "eb4161cf6559120bbcd02a24c799c02c"
+  }
+}

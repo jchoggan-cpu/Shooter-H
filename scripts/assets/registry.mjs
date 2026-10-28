@@ -4,12 +4,21 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { NodeIO } from '@gltf-transform/core';
+import { KHRONOS_EXTENSIONS } from '@gltf-transform/extensions';
 import { getBounds } from '@gltf-transform/functions';
-import { CREDITS_PATH, MODEL_DIR, REGISTRY_PATH, ROOT, md5File, readLock } from './common.mjs';
+import { CREDITS_PATH, MODEL_DIR, REGISTRY_PATH, ROOT, loadManifests, md5File, readLock } from './common.mjs';
 
 const check = process.argv.includes('--check');
 const lock = readLock();
 const problems = [];
+
+// Every manifest entry must be downloaded, and nothing may be downloaded that no manifest lists.
+const manifests = loadManifests(0);
+const wanted = { textures: new Set(manifests.textures), models: new Set(manifests.models.map(([id]) => id)) };
+for (const kind of ['textures', 'models']) {
+  for (const id of wanted[kind]) if (!lock[kind][id]) problems.push(`${kind} "${id}" is in a manifest but not downloaded (run npm run assets:fetch)`);
+  for (const id of Object.keys(lock[kind])) if (!wanted[kind].has(id)) problems.push(`${kind} "${id}" is downloaded but no manifest lists it (run npm run assets:fetch to remove it)`);
+}
 
 for (const entry of [...Object.values(lock.textures), ...Object.values(lock.models)]) {
   for (const [rel, hash] of Object.entries(entry.files)) {
@@ -20,7 +29,7 @@ for (const entry of [...Object.values(lock.textures), ...Object.values(lock.mode
 }
 
 const round = (v) => Math.round(v * 1000) / 1000;
-const io = new NodeIO();
+const io = new NodeIO().registerExtensions(KHRONOS_EXTENSIONS);
 const models = {};
 for (const [id, entry] of Object.entries(lock.models)) {
   const path = join(MODEL_DIR, `${id}.glb`);

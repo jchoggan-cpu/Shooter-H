@@ -1,0 +1,14 @@
+{
+  "id": "portable_generator",
+  "name": "Portable Generator",
+  "authors": [
+    "James Ray Cock"
+  ],
+  "source": "https://polyhaven.com/a/portable_generator",
+  "license": "CC0-1.0",
+  "maxTriangles": 6000,
+  "sourceTriangles": 26419,
+  "files": {
+    "models/portable_generator.glb": "7a4442862cde4eaca57e97d928b4eb44"
+  }
+}

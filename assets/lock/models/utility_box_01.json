@@ -1,0 +1,14 @@
+{
+  "id": "utility_box_01",
+  "name": "Utility Box 01",
+  "authors": [
+    "James Ray Cock"
+  ],
+  "source": "https://polyhaven.com/a/utility_box_01",
+  "license": "CC0-1.0",
+  "maxTriangles": 1500,
+  "sourceTriangles": 4404,
+  "files": {
+    "models/utility_box_01.glb": "b2ccbf2f16ded400f194673418323897"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "id": "old_tyre",
+  "name": "Old Tyre",
+  "authors": [
+    "MP"
+  ],
+  "source": "https://polyhaven.com/a/old_tyre",
+  "license": "CC0-1.0",
+  "maxTriangles": 1000,
+  "sourceTriangles": 2880,
+  "files": {
+    "models/old_tyre.glb": "d8a6f33f2ac5e3a34e63a1d015ea02c9"
+  }
+}

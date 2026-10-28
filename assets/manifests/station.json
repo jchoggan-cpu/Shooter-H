@@ -1,0 +1,47 @@
+{
+  "textures": [
+    "concrete_floor_worn_001",
+    "metal_plate",
+    "painted_metal_shutter",
+    "hangar_concrete_floor",
+    "blue_metal_plate",
+    "container_side",
+    "box_profile_metal_sheet",
+    "green_metal_rust",
+    "rusty_metal_sheet"
+  ],
+  "models": [
+    {
+      "id": "Barrel_01",
+      "maxTriangles": 2000
+    },
+    {
+      "id": "barrel_03",
+      "maxTriangles": 1500
+    },
+    {
+      "id": "propane_tank",
+      "maxTriangles": 2000
+    },
+    {
+      "id": "utility_box_02",
+      "maxTriangles": 3000
+    },
+    {
+      "id": "steel_frame_shelves_01",
+      "maxTriangles": 4400
+    },
+    {
+      "id": "metal_tool_chest",
+      "maxTriangles": 4000
+    },
+    {
+      "id": "portable_generator",
+      "maxTriangles": 6000
+    },
+    {
+      "id": "modular_industrial_pipes_01",
+      "maxTriangles": 6000
+    }
+  ]
+}

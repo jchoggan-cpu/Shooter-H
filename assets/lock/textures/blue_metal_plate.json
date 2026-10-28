@@ -1,0 +1,15 @@
+{
+  "id": "blue_metal_plate",
+  "name": "Blue Metal Plate",
+  "authors": [
+    "Rob Tuytel"
+  ],
+  "source": "https://polyhaven.com/a/blue_metal_plate",
+  "license": "CC0-1.0",
+  "sizeMetres": 2.5,
+  "files": {
+    "textures/blue_metal_plate/color.jpg": "a906d0e554596fb76c6969f2f644c5e6",
+    "textures/blue_metal_plate/normal.jpg": "f14c0f01832f8b18c39f07e4b5d6f749",
+    "textures/blue_metal_plate/roughness.jpg": "76c3911d8ad2416e4db3104a2ef831c7"
+  }
+}

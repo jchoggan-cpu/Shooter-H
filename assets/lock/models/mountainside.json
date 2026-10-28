@@ -1,0 +1,15 @@
+{
+  "id": "mountainside",
+  "name": "Mountainside",
+  "authors": [
+    "Dario Barresi",
+    "Rico Cilliers"
+  ],
+  "source": "https://polyhaven.com/a/mountainside",
+  "license": "CC0-1.0",
+  "maxTriangles": 6000,
+  "sourceTriangles": 153472,
+  "files": {
+    "models/mountainside.glb": "cc73c35a2d94e62b3f52255c03217962"
+  }
+}

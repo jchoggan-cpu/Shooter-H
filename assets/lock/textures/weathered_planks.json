@@ -1,0 +1,16 @@
+{
+  "id": "weathered_planks",
+  "name": "Weathered Planks",
+  "authors": [
+    "Dario Barresi",
+    "Dimitrios Savva"
+  ],
+  "source": "https://polyhaven.com/a/weathered_planks",
+  "license": "CC0-1.0",
+  "sizeMetres": 2,
+  "files": {
+    "textures/weathered_planks/color.jpg": "5d7c9e7088bfa54490ba03ba15b660d8",
+    "textures/weathered_planks/normal.jpg": "119541f6b143f21f0a6e9774e9208905",
+    "textures/weathered_planks/roughness.jpg": "4ca50b076e1fc58f6862a5b039a7d5c9"
+  }
+}

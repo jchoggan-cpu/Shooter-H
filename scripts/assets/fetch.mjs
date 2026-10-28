@@ -3,27 +3,26 @@
 // Run with `npm run assets:fetch` (needs network access to api.polyhaven.com and dl.polyhaven.org).
 // The npm script passes --use-env-proxy so Node's fetch honours HTTPS_PROXY (needed in proxied cloud
 // sandboxes; a no-op elsewhere). That flag needs Node 22.21+ or 24.
-// Already-downloaded assets are skipped, so re-running only fetches what's new.
+// Already-downloaded assets are skipped, so re-running only fetches what's new, and assets no manifest
+// lists any more are deleted.
 // Afterwards run `npm run assets:registry` to regenerate the TypeScript registry and credits.
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { NodeIO } from '@gltf-transform/core';
+import { KHRONOS_EXTENSIONS } from '@gltf-transform/extensions';
 import { dedup, prune, simplify, weld } from '@gltf-transform/functions';
 import { MeshoptSimplifier } from 'meshoptimizer';
-import { MANIFEST_DIR, MODEL_DIR, TEXTURE_DIR, md5, md5File, readJson, readLock, writeLockEntry } from './common.mjs';
+import { LOCK_DIR, MODEL_DIR, ROOT, TEXTURE_DIR, loadManifests, md5, md5File, readLock, writeLockEntry } from './common.mjs';
 
 const API = 'https://api.polyhaven.com';
 /** Refuse sources so heavy that downloading and simplifying them is impractical. */
 const MAX_SOURCE_POLYCOUNT = 3_000_000;
 const DEFAULT_MAX_TRIANGLES = 15_000;
 
-async function getJson(url) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${res.status} for ${url}`);
-  return res.json();
-}
+const getJson = async (url) => JSON.parse((await download({ url })).toString('utf8'));
 
+/** Fetch with up to 4 attempts and exponential backoff; verifies the md5 when one is given. */
 async function download({ url, md5: expected }) {
   for (let attempt = 1; ; attempt++) {
     try {
@@ -37,20 +36,6 @@ async function download({ url, md5: expected }) {
       await new Promise((r) => setTimeout(r, 2000 * 2 ** (attempt - 1)));
     }
   }
-}
-
-function loadManifests() {
-  const textures = new Set();
-  const models = new Map();
-  for (const file of readdirSync(MANIFEST_DIR).filter((f) => f.endsWith('.json'))) {
-    const m = readJson(join(MANIFEST_DIR, file));
-    for (const id of m.textures ?? []) textures.add(id);
-    for (const entry of m.models ?? []) {
-      const { id, maxTriangles = DEFAULT_MAX_TRIANGLES } = typeof entry === 'string' ? { id: entry } : entry;
-      models.set(id, Math.max(models.get(id) ?? 0, maxTriangles));
-    }
-  }
-  return { textures: [...textures].sort(), models: [...models].sort(([a], [b]) => a.localeCompare(b)) };
 }
 
 const creditOf = (id, info) => ({
@@ -97,7 +82,7 @@ async function fetchModel(id, maxTriangles, lock) {
       writeFileSync(join(tmp, rel), await download(file));
     }
     await MeshoptSimplifier.ready;
-    const io = new NodeIO();
+    const io = new NodeIO().registerExtensions(KHRONOS_EXTENSIONS);
     const doc = await io.read(join(tmp, `${id}.gltf`));
     const triangles = () =>
       doc.getRoot().listMeshes().flatMap((m) => m.listPrimitives())
@@ -124,7 +109,25 @@ async function fetchModel(id, maxTriangles, lock) {
 }
 
 const lock = readLock();
-const { textures, models } = loadManifests();
+const { textures, models } = loadManifests(DEFAULT_MAX_TRIANGLES);
+
+// Delete assets no manifest asks for any more, so unused files never linger in the repo.
+const wanted = { textures: new Set(textures), models: new Set(models.map(([id]) => id)) };
+for (const kind of ['textures', 'models']) {
+  for (const [id, entry] of Object.entries(lock[kind])) {
+    if (wanted[kind].has(id)) continue;
+    for (const rel of Object.keys(entry.files)) {
+      const path = resolve(ROOT, 'public', rel);
+      if (!path.startsWith(resolve(ROOT, 'public') + sep)) throw new Error(`refusing to delete ${rel}: outside public/`);
+      rmSync(path, { force: true });
+    }
+    if (kind === 'textures') rmSync(join(TEXTURE_DIR, id), { recursive: true, force: true });
+    rmSync(join(LOCK_DIR, kind, `${id}.json`), { force: true });
+    delete lock[kind][id];
+    console.log(`removed unused ${kind.slice(0, -1)} ${id}`);
+  }
+}
+
 const failures = [];
 for (const id of textures) await fetchTexture(id, lock).catch((e) => failures.push(e.message));
 for (const [id, max] of models) await fetchModel(id, max, lock).catch((e) => failures.push(e.message));

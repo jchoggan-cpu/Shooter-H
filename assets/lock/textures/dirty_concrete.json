@@ -1,0 +1,15 @@
+{
+  "id": "dirty_concrete",
+  "name": "Dirty Concrete",
+  "authors": [
+    "Rob Tuytel"
+  ],
+  "source": "https://polyhaven.com/a/dirty_concrete",
+  "license": "CC0-1.0",
+  "sizeMetres": 3,
+  "files": {
+    "textures/dirty_concrete/color.jpg": "c6a8dc8bd2aa5f81e7038561f7e602a8",
+    "textures/dirty_concrete/normal.jpg": "bf8286fc94f90dbc117efafe5bb381c0",
+    "textures/dirty_concrete/roughness.jpg": "8a2d15060edb6eee11f454670dd6d228"
+  }
+}

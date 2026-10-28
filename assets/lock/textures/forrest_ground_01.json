@@ -1,0 +1,15 @@
+{
+  "id": "forrest_ground_01",
+  "name": "Forest Ground 01",
+  "authors": [
+    "Rob Tuytel"
+  ],
+  "source": "https://polyhaven.com/a/forrest_ground_01",
+  "license": "CC0-1.0",
+  "sizeMetres": 2,
+  "files": {
+    "textures/forrest_ground_01/color.jpg": "236e7d928f5e357a194fd92de189cbe4",
+    "textures/forrest_ground_01/normal.jpg": "ba4265df25aea293913d004b69ef9ab0",
+    "textures/forrest_ground_01/roughness.jpg": "72dacf5b829cafc025f08ca64e92e5eb"
+  }
+}

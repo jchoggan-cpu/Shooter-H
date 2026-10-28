@@ -1,0 +1,7 @@
+# Keep text files LF on every OS: the asset check compares generated files byte for byte,
+# and Git for Windows would otherwise check them out with CRLF.
+* text=auto eol=lf
+*.jpg binary
+*.png binary
+*.glb binary
+*.exr binary

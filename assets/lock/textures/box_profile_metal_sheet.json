@@ -1,0 +1,15 @@
+{
+  "id": "box_profile_metal_sheet",
+  "name": "Box Profile Metal Sheet",
+  "authors": [
+    "Amal Kumar"
+  ],
+  "source": "https://polyhaven.com/a/box_profile_metal_sheet",
+  "license": "CC0-1.0",
+  "sizeMetres": 2,
+  "files": {
+    "textures/box_profile_metal_sheet/color.jpg": "478efb2f3594434ac12eeaad9096cf67",
+    "textures/box_profile_metal_sheet/normal.jpg": "ac870b33c1f09ae1b95b550a07a30f10",
+    "textures/box_profile_metal_sheet/roughness.jpg": "2d7f6e3c74c72c472915b3b60cc800cd"
+  }
+}

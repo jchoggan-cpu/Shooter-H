@@ -1,0 +1,14 @@
+{
+  "id": "trashbag",
+  "name": "Trashbag",
+  "authors": [
+    "Benny Weimer"
+  ],
+  "source": "https://polyhaven.com/a/trashbag",
+  "license": "CC0-1.0",
+  "maxTriangles": 1200,
+  "sourceTriangles": 4482,
+  "files": {
+    "models/trashbag.glb": "1e0004e3b45a89483a81655db24f4b60"
+  }
+}

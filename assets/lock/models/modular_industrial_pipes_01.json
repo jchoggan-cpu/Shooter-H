@@ -1,0 +1,14 @@
+{
+  "id": "modular_industrial_pipes_01",
+  "name": "Modular Industrial Pipes 01",
+  "authors": [
+    "Jorge Camacho"
+  ],
+  "source": "https://polyhaven.com/a/modular_industrial_pipes_01",
+  "license": "CC0-1.0",
+  "maxTriangles": 6000,
+  "sourceTriangles": 12340,
+  "files": {
+    "models/modular_industrial_pipes_01.glb": "dcaa773ce8815278f9c8db783b5b85a5"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "id": "green_metal_rust",
+  "name": "Green Metal Rust",
+  "authors": [
+    "Rob Tuytel"
+  ],
+  "source": "https://polyhaven.com/a/green_metal_rust",
+  "license": "CC0-1.0",
+  "sizeMetres": 1,
+  "files": {
+    "textures/green_metal_rust/color.jpg": "f69d8c507961f0629019652162090917",
+    "textures/green_metal_rust/normal.jpg": "a6cefc436aa41f73f15347dcf7a791d0",
+    "textures/green_metal_rust/roughness.jpg": "22cb8ebbd84cd90667a2734114fc4732"
+  }
+}

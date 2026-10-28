@@ -1,4 +1,5 @@
 import { boundary, boxAt, coneAt, cylinderAt, groundSlab, prefixIds, ramp, seededRandom } from '../mapBuilders';
+import { MODELS } from '../assetRegistry.generated';
 import type { GameMap, PointLightDef, Solid, SpawnPoint, Vec3 } from '../mapTypes';
 
 /**
@@ -40,12 +41,27 @@ function mirrorZ(solids: Solid[]): Solid[] {
   return solids.map((s) => {
     const [x, y, z] = s.position;
     const r = s.rotation;
-    return {
+    const mirrored: Solid = {
       ...s,
       id: `n-${s.id}`,
       position: [x, y, -z] as Vec3,
       ...(r ? { rotation: [-r[0], -r[1], r[2]] as Vec3 } : {}),
     };
+    if (s.shape === 'model') {
+      // A model is turned, not reflected, so its off-centre bounding box would land in the wrong place:
+      // move its origin so the box centre mirrors exactly.
+      const m = MODELS[s.model as keyof typeof MODELS];
+      const sc = s.scale ?? 1;
+      const ox = ((m.min[0] + m.max[0]) / 2) * sc;
+      const oz = ((m.min[2] + m.max[2]) / 2) * sc;
+      const yaw = r?.[1] ?? 0;
+      const [c, sn] = [Math.cos(yaw), Math.sin(yaw)];
+      const centreX = x + ox * c + oz * sn;
+      const centreZ = z - ox * sn + oz * c;
+      // Turned by -yaw: offset (ox c - oz s, ox s + oz c).
+      mirrored.position = [centreX - (ox * c - oz * sn), y, -centreZ - (ox * sn + oz * c)];
+    }
+    return mirrored;
   });
 }
 
@@ -216,6 +232,52 @@ function pine(id: string, x: number, z: number, scale: number, base = 0, light =
   ];
 }
 
+/**
+ * A boulder for cover: the original box (or sphere) stays as an invisible collider, dressed with one or
+ * two `rock_face_02` models sized to its height and spread along its longer side.
+ */
+const ROCK = MODELS.rock_face_02;
+const ROCK_SIZE: Vec3 = [ROCK.max[0] - ROCK.min[0], ROCK.max[1] - ROCK.min[1], ROCK.max[2] - ROCK.min[2]];
+function rockModel(id: string, cx: number, y: number, cz: number, s: number, yaw: number, role: Solid['role'] = 'decor'): Solid {
+  // Put the model's bounding-box centre (not its origin) over (cx, cz).
+  const ox = ((ROCK.min[0] + ROCK.max[0]) / 2) * s;
+  const oz = ((ROCK.min[2] + ROCK.max[2]) / 2) * s;
+  const c = Math.cos(yaw);
+  const sn = Math.sin(yaw);
+  return {
+    id,
+    role,
+    shape: 'model',
+    model: 'rock_face_02',
+    position: [cx - (ox * c + oz * sn), y, cz - (-ox * sn + oz * c)],
+    rotation: [0, yaw, 0],
+    scale: s,
+    ...(role === 'decor' ? { castShadow: true } : { collider: false }),
+  };
+}
+function boulder(collider: Solid, y0: number, h: number, w: number, d: number, yaw = 0): Solid[] {
+  const [cx, , cz] = collider.position;
+  const out: Solid[] = [{ ...collider, invisible: true }];
+  // Tile the collider's footprint with a grid of rocks (model x along the collider's width, z along
+  // its depth), each scaled up until its box covers its cell and reaches the collider's height.
+  const base = (h * 1.05) / ROCK_SIZE[1];
+  const nx = Math.max(1, Math.round(w / (ROCK_SIZE[0] * base)));
+  const nz = Math.max(1, Math.round(d / (ROCK_SIZE[2] * base)));
+  const s = Math.max(base, (w / nx) / ROCK_SIZE[0] * 1.04, (d / nz) / ROCK_SIZE[2] * 1.04);
+  // Taller than the collider: sink it so its top sits just above the collider's top.
+  const sink = Math.max(0, ROCK.max[1] * s - h * 1.03);
+  const c = Math.cos(yaw);
+  const sn = Math.sin(yaw);
+  let k = 0;
+  for (let i = 0; i < nx; i++)
+    for (let j = 0; j < nz; j++) {
+      const lx = (i - (nx - 1) / 2) * (w / nx);
+      const lz = (j - (nz - 1) / 2) * (d / nz);
+      out.push(rockModel(`${collider.id}-m${k++}`, cx + lx * c + lz * sn, y0 - sink, cz - lx * sn + lz * c, s, yaw));
+    }
+  return out;
+}
+
 /** A pyramid of logs lying along x (3-2-1), as cover. */
 function logPile(id: string, x: number, z: number, length = 3.2, rows = 3): Solid[] {
   const r = 0.26;
@@ -331,9 +393,9 @@ function southHalf(): Solid[] {
   out.push(ramp('ridge-ramp-end', 'rockDark', -46, 40.5, 5, 5.5, RIDGE_TOP, '-z'));
   out.push(ramp('ridge-ramp-side', 'rockDark', -36, 16, 3.5, 6, RIDGE_TOP, '-x'));
   // Boulders on the ridge, staggered so no line runs its length.
-  out.push(boxAt('ridge-rock1', 'cover', 'rockDark', -43.8, 9, [2.6, 1.4, 2.6], RIDGE_TOP, { rotation: [0, 0.35, 0] }));
-  out.push(boxAt('ridge-rock2', 'cover', 'rock', -48, 21, [3, 1.7, 2.4], RIDGE_TOP, { rotation: [0, -0.25, 0] }));
-  out.push(boxAt('ridge-rock3', 'cover', 'rockDark', -44.2, 29, [2.2, 1.2, 2], RIDGE_TOP, { rotation: [0, 0.6, 0] }));
+  out.push(...boulder(boxAt('ridge-rock1', 'cover', 'rockDark', -43.8, 9, [2.6, 1.4, 2.6], RIDGE_TOP, { rotation: [0, 0.35, 0] }), RIDGE_TOP, 1.4, 2.6, 2.6, 0.35));
+  out.push(...boulder(boxAt('ridge-rock2', 'cover', 'rock', -48, 21, [3, 1.7, 2.4], RIDGE_TOP, { rotation: [0, -0.25, 0] }), RIDGE_TOP, 1.7, 3, 2.4, -0.25));
+  out.push(...boulder(boxAt('ridge-rock3', 'cover', 'rockDark', -44.2, 29, [2.2, 1.2, 2], RIDGE_TOP, { rotation: [0, 0.6, 0] }), RIDGE_TOP, 1.2, 2.2, 2, 0.6));
   // Rough faces along the ridge's village side.
   for (const [i, z] of [5, 10, 24, 29].entries())
     out.push(boxAt(`ridge-face${i}`, 'structure', 'rockDark', -42.1, z, [1.2, RIDGE_TOP + 0.4 - (i % 2) * 0.8, 3.2], 0, { rotation: [0, 0.2 * (i % 2 ? 1 : -1), 0] }));
@@ -418,8 +480,8 @@ function southHalf(): Solid[] {
 
   // East woods and the meadow by the footbridge.
   out.push(...logPile('logs-forest', 30, 26, 3.4));
-  out.push(boxAt('rock-forest1', 'cover', 'rockDark', 42, 15, [2.6, 1.5, 2], 0, { rotation: [0, 0.5, 0] }));
-  out.push(boxAt('rock-forest2', 'cover', 'rock', 34, 38, [3, 1.8, 2.4], 0, { rotation: [0, -0.3, 0] }));
+  out.push(...boulder(boxAt('rock-forest1', 'cover', 'rockDark', 42, 15, [2.6, 1.5, 2], 0, { rotation: [0, 0.5, 0] }), 0, 1.5, 2.6, 2, 0.5));
+  out.push(...boulder(boxAt('rock-forest2', 'cover', 'rock', 34, 38, [3, 1.8, 2.4], 0, { rotation: [0, -0.3, 0] }), 0, 1.8, 3, 2.4, -0.3));
   out.push(...logPile('logs-ford', 40, 7, 3, 2));
 
   // Loose barrels and crates physics can knock about, well away from the spawns.
@@ -500,6 +562,20 @@ function scatterPines(): Solid[] {
       placed++;
     }
   }
+  // Old felled-tree stumps among the firs (their own random stream, so the trees above stay put).
+  const sr = seededRandom(5310);
+  let stumps = 0;
+  for (let tries = 0; stumps < 7 && tries < 300; tries++) {
+    const [x0, x1, z0, z1] = zones[tries % 2].box;
+    const x = x0 + sr() * (x1 - x0);
+    const z = z0 + sr() * (z1 - z0);
+    if (NO_TREES.some(([a0, a1, b0, b1]) => x > a0 && x < a1 && z > b0 && z < b1)) continue;
+    if (trunks.some(([tx, tz]) => Math.hypot(tx - x, tz - z) < 2.2)) continue;
+    if (distToSegments(x, z, [[14, 46], [30, 34], [36, 20], [36, CREEK]]) < 2.4) continue;
+    trunks.push([x, z]);
+    // Decor without a collider: low enough to look stepped over, never a trip hazard.
+    out.push({ id: `stump${stumps++}`, role: 'decor', castShadow: true, shape: 'model', model: 'tree_stump_01', position: [x, 0, z], rotation: [0, sr() * Math.PI * 2, 0], scale: 0.8 + sr() * 0.4 });
+  }
   return out;
 }
 
@@ -543,7 +619,7 @@ function centre(): Solid[] {
   }
 
   // Ridge: a big boulder over the creek splits the path.
-  out.push(boxAt('ridge-rock-mid', 'cover', 'rock', -48, 0, [3, 1.9, 3.2], RIDGE_TOP, { rotation: [0, 0.4, 0] }));
+  out.push(...boulder(boxAt('ridge-rock-mid', 'cover', 'rock', -48, 0, [3, 1.9, 3.2], RIDGE_TOP, { rotation: [0, 0.4, 0] }), RIDGE_TOP, 1.9, 3, 3.2, 0.4));
 
   // Boulders in the creek bed break the sightline along it.
   for (const [i, [x, z, r]] of [
@@ -554,7 +630,9 @@ function centre(): Solid[] {
     [27, 1.3, 0.9],
     [48.5, -0.2, 0.85],
   ].entries())
-    out.push({ id: `creek-boulder${i}`, role: 'cover', shape: 'sphere', material: 'rock', position: [x, BED + r * 0.55, z], radius: r });
+    out.push(
+      ...boulder({ id: `creek-boulder${i}`, role: 'cover', shape: 'sphere', material: 'rock', position: [x, BED + r * 0.55, z], radius: r }, BED, r * 1.55, r * 2, r * 2, i * 1.3),
+    );
 
   // The gatehouse: stone walls straddling the creek, a covered crossing at ground level,
   // a lookout deck on top (extended east over the stair heads) with parapets and a conical roof.
@@ -633,18 +711,18 @@ function backdrop(): Solid[] {
       out.push(coneAt(`clifftrees${n++}`, 'decor', 'pine', x, z, 2.2 * s, 7 * s, 15 + r() * 1.5));
     }
   }
-  // Rock shoulders filling the gap between the cliffs and the peaks.
+  // Weathered rock buttresses (the `mountainside` model) behind the cliffs, filling the gap to the
+  // peaks; their faces turn towards the valley.
   for (const side of [-1, 1]) {
-    for (let i = 0; i < 8; i++) {
-      const z = -52 + i * 15;
+    for (let i = 0; i < 5; i++) {
       out.push({
         id: `shoulder${n++}`,
         role: 'decor',
-        shape: 'box',
-        material: 'rockDark',
-        position: [side * 63, 3, z],
-        size: [12, 26, 16],
-        rotation: [0, (r() - 0.5) * 0.5, side * -0.15],
+        shape: 'model',
+        model: 'mountainside',
+        position: [side * (64 + r() * 3), -3, -50 + i * 25 + (r() - 0.5) * 6],
+        rotation: [0, -side * (Math.PI / 2) + (r() - 0.5) * 0.4, 0],
+        scale: 2.3 + r() * 0.5,
       });
     }
   }
@@ -685,37 +763,42 @@ export const villageMap: GameMap = {
   size: SIZE,
   materials: {
     boundary: { color: '#000000' },
-    grass: { color: '#66704f', roughness: 0.95 },
-    gravel: { color: '#857c6d', roughness: 1 },
-    dirt: { color: '#8a7255', roughness: 1 },
-    cobble: { color: '#8f8c84', roughness: 0.95 },
-    rock: { color: '#9a9ea2', roughness: 0.95 },
-    rockDark: { color: '#767b80', roughness: 0.95 },
-    stone: { color: '#a19c90', roughness: 0.9 },
-    snow: { color: '#eef3f7', roughness: 0.7 },
-    timber: { color: '#7a5233', roughness: 0.9 },
-    timberDark: { color: '#4b3322', roughness: 0.9 },
-    log: { color: '#8c6a47', roughness: 0.9 },
-    roof: { color: '#3f4248', roughness: 0.85 },
-    shutter: { color: '#5a6e7a', roughness: 0.8 },
-    bark: { color: '#4a3527', roughness: 1 },
-    pine: { color: '#2c4433', roughness: 0.95 },
-    pineLight: { color: '#3d5a3f', roughness: 0.95 },
-    hay: { color: '#c9aa62', roughness: 1 },
-    crate: { color: '#9a6a3a' },
-    barrel: { color: '#5d4430' },
+    grass: { color: '#c8dca8', texture: { set: 'forrest_ground_01', tile: 2.6 } },
+    gravel: { color: '#e2ddd4', texture: { set: 'river_small_rocks' } },
+    dirt: { color: '#ffdcb0', texture: { set: 'stony_dirt_path', tile: 2.4 } },
+    cobble: { color: '#d8d4cc', texture: { set: 'mossy_stone_wall', tile: 2.2 } },
+    rock: { color: '#d4d6d8', texture: { set: 'rock_wall_02', tile: 3.5, normalScale: 1.4 } },
+    rockDark: { color: '#a3a7ab', texture: { set: 'rock_wall_02', tile: 4.5, normalScale: 1.4 } },
+    stone: { color: '#e4e0d8', texture: { set: 'mossy_stone_wall', tile: 2.2 } },
+    snow: { color: '#ffffff', texture: { set: 'snow_02', tile: 3 } },
+    timber: { color: '#c79f80', texture: { set: 'wooden_rough_planks', tile: 2.2 } },
+    timberDark: { color: '#e0d2c4', texture: { set: 'weathered_planks', tile: 1.6 } },
+    log: { color: '#d8c8b4', texture: { set: 'pine_bark', tile: 1.4 } },
+    roof: { color: '#d0ccc4', texture: { set: 'roof_07', tile: 2.4 } },
+    shutter: { color: '#8aa3b0', texture: { set: 'weathered_planks', tile: 1.2 } },
+    bark: { color: '#ffffff', texture: { set: 'pine_bark', tile: 1.4 } },
+    pine: { color: '#3e5a40', texture: { set: 'forrest_ground_01', tile: 1.6, normalScale: 2 } },
+    pineLight: { color: '#55744f', texture: { set: 'forrest_ground_01', tile: 1.6, normalScale: 2 } },
+    hay: { color: '#b89c5e', roughness: 1 },
+    crate: { color: '#d9b48e', texture: { set: 'weathered_planks', tile: 0.9 } },
+    barrel: { color: '#b08a68', texture: { set: 'weathered_planks', tile: 0.8 } },
     rope: { color: '#b49a72' },
-    water: { color: '#1c2a33', roughness: 0.2 },
-    lantern: { color: '#ffd08a', emissive: '#ffb35c', emissiveIntensity: 2.5 },
-    peak: { color: '#7b8591', roughness: 1 },
-    peakFar: { color: '#97a3b1', roughness: 1 },
+    water: { color: '#1c2a33', roughness: 0.15 },
+    lantern: { color: '#ffd08a', emissive: '#ffb35c', emissiveIntensity: 4 },
+    peak: { color: '#8f98a3', texture: { set: 'rock_wall_02', tile: 16, normalScale: 2 } },
+    peakFar: { color: '#a9b4c2', texture: { set: 'rock_wall_02', tile: 22, normalScale: 2 } },
     spawn: { color: '#7fc8ff', emissive: '#7fc8ff', emissiveIntensity: 0.5, opacity: 0.7 },
   },
   theme: {
-    sky: '#bccbd9',
-    fog: { color: '#bccbd9', near: 35, far: 190 },
-    hemisphere: { sky: '#dde7f2', ground: '#4f5543', intensity: 1.05 },
-    sun: { position: [30, 28, 65], color: '#fff4e4', intensity: 2.3 },
+    sky: '#b4c4d6',
+    fog: { color: '#b9c6d3', near: 60, far: 330 },
+    hemisphere: { sky: '#dce6f2', ground: '#4a4d3e', intensity: 0.35 },
+    // Morning sun low in the east, across the lanes (so neither team spawns staring into it);
+    // long shadows fall west over the road and village.
+    sun: { position: [135, 58, 36], color: '#ffdcb4', intensity: 2.5 },
+    environment: { hdri: 'forest', intensity: 0.55 },
+    physicalSky: { elevation: 28, azimuth: 75, turbidity: 1.2, rayleigh: 0.7 },
+    post: { aoIntensity: 2.2, bloomIntensity: 0.07, bloomThreshold: 1, vignette: 0.3, saturation: 0.12 },
     pointLights: lights,
   },
   solids,

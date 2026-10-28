@@ -1,0 +1,15 @@
+{
+  "id": "rusty_metal_02",
+  "name": "Rusty Metal 02",
+  "authors": [
+    "Rob Tuytel"
+  ],
+  "source": "https://polyhaven.com/a/rusty_metal_02",
+  "license": "CC0-1.0",
+  "sizeMetres": 1,
+  "files": {
+    "textures/rusty_metal_02/color.jpg": "476bff9959bc727bd4b83c0a9ac4aeaa",
+    "textures/rusty_metal_02/normal.jpg": "8d6dc7e26f2708ec59e2a739711c612b",
+    "textures/rusty_metal_02/roughness.jpg": "75551ad404e29489f9b75876da95a13a"
+  }
+}

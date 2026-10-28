@@ -12,7 +12,7 @@ const params = new URLSearchParams(window.location.search);
 /** `?debug` draws physics collider outlines. */
 const debugPhysics = params.has('debug');
 /** `?spawn=<n>` starts at the n-th spawn point (0-based) instead of the first. */
-const spawnIndex = Number(params.get('spawn') ?? 0) || 0;
+const spawnIndex = Math.max(0, Math.floor(Number(params.get('spawn') ?? 0)) || 0);
 
 export function Game() {
   const map = getMap(useGameStore((s) => s.mapId));

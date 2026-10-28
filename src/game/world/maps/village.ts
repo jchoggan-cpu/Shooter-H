@@ -562,7 +562,8 @@ function centre(): Solid[] {
   const gw = 7;
   const gd = CREEK * 2 + 1; // spans the creek plus 0.5 m onto each bank
   const wallTop = DECK - 0.3;
-  out.push(boxAt('tower-floor', 'ground', 'stone', gx, 0, [gw, -BED, gd], BED));
+  // The floor fills only the channel; the bank tops beside it are already at y = 0 (avoids z-fighting).
+  out.push(boxAt('tower-floor', 'ground', 'stone', gx, 0, [gw, -BED, CREEK * 2], BED));
   out.push(...wall('tower-wall-n', 'stone', 'x', -gd / 2 + 0.25, gx, gw, wallTop, [door(0, 1.8, 2.6)], 0, 0.5));
   out.push(...wall('tower-wall-s', 'stone', 'x', gd / 2 - 0.25, gx, gw, wallTop, [door(0, 1.8, 2.6)], 0, 0.5));
   const slit = (at: number): Opening => ({ at, width: 1.0, bottom: 1.1, top: 2.1 });

@@ -61,12 +61,14 @@ export function validateMap(map: GameMap): string[] {
     west: bounds.some((b) => b.max[0] <= -half + 0.01 && b.max[0] >= -half - 0.01 && b.min[2] <= -half && b.max[2] >= half),
   };
   for (const [side, ok] of Object.entries(sides)) if (!ok) err(`no boundary wall on the ${side} side`);
-  if (bounds.some((b) => b.max[1] - b.min[1] < BOUNDARY_HEIGHT - 0.01)) err('boundary walls are too short');
+  if (bounds.some((b) => b.min[1] > 0 || b.max[1] < BOUNDARY_HEIGHT - 0.01)) err('boundary walls must run from the ground up to BOUNDARY_HEIGHT');
 
   // Something must cover the whole floor so nobody falls out of the world.
   const grounds = map.solids.filter((s) => s.role === 'ground' && hasCollider(s)).map(worldAabb);
-  const fullFloor = grounds.some((g) => g.min[0] <= -half && g.max[0] >= half && g.min[2] <= -half && g.max[2] >= half);
-  if (!fullFloor) err('no ground solid covers the whole playable area');
+  const fullFloor = grounds.some(
+    (g) => g.min[0] <= -half && g.max[0] >= half && g.min[2] <= -half && g.max[2] >= half && g.max[1] <= 0.01 && g.max[1] >= -5,
+  );
+  if (!fullFloor) err('no ground solid covers the whole playable area near y = 0');
 
   // Colliding geometry stays inside the walls (decor such as distant mountains may sit outside).
   for (const s of map.solids) {
@@ -74,6 +76,15 @@ export function validateMap(map: GameMap): string[] {
     const b = worldAabb(s);
     if (b.min[0] < -half - 0.01 || b.max[0] > half + 0.01 || b.min[2] < -half - 0.01 || b.max[2] > half + 0.01)
       err(`solid "${s.id}" sticks out of the playable area`);
+  }
+
+  // Dynamic bodies must not start inside static geometry, or Rapier flings them out on the first step.
+  const statics = map.solids.filter((s) => hasCollider(s) && !s.dynamic).map((s) => ({ s, b: worldAabb(s) }));
+  for (const d of map.solids.filter((s) => s.dynamic)) {
+    const db = worldAabb(d);
+    // Shrink slightly so resting contact (touching faces) is allowed.
+    const inner = { min: db.min.map((v) => v + 0.02) as Vec3, max: db.max.map((v) => v - 0.02) as Vec3 };
+    for (const { s, b } of statics) if (overlaps(inner, b)) err(`dynamic solid "${d.id}" starts inside "${s.id}"`);
   }
 
   // Spawn points: enough of them, inside, standing on something, and not inside anything.
@@ -92,6 +103,11 @@ export function validateMap(map: GameMap): string[] {
       if (overlaps(body, b, s.dynamic ? [0, 2] : [0, 1, 2])) err(`spawn "${sp.id}" overlaps "${s.id}"`);
     }
   }
+  map.spawnPoints.forEach((a, i) =>
+    map.spawnPoints.slice(i + 1).forEach((b) => {
+      if (overlaps(playerBox(a.position), playerBox(b.position))) err(`spawns "${a.id}" and "${b.id}" overlap`);
+    }),
+  );
 
   return errors;
 }

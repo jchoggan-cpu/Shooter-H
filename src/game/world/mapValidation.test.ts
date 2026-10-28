@@ -36,6 +36,33 @@ describe('validateMap', () => {
     expect(validateMap(m)).toContain('t: no boundary wall on the east side');
   });
 
+  it('catches a boundary wall that floats above the ground', () => {
+    const m = baseMap();
+    m.solids = m.solids.map((s) => (s.id === 'boundary-west' ? { ...s, position: [s.position[0], 60, s.position[2]] } : s));
+    expect(validateMap(m).join()).toMatch(/boundary walls must run from the ground/);
+  });
+
+  it('catches a floor far below the play area', () => {
+    const m = baseMap();
+    m.solids = m.solids.map((s) => (s.role === 'ground' ? { ...s, position: [0, -100, 0] } : s));
+    expect(validateMap(m).join()).toMatch(/no ground solid covers/);
+  });
+
+  it('catches a dynamic prop starting inside a wall, but allows one resting on the floor', () => {
+    const m = baseMap();
+    m.solids.push(boxAt('w', 'structure', 'm', 6, 0, [2, 3, 2]));
+    m.solids.push(boxAt('stuck', 'prop', 'm', 6, 0, [1, 1, 1], 0, { dynamic: true }));
+    m.solids.push(boxAt('resting', 'prop', 'm', -6, 0, [1, 1, 1], 0, { dynamic: true }));
+    const errs = validateMap(m).join();
+    expect(errs).toMatch(/"stuck" starts inside "w"/);
+    expect(errs).not.toMatch(/resting/);
+  });
+
+  it('catches two spawns on top of each other', () => {
+    const m = baseMap({ spawnPoints: [{ id: 'a', position: [0, 0, 5], yaw: 0 }, { id: 'b', position: [0.3, 0, 5], yaw: 0 }] });
+    expect(validateMap(m).join()).toMatch(/spawns "a" and "b" overlap/);
+  });
+
   it('catches a missing floor', () => {
     const m = baseMap();
     m.solids = m.solids.filter((s) => s.role !== 'ground');

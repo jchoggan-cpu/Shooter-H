@@ -128,6 +128,8 @@ export function MapRenderer({ map }: { map: GameMap }) {
     };
   }, [map]);
 
+  // Free GPU programs when the map changes. Disposing is safe even under StrictMode's dev-only
+  // remount: three.js re-uploads a disposed material the next time it is drawn.
   useLayoutEffect(() => () => Object.values(materials).forEach((m) => m.dispose()), [materials]);
 
   return (

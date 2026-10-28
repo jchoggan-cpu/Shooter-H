@@ -30,7 +30,8 @@ function Stars({ count, radius, color }: NonNullable<MapTheme['stars']>) {
 /** Sky, fog and lights for a map. `size` sizes the sun's shadow area to cover the whole map. */
 export function MapEnvironment({ theme, size }: { theme: MapTheme; size: number }) {
   const { sky, fog, hemisphere, sun } = theme;
-  const extent = size / 2 + 10;
+  // The sun's view of a square map is widest along its diagonal, so cover half the diagonal plus a margin.
+  const extent = size * Math.SQRT1_2 + 5;
   const scene = useThree((s) => s.scene);
 
   // Set on the scene directly: `attach="background"` would attach to the nearest parent, which may be a group.

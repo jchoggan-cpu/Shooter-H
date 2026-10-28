@@ -21,19 +21,24 @@ All versions are pinned exactly; see `package.json` and `.nvmrc`.
 ```
 src/
   config/constants.ts     tuning numbers (gravity, eye height, mouse sensitivity, later speeds/damage)
-  state/gameStore.ts      Zustand store: pointer lock (health, ammo, score in P3; inventory, match state later)
+  state/gameStore.ts      Zustand store: pointer lock, selected map (health, ammo, score in P3; inventory, match state later)
   hooks/                  input + camera hooks: usePointerLock, useMouseLook, lookMath (pure, tested);
                           later keyboard and bobbing
   game/
     Game.tsx              <Canvas> + <Physics> root; composes everything below
-    Lighting.tsx
     SpawnCamera.tsx       Phase 1 stand-in for the player: camera at the spawn point with mouse look
-    world/                arena data (arenaLayout.ts) and its renderer (Arena.tsx)
+    world/
+      mapTypes.ts         the map data format (solids, materials, theme, spawn points)
+      mapBuilders.ts      helpers maps compose: boundary, ground slab, boxes, ramps, seeded scatter
+      mapValidation.ts    structural checks every map must pass (run by the unit tests)
+      MapRenderer.tsx     instanced meshes + one fixed physics body for all static colliders
+      MapEnvironment.tsx  per-map sky, fog, sun, accent lights, star field
+      maps/               one file per map + index.ts registry
     player/      (P2)     Player controller, movement math
     weapons/     (P3)     Weapon view-model, hitscan + grenade projectile
     enemies/     (P4)     NPC spawner, simple chase AI
     props/       (P4)     destructible props
-  ui/                     DOM overlay drawn over the canvas (click-to-play, HUD in P3)
+  ui/                     DOM overlay drawn over the canvas (start screen + map picker, HUD in P3)
   net/         (later)    useSocket, useNetworkSync, message types
 ```
 
@@ -53,7 +58,9 @@ That keeps React re-renders out of the hot loop.
 - Canvas, renderer (PCF shadows, antialiasing), lighting and fog.
 - Rapier physics world with game-tuned gravity, fixed 60 Hz step, `?debug` URL flag to draw colliders.
 - `usePointerLock` hook (Pointer Lock API, state mirrored into the store) and `useMouseLook` (yaw/pitch with pitch clamp).
-- Data-driven modular arena: floor, perimeter walls, cover, fixed and physics crates, spawn point marker.
+- Multi-map environment system (see section 5): Downtown Ruins, Mountain Pass, Orbital Station and a plain
+  Training Ground, chosen on the start screen.
+
 
 ### Phase 2: Player controller
 - Player = Rapier capsule driven by the kinematic character controller, so walls and cover block movement.
@@ -83,7 +90,23 @@ That keeps React re-renders out of the hot loop.
 - Message types defined once in `src/net/protocol.ts` so client and a future server share them.
 - Target model: server-authoritative with client-side prediction; hits validated by the server.
 
-## 5. Running locally
+## 5. Maps
+
+A map is **data**, not code: a `GameMap` lists primitive solids (box, cylinder, cone, sphere), each with a
+role (`ground`, `structure`, `cover`, `prop`, `decor`, `boundary`), a material key and optional rotation, plus a
+theme (sky, fog, sun, up to 8 accent lights, optional stars) and spawn points.
+
+- **Rendering:** solids sharing a shape and material become one `InstancedMesh`, so a map with hundreds of
+  pieces costs a few dozen draw calls.
+- **Physics:** every static collider sits on a single fixed Rapier body. `dynamic` solids (crates, barrels,
+  debris) get their own bodies. `decor` has no collider.
+- **Validation:** `validateMap` checks every registered map in the unit tests: unique ids, known materials,
+  positive sizes, four boundary walls, a floor under the whole play area, no colliding geometry outside it,
+  at least two spawn points that stand on a flat surface and are not inside anything, and performance budgets.
+  A new map is covered the moment it is added to `maps/index.ts`.
+- **URL helpers:** `?map=<id>` picks the map and `?spawn=<n>` the spawn point (useful for screenshots).
+
+## 6. Running locally
 
 ```
 npm ci

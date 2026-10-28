@@ -13,8 +13,9 @@ and Zustand. Architecture and phase plan: `docs/ARCHITECTURE.md`.
 
 - Every dependency is pinned to an exact version (`.npmrc` has `save-exact=true`). Node is pinned in `.nvmrc`.
 - GitHub Actions are pinned by commit SHA with the version in a trailing comment.
-- Tuning numbers live in `src/config/constants.ts`; level geometry is data in `src/game/world/arenaLayout.ts`.
-- Game logic that can be expressed as pure functions (look math, layouts, later movement) lives
+- Tuning numbers live in `src/config/constants.ts`; maps are data in `src/game/world/maps/`
+  (format in `mapTypes.ts`, helpers in `mapBuilders.ts`). Every map must pass `validateMap`.
+- Game logic that can be expressed as pure functions (look math, map building and validation, later movement) lives
   in plain `.ts` files with `*.test.ts` next to them, so it is testable without WebGL.
 
 - The browser console shows two harmless upstream deprecation warnings (`THREE.Clock` from R3F 9.8.2 on
@@ -23,8 +24,8 @@ and Zustand. Architecture and phase plan: `docs/ARCHITECTURE.md`.
 
 ## Known test gaps
 
-- Unit tests cover pure logic only (arena layout, look math). Nothing automatically proves the
-  game renders, the physics world runs, or pointer lock works in a real browser; that is checked by
+- Unit tests cover pure logic only (map structure and validation, look math). Nothing automatically proves the
+  game renders, that maps look right or are fun to play, the physics world runs, or pointer lock works in a real browser; that is checked by
   hand each phase. No end-to-end test yet: nothing automatically proves a player can complete the main
   journey (spawn, move, shoot, see the result). Decision: accepted for now; a browser smoke test is
   scheduled once Phase 3 gives the game a real journey.

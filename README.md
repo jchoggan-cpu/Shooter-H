@@ -11,8 +11,9 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:5173, click to capture the mouse, and look around. Press Esc to release the mouse.
-Add `?debug` to the URL to see physics collider outlines.
+Open http://localhost:5173, pick a map, press Play to capture the mouse, and look around. Press Esc to release the mouse.
+Add `?debug` to the URL to see physics collider outlines, or `?map=station` (also `downtown`, `village`,
+`training`) to jump straight to a map.
 
 `npm run check` runs the typecheck, tests and production build (the same thing CI runs).
 

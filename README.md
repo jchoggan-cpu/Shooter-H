@@ -4,6 +4,8 @@
 
 ## Run it
 
+New to this? Follow the step-by-step Windows guide in [`docs/GETTING_STARTED.md`](docs/GETTING_STARTED.md).
+
 You need Node.js 22.22.0 (see `.nvmrc`).
 
 ```

@@ -1,0 +1,76 @@
+# Getting started on Windows (first time)
+
+This guide assumes no coding experience. You only do steps 1 and 2 once.
+
+## 1. Install Node.js 22.22.0 (once)
+
+Node.js is the program that runs the game's development tools. The project needs this exact version.
+
+1. Download the installer: https://nodejs.org/dist/v22.22.0/node-v22.22.0-x64.msi
+2. Double-click the downloaded file and click **Next** through the installer, keeping the defaults.
+   If it asks about "Tools for native modules", leave that box **unticked**; this project doesn't need it.
+3. Check it worked: press the **Windows key**, type `cmd`, press **Enter**. A black window opens
+   (the *Command Prompt*). Type the line below and press Enter:
+
+   ```
+   node --version
+   ```
+
+   It should print `v22.22.0`. If it says "not recognized", close the window, open a new one and try again
+   (or restart the computer once).
+
+> Already have a different Node.js? Installing 22.22.0 replaces it. If you need several versions side by side
+> later, look up "nvm-windows"; you don't need it now.
+
+## 2. Get the game's code (once)
+
+1. Download the code as a ZIP:
+   https://github.com/jchoggan-cpu/Shooter-H/archive/refs/heads/main.zip
+   (until the current pull request is merged, use this link for the newest version instead:
+   https://github.com/jchoggan-cpu/Shooter-H/archive/refs/heads/claude/project-thread-phsfcl.zip)
+2. Right-click the ZIP, choose **Extract All…**, and extract it somewhere easy, for example
+   `C:\Users\<you>\2018.10.28 - games\`. You'll get a folder such as `Shooter-H-main`.
+
+## 3. Open a Command Prompt *inside* the game folder
+
+The commands must run inside the folder that contains `package.json`.
+
+1. Open the extracted folder in File Explorer until you can see `package.json`, `index.html`, `src`, and so on.
+2. Click the **address bar** at the top of File Explorer (where the folder path is shown), type `cmd`, and
+   press **Enter**. A Command Prompt opens already inside that folder.
+
+Use **Command Prompt**, not PowerShell: PowerShell sometimes blocks `npm` with a "running scripts is disabled"
+error.
+
+## 4. Install the game's libraries
+
+In that Command Prompt, type:
+
+```
+npm ci
+```
+
+This downloads the exact libraries the game uses into a `node_modules` folder. It takes a minute or two and
+only needs repeating when you download a new version of the code.
+
+## 5. Start the game
+
+```
+npm run dev
+```
+
+After a few seconds it prints a line like `Local: http://localhost:5173/`. Open that address in Chrome or
+Edge. Pick a map, click **Play**, and move the mouse to look around. Press **Esc** to get your mouse back.
+
+**Leave the Command Prompt open while you play**: closing it stops the game. To stop it on purpose, click the
+Command Prompt and press **Ctrl + C**.
+
+## When something goes wrong
+
+| What you see | What to do |
+| --- | --- |
+| `'node' is not recognized` or `'npm' is not recognized` | Node.js isn't installed or the window was opened before installing. Close it and open a new one. |
+| `Unsupported engine` / `EBADENGINE` | Your Node.js isn't 22.22.0. Run `node --version` and reinstall from step 1. |
+| `npm ERR! enoent ... package.json` | The Command Prompt isn't inside the game folder. Redo step 3. |
+| `Port 5173 is already in use` | The game is already running in another Command Prompt. Use that one, or close it first. |
+| The page is blank or black | Make sure you're on Chrome or Edge, and try refreshing the page. |

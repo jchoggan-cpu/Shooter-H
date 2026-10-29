@@ -1,0 +1,15 @@
+{
+  "id": "medieval_wall_01",
+  "name": "Medieval Wall 01",
+  "authors": [
+    "Rob Tuytel"
+  ],
+  "source": "https://polyhaven.com/a/medieval_wall_01",
+  "license": "CC0-1.0",
+  "sizeMetres": 2,
+  "files": {
+    "textures/medieval_wall_01/color.jpg": "68de2124c203e297a89677ce0c52dc99",
+    "textures/medieval_wall_01/normal.jpg": "00b700de2ffcf17ab81bfde53d767c3a",
+    "textures/medieval_wall_01/roughness.jpg": "47e3244b677fbe3954e0514dfcb932c1"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "id": "moon_rock_03",
+  "name": "Moon Rock 03",
+  "authors": [
+    "Greg Zaal",
+    "Rico Cilliers",
+    "Jenelle van Heerden"
+  ],
+  "source": "https://polyhaven.com/a/moon_rock_03",
+  "license": "CC0-1.0",
+  "maxTriangles": 3000,
+  "sourceTriangles": 5598,
+  "files": {
+    "models/moon_rock_03.glb": "518464756aa14852a9958ea9eb3aafaf"
+  }
+}

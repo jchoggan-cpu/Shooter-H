@@ -1,0 +1,15 @@
+{
+  "id": "leafy_grass",
+  "name": "Leafy Grass",
+  "authors": [
+    "Charlotte Baglioni"
+  ],
+  "source": "https://polyhaven.com/a/leafy_grass",
+  "license": "CC0-1.0",
+  "sizeMetres": 2,
+  "files": {
+    "textures/leafy_grass/color.jpg": "0dbc071e91d6905edfcfbe8eb785a1ab",
+    "textures/leafy_grass/normal.jpg": "8279e096e204ea326d57a318869f99df",
+    "textures/leafy_grass/roughness.jpg": "05f6bb1383e12b327727d313c5899cf2"
+  }
+}

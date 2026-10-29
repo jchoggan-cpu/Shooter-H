@@ -1,0 +1,14 @@
+{
+  "id": "modular_urban_apartments_facade",
+  "name": "Modular Urban Apartments Facade",
+  "authors": [
+    "James Ray Cock"
+  ],
+  "source": "https://polyhaven.com/a/modular_urban_apartments_facade",
+  "license": "CC0-1.0",
+  "maxTriangles": 20000,
+  "sourceTriangles": 270045,
+  "files": {
+    "models/modular_urban_apartments_facade.glb": "cc8146249a9ff8f8bdad224f00cdb91d"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "id": "concrete_moss",
+  "name": "Concrete Moss",
+  "authors": [
+    "Rob Tuytel"
+  ],
+  "source": "https://polyhaven.com/a/concrete_moss",
+  "license": "CC0-1.0",
+  "sizeMetres": 3.000000238418579,
+  "files": {
+    "textures/concrete_moss/color.jpg": "7a867685b1d14b65020884573ae43dc4",
+    "textures/concrete_moss/normal.jpg": "591790eb179354959efb03c33c6fc231",
+    "textures/concrete_moss/roughness.jpg": "722b21ece04935905b94aa1fbc245bed"
+  }
+}

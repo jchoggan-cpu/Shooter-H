@@ -1,0 +1,15 @@
+{
+  "id": "anti_skid_tiles",
+  "name": "Anti Skid Tiles",
+  "authors": [
+    "Amal Kumar"
+  ],
+  "source": "https://polyhaven.com/a/anti_skid_tiles",
+  "license": "CC0-1.0",
+  "sizeMetres": 1.8000000715255737,
+  "files": {
+    "textures/anti_skid_tiles/color.jpg": "03fcfd541a0549a4fd7ad3e0f00151c9",
+    "textures/anti_skid_tiles/normal.jpg": "ffdd59c0fac1cc5a343a08a456e2ba6b",
+    "textures/anti_skid_tiles/roughness.jpg": "137c078db697bde444b9362c6dab16bf"
+  }
+}

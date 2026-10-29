@@ -1,0 +1,17 @@
+{
+  "id": "moon_dusted_02",
+  "name": "Moon Dusted 02",
+  "authors": [
+    "Greg Zaal",
+    "Rico Cilliers",
+    "Jenelle van Heerden"
+  ],
+  "source": "https://polyhaven.com/a/moon_dusted_02",
+  "license": "CC0-1.0",
+  "sizeMetres": 0.3999999761581421,
+  "files": {
+    "textures/moon_dusted_02/color.jpg": "815af3aaa77e59874574847b6fc9f195",
+    "textures/moon_dusted_02/normal.jpg": "f431b4692eeb8f7d42fa0448b11ce2ba",
+    "textures/moon_dusted_02/roughness.jpg": "45f4238136bd3a01272c6b25e2a44de5"
+  }
+}

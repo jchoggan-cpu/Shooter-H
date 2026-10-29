@@ -1,0 +1,15 @@
+{
+  "id": "overgrown_concrete_pavers",
+  "name": "Overgrown Concrete Pavers",
+  "authors": [
+    "Dimitrios Savva"
+  ],
+  "source": "https://polyhaven.com/a/overgrown_concrete_pavers",
+  "license": "CC0-1.0",
+  "sizeMetres": 2,
+  "files": {
+    "textures/overgrown_concrete_pavers/color.jpg": "7ae1a12ba168f0777f1c0bfe58e5de1b",
+    "textures/overgrown_concrete_pavers/normal.jpg": "b54547e336f50eff13f3954ae65b5a54",
+    "textures/overgrown_concrete_pavers/roughness.jpg": "2b23c9d8078963eac9ffd50a82beb891"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "id": "painted_brick",
+  "name": "Painted Brick",
+  "authors": [
+    "Amal Kumar"
+  ],
+  "source": "https://polyhaven.com/a/painted_brick",
+  "license": "CC0-1.0",
+  "sizeMetres": 1.8000000715255737,
+  "files": {
+    "textures/painted_brick/color.jpg": "f9254726fbcf32a5c56db7c6c883ef49",
+    "textures/painted_brick/normal.jpg": "74ee4b06d0e671d2c2becf711aa100d1",
+    "textures/painted_brick/roughness.jpg": "532c15e2e61747e254a0876fd2ebf84a"
+  }
+}

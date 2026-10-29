@@ -1,0 +1,18 @@
+{
+  "id": "moon_footprints_01",
+  "name": "Moon Footprints 01",
+  "authors": [
+    "Greg Zaal",
+    "Rico Cilliers",
+    "Jenelle van Heerden",
+    "Dario Barresi"
+  ],
+  "source": "https://polyhaven.com/a/moon_footprints_01",
+  "license": "CC0-1.0",
+  "sizeMetres": 1.5500000715255737,
+  "files": {
+    "textures/moon_footprints_01/color.jpg": "4e23b59fb6e1fd3baef96b31d130923a",
+    "textures/moon_footprints_01/normal.jpg": "f1420e9ff8a00f879ee9f1fc407908bd",
+    "textures/moon_footprints_01/roughness.jpg": "384cd54d13717d13c7e70284b21b8531"
+  }
+}

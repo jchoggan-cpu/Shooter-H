@@ -1,0 +1,14 @@
+{
+  "id": "kite_shield",
+  "name": "Kite Shield",
+  "authors": [
+    "Ulan Cabanilla"
+  ],
+  "source": "https://polyhaven.com/a/kite_shield",
+  "license": "CC0-1.0",
+  "maxTriangles": 2500,
+  "sourceTriangles": 10306,
+  "files": {
+    "models/kite_shield.glb": "2a0f0f79c9c116447a4f37936feec64d"
+  }
+}

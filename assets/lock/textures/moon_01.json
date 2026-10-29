@@ -1,0 +1,18 @@
+{
+  "id": "moon_01",
+  "name": "Moon 01",
+  "authors": [
+    "Greg Zaal",
+    "Rico Cilliers",
+    "Jenelle van Heerden",
+    "Dario Barresi"
+  ],
+  "source": "https://polyhaven.com/a/moon_01",
+  "license": "CC0-1.0",
+  "sizeMetres": 3.1000001430511475,
+  "files": {
+    "textures/moon_01/color.jpg": "edaf25012d783909bfc93946ee0b9628",
+    "textures/moon_01/normal.jpg": "accb58c64b6bd429ebdec8b41d358dbf",
+    "textures/moon_01/roughness.jpg": "cd4bda7f80fcd981cf4d2df3cc8e1be3"
+  }
+}

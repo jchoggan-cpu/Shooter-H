@@ -9,7 +9,14 @@
     "roof_07",
     "mossy_stone_wall",
     "pine_bark",
-    "snow_02"
+    "snow_02",
+    "snow_01",
+    "snow_field_aerial",
+    "thatch_roof_angled",
+    "reed_roof_04",
+    "roof_planks",
+    "medieval_wall_01",
+    "tree_bark_03"
   ],
   "models": [
     {
@@ -23,6 +30,49 @@
     {
       "id": "tree_stump_01",
       "maxTriangles": 1500
+    },
+    {
+      "id": "fir_sapling_medium",
+      "maxTriangles": 40000,
+      "split": true
+    },
+    {
+      "id": "wooden_lantern_01",
+      "maxTriangles": 2500
+    },
+    {
+      "id": "stone_fire_pit",
+      "maxTriangles": 2500
+    },
+    {
+      "id": "wooden_barrels_01",
+      "maxTriangles": 3000
+    },
+    {
+      "id": "wine_barrel_01",
+      "maxTriangles": 2500
+    },
+    {
+      "id": "kite_shield",
+      "maxTriangles": 2500
+    },
+    {
+      "id": "wooden_ladder",
+      "maxTriangles": 2500
+    },
+    {
+      "id": "dead_tree_trunk_02",
+      "maxTriangles": 4000
+    },
+    {
+      "id": "modular_fort_01",
+      "maxTriangles": 20000,
+      "split": true
+    },
+    {
+      "id": "rock_moss_set_01",
+      "maxTriangles": 3000,
+      "split": true
     }
   ]
 }

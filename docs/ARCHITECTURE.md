@@ -30,14 +30,19 @@ src/
     world/
       mapTypes.ts         the map data format (solids, models, materials, theme, spawn points)
       mapBuilders.ts      helpers maps compose: boundary, ground slab, boxes, ramps, seeded scatter
-      mapGeometry.ts      bounding boxes and model collision boxes (pure, used by validation)
-      mapValidation.ts    structural checks every map must pass (run by the unit tests)
+      mapGeometry.ts      bounding boxes, model collision boxes, model/kit-piece lookups (pure, used by validation)
+      surface.ts          surfaceHeightAt: top of the walkable surface at (x, z) (pure)
+      scatter.ts          seeded scatter placement, spatial cells, budget estimates (pure)
+      mapValidation.ts    structural and budget checks every map must pass (run by the unit tests)
       MapRenderer.tsx     instanced meshes and models + one fixed physics body for all static colliders
-      materials.ts        material factory; world-space texture projection
+      models.tsx          glTF loading/disposal, kit pieces, model error boundary
+      materials.ts        material factory; world-space texture projection and the cover layer
       textures.ts         texture/model URLs and lookups
-      assetRegistry.generated.ts  typed ids + model bounds (generated, never hand-edited)
+      assetRegistry.generated.ts  typed ids, model bounds, triangles, kit pieces (generated, never hand-edited)
       hdri.ts             lazy imports of the bundled HDR environments
-      MapEnvironment.tsx  per-map sky, fog, sun, accent lights, star field, image-based light
+      MapEnvironment.tsx  per-map sky, fog, sun, accent lights, star field, image-based light, sky body, weather
+      SkyBody.tsx, Weather.tsx  planet/moon in the sky; GPU snow/dust/ash/embers around the camera
+      MapDecorations.tsx  scatter (Scatter.tsx) and effects (effects/: fire, hologram, light shaft, screens)
       MapEffects.tsx      post-processing chain
       maps/               one file per map + index.ts registry
     player/      (P2)     Player controller, movement math
@@ -127,12 +132,37 @@ light, up to 8 accent lights, optional stars and physical sky, effect settings) 
   box-mapped in world space, so a brick is the same size on a kerb and a tower however the solid is scaled.
 - **Models:** `shape: 'model'` places a detailed glTF model; static copies are instanced per mesh part.
   Models collide as their bounding box unless the map supplies `invisible` primitive colliders instead.
+- **Cover layer** (`theme.cover`): a second texture set (snow, moss, dust) blended in the same shader patch
+  onto upward-facing surfaces in world space, its edge broken up by noise. Applies to every map material
+  (`MaterialDef.cover` opts out or overrides the amount) and, with `models`, to glTF models.
+- **Kits:** a model whose manifest entry is `"split": true` (modular kits, and foliage files holding several
+  variants) is recorded per piece in the registry; a solid places one piece as `'<model>#<node>'`, drawn
+  instanced from its own origin and colliding as its own box.
+- **Scatter** (`map.scatter`): grass, ferns, shrubs and pebbles without colliders. Seeded placement on
+  `surfaceHeightAt` skips solids, `avoid` rects and high surfaces; instances are drawn per 16 m cell, variant
+  and mesh part, so off-screen cells are frustum-culled; `maxDistance` shrinks far instances away in the
+  vertex shader and stops drawing their cells; leaves sway with height. Foliage materials become alpha-tested,
+  double-sided cut-outs (blended ones too, so nothing needs sorting), with a matching shadow material.
+- **Effects** (`map.effects`): fire (noise-shader flame billboards in one draw, rising embers, optional
+  flickering point light, each seeded by position), hologram (fresnel wire globe, orbiting rings, projector
+  cone), light shaft (soft additive cone fading at its ends and above the floor under it; no depth read) and
+  screens (procedural sci-fi UI drawn to one shared canvas texture per variant and colour, 8 redraws/s).
+- **Sky and weather:** `theme.skyBody` ray-traces a procedural Earth, moon or gas giant on a camera-facing
+  quad at infinity, lit from the sun with a terminator (Earth: fbm continents, ice, clouds, ocean glint,
+  atmosphere rim). Stars also sit at infinity (they follow the camera). `theme.particles` is one GPU points
+  draw whose positions are a function of time, wrapped into a box around the camera. `theme.fog.density`
+  switches to exponential fog.
+- **Budgets** (checked by `validateMap`): point lights including fire lights ≤ 8, scatter ≤ 20k instances
+  and ≤ 5M estimated triangles (instances × the registry's triangle counts, before culling), particles ≤ 12k,
+  effects ≤ 64. `?lowfx` halves scatter and particles; `?stats` shows FPS, draw calls, triangles and GPU
+  resource counts.
 - **Asset pipeline:** all textures and models are CC0 from Poly Haven.
   - `assets/manifests/<map>.json` lists the ids each map needs.
   - `npm run assets:fetch` downloads new ones (1K textures; models simplified to a triangle budget and
-    packed as `.glb`) and writes a checksum + credit record per asset to `assets/lock/`.
+    packed as `.glb`, foliage alpha maps merged into their colour textures) and writes a checksum + credit
+    record per asset to `assets/lock/`. `-- --refetch <id,...>` redoes chosen models.
   - `npm run assets:registry` regenerates `src/game/world/assetRegistry.generated.ts` (typed ids,
-    model bounds) and `public/CREDITS.md` offline.
+    model bounds, triangle counts and, for `"split": true` models, per-piece data) and `public/CREDITS.md` offline.
   - `npm run check` (and so CI) fails if the registry or credits are stale or any asset file's
     checksum differs from its lock record.
 

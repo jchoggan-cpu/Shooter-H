@@ -1,0 +1,14 @@
+{
+  "id": "industrial_pastic_container",
+  "name": "Industrial Plastic Container",
+  "authors": [
+    "Galo Benivegna"
+  ],
+  "source": "https://polyhaven.com/a/industrial_pastic_container",
+  "license": "CC0-1.0",
+  "maxTriangles": 2500,
+  "sourceTriangles": 7118,
+  "files": {
+    "models/industrial_pastic_container.glb": "ba7c34fb1c83863fc5e96aa508262a64"
+  }
+}

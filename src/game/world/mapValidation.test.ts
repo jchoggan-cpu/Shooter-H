@@ -3,8 +3,8 @@ import { Euler, Quaternion, Vector3 } from 'three';
 import { boundary, boxAt, groundSlab, ramp } from './mapBuilders';
 import { modelCollisionBox, worldAabb } from './mapGeometry';
 import { MODELS } from './assetRegistry.generated';
-import type { GameMap, Solid } from './mapTypes';
-import { validateMap } from './mapValidation';
+import type { GameMap, Solid, Vec3 } from './mapTypes';
+import { pointLightCount, validateMap } from './mapValidation';
 
 const baseMap = (extra: Partial<GameMap> = {}): GameMap => ({
   id: 't',
@@ -158,5 +158,81 @@ describe('ramp', () => {
     expect(low.x).toBeCloseTo(2);
     expect(low.z).toBeCloseTo(3);
     expect(alongX ? high.x : high.z).toBeCloseTo(alongX ? 2 + sign * 6 : 3 + sign * 6);
+  });
+});
+
+describe('look fields', () => {
+  it('accept a map using every new field', () => {
+    const m = baseMap({
+      scatter: [{ model: 'grass_medium_02', areas: [[-5, -5, 5, 5]], count: 100, maxDistance: 30 }],
+      effects: [
+        { kind: 'fire', position: [3, 0, 3], size: 0.8, embers: 10, light: { intensity: 5, distance: 8 } },
+        { kind: 'hologram', position: [0, 3, 0], radius: 1, coneHeight: 2 },
+        { kind: 'lightShaft', from: [0, 5, 0], to: [1, 0, 1], radius: [0.5, 1.5] },
+        { kind: 'screen', position: [0, 2, -9], size: [1.6, 1], variant: 'graph' },
+      ],
+    });
+    m.solids.push({ id: 'piece', role: 'structure', shape: 'model', model: 'modular_fort_01#modular_fort_01_wall_thin_straight_01', position: [-6, 0, 0], scale: 0.3 });
+    m.theme = {
+      ...m.theme,
+      fog: { ...m.theme.fog, density: 0.03 },
+      cover: { set: 'brick_wall_001', amount: 0.6, models: ['Barrel_01'] },
+      particles: { kind: 'snow', count: 4000 },
+      skyBody: { kind: 'earth', azimuth: 30, elevation: 20, angularSize: 18 },
+    };
+    m.materials.glow = { color: '#fff', cover: false };
+    expect(validateMap(m)).toEqual([]);
+  });
+
+  it('catch unknown kit pieces, scatter models and cover sets', () => {
+    const m = baseMap({ scatter: [{ model: ['grass_medium_02#nope', 'no_model'], points: [[0, 0]] }] });
+    m.solids.push({ id: 'p', role: 'prop', shape: 'model', model: 'modular_fort_01#nope', position: [3, 0, 0] });
+    m.theme = { ...m.theme, cover: { set: 'nope', amount: 2 } };
+    const errs = validateMap(m).join('\n');
+    expect(errs).toMatch(/unknown model "modular_fort_01#nope"/);
+    expect(errs).toMatch(/scatter\[0\] uses unknown model "grass_medium_02#nope"/);
+    expect(errs).toMatch(/scatter\[0\] uses unknown model "no_model"/);
+    expect(errs).toMatch(/cover uses unknown texture set "nope"/);
+    expect(errs).toMatch(/cover amount must be 0..1/);
+  });
+
+  it('catch scatter over budget and malformed areas', () => {
+    const heavy = baseMap({ scatter: [{ model: 'shrub_02', areas: [[-9, -9, 9, 9]], count: 1000 }] });
+    expect(validateMap(heavy).join()).toMatch(/scatter would draw ~\d+ triangles/);
+    const many = baseMap({ scatter: [{ model: 'Barrel_01', areas: [[-9, -9, 9, 9]], count: 25000 }] });
+    expect(validateMap(many).join()).toMatch(/25000 scatter instances exceeds/);
+    const bad = baseMap({ scatter: [{ model: 'Barrel_01', areas: [[5, 0, 1, 1]], count: 3 }] });
+    expect(validateMap(bad).join()).toMatch(/x0 < x1/);
+  });
+
+  it('count fire lights toward the point-light budget', () => {
+    const fire = { kind: 'fire' as const, position: [0, 0, 0] as Vec3, size: 1, light: { intensity: 4, distance: 6 } };
+    const m = baseMap({ effects: Array.from({ length: 5 }, () => fire) });
+    m.theme.pointLights = Array.from({ length: 4 }, () => ({ position: [0, 3, 0] as Vec3, color: '#fff', intensity: 1, distance: 5 }));
+    expect(pointLightCount(m)).toBe(9);
+    expect(validateMap(m).join()).toMatch(/9 point lights \(theme \+ fire\) exceeds 8/);
+  });
+
+  it('catch bad particles, sky bodies, fog density and effects', () => {
+    const m = baseMap({
+      effects: [
+        { kind: 'screen', position: [0, 1, 0], size: [1, 1], variant: 'tv' as 'console' },
+        { kind: 'lightShaft', from: [0, 1, 0], to: [0, 1, 0], radius: [1, 1] },
+        { kind: 'fire', position: [0, 0, 0], size: 1, color: 'orange' },
+      ],
+    });
+    m.theme = {
+      ...m.theme,
+      fog: { ...m.theme.fog, density: 2 },
+      particles: { kind: 'snow', count: 99999 },
+      skyBody: { kind: 'earth', azimuth: 0, elevation: 0, angularSize: 0 },
+    };
+    const errs = validateMap(m).join('\n');
+    expect(errs).toMatch(/fog density/);
+    expect(errs).toMatch(/particle count/);
+    expect(errs).toMatch(/angularSize/);
+    expect(errs).toMatch(/effects\[0\] \(screen\) unknown variant "tv"/);
+    expect(errs).toMatch(/effects\[1\] \(lightShaft\) needs distinct/);
+    expect(errs).toMatch(/effects\[2\] \(fire\) colour/);
   });
 });

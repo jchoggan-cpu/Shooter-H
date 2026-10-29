@@ -1,0 +1,15 @@
+{
+  "id": "mossy_brick",
+  "name": "Mossy Brick",
+  "authors": [
+    "Amal Kumar"
+  ],
+  "source": "https://polyhaven.com/a/mossy_brick",
+  "license": "CC0-1.0",
+  "sizeMetres": 1.4499999284744263,
+  "files": {
+    "textures/mossy_brick/color.jpg": "678a602d0d84678950e1ff7a3c7193c7",
+    "textures/mossy_brick/normal.jpg": "0c2ef4d0853ff22cb56ea5cf45fcf881",
+    "textures/mossy_brick/roughness.jpg": "4555261a85ec3ee5e8644170553feb13"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "id": "shrub_03",
+  "name": "Shrub 03",
+  "authors": [
+    "Rico Cilliers"
+  ],
+  "source": "https://polyhaven.com/a/shrub_03",
+  "license": "CC0-1.0",
+  "maxTriangles": 8500,
+  "sourceTriangles": 8287,
+  "files": {
+    "models/shrub_03.glb": "e79c7ed386179b4e0234ebd7e85ec507"
+  }
+}

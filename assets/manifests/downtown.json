@@ -9,16 +9,117 @@
     "rusty_painted_metal",
     "rusty_metal_02",
     "green_metal_rust",
-    "weathered_planks"
+    "weathered_planks",
+    "mossy_brick",
+    "overgrown_concrete_pavers",
+    "road_damaged",
+    "worn_mossy_plasterwall",
+    "concrete_moss",
+    "leafy_grass",
+    "yellow_bricks",
+    "painted_brick",
+    "rectangular_facade_tiles"
   ],
   "models": [
-    { "id": "concrete_road_barrier", "maxTriangles": 2000 },
-    { "id": "covered_car", "maxTriangles": 6000 },
-    { "id": "street_lamp_01", "maxTriangles": 3000 },
-    { "id": "Barrel_01", "maxTriangles": 1500 },
-    { "id": "old_tyre", "maxTriangles": 1000 },
-    { "id": "trashbag", "maxTriangles": 1200 },
-    { "id": "utility_box_01", "maxTriangles": 1500 },
-    { "id": "rollershutter_door", "maxTriangles": 1200 }
+    {
+      "id": "concrete_road_barrier",
+      "maxTriangles": 2000
+    },
+    {
+      "id": "covered_car",
+      "maxTriangles": 6000
+    },
+    {
+      "id": "street_lamp_01",
+      "maxTriangles": 3000
+    },
+    {
+      "id": "Barrel_01",
+      "maxTriangles": 1500
+    },
+    {
+      "id": "old_tyre",
+      "maxTriangles": 1000
+    },
+    {
+      "id": "trashbag",
+      "maxTriangles": 1200
+    },
+    {
+      "id": "utility_box_01",
+      "maxTriangles": 1500
+    },
+    {
+      "id": "rollershutter_door",
+      "maxTriangles": 1200
+    },
+    {
+      "id": "fire_hydrant",
+      "maxTriangles": 3000
+    },
+    {
+      "id": "street_lamp_02",
+      "maxTriangles": 3500
+    },
+    {
+      "id": "concrete_road_barrier_02",
+      "maxTriangles": 3000
+    },
+    {
+      "id": "metal_trash_can",
+      "maxTriangles": 2500
+    },
+    {
+      "id": "rusted_wheel_rim_01",
+      "maxTriangles": 2000
+    },
+    {
+      "id": "water_manhole_cover",
+      "maxTriangles": 1500
+    },
+    {
+      "id": "dead_tree_trunk",
+      "maxTriangles": 4000
+    },
+    {
+      "id": "modular_electricity_poles",
+      "maxTriangles": 20000,
+      "split": true
+    },
+    {
+      "id": "modular_fire_escape",
+      "maxTriangles": 20000,
+      "split": true
+    },
+    {
+      "id": "modular_urban_apartments_facade",
+      "maxTriangles": 20000,
+      "split": true
+    },
+    {
+      "id": "grass_medium_01",
+      "maxTriangles": 25000,
+      "split": true
+    },
+    {
+      "id": "grass_medium_02",
+      "maxTriangles": 8000,
+      "split": true
+    },
+    {
+      "id": "fern_02",
+      "maxTriangles": 6300,
+      "split": true
+    },
+    {
+      "id": "shrub_02",
+      "maxTriangles": 28000,
+      "split": true
+    },
+    {
+      "id": "shrub_03",
+      "maxTriangles": 8500,
+      "split": true
+    }
   ]
 }

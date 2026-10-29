@@ -13,6 +13,7 @@ import { NodeIO } from '@gltf-transform/core';
 import { KHRONOS_EXTENSIONS } from '@gltf-transform/extensions';
 import { dedup, prune, simplify, weld } from '@gltf-transform/functions';
 import { MeshoptSimplifier } from 'meshoptimizer';
+import sharp from 'sharp';
 import { LOCK_DIR, MODEL_DIR, ROOT, TEXTURE_DIR, loadManifests, md5, md5File, readLock, writeLockEntry } from './common.mjs';
 
 const API = 'https://api.polyhaven.com';
@@ -21,6 +22,32 @@ const MAX_SOURCE_POLYCOUNT = 3_000_000;
 const DEFAULT_MAX_TRIANGLES = 15_000;
 
 const getJson = async (url) => JSON.parse((await download({ url })).toString('utf8'));
+
+/** `--refetch id1,id2` re-downloads those models even if they are already up to date. */
+const refetchArg = process.argv.indexOf('--refetch');
+const REFETCH = new Set(refetchArg > 0 ? process.argv[refetchArg + 1].split(',') : []);
+
+/**
+ * Poly Haven's glTFs give foliage a JPEG base colour with no alpha and ship the leaf cut-out as a
+ * separate "alpha" map, so without this merge grass and leaves render as opaque cards.
+ * For each blended/masked material, its `<set>_diff` texture is matched with the `<set>_alpha` map
+ * and replaced by a lossless RGBA PNG (sharp's PNG output is deterministic, so re-runs give identical files).
+ */
+async function mergeAlphaMaps(doc, id, files) {
+  const keys = Object.fromEntries(Object.keys(files).map((k) => [k.toLowerCase(), k]));
+  for (const material of doc.getRoot().listMaterials()) {
+    const tex = material.getBaseColorTexture();
+    if (material.getAlphaMode() === 'OPAQUE' || !tex || tex.getMimeType() !== 'image/jpeg') continue;
+    const set = tex.getURI().split('/').pop().replace(`${id}_`, '').replace(/_1k\.jpg$/, '');
+    const alphaKey = keys[set.replace(/diff$/, 'alpha')];
+    const file = alphaKey && files[alphaKey]?.['1k']?.png;
+    if (!file) throw new Error(`model ${id}: no 1k alpha map for blended material "${material.getName()}"`);
+    const { width, height } = await sharp(tex.getImage()).metadata();
+    const alpha = await sharp(await download(file)).greyscale().resize(width, height).extractChannel(0).raw().toBuffer();
+    const png = await sharp(tex.getImage()).removeAlpha().joinChannel(alpha, { raw: { width, height, channels: 1 } }).png().toBuffer();
+    tex.setImage(png).setMimeType('image/png').setURI(tex.getURI().replace(/\.jpg$/, '.png'));
+  }
+}
 
 /** Fetch with up to 4 attempts and exponential backoff; verifies the md5 when one is given. */
 async function download({ url, md5: expected }) {
@@ -67,7 +94,7 @@ async function fetchTexture(id, lock) {
 
 async function fetchModel(id, maxTriangles, lock) {
   const out = join(MODEL_DIR, `${id}.glb`);
-  if (lock.models[id]?.maxTriangles === maxTriangles && existsSync(out)) return;
+  if (lock.models[id]?.maxTriangles === maxTriangles && existsSync(out) && !REFETCH.has(id)) return;
   const [info, files] = await Promise.all([getJson(`${API}/info/${id}`), getJson(`${API}/files/${id}`)]);
   if ((info.polycount ?? 0) > MAX_SOURCE_POLYCOUNT)
     throw new Error(`model ${id} has ${info.polycount} polygons; pick one under ${MAX_SOURCE_POLYCOUNT}`);
@@ -84,6 +111,7 @@ async function fetchModel(id, maxTriangles, lock) {
     await MeshoptSimplifier.ready;
     const io = new NodeIO().registerExtensions(KHRONOS_EXTENSIONS);
     const doc = await io.read(join(tmp, `${id}.gltf`));
+    await mergeAlphaMaps(doc, id, files);
     const triangles = () =>
       doc.getRoot().listMeshes().flatMap((m) => m.listPrimitives())
         .reduce((n, p) => n + (p.getIndices()?.getCount() ?? p.getAttribute('POSITION').getCount()) / 3, 0);

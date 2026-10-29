@@ -1,0 +1,14 @@
+{
+  "id": "dead_tree_trunk",
+  "name": "Dead Tree Trunk",
+  "authors": [
+    "Rob Tuytel"
+  ],
+  "source": "https://polyhaven.com/a/dead_tree_trunk",
+  "license": "CC0-1.0",
+  "maxTriangles": 4000,
+  "sourceTriangles": 101802,
+  "files": {
+    "models/dead_tree_trunk.glb": "c5b213994f7047eb97a7dce54aebe718"
+  }
+}

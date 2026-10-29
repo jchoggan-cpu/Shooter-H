@@ -1,0 +1,14 @@
+{
+  "id": "stone_fire_pit",
+  "name": "Stone Fire Pit",
+  "authors": [
+    "Sebastian Platen"
+  ],
+  "source": "https://polyhaven.com/a/stone_fire_pit",
+  "license": "CC0-1.0",
+  "maxTriangles": 2500,
+  "sourceTriangles": 3887,
+  "files": {
+    "models/stone_fire_pit.glb": "e91f383f156e59aa932e1db8c97eba72"
+  }
+}

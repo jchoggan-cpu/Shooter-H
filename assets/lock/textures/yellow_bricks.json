@@ -1,0 +1,15 @@
+{
+  "id": "yellow_bricks",
+  "name": "Yellow Bricks",
+  "authors": [
+    "Rob Tuytel"
+  ],
+  "source": "https://polyhaven.com/a/yellow_bricks",
+  "license": "CC0-1.0",
+  "sizeMetres": 2,
+  "files": {
+    "textures/yellow_bricks/color.jpg": "b062bf521fb61f2b1a20d8385893c12d",
+    "textures/yellow_bricks/normal.jpg": "7c755890306b92a70493e5ef8d730b2a",
+    "textures/yellow_bricks/roughness.jpg": "3c9a4addc17720fc9c9815b89306a7da"
+  }
+}

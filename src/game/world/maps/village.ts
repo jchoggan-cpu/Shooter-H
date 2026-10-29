@@ -1,5 +1,6 @@
 import { boundary, boxAt, coneAt, cylinderAt, groundSlab, prefixIds, ramp, seededRandom } from '../mapBuilders';
 import { MODELS } from '../assetRegistry.generated';
+import { modelInfo } from '../mapGeometry';
 import type { GameMap, PointLightDef, Solid, SpawnPoint, Vec3 } from '../mapTypes';
 
 /**
@@ -50,7 +51,7 @@ function mirrorZ(solids: Solid[]): Solid[] {
     if (s.shape === 'model') {
       // A model is turned, not reflected, so its off-centre bounding box would land in the wrong place:
       // move its origin so the box centre mirrors exactly.
-      const m = MODELS[s.model as keyof typeof MODELS];
+      const m = modelInfo(s.model)!;
       const sc = s.scale ?? 1;
       const ox = ((m.min[0] + m.max[0]) / 2) * sc;
       const oz = ((m.min[2] + m.max[2]) / 2) * sc;

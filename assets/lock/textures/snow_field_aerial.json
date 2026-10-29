@@ -1,0 +1,15 @@
+{
+  "id": "snow_field_aerial",
+  "name": "Snow Field Aerial",
+  "authors": [
+    "Rob Tuytel"
+  ],
+  "source": "https://polyhaven.com/a/snow_field_aerial",
+  "license": "CC0-1.0",
+  "sizeMetres": 80,
+  "files": {
+    "textures/snow_field_aerial/color.jpg": "62563cb0342c3428295342cb2b9f593b",
+    "textures/snow_field_aerial/normal.jpg": "ad6ac060c44cdc8e279a363294740b78",
+    "textures/snow_field_aerial/roughness.jpg": "0f7979d92a30b574bed4a456425114a4"
+  }
+}

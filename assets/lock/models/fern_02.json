@@ -1,0 +1,15 @@
+{
+  "id": "fern_02",
+  "name": "Fern 02",
+  "authors": [
+    "Rob Tuytel",
+    "Rico Cilliers"
+  ],
+  "source": "https://polyhaven.com/a/fern_02",
+  "license": "CC0-1.0",
+  "maxTriangles": 6300,
+  "sourceTriangles": 6232,
+  "files": {
+    "models/fern_02.glb": "38296a7e94b5fd64e900b1a58de64ef3"
+  }
+}

@@ -1,13 +1,15 @@
 import {
+  Color,
   MeshStandardMaterial,
   RepeatWrapping,
   ShaderChunk,
   SRGBColorSpace,
   TextureLoader,
   Vector2,
+  type Material,
   type Texture,
 } from 'three';
-import type { MaterialDef } from './mapTypes';
+import type { CoverDef, MaterialDef } from './mapTypes';
 import { textureSizeMetres, textureUrl } from './textures';
 
 const loader = new TextureLoader();
@@ -37,58 +39,149 @@ function loadTexture(set: string, channel: 'color' | 'normal' | 'roughness'): Te
 const UV_VARYINGS = /\b(vMapUv|vNormalMapUv|vRoughnessMapUv)\b/g;
 const CHUNKS = ['normal_fragment_begin', 'normal_fragment_maps', 'map_fragment', 'roughnessmap_fragment'] as const;
 
+/** Cover settings resolved for one material: the theme's cover with this material's amount. */
+export interface CoverParams {
+  def: CoverDef;
+  amount: number;
+}
+
+/** The theme's cover as it applies to a material: none if absent, opted out or zero. */
+export function coverFor(cover: CoverDef | undefined, override?: false | number): CoverParams | undefined {
+  if (!cover || override === false) return undefined;
+  const amount = override ?? cover.amount;
+  return amount > 0 ? { def: cover, amount } : undefined;
+}
+
 /**
- * Makes a standard material sample its textures by world position ("box mapping"): each pixel uses
- * the two world axes its surface faces along, divided by the tile size. Our solids are unit shapes
- * scaled per instance, so ordinary uv coordinates would stretch textures; this keeps a brick the
- * same size on a kerb and on a tower.
+ * Vertex code: world (or, for moving bodies, the mesh's own scaled) position and normal of each vertex,
+ * including the instance transform, for box mapping and the cover layer.
  */
-function applyBoxMapping(material: MeshStandardMaterial, tile: number, local: boolean) {
+const worldVaryings = (local: boolean) => `#include <project_vertex>
+  vec4 boxPos = vec4( transformed, 1.0 );
+  vec3 boxN = objectNormal;
+  #ifdef USE_INSTANCING
+    boxPos = instanceMatrix * boxPos;
+    boxN = mat3( instanceMatrix ) * boxN;
+  #endif
+  ${
+    local
+      ? // Moving bodies: project in the mesh's own (scaled) space so the texture travels with it.
+        `vBoxPos = boxPos.xyz * vec3( length( modelMatrix[0].xyz ), length( modelMatrix[1].xyz ), length( modelMatrix[2].xyz ) );
+         vBoxNormal = boxN;`
+      : `vBoxPos = ( modelMatrix * boxPos ).xyz;
+         vBoxNormal = mat3( modelMatrix ) * boxN;`
+  }`;
+
+/** Value-noise fbm for breaking up the cover's edge, and the cover's uniforms. */
+const COVER_PARS = `
+uniform sampler2D coverMap;
+uniform sampler2D coverNormalMap;
+uniform sampler2D coverRoughMap;
+uniform vec3 coverTint;
+uniform float coverAmount;
+uniform float coverSharpness;
+uniform float coverNoiseScale;
+uniform float coverTile;
+float coverHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+float coverNoise( vec2 p ) {
+  vec2 i = floor( p ), f = fract( p );
+  f = f * f * ( 3.0 - 2.0 * f );
+  return mix( mix( coverHash( i ), coverHash( i + vec2( 1, 0 ) ), f.x ), mix( coverHash( i + vec2( 0, 1 ) ), coverHash( i + 1.0 ), f.x ), f.y );
+}
+float coverFbm( vec2 p ) { return 0.5 * coverNoise( p ) + 0.3 * coverNoise( p * 2.03 + 17.0 ) + 0.2 * coverNoise( p * 4.11 + 31.0 ); }
+`;
+
+/**
+ * How much cover a pixel gets: surfaces facing up take it first, noise shifts the threshold so the
+ * edge wanders naturally, and amount 1 reaches steep slopes and wall tops but never overhangs.
+ */
+const COVER_MASK = `
+  float coverUp = normalize( vBoxNormal ).y;
+  float coverBreak = coverFbm( vBoxPos.xz / coverNoiseScale ) - 0.5;
+  float coverT = 1.0 - coverAmount * 1.25;
+  float coverW = 0.5 / coverSharpness;
+  // Noise moves the edge most on flat ground and little on walls, so walls only catch cover at high amounts.
+  float coverMask = smoothstep( coverT - coverW, coverT + coverW, coverUp + coverBreak * 0.8 * ( 0.35 + 0.65 * max( coverUp, 0.0 ) ) )
+    * step( 0.001, coverAmount );
+  vec2 coverUv = vBoxPos.xz / coverTile;
+`;
+
+/** Blends the cover over the material's own colour, roughness/metalness, normal and glow. */
+function coverChunks(local: boolean): Record<string, string> {
+  return {
+    map_fragment: `diffuseColor.rgb = mix( diffuseColor.rgb, texture2D( coverMap, coverUv ).rgb * coverTint, coverMask );`,
+    metalnessmap_fragment: `roughnessFactor = mix( roughnessFactor, texture2D( coverRoughMap, coverUv ).g, coverMask );
+      metalnessFactor = mix( metalnessFactor, 0.0, coverMask );`,
+    // The cover's relief, in world space (its uv runs along world x and z), turned into view space.
+    // Moving bodies skip it: their projection space is their own, not the world's.
+    normal_fragment_maps: local
+      ? ''
+      : `vec3 coverTex = texture2D( coverNormalMap, coverUv ).xyz * 2.0 - 1.0;
+        vec3 coverWorldN = normalize( normalize( vBoxNormal ) + vec3( coverTex.x, 0.0, coverTex.y ) * 0.8 );
+        normal = normalize( mix( normal, normalize( ( viewMatrix * vec4( coverWorldN, 0.0 ) ).xyz ), coverMask ) );`,
+    emissivemap_fragment: `totalEmissiveRadiance *= 1.0 - coverMask;`,
+  };
+}
+
+interface WorldPatch {
+  /** Box-map the material's own textures with this tile size (metres). */
+  tile?: number;
+  local: boolean;
+  cover?: CoverParams;
+}
+
+/**
+ * Makes a standard material sample its textures by world position ("box mapping") and/or blends the
+ * map's cover layer onto its upward-facing surfaces. Box mapping: each pixel uses the two world axes its
+ * surface faces along, divided by the tile size. Our solids are unit shapes scaled per instance, so
+ * ordinary uv coordinates would stretch textures; this keeps a brick the same size on a kerb and on a tower.
+ * Models (own uvs, no `tile`) can take the cover alone; it is always sampled in world x/z.
+ */
+function applyWorldPatch(material: MeshStandardMaterial, { tile, local, cover }: WorldPatch) {
+  const coverUniforms = cover && {
+    coverMap: { value: loadTexture(cover.def.set, 'color') },
+    coverNormalMap: { value: loadTexture(cover.def.set, 'normal') },
+    coverRoughMap: { value: loadTexture(cover.def.set, 'roughness') },
+    coverTint: { value: new Color(cover.def.tint ?? '#ffffff') },
+    coverAmount: { value: cover.amount },
+    coverSharpness: { value: cover.def.sharpness ?? 4 },
+    coverNoiseScale: { value: cover.def.noiseScale ?? 3 },
+    coverTile: { value: cover.def.tile ?? textureSizeMetres(cover.def.set) },
+  };
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.boxTile = { value: tile };
+    Object.assign(shader.uniforms, { boxTile: { value: tile ?? 1 } }, coverUniforms);
     shader.vertexShader = shader.vertexShader
       .replace('void main() {', 'varying vec3 vBoxPos;\nvarying vec3 vBoxNormal;\nvoid main() {')
-      .replace(
-        '#include <project_vertex>',
-        `#include <project_vertex>
-        vec4 boxPos = vec4( transformed, 1.0 );
-        vec3 boxN = objectNormal;
-        #ifdef USE_INSTANCING
-          boxPos = instanceMatrix * boxPos;
-          boxN = mat3( instanceMatrix ) * boxN;
-        #endif
-        ${
-          local
-            ? // Moving bodies: project in the mesh's own (scaled) space so the texture travels with it.
-              `vBoxPos = boxPos.xyz * vec3( length( modelMatrix[0].xyz ), length( modelMatrix[1].xyz ), length( modelMatrix[2].xyz ) );
-               vBoxNormal = boxN;`
-            : `vBoxPos = ( modelMatrix * boxPos ).xyz;
-               vBoxNormal = mat3( modelMatrix ) * boxN;`
-        }`,
-      );
+      .replace('#include <project_vertex>', worldVaryings(local));
     let frag = shader.fragmentShader.replace(
       'void main() {',
       `varying vec3 vBoxPos;
       varying vec3 vBoxNormal;
       uniform float boxTile;
+      ${cover ? COVER_PARS : ''}
       void main() {
         vec3 boxA = abs( normalize( vBoxNormal ) );
         vec2 boxUv = ( boxA.x > boxA.y && boxA.x > boxA.z ) ? vBoxPos.zy
           : ( boxA.y > boxA.z ) ? vBoxPos.xz : vBoxPos.xy;
-        boxUv /= boxTile;`,
+        boxUv /= boxTile;
+        ${cover ? COVER_MASK : ''}`,
     );
-    for (const chunk of CHUNKS) frag = frag.replace(`#include <${chunk}>`, ShaderChunk[chunk].replace(UV_VARYINGS, 'boxUv'));
+    // Cover code goes after each chunk's include first; box mapping then inlines those includes in place.
+    if (cover) for (const [chunk, code] of Object.entries(coverChunks(local))) frag = frag.replace(`#include <${chunk}>`, `#include <${chunk}>\n${code}`);
+    if (tile !== undefined)
+      for (const chunk of CHUNKS) frag = frag.replace(`#include <${chunk}>`, ShaderChunk[chunk].replace(UV_VARYINGS, 'boxUv'));
     shader.fragmentShader = frag;
   };
-  // The tile size is a uniform, so only the projection space changes the compiled program.
-  material.customProgramCacheKey = () => (local ? 'box-local' : 'box-world');
+  // Tile size and cover settings are uniforms; only these choices change the compiled program.
+  material.customProgramCacheKey = () => `world-${local ? 'local' : 'world'}-${tile !== undefined ? 'box' : 'uv'}-${cover ? 'cover' : 'bare'}`;
 }
 
 /**
  * `local` is for dynamic (moving) solids: their texture is projected in their own space so it stays
  * attached as they tumble, instead of sliding across them as a world-space projection would.
+ * `cover` is the map's cover layer as it applies to this material (see coverFor).
  */
-export function makeMaterial(def: MaterialDef, local = false): MeshStandardMaterial {
+export function makeMaterial(def: MaterialDef, local = false, cover?: CoverParams): MeshStandardMaterial {
   const transparent = (def.opacity ?? 1) < 1;
   const material = new MeshStandardMaterial({
     color: def.color,
@@ -100,15 +193,28 @@ export function makeMaterial(def: MaterialDef, local = false): MeshStandardMater
     opacity: def.opacity ?? 1,
     depthWrite: !transparent,
   });
+  let tile: number | undefined;
   if (def.texture) {
-    const { set, tile = textureSizeMetres(def.texture.set), normalScale = 1 } = def.texture;
+    const { set, normalScale = 1 } = def.texture;
+    tile = def.texture.tile ?? textureSizeMetres(set);
     material.map = loadTexture(set, 'color');
     material.normalMap = loadTexture(set, 'normal');
     material.normalScale = new Vector2(normalScale, normalScale);
     material.roughnessMap = loadTexture(set, 'roughness');
     // The roughness map multiplies `roughness`, so 1 lets the texture decide.
     material.roughness = def.roughness ?? 1;
-    applyBoxMapping(material, tile, local);
   }
+  if (tile !== undefined || cover) applyWorldPatch(material, { tile, local, cover });
   return material;
+}
+
+/**
+ * Adds the cover layer to a loaded model's material (once). Models keep their own uvs and maps;
+ * the cover is sampled in world x/z on their upward-facing surfaces.
+ */
+export function coverModelMaterial(material: Material, cover: CoverParams) {
+  if (!(material instanceof MeshStandardMaterial) || material.userData.covered) return;
+  material.userData.covered = true;
+  applyWorldPatch(material, { local: false, cover });
+  material.needsUpdate = true;
 }

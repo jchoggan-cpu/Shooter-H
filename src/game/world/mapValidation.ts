@@ -1,16 +1,120 @@
 import { PLAYER } from '../../config/constants';
 import { BOUNDARY_HEIGHT } from './mapBuilders';
-import { isModelId, worldAabb } from './mapGeometry';
-import { hasCollider, type GameMap, type Solid, type Vec3 } from './mapTypes';
+import { isModelId, scatterVariants, worldAabb } from './mapGeometry';
+import { hasCollider, type EffectDef, type GameMap, type Solid, type Vec3 } from './mapTypes';
+import { scatterBudget } from './scatter';
 import { isTextureSet } from './textures';
 
-/** Performance budgets; every map must stay within them. */
+/**
+ * Performance budgets; every map must stay within them. Scatter numbers are worst-case estimates before
+ * culling (instances asked for × their models' triangles), sized for ~60 fps on a mid-range laptop GPU.
+ */
 export const MAP_LIMITS = {
   maxSolids: 1500,
   maxDynamic: 40,
+  /** Theme point lights plus fire effects with a light: every one adds shading cost to every lit pixel. */
   maxPointLights: 8,
   maxStars: 3000,
+  maxScatterInstances: 20000,
+  maxScatterTriangles: 5_000_000,
+  maxParticles: 12000,
+  maxEffects: 64,
+  maxEmbersPerFire: 48,
 } as const;
+
+/** Point lights the map will create: theme lights plus one per fire effect that has a light. */
+export const pointLightCount = (map: GameMap) =>
+  (map.theme.pointLights?.length ?? 0) + (map.effects ?? []).filter((e) => e.kind === 'fire' && e.light).length;
+
+const isColor = (c: string | undefined) => c === undefined || /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(c);
+const finite = (...v: number[]) => v.every(Number.isFinite);
+const inRange = (v: number | undefined, lo: number, hi: number) => v === undefined || (v >= lo && v <= hi);
+
+/** Checks the optional look fields: cover, particles, sky body, fog density, scatter and effects. */
+function validateLooks(map: GameMap, err: (msg: string) => void) {
+  const { cover, particles, skyBody, fog } = map.theme;
+  if (fog.density !== undefined && !(fog.density > 0 && fog.density <= 0.5)) err('fog density must be in (0, 0.5]');
+  if (cover) {
+    if (!isTextureSet(cover.set)) err(`cover uses unknown texture set "${cover.set}"`);
+    if (!inRange(cover.amount, 0, 1)) err('cover amount must be 0..1');
+    if (!inRange(cover.sharpness, 0.1, 50) || !inRange(cover.noiseScale, 0.05, 1000) || !inRange(cover.tile, 0.01, 1000))
+      err('cover sharpness, noiseScale and tile must be positive and sane');
+    if (!isColor(cover.tint)) err('cover tint must be a #rgb or #rrggbb colour');
+    if (Array.isArray(cover.models)) for (const m of cover.models) if (!isModelId(m)) err(`cover lists unknown model "${m}"`);
+  }
+  for (const [name, def] of Object.entries(map.materials))
+    if (typeof def.cover === 'number' && !inRange(def.cover, 0, 1)) err(`material "${name}" cover must be false or 0..1`);
+  if (particles) {
+    if (!['snow', 'dust', 'ash', 'embers'].includes(particles.kind)) err(`unknown particle kind "${particles.kind}"`);
+    if (!(Number.isInteger(particles.count) && particles.count > 0 && particles.count <= MAP_LIMITS.maxParticles))
+      err(`particle count must be a whole number in 1..${MAP_LIMITS.maxParticles}`);
+    if (!inRange(particles.size, 0.001, 2) || !inRange(particles.speed, 0, 20) || !inRange(particles.area, 5, 200))
+      err('particle size, speed or area out of range');
+    if (particles.wind && !finite(...particles.wind)) err('particle wind must be finite');
+    if (!isColor(particles.color)) err('particle colour must be a #rgb or #rrggbb colour');
+  }
+  if (skyBody) {
+    if (!['earth', 'moon', 'gasGiant'].includes(skyBody.kind)) err(`unknown sky body "${skyBody.kind}"`);
+    if (!inRange(skyBody.elevation, -90, 90) || !finite(skyBody.azimuth, skyBody.spin ?? 0)) err('sky body angles out of range');
+    if (!(skyBody.angularSize > 0 && skyBody.angularSize <= 60)) err('sky body angularSize must be in (0, 60] degrees');
+  }
+
+  (map.scatter ?? []).forEach((d, i) => {
+    const at = `scatter[${i}]`;
+    const variants = scatterVariants(d.model);
+    if (!variants.length) err(`${at} names no model`);
+    for (const ref of variants) if (!isModelId(ref)) err(`${at} uses unknown model "${ref}"`);
+    if (d.count !== undefined && !(Number.isInteger(d.count) && d.count >= 0)) err(`${at} count must be a whole number >= 0`);
+    if ((d.count ?? 0) > 0 && !d.areas?.length) err(`${at} has a count but no areas`);
+    for (const r of [...(d.areas ?? []), ...(d.avoid ?? [])])
+      if (!finite(...r) || !(r[0] < r[2] && r[1] < r[3])) err(`${at} has a rect that is not [x0, z0, x1, z1] with x0 < x1, z0 < z1`);
+    if (d.points?.some((p) => !finite(...p))) err(`${at} has a non-finite point`);
+    if (d.scale && !(d.scale[0] > 0 && d.scale[0] <= d.scale[1])) err(`${at} scale must be [min, max] with 0 < min <= max`);
+    if (!inRange(d.colorJitter, 0, 1) || !inRange(d.sway, 0, 10)) err(`${at} colorJitter must be 0..1 and sway 0..10`);
+    if (!inRange(d.maxDistance, 1, 1000) || !inRange(d.cellSize, 2, 200)) err(`${at} maxDistance or cellSize out of range`);
+    if (!isColor(d.tint)) err(`${at} tint must be a #rgb or #rrggbb colour`);
+  });
+  const budget = scatterBudget(map);
+  if (budget.instances > MAP_LIMITS.maxScatterInstances) err(`${budget.instances} scatter instances exceeds ${MAP_LIMITS.maxScatterInstances}`);
+  if (budget.triangles > MAP_LIMITS.maxScatterTriangles)
+    err(`scatter would draw ~${budget.triangles} triangles, over ${MAP_LIMITS.maxScatterTriangles}: fewer instances or lighter models`);
+
+  const effects = map.effects ?? [];
+  if (effects.length > MAP_LIMITS.maxEffects) err(`${effects.length} effects exceeds ${MAP_LIMITS.maxEffects}`);
+  effects.forEach((e, i) => {
+    const problem = effectProblem(e);
+    if (problem) err(`effects[${i}] (${e.kind}) ${problem}`);
+  });
+}
+
+/** What is wrong with one effect, or undefined. */
+function effectProblem(e: EffectDef): string | undefined {
+  if (!isColor(e.color)) return 'colour must be a #rgb or #rrggbb colour';
+  switch (e.kind) {
+    case 'fire':
+      if (!finite(...e.position) || !(e.size > 0 && e.size <= 10)) return 'needs a finite position and size in (0, 10]';
+      if (e.embers !== undefined && !(Number.isInteger(e.embers) && e.embers >= 0 && e.embers <= MAP_LIMITS.maxEmbersPerFire))
+        return `embers must be a whole number 0..${MAP_LIMITS.maxEmbersPerFire}`;
+      if (e.light && !(e.light.intensity > 0 && e.light.distance > 0 && isColor(e.light.color))) return 'light needs positive intensity and distance';
+      return;
+    case 'hologram':
+      if (!finite(...e.position) || !(e.radius > 0)) return 'needs a finite position and positive radius';
+      if (!inRange(e.rings, 0, 4) || !inRange(e.coneHeight, 0, 50)) return 'rings must be 0..4 and coneHeight 0..50';
+      return;
+    case 'lightShaft':
+      if (!finite(...e.from, ...e.to) || e.from.every((v, k) => v === e.to[k])) return 'needs distinct, finite from and to';
+      if (!(e.radius[0] >= 0 && e.radius[1] >= 0 && e.radius[0] + e.radius[1] > 0)) return 'radius must be non-negative and not both 0';
+      if (!inRange(e.intensity, 0, 5) || !inRange(e.sides, 3, 64)) return 'intensity must be 0..5 and sides 3..64';
+      return;
+    case 'screen':
+      if (!finite(...e.position, ...(e.rotation ?? [])) || !(e.size[0] > 0 && e.size[1] > 0)) return 'needs a finite position and positive size';
+      if (!['console', 'graph', 'map', 'warning'].includes(e.variant)) return `unknown variant "${e.variant}"`;
+      if (!inRange(e.intensity, 0, 20)) return 'intensity must be 0..20';
+      return;
+    default:
+      return `unknown effect kind "${(e as { kind: string }).kind}"`;
+  }
+}
 
 /** Player body treated as a box for clearance checks. */
 function playerBox(feet: Vec3) {
@@ -60,8 +164,11 @@ export function validateMap(map: GameMap): string[] {
   if (map.solids.length > MAP_LIMITS.maxSolids) err(`${map.solids.length} solids exceeds ${MAP_LIMITS.maxSolids}`);
   const dynamicCount = map.solids.filter((s) => s.dynamic).length;
   if (dynamicCount > MAP_LIMITS.maxDynamic) err(`${dynamicCount} dynamic solids exceeds ${MAP_LIMITS.maxDynamic}`);
-  if ((map.theme.pointLights?.length ?? 0) > MAP_LIMITS.maxPointLights) err('too many point lights');
+  if (pointLightCount(map) > MAP_LIMITS.maxPointLights)
+    err(`${pointLightCount(map)} point lights (theme + fire) exceeds ${MAP_LIMITS.maxPointLights}`);
   if ((map.theme.stars?.count ?? 0) > MAP_LIMITS.maxStars) err('too many stars');
+
+  validateLooks(map, err);
 
   // Enclosure: four boundary walls, tall enough, hugging the playable square.
   const bounds = map.solids.filter((s) => s.role === 'boundary').map(worldAabb);

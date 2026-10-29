@@ -1,0 +1,15 @@
+{
+  "id": "tree_bark_03",
+  "name": "Tree Bark 03",
+  "authors": [
+    "Rob Tuytel"
+  ],
+  "source": "https://polyhaven.com/a/tree_bark_03",
+  "license": "CC0-1.0",
+  "sizeMetres": 1,
+  "files": {
+    "textures/tree_bark_03/color.jpg": "7f09750a7529c52977f79dae90f1d713",
+    "textures/tree_bark_03/normal.jpg": "1cd06150599a6202807f71f34ce8fe41",
+    "textures/tree_bark_03/roughness.jpg": "47a0470b02a4aa3f73b9a88dd75e77f0"
+  }
+}

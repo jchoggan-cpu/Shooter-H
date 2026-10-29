@@ -1,0 +1,15 @@
+{
+  "id": "rectangular_facade_tiles",
+  "name": "Rectangular Facade Tiles",
+  "authors": [
+    "Charlotte Baglioni"
+  ],
+  "source": "https://polyhaven.com/a/rectangular_facade_tiles",
+  "license": "CC0-1.0",
+  "sizeMetres": 2,
+  "files": {
+    "textures/rectangular_facade_tiles/color.jpg": "9a4d89351d69057e43ccbed08db9ec01",
+    "textures/rectangular_facade_tiles/normal.jpg": "623a0d084940750c1e48ddee95ad54b8",
+    "textures/rectangular_facade_tiles/roughness.jpg": "c7498f7900353fbdb65468e0ea270499"
+  }
+}

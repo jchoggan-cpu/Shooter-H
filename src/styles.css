@@ -100,3 +100,18 @@ body,
   box-shadow: 0 0 2px #000;
   pointer-events: none;
 }
+
+/* ?stats overlay (src/game/PerfStats.tsx). */
+.perf-stats {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 20;
+  padding: 4px 8px;
+  font: 11px/1.35 monospace;
+  white-space: pre;
+  color: #b8ffb8;
+  background: rgba(0, 0, 0, 0.6);
+  border-radius: 4px;
+  pointer-events: none;
+}

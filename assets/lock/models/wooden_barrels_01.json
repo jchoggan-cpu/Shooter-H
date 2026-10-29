@@ -1,0 +1,14 @@
+{
+  "id": "wooden_barrels_01",
+  "name": "Wooden Barrels 01",
+  "authors": [
+    "James Ray Cock"
+  ],
+  "source": "https://polyhaven.com/a/wooden_barrels_01",
+  "license": "CC0-1.0",
+  "maxTriangles": 3000,
+  "sourceTriangles": 33142,
+  "files": {
+    "models/wooden_barrels_01.glb": "861b949e72d00b4c4107c3e2080b540e"
+  }
+}

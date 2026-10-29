@@ -1,0 +1,15 @@
+{
+  "id": "worn_mossy_plasterwall",
+  "name": "Worn Mossy Plasterwall",
+  "authors": [
+    "Amal Kumar"
+  ],
+  "source": "https://polyhaven.com/a/worn_mossy_plasterwall",
+  "license": "CC0-1.0",
+  "sizeMetres": 1.8000000715255737,
+  "files": {
+    "textures/worn_mossy_plasterwall/color.jpg": "f396a70667b8b383a7ebc207a6344481",
+    "textures/worn_mossy_plasterwall/normal.jpg": "d9c20e0db2c6ef279e4afb3010d8d999",
+    "textures/worn_mossy_plasterwall/roughness.jpg": "e4dc2a169c2cf3b11516623e101a3669"
+  }
+}

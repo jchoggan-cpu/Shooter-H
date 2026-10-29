@@ -8,7 +8,14 @@
     "container_side",
     "box_profile_metal_sheet",
     "green_metal_rust",
-    "rusty_metal_sheet"
+    "rusty_metal_sheet",
+    "moon_dusted_02",
+    "moon_01",
+    "moon_footprints_01",
+    "anti_skid_tiles",
+    "rubber_tiles",
+    "metal_plate_02",
+    "concrete_panels"
   ],
   "models": [
     {
@@ -42,6 +49,44 @@
     {
       "id": "modular_industrial_pipes_01",
       "maxTriangles": 6000
+    },
+    {
+      "id": "moon_rock_01",
+      "maxTriangles": 3000
+    },
+    {
+      "id": "moon_rock_02",
+      "maxTriangles": 3000
+    },
+    {
+      "id": "moon_rock_03",
+      "maxTriangles": 3000
+    },
+    {
+      "id": "mounted_fluorescent_lights",
+      "maxTriangles": 3000
+    },
+    {
+      "id": "modular_airduct_rectangular_01",
+      "maxTriangles": 20000,
+      "split": true
+    },
+    {
+      "id": "modular_airduct_circular_01",
+      "maxTriangles": 20000,
+      "split": true
+    },
+    {
+      "id": "security_camera_01",
+      "maxTriangles": 2500
+    },
+    {
+      "id": "industrial_pastic_container",
+      "maxTriangles": 2500
+    },
+    {
+      "id": "power_box_01",
+      "maxTriangles": 2500
     }
   ]
 }

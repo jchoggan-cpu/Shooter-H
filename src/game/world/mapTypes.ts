@@ -50,6 +50,11 @@ export type PrimitiveSolid =
  */
 export interface ModelSolid extends SolidBase {
   shape: 'model';
+  /**
+   * A model id, or one piece of a kit as `'<model>#<node>'` (e.g. 'modular_fort_01#modular_fort_01_tower_round')
+   * for models whose manifest entry is `"split": true`; MODELS[id].nodes lists the pieces and their bounds.
+   * A piece is placed by its own origin and keeps its authored rotation and scale; its spot in the kit file is dropped.
+   */
   model: string;
   /** Uniform scale, default 1 (Poly Haven models are real-world size). */
   scale?: number;
@@ -77,6 +82,11 @@ export interface MaterialDef {
     /** Strength of the surface relief, default 1. */
     normalScale?: number;
   };
+  /**
+   * Opt out of the theme's surface cover (`false`, e.g. glowing windows, interiors) or override its
+   * amount for this material (0..1, e.g. 0.3 for walls that should only catch a little snow).
+   */
+  cover?: false | number;
 }
 
 export interface PointLightDef {
@@ -86,10 +96,67 @@ export interface PointLightDef {
   distance: number;
 }
 
+/**
+ * A second texture set blended onto upward-facing surfaces in world space: snow on roofs and ground,
+ * moss on a ruined city, dust on the Moon. Noise breaks up its edge so the boundary looks natural.
+ * Applies to every map material (see MaterialDef.cover to opt out) and optionally to models.
+ */
+export interface CoverDef {
+  /** Texture set (TEXTURE_SETS) for the cover, e.g. 'snow_02'. */
+  set: string;
+  /** 0 = none, 0.5 = flat tops only, 1 = nearly everything that faces up, edges included. */
+  amount: number;
+  /** Multiplies the cover texture's colour, default '#ffffff'. */
+  tint?: string;
+  /** Edge hardness: 1 = soft, gradual blend; 8 = crisp edge. Default 4. */
+  sharpness?: number;
+  /** Size in metres of the noise blobs that break up the edge. Default 3. */
+  noiseScale?: number;
+  /** Metres per texture repeat. Default: the texture's real size. */
+  tile?: number;
+  /** Also cover glTF models: `true` for every model, or a list of model ids. Default false. */
+  models?: boolean | string[];
+}
+
+/** GPU particles in a box around the camera that wraps, so weather is everywhere at a fixed cost. */
+export interface ParticlesDef {
+  /** snow: drifts and flutters down; dust: slow motes hanging in the air; ash: grey flakes; embers: glowing, rising. */
+  kind: 'snow' | 'dust' | 'ash' | 'embers';
+  /** Particles in the box (halved by ?lowfx). Around 3000 to 8000 for snow. */
+  count: number;
+  /** Default per kind (snow white, dust beige, ash grey, embers orange). */
+  color?: string;
+  /** Sprite size in metres. Default per kind (snow 0.06). */
+  size?: number;
+  /** Fall (or rise) speed multiplier, default 1. */
+  speed?: number;
+  /** Constant horizontal drift in m/s, [x, z]. Default [0.6, 0.2] for snow and ash, none otherwise. */
+  wind?: [number, number];
+  /** Edge length of the box around the camera in metres, default 40. */
+  area?: number;
+}
+
+/** A planet or moon drawn in the sky at infinite distance, lit from the sun's direction. Angles in degrees. */
+export interface SkyBodyDef {
+  kind: 'earth' | 'moon' | 'gasGiant';
+  /** Compass direction, as physicalSky measures it: 0 = +Z, 90 = +X, 180 = -Z (straight ahead at yaw 0). */
+  azimuth: number;
+  /** Height above the horizon, -90..90. */
+  elevation: number;
+  /** Apparent diameter. Earth from the Moon is about 2; use 10 to 30 for a dramatic backdrop. */
+  angularSize: number;
+  /** Turns the body about its axis so a different face shows, degrees. Default 0. */
+  spin?: number;
+}
+
 export interface MapTheme {
   /** Background colour. */
   sky: string;
-  fog: { color: string; near: number; far: number };
+  /**
+   * Linear fog from `near` to `far` metres. Set `density` (e.g. 0.02 light haze, 0.05 thick snow fog)
+   * for exponential fog instead, which thickens with distance like real fog; near/far are then ignored.
+   */
+  fog: { color: string; near: number; far: number; density?: number };
   hemisphere: { sky: string; ground: string; intensity: number };
   /** The single shadow-casting light (sun, moon, or station key light). */
   sun: { position: Vec3; color: string; intensity: number };
@@ -106,6 +173,12 @@ export interface MapTheme {
   physicalSky?: { elevation: number; azimuth: number; turbidity: number; rayleigh: number };
   /** Screen effects. Any omitted field uses POST_DEFAULTS in MapEffects.tsx. */
   post?: Partial<PostSettings>;
+  /** Snow, moss or dust on upward-facing surfaces. */
+  cover?: CoverDef;
+  /** Falling snow, drifting dust, ash or embers. */
+  particles?: ParticlesDef;
+  /** A planet or moon in the sky (Earth over a Moon base). */
+  skyBody?: SkyBodyDef;
 }
 
 /** HDR environments bundled by @pmndrs/assets (CC0, from Poly Haven). */
@@ -136,6 +209,119 @@ export interface SpawnPoint {
   yaw: number;
 }
 
+/** An area rectangle on the ground: [x0, z0, x1, z1] with x0 < x1 and z0 < z1. */
+export type Rect = [number, number, number, number];
+
+/**
+ * Many copies of a model with no collider (grass, ferns, shrubs, pebbles), placed on the ground by
+ * seeded random scatter. Rendered instanced in spatial cells so off-screen cells are culled, with
+ * wind sway and an optional draw distance. `?lowfx` halves the count.
+ */
+export interface ScatterDef {
+  /**
+   * A model id, a kit piece ('<model>#<node>'), or a list of them. A split model given without a node
+   * (e.g. 'grass_medium_01') uses all of its pieces as random variants.
+   */
+  model: string | string[];
+  /** Rectangles to fill; `count` is spread over them by area. */
+  areas?: Rect[];
+  /** Instances wanted across `areas` (points that land in a solid are retried, so this is usually met). */
+  count?: number;
+  /** Exact spots [x, z], one instance each, on top of the area count. */
+  points?: [number, number][];
+  /** Random seed; change it to reshuffle. Default 1. */
+  seed?: number;
+  /** Uniform scale range [min, max]. Default [0.8, 1.2]. */
+  scale?: [number, number];
+  /** Random rotation about the vertical axis. Default true. */
+  randomYaw?: boolean;
+  /** Multiplies the model's colour, e.g. '#c8d890' for dry grass. */
+  tint?: string;
+  /** Random per-instance brightness variation, 0..1. Default 0.15. */
+  colorJitter?: number;
+  /** Default false: hundreds of shadow-casting plants are expensive. */
+  castShadow?: boolean;
+  /** Skip points inside colliding solids (walls, crates, cars). Default true. Plants still grow on roofs and platforms. */
+  exclude?: boolean;
+  /** Rectangles to keep clear, e.g. roads and doorways. */
+  avoid?: Rect[];
+  /** Only place on surfaces lower than this height (e.g. 1 keeps grass off roofs). Default: any height. */
+  maxHeight?: number;
+  /** Beyond this distance (m) instances shrink away and their cells stop drawing. Default: always drawn. */
+  maxDistance?: number;
+  /** Wind sway strength; 0 = rigid (rocks, debris). Default 1. */
+  sway?: number;
+  /** Spatial cell size in metres for culling. Default 16. */
+  cellSize?: number;
+}
+
+/** A decorative, non-colliding effect: fire, hologram, light shaft or animated screen. */
+export type EffectDef = FireEffect | HologramEffect | LightShaftEffect | ScreenEffect;
+
+/** Animated flame (torches, braziers, fire pits): additive noise shader on camera-facing quads. */
+export interface FireEffect {
+  kind: 'fire';
+  /** Base of the flame. */
+  position: Vec3;
+  /** Flame height in metres; width is 0.6 of it. Torch 0.5, brazier 0.9, fire pit 1.4. */
+  size: number;
+  /** Flame colour (the core is always brighter), default '#ff8a2a'. */
+  color?: string;
+  /** Glowing sparks rising from the flame, default 0. 6 to 20 looks good. */
+  embers?: number;
+  /** A flickering point light just above the flame; counts toward the point-light budget. */
+  light?: { intensity: number; distance: number; color?: string };
+}
+
+/** A hologram: glowing fresnel wireframe sphere with orbiting rings and a soft projector cone below. */
+export interface HologramEffect {
+  kind: 'hologram';
+  /** Centre of the sphere. */
+  position: Vec3;
+  radius: number;
+  /** Default '#3ad8ff'. */
+  color?: string;
+  /** Orbiting rings, 0 to 4, default 3. */
+  rings?: number;
+  /** Height of the light cone below the sphere down to the projector, default 0 (no cone). */
+  coneHeight?: number;
+}
+
+/**
+ * A fake volumetric beam (sun through a window, lamp cone): an open, soft-edged additive cone from
+ * `from` to `to`. Fades at both ends and near the floor below `to`, so it never shows a hard edge
+ * where it meets the ground (an analytic fade, no depth buffer read).
+ */
+export interface LightShaftEffect {
+  kind: 'lightShaft';
+  from: Vec3;
+  to: Vec3;
+  /** Radius at `from` and at `to`. */
+  radius: [number, number];
+  /** Default '#fff2d0'. */
+  color?: string;
+  /** Brightness, default 0.35. Keep low: shafts are additive. */
+  intensity?: number;
+  /** Cross-section sides: 4 makes a square window shaft, default 24 (round). */
+  sides?: number;
+}
+
+/** A flat emissive panel showing an animated, procedurally drawn sci-fi interface. */
+export interface ScreenEffect {
+  kind: 'screen';
+  /** Centre of the panel. */
+  position: Vec3;
+  /** Euler XYZ in radians; the unrotated panel faces +Z. */
+  rotation?: Vec3;
+  /** Width and height in metres. */
+  size: [number, number];
+  variant: 'console' | 'graph' | 'map' | 'warning';
+  /** Default '#3ad8ff' ('#ffb020' for warning). */
+  color?: string;
+  /** Brightness multiplier; above ~1.2 it blooms. Default 1.4. */
+  intensity?: number;
+}
+
 export interface GameMap {
   id: string;
   name: string;
@@ -147,6 +333,10 @@ export interface GameMap {
   theme: MapTheme;
   solids: Solid[];
   spawnPoints: SpawnPoint[];
+  /** Foliage and clutter without colliders. */
+  scatter?: ScatterDef[];
+  /** Fires, holograms, light shafts and screens. */
+  effects?: EffectDef[];
 }
 
 export const hasCollider = (s: Solid) => s.role === 'boundary' || (s.collider ?? s.role !== 'decor');

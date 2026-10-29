@@ -1,5 +1,4 @@
-import { Component, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
-import { useLoader } from '@react-three/fiber';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import {
   BoxGeometry,
   ConeGeometry,
@@ -14,14 +13,12 @@ import {
   Vector3,
   type BufferGeometry,
   type Material,
-  type Texture,
 } from 'three';
-import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { BallCollider, ConeCollider, CuboidCollider, CylinderCollider, RigidBody } from '@react-three/rapier';
-import { collisionShape, modelCollisionBox } from './mapGeometry';
-import { disposeTextures, makeMaterial } from './materials';
-import { castsShadow, hasCollider, isVisible, type GameMap, type ModelSolid, type PrimitiveSolid, type Solid } from './mapTypes';
-import { modelUrl } from './textures';
+import { collisionShape, modelCollisionBox, parseModelRef } from './mapGeometry';
+import { coverFor, coverModelMaterial, disposeTextures, makeMaterial, type CoverParams } from './materials';
+import { castsShadow, hasCollider, isVisible, type CoverDef, type GameMap, type ModelSolid, type PrimitiveSolid, type Solid } from './mapTypes';
+import { disposeModels, ModelErrorBoundary, modelParts, modelRoot, useModel } from './models';
 
 // Unit-sized geometries shared by every map; each instance is scaled to its solid's size.
 const UNIT_GEOMETRY: Record<PrimitiveSolid['shape'], BufferGeometry> = {
@@ -53,45 +50,6 @@ function solidMatrix(s: Solid): Matrix4 {
   );
 }
 
-/** glTFs loaded for the current map, so they can be freed from the GPU when the map unloads. */
-const loadedModels = new Map<string, GLTF>();
-
-function useModel(id: string): GLTF {
-  const url = modelUrl(id);
-  const gltf = useLoader(GLTFLoader, url);
-  loadedModels.set(url, gltf);
-  return gltf;
-}
-
-function disposeModels() {
-  for (const [url, gltf] of loadedModels) {
-    gltf.scene.traverse((o) => {
-      if (!(o instanceof Mesh)) return;
-      o.geometry.dispose();
-      for (const m of [o.material].flat() as MeshStandardMaterial[]) {
-        for (const value of Object.values(m)) if ((value as Texture)?.isTexture) (value as Texture).dispose();
-        m.dispose();
-      }
-    });
-    useLoader.clear(GLTFLoader, url);
-  }
-  loadedModels.clear();
-}
-
-/** A model that fails to load (missing or corrupt file) is skipped and logged instead of crashing the scene. */
-class ModelErrorBoundary extends Component<{ model: string; children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-  componentDidCatch(error: unknown) {
-    console.error(`Could not load model "${this.props.model}"`, error);
-  }
-  render() {
-    return this.state.failed ? null : this.props.children;
-  }
-}
-
 /** One draw call for many copies of one geometry + material, each with its own transform. */
 function Instances({
   geometry,
@@ -116,21 +74,27 @@ function Instances({
   return <instancedMesh ref={ref} args={[geometry, material, matrices.length]} castShadow={shadow} receiveShadow />;
 }
 
+/** The cover layer for a model, if the theme's cover reaches models (`models: true` or a list naming it or its kit). */
+function modelCover(cover: CoverDef | undefined, ref: string): CoverParams | undefined {
+  const list = cover?.models;
+  const applies = list === true || (Array.isArray(list) && (list.includes(ref) || list.includes(parseModelRef(ref).model)));
+  return applies ? coverFor(cover) : undefined;
+}
+
 /**
- * Every static copy of one model, instanced per mesh part: a model made of three meshes costs
- * three draw calls however many times it appears.
+ * Every static copy of one model (or kit piece), instanced per mesh part: a model made of three
+ * meshes costs three draw calls however many times it appears.
  */
-function ModelInstances({ model, solids, shadow }: { model: string; solids: ModelSolid[]; shadow: boolean }) {
+function ModelInstances({ model, solids, shadow, cover }: { model: string; solids: ModelSolid[]; shadow: boolean; cover?: CoverParams }) {
   const gltf = useModel(model);
-  const parts = useMemo(() => {
-    gltf.scene.updateMatrixWorld(true);
-    const meshes: Mesh[] = [];
-    gltf.scene.traverse((o) => o instanceof Mesh && meshes.push(o));
-    return meshes.map((mesh) => ({
-      mesh,
-      matrices: solids.map((s) => solidMatrix(s).multiply(mesh.matrixWorld)),
-    }));
-  }, [gltf, solids]);
+  const parts = useMemo(
+    () =>
+      modelParts(gltf, model).map(({ mesh, matrix }) => {
+        if (cover) for (const m of [mesh.material].flat()) coverModelMaterial(m, cover);
+        return { mesh, matrices: solids.map((s) => solidMatrix(s).multiply(matrix)) };
+      }),
+    [gltf, model, solids, cover],
+  );
 
   return (
     <>
@@ -165,15 +129,19 @@ function DynamicPrimitive({ s, material }: { s: PrimitiveSolid; material: MeshSt
   );
 }
 
-function DynamicModel({ s }: { s: ModelSolid }) {
+function DynamicModel({ s, cover }: { s: ModelSolid; cover?: CoverParams }) {
   const gltf = useModel(s.model);
   const scene = useMemo(() => {
-    const clone = gltf.scene.clone();
+    // A kit piece is cloned on its own and moved to the body's origin, keeping its rotation and scale.
+    const root = modelRoot(gltf, s.model)!;
+    const clone = root.clone();
+    if (root !== gltf.scene) clone.position.set(0, 0, 0);
     clone.traverse((o) => {
+      if (o instanceof Mesh && cover) for (const m of [o.material].flat()) coverModelMaterial(m, cover);
       if (o instanceof Mesh) o.castShadow = o.receiveShadow = true;
     });
     return clone;
-  }, [gltf]);
+  }, [gltf, s.model, cover]);
   // The collider box in the body's own frame: offset from the origin by the box centre, unrotated.
   const box = modelCollisionBox({ ...s, position: [0, 0, 0], rotation: undefined });
   return (
@@ -185,15 +153,21 @@ function DynamicModel({ s }: { s: ModelSolid }) {
 }
 
 export function MapRenderer({ map }: { map: GameMap }) {
+  const cover = map.theme.cover;
   const materials = useMemo(
-    () => Object.fromEntries(Object.entries(map.materials).map(([k, def]) => [k, makeMaterial(def)])),
-    [map],
+    () => Object.fromEntries(Object.entries(map.materials).map(([k, def]) => [k, makeMaterial(def, false, coverFor(cover, def.cover))])),
+    [map, cover],
   );
   // Dynamic solids get their own copies whose textures move with them (see makeMaterial).
   const localMaterials = useMemo(
-    () => Object.fromEntries(Object.entries(map.materials).map(([k, def]) => [k, makeMaterial(def, true)])),
-    [map],
+    () => Object.fromEntries(Object.entries(map.materials).map(([k, def]) => [k, makeMaterial(def, true, coverFor(cover, def.cover))])),
+    [map, cover],
   );
+  // One cover setting per model reference, memoised so model instances keep stable props.
+  const modelCovers = useMemo(() => {
+    const refs = new Set(map.solids.flatMap((s) => (s.shape === 'model' ? [s.model] : [])));
+    return new Map([...refs].map((ref) => [ref, modelCover(cover, ref)]));
+  }, [map, cover]);
 
   const { primitiveGroups, modelGroups, staticColliders, dynamic } = useMemo(() => {
     const primitives = new Map<string, PrimitiveSolid[]>();
@@ -240,7 +214,7 @@ export function MapRenderer({ map }: { map: GameMap }) {
       ))}
       {modelGroups.map(([key, solids]) => (
         <ModelErrorBoundary key={key} model={solids[0].model}>
-          <ModelInstances model={solids[0].model} solids={solids} shadow={castsShadow(solids[0])} />
+          <ModelInstances model={solids[0].model} solids={solids} shadow={castsShadow(solids[0])} cover={modelCovers.get(solids[0].model)} />
         </ModelErrorBoundary>
       ))}
       {/* Every static collider lives on one fixed body: cheap for the physics engine. */}
@@ -252,7 +226,7 @@ export function MapRenderer({ map }: { map: GameMap }) {
       {dynamic.map((s) =>
         s.shape === 'model' ? (
           <ModelErrorBoundary key={s.id} model={s.model}>
-            <DynamicModel s={s} />
+            <DynamicModel s={s} cover={modelCovers.get(s.model)} />
           </ModelErrorBoundary>
         ) : (
           <DynamicPrimitive key={s.id} s={s} material={localMaterials[s.material]} />

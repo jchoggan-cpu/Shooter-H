@@ -1,0 +1,14 @@
+{
+  "id": "water_manhole_cover",
+  "name": "Water Manhole Cover",
+  "authors": [
+    "Raunox"
+  ],
+  "source": "https://polyhaven.com/a/water_manhole_cover",
+  "license": "CC0-1.0",
+  "maxTriangles": 1500,
+  "sourceTriangles": 6301,
+  "files": {
+    "models/water_manhole_cover.glb": "6734531871a20214e827a18772e31107"
+  }
+}

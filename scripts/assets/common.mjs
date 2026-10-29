@@ -34,17 +34,22 @@ export function writeLockEntry(kind, id, entry) {
   writeFileSync(join(LOCK_DIR, kind, `${id}.json`), JSON.stringify(entry, null, 2) + '\n');
 }
 
-/** Union of every assets/manifests/*.json: texture ids, and model ids with the largest triangle budget asked for. */
+/**
+ * Union of every assets/manifests/*.json: texture ids, model ids with the largest triangle budget asked for,
+ * and the ids of models any manifest marks `"split": true` (kits whose pieces maps can place one by one).
+ */
 export function loadManifests(defaultMaxTriangles) {
   const textures = new Set();
   const models = new Map();
+  const split = new Set();
   for (const file of readdirSync(MANIFEST_DIR).filter((f) => f.endsWith('.json'))) {
     const m = readJson(join(MANIFEST_DIR, file));
     for (const id of m.textures ?? []) textures.add(id);
     for (const entry of m.models ?? []) {
-      const { id, maxTriangles = defaultMaxTriangles } = typeof entry === 'string' ? { id: entry } : entry;
+      const { id, maxTriangles = defaultMaxTriangles, split: isSplit = false } = typeof entry === 'string' ? { id: entry } : entry;
       models.set(id, Math.max(models.get(id) ?? 0, maxTriangles));
+      if (isSplit) split.add(id);
     }
   }
-  return { textures: [...textures].sort(), models: [...models].sort(([a], [b]) => a.localeCompare(b)) };
+  return { textures: [...textures].sort(), models: [...models].sort(([a], [b]) => a.localeCompare(b)), split };
 }

@@ -1,0 +1,15 @@
+{
+  "id": "grass_medium_01",
+  "name": "Grass Medium 01",
+  "authors": [
+    "Rob Tuytel",
+    "Rico Cilliers"
+  ],
+  "source": "https://polyhaven.com/a/grass_medium_01",
+  "license": "CC0-1.0",
+  "maxTriangles": 25000,
+  "sourceTriangles": 24730,
+  "files": {
+    "models/grass_medium_01.glb": "d7a2e241814db787ea0cc4675537c8fc"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "id": "rubber_tiles",
+  "name": "Rubber Tiles",
+  "authors": [
+    "Amal Kumar"
+  ],
+  "source": "https://polyhaven.com/a/rubber_tiles",
+  "license": "CC0-1.0",
+  "sizeMetres": 1.9999996423721313,
+  "files": {
+    "textures/rubber_tiles/color.jpg": "2a2cc9b5e06639c7fb6cc26c263c00ff",
+    "textures/rubber_tiles/normal.jpg": "4ed5fac176252df9dde7d0fbf8a9b76d",
+    "textures/rubber_tiles/roughness.jpg": "d6b5978530f81121c2e9812c4732d8b0"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "id": "roof_planks",
+  "name": "Roof Planks",
+  "authors": [
+    "Rob Tuytel"
+  ],
+  "source": "https://polyhaven.com/a/roof_planks",
+  "license": "CC0-1.0",
+  "sizeMetres": 1.5000001192092896,
+  "files": {
+    "textures/roof_planks/color.jpg": "5974b88403aa1b35fca528936ef9ce63",
+    "textures/roof_planks/normal.jpg": "8f60e3f4aa04181d4f199df4618cd3d0",
+    "textures/roof_planks/roughness.jpg": "45e3f550a7aa382c4ae4cdc38f8004a3"
+  }
+}

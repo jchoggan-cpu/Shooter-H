@@ -1,0 +1,14 @@
+{
+  "id": "metal_trash_can",
+  "name": "Metal Trash Can",
+  "authors": [
+    "GurJas Studios"
+  ],
+  "source": "https://polyhaven.com/a/metal_trash_can",
+  "license": "CC0-1.0",
+  "maxTriangles": 2500,
+  "sourceTriangles": 13960,
+  "files": {
+    "models/metal_trash_can.glb": "53430f52258ad12b67086341ff3a6d3b"
+  }
+}

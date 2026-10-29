@@ -1,0 +1,14 @@
+{
+  "id": "fire_hydrant",
+  "name": "Fire Hydrant",
+  "authors": [
+    "Gonçalo Felício"
+  ],
+  "source": "https://polyhaven.com/a/fire_hydrant",
+  "license": "CC0-1.0",
+  "maxTriangles": 3000,
+  "sourceTriangles": 86316,
+  "files": {
+    "models/fire_hydrant.glb": "fb383b65baa6a91f735e41dbc6a9e5e4"
+  }
+}

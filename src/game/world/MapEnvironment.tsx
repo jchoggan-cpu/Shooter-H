@@ -1,11 +1,13 @@
-import { useEffect, useLayoutEffect, useMemo } from 'react';
-import { useThree } from '@react-three/fiber';
-import { BufferAttribute, BufferGeometry, Color, Fog, MathUtils, PMREMGenerator, Vector3 } from 'three';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
+import { BufferAttribute, BufferGeometry, Color, Fog, FogExp2, MathUtils, PMREMGenerator, Vector3, type Points } from 'three';
 import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { HDRI } from './hdri';
 import { seededRandom } from './mapBuilders';
 import type { MapTheme } from './mapTypes';
+import { SkyBody } from './SkyBody';
+import { Weather } from './Weather';
 
 /** Loads the map's HDR photo, pre-filters it for lighting, and sets it as the scene's environment light. */
 function ImageBasedLighting({ hdri, intensity }: NonNullable<MapTheme['environment']>) {
@@ -79,16 +81,34 @@ function Stars({ count, radius, color }: NonNullable<MapTheme['stars']>) {
     g.setAttribute('position', new BufferAttribute(positions, 3));
     return g;
   }, [count, radius]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+
+  // Stars sit at infinity: they move with the camera, so walking never brings one closer than a sky body.
+  const ref = useRef<Points>(null);
+  useFrame(({ camera }) => ref.current?.position.copy(camera.position));
 
   return (
-    <points geometry={geometry}>
+    <points ref={ref} geometry={geometry} frustumCulled={false}>
       <pointsMaterial color={color} size={1.2} sizeAttenuation={false} fog={false} />
     </points>
   );
 }
 
-/** Sky, fog and lights for a map. `size` sizes the sun's shadow area to cover the whole map. */
-export function MapEnvironment({ theme, size, shadowMapSize = 4096 }: { theme: MapTheme; size: number; shadowMapSize?: number }) {
+/**
+ * Sky, fog, lights, sky body and weather for a map. `size` sizes the sun's shadow area to cover the
+ * whole map; `lowFx` halves weather particles.
+ */
+export function MapEnvironment({
+  theme,
+  size,
+  shadowMapSize = 4096,
+  lowFx = false,
+}: {
+  theme: MapTheme;
+  size: number;
+  shadowMapSize?: number;
+  lowFx?: boolean;
+}) {
   const { sky, fog, hemisphere, sun } = theme;
   // The sun's view of a square map is widest along its diagonal, so cover half the diagonal plus a margin.
   const extent = size * Math.SQRT1_2 + 5;
@@ -97,8 +117,8 @@ export function MapEnvironment({ theme, size, shadowMapSize = 4096 }: { theme: M
   // Set on the scene directly: `attach="background"` would attach to the nearest parent, which may be a group.
   useLayoutEffect(() => {
     scene.background = new Color(sky);
-    scene.fog = new Fog(fog.color, fog.near, fog.far);
-  }, [scene, sky, fog.color, fog.near, fog.far]);
+    scene.fog = fog.density ? new FogExp2(fog.color, fog.density) : new Fog(fog.color, fog.near, fog.far);
+  }, [scene, sky, fog.color, fog.near, fog.far, fog.density]);
 
   return (
     <>
@@ -124,6 +144,8 @@ export function MapEnvironment({ theme, size, shadowMapSize = 4096 }: { theme: M
       {theme.stars && <Stars {...theme.stars} />}
       {theme.environment && <ImageBasedLighting {...theme.environment} />}
       {theme.physicalSky && <PhysicalSky {...theme.physicalSky} />}
+      {theme.skyBody && <SkyBody body={theme.skyBody} sunPosition={sun.position} />}
+      {theme.particles && <Weather particles={theme.particles} lowFx={lowFx} />}
     </>
   );
 }

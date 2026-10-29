@@ -1,0 +1,15 @@
+{
+  "id": "fir_sapling_medium",
+  "name": "Fir Sapling Medium",
+  "authors": [
+    "Rob Tuytel",
+    "Rico Cilliers"
+  ],
+  "source": "https://polyhaven.com/a/fir_sapling_medium",
+  "license": "CC0-1.0",
+  "maxTriangles": 40000,
+  "sourceTriangles": 1533513,
+  "files": {
+    "models/fir_sapling_medium.glb": "20a56936f0668e0abb1bf802a143013f"
+  }
+}

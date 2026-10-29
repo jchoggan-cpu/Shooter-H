@@ -3,6 +3,10 @@
 
 /** Photo texture sets in public/textures/<id>/ (color, normal, roughness). sizeMetres = real-world tile size. */
 export const TEXTURE_SETS = {
+  "anti_skid_tiles": {
+    "name": "Anti Skid Tiles",
+    "sizeMetres": 1.8000000715255737
+  },
   "asphalt_02": {
     "name": "Asphalt 02",
     "sizeMetres": 3.000000238418579
@@ -26,6 +30,14 @@ export const TEXTURE_SETS = {
   "concrete_floor_worn_001": {
     "name": "Concrete Floor Worn 001",
     "sizeMetres": 3
+  },
+  "concrete_moss": {
+    "name": "Concrete Moss",
+    "sizeMetres": 3.000000238418579
+  },
+  "concrete_panels": {
+    "name": "Concrete Panels",
+    "sizeMetres": 8
   },
   "concrete_pavement": {
     "name": "Concrete Pavement",
@@ -55,13 +67,49 @@ export const TEXTURE_SETS = {
     "name": "Hangar Concrete Floor",
     "sizeMetres": 2
   },
+  "leafy_grass": {
+    "name": "Leafy Grass",
+    "sizeMetres": 2
+  },
+  "medieval_wall_01": {
+    "name": "Medieval Wall 01",
+    "sizeMetres": 2
+  },
   "metal_plate": {
     "name": "Metal Plate",
     "sizeMetres": 0.5
   },
+  "metal_plate_02": {
+    "name": "Metal Plate 02",
+    "sizeMetres": 2
+  },
+  "moon_01": {
+    "name": "Moon 01",
+    "sizeMetres": 3.1000001430511475
+  },
+  "moon_dusted_02": {
+    "name": "Moon Dusted 02",
+    "sizeMetres": 0.3999999761581421
+  },
+  "moon_footprints_01": {
+    "name": "Moon Footprints 01",
+    "sizeMetres": 1.5500000715255737
+  },
+  "mossy_brick": {
+    "name": "Mossy Brick",
+    "sizeMetres": 1.4499999284744263
+  },
   "mossy_stone_wall": {
     "name": "Mossy Stone Wall",
     "sizeMetres": 1.9999996423721313
+  },
+  "overgrown_concrete_pavers": {
+    "name": "Overgrown Concrete Pavers",
+    "sizeMetres": 2
+  },
+  "painted_brick": {
+    "name": "Painted Brick",
+    "sizeMetres": 1.8000000715255737
   },
   "painted_metal_shutter": {
     "name": "Painted Metal Shutter",
@@ -71,9 +119,21 @@ export const TEXTURE_SETS = {
     "name": "Pine Bark",
     "sizeMetres": 1.9999996423721313
   },
+  "rectangular_facade_tiles": {
+    "name": "Rectangular Facade Tiles",
+    "sizeMetres": 2
+  },
+  "reed_roof_04": {
+    "name": "Reed Roof 04",
+    "sizeMetres": 2.5
+  },
   "river_small_rocks": {
     "name": "River Small Rocks",
     "sizeMetres": 2.9000000953674316
+  },
+  "road_damaged": {
+    "name": "Road Damaged",
+    "sizeMetres": 2.200000047683716
   },
   "rock_wall_02": {
     "name": "Rock Wall 02",
@@ -82,6 +142,14 @@ export const TEXTURE_SETS = {
   "roof_07": {
     "name": "Roof 07",
     "sizeMetres": 2
+  },
+  "roof_planks": {
+    "name": "Roof Planks",
+    "sizeMetres": 1.5000001192092896
+  },
+  "rubber_tiles": {
+    "name": "Rubber Tiles",
+    "sizeMetres": 1.9999996423721313
   },
   "rubble": {
     "name": "Rubble",
@@ -99,13 +167,29 @@ export const TEXTURE_SETS = {
     "name": "Rusty Painted Metal",
     "sizeMetres": 2.200000047683716
   },
+  "snow_01": {
+    "name": "Snow 01",
+    "sizeMetres": 2
+  },
   "snow_02": {
     "name": "Snow 02",
     "sizeMetres": 2
   },
+  "snow_field_aerial": {
+    "name": "Snow Field Aerial",
+    "sizeMetres": 80
+  },
   "stony_dirt_path": {
     "name": "Stony Dirt Path",
     "sizeMetres": 2.1700000762939453
+  },
+  "thatch_roof_angled": {
+    "name": "Thatch Roof Angled",
+    "sizeMetres": 0.5399999618530273
+  },
+  "tree_bark_03": {
+    "name": "Tree Bark 03",
+    "sizeMetres": 1
   },
   "weathered_planks": {
     "name": "Weathered Planks",
@@ -114,275 +198,2501 @@ export const TEXTURE_SETS = {
   "wooden_rough_planks": {
     "name": "Wooden Rough Planks",
     "sizeMetres": 2
+  },
+  "worn_mossy_plasterwall": {
+    "name": "Worn Mossy Plasterwall",
+    "sizeMetres": 1.8000000715255737
+  },
+  "yellow_bricks": {
+    "name": "Yellow Bricks",
+    "sizeMetres": 2
   }
 } as const;
 
-/** Models in public/models/<id>.glb. min/max = bounding box in metres at scale 1. */
+/**
+ * Models in public/models/<id>.glb. min/max = bounding box in metres at scale 1; triangles = whole file.
+ * Models a manifest marks `"split": true` (kits) also list their pieces under `nodes`, placeable as
+ * `'<model>#<node>'`: index = glTF node index, min/max measured from the piece's own origin.
+ */
 export const MODELS = {
   "Barrel_01": {
     "name": "Barrel_01",
-    "min": [
-      -0.282,
-      -0.007,
-      -0.282
-    ],
-    "max": [
-      0.282,
-      0.873,
-      0.282
-    ],
+    "min": [-0.282, -0.007, -0.282],
+    "max": [0.282, 0.873, 0.282],
     "triangles": 2000
   },
   "barrel_03": {
     "name": "Barrel 03",
-    "min": [
-      -0.317,
-      0,
-      -0.319
-    ],
-    "max": [
-      0.317,
-      0.93,
-      0.319
-    ],
+    "min": [-0.317, 0, -0.319],
+    "max": [0.317, 0.93, 0.319],
     "triangles": 1473
   },
   "concrete_road_barrier": {
     "name": "Concrete Road Barrier",
-    "min": [
-      -0.774,
-      -0.008,
-      -0.295
-    ],
-    "max": [
-      0.77,
-      0.822,
-      0.344
-    ],
+    "min": [-0.774, -0.008, -0.295],
+    "max": [0.77, 0.822, 0.344],
     "triangles": 2000
+  },
+  "concrete_road_barrier_02": {
+    "name": "Concrete Road Barrier 02",
+    "min": [-0.775, -0.003, -0.254],
+    "max": [0.789, 1.108, 0.188],
+    "triangles": 3000
   },
   "covered_car": {
     "name": "Covered Car",
-    "min": [
-      -0.847,
-      0.006,
-      -2.166
-    ],
-    "max": [
-      0.941,
-      1.411,
-      2.209
-    ],
+    "min": [-0.847, 0.006, -2.166],
+    "max": [0.941, 1.411, 2.209],
     "triangles": 5995
+  },
+  "dead_tree_trunk": {
+    "name": "Dead Tree Trunk",
+    "min": [-1.539, -0.028, -0.171],
+    "max": [1.511, 0.26, 0.107],
+    "triangles": 4000
+  },
+  "dead_tree_trunk_02": {
+    "name": "Dead Tree Trunk 02",
+    "min": [-1.923, -0.327, -0.499],
+    "max": [2.125, 0.723, 0.55],
+    "triangles": 3992
+  },
+  "fern_02": {
+    "name": "Fern 02",
+    "min": [-0.528, -0.031, -0.422],
+    "max": [1.444, 0.397, 1.302],
+    "triangles": 6232,
+    "nodes": {
+      "fern_02_b": {
+        "index": 0,
+        "min": [-0.528, -0.031, -0.422],
+        "max": [0.462, 0.397, 0.472],
+        "triangles": 2384
+      },
+      "fern_02_c": {
+        "index": 1,
+        "min": [-0.43, -0.029, -0.417],
+        "max": [0.444, 0.32, 0.348],
+        "triangles": 2248
+      },
+      "fern_02_a": {
+        "index": 2,
+        "min": [-0.298, -0.029, -0.311],
+        "max": [0.254, 0.258, 0.302],
+        "triangles": 784
+      },
+      "fern_02_d": {
+        "index": 3,
+        "min": [-0.291, -0.014, -0.352],
+        "max": [0.282, 0.2, 0.241],
+        "triangles": 816
+      }
+    }
+  },
+  "fir_sapling_medium": {
+    "name": "Fir Sapling Medium",
+    "min": [-2.519, -0.13, -2.507],
+    "max": [12.165, 8.696, 2.671],
+    "triangles": 36720,
+    "nodes": {
+      "fir_sapling_medium_a_LOD0": {
+        "index": 0,
+        "min": [-2.519, -0.021, -2.507],
+        "max": [2.394, 8.696, 2.671],
+        "triangles": 16393
+      },
+      "fir_sapling_medium_b_LOD0": {
+        "index": 1,
+        "min": [-1.995, -0.105, -1.887],
+        "max": [2.125, 7.545, 2.007],
+        "triangles": 10076
+      },
+      "fir_sapling_medium_c_LOD0": {
+        "index": 2,
+        "min": [-2.016, -0.13, -1.913],
+        "max": [2.165, 5.62, 2.071],
+        "triangles": 10251
+      }
+    }
+  },
+  "fire_hydrant": {
+    "name": "Fire Hydrant",
+    "min": [-0.442, 0, -0.126],
+    "max": [0.433, 0.799, 0.191],
+    "triangles": 3798
+  },
+  "grass_medium_01": {
+    "name": "Grass Medium 01",
+    "min": [-2.553, -0.026, -0.158],
+    "max": [3.052, 0.317, 0.169],
+    "triangles": 24730,
+    "nodes": {
+      "grass_medium_01_small_a_LOD0": {
+        "index": 0,
+        "min": [-0.08, -0.002, -0.083],
+        "max": [0.105, 0.138, 0.08],
+        "triangles": 833
+      },
+      "grass_medium_01_large_b_LOD0": {
+        "index": 1,
+        "min": [-0.146, -0.026, -0.134],
+        "max": [0.138, 0.144, 0.142],
+        "triangles": 4626
+      },
+      "grass_medium_01_mid_b_LOD0": {
+        "index": 2,
+        "min": [-0.076, -0.003, -0.088],
+        "max": [0.111, 0.174, 0.113],
+        "triangles": 1257
+      },
+      "grass_medium_01_tall_b_LOD0": {
+        "index": 3,
+        "min": [-0.084, -0.002, -0.06],
+        "max": [0.066, 0.284, 0.074],
+        "triangles": 310
+      },
+      "grass_medium_01_tall_a_LOD0": {
+        "index": 4,
+        "min": [-0.08, -0.006, -0.075],
+        "max": [0.081, 0.317, 0.084],
+        "triangles": 290
+      },
+      "grass_medium_01_tall_c_LOD0": {
+        "index": 5,
+        "min": [-0.067, -0.006, -0.051],
+        "max": [0.086, 0.231, 0.078],
+        "triangles": 340
+      },
+      "grass_medium_01_small_b_LOD0": {
+        "index": 6,
+        "min": [-0.092, -0.008, -0.098],
+        "max": [0.074, 0.092, 0.092],
+        "triangles": 653
+      },
+      "grass_medium_01_mid_c_LOD0": {
+        "index": 7,
+        "min": [-0.08, -0.021, -0.108],
+        "max": [0.112, 0.123, 0.095],
+        "triangles": 1466
+      },
+      "grass_medium_01_mid_a_LOD0": {
+        "index": 8,
+        "min": [-0.112, -0.023, -0.112],
+        "max": [0.104, 0.195, 0.109],
+        "triangles": 2287
+      },
+      "grass_medium_01_large_a_LOD0": {
+        "index": 9,
+        "min": [-0.153, -0.008, -0.158],
+        "max": [0.164, 0.139, 0.169],
+        "triangles": 6422
+      },
+      "grass_medium_01_large_c_LOD0": {
+        "index": 10,
+        "min": [-0.145, -0.021, -0.135],
+        "max": [0.134, 0.121, 0.12],
+        "triangles": 5945
+      },
+      "grass_medium_01_tiny_c_LOD0": {
+        "index": 11,
+        "min": [-0.002, -0.002, -0.001],
+        "max": [0.014, 0.081, 0.028],
+        "triangles": 40
+      },
+      "grass_medium_01_tiny_a_LOD0": {
+        "index": 12,
+        "min": [-0.023, -0.003, -0.051],
+        "max": [0.044, 0.11, 0.023],
+        "triangles": 79
+      },
+      "grass_medium_01_tiny_b_LOD0": {
+        "index": 13,
+        "min": [-0.004, -0.002, -0.034],
+        "max": [0.019, 0.058, 0],
+        "triangles": 28
+      },
+      "grass_medium_01_tiny_d_LOD0": {
+        "index": 14,
+        "min": [-0.001, -0.003, -0.054],
+        "max": [0.042, 0.045, 0.034],
+        "triangles": 32
+      },
+      "grass_medium_01_tiny_e_LOD0": {
+        "index": 15,
+        "min": [-0.027, -0.005, -0.022],
+        "max": [0.059, 0.045, 0.052],
+        "triangles": 62
+      },
+      "grass_medium_01_tiny_f_LOD0": {
+        "index": 16,
+        "min": [-0.003, -0.003, -0.046],
+        "max": [0.052, 0.044, 0.023],
+        "triangles": 60
+      }
+    }
+  },
+  "grass_medium_02": {
+    "name": "Grass Medium 02",
+    "min": [-0.056, -0.006, -0.175],
+    "max": [1.255, 0.4, 0.258],
+    "triangles": 7842,
+    "nodes": {
+      "grass_medium_02_a": {
+        "index": 0,
+        "min": [-0.056, -0.003, -0.057],
+        "max": [0.064, 0.154, 0.063],
+        "triangles": 714
+      },
+      "grass_medium_02_b": {
+        "index": 1,
+        "min": [-0.06, -0.004, -0.105],
+        "max": [0.119, 0.176, 0.094],
+        "triangles": 1760
+      },
+      "grass_medium_02_c": {
+        "index": 2,
+        "min": [-0.139, -0.006, -0.161],
+        "max": [0.123, 0.226, 0.089],
+        "triangles": 1215
+      },
+      "grass_medium_02_d": {
+        "index": 3,
+        "min": [-0.181, -0.005, -0.154],
+        "max": [0.136, 0.255, 0.208],
+        "triangles": 2489
+      },
+      "grass_medium_02_e": {
+        "index": 4,
+        "min": [-0.213, -0.003, -0.175],
+        "max": [0.142, 0.4, 0.258],
+        "triangles": 1664
+      }
+    }
+  },
+  "industrial_pastic_container": {
+    "name": "Industrial Plastic Container",
+    "min": [-0.226, 0, -0.316],
+    "max": [0.232, 0.419, 0.315],
+    "triangles": 4208
+  },
+  "kite_shield": {
+    "name": "Kite Shield",
+    "min": [-0.272, -0.747, -0.052],
+    "max": [0.272, 0.647, 0.082],
+    "triangles": 2497
   },
   "metal_tool_chest": {
     "name": "Metal Tool Chest",
-    "min": [
-      -0.369,
-      0.001,
-      -0.197
-    ],
-    "max": [
-      0.315,
-      0.653,
-      0.21
-    ],
+    "min": [-0.369, 0.001, -0.197],
+    "max": [0.315, 0.653, 0.21],
     "triangles": 3990
+  },
+  "metal_trash_can": {
+    "name": "Metal Trash Can",
+    "min": [-0.953, 0, -0.274],
+    "max": [0.824, 0.906, 0.276],
+    "triangles": 2504
+  },
+  "modular_airduct_circular_01": {
+    "name": "Modular Airduct Circular 01",
+    "min": [-2.085, -0.272, -0.041],
+    "max": [2.085, 1.053, 1.422],
+    "triangles": 14280,
+    "nodes": {
+      "modular_airduct_rectangular_vent_fan": {
+        "index": 0,
+        "min": [-0.276, -0.21, -0.042],
+        "max": [0.276, 0.21, 0.069],
+        "triangles": 3532
+      },
+      "modular_airduct_rectangular_converter": {
+        "index": 1,
+        "min": [-0.276, -0.21, -0.041],
+        "max": [0.276, 0.21, 0.318],
+        "triangles": 1548
+      },
+      "modular_airduct_circular_single": {
+        "index": 2,
+        "min": [-0.185, -0.185, 0],
+        "max": [0.185, 0.185, 0.474],
+        "triangles": 512
+      },
+      "modular_airduct_circular_smooth_single": {
+        "index": 3,
+        "min": [-0.185, -0.186, 0],
+        "max": [0.185, 0.186, 0.227],
+        "triangles": 448
+      },
+      "modular_airduct_circular_smooth_bend_half": {
+        "index": 4,
+        "min": [-0.186, -0.198, 0],
+        "max": [0.186, 0.186, 0.296],
+        "triangles": 514
+      },
+      "modular_airduct_circular_smooth_bend_quater": {
+        "index": 5,
+        "min": [-0.186, -0.191, 0],
+        "max": [0.186, 0.186, 0.178],
+        "triangles": 512
+      },
+      "modular_airduct_circular_fan": {
+        "index": 6,
+        "min": [-0.271, -0.272, 0],
+        "max": [0.271, 0.272, 0.151],
+        "triangles": 3340
+      },
+      "modular_airduct_circular_brace_extention_wires": {
+        "index": 7,
+        "min": [-0.108, -0.001, -0.003],
+        "max": [0.105, 0.603, 0.002],
+        "triangles": 96
+      },
+      "modular_airduct_circular_brace": {
+        "index": 8,
+        "min": [-0.188, -0.186, -0.016],
+        "max": [0.185, 0.486, 0.023],
+        "triangles": 740
+      },
+      "modular_airduct_circular_brace_extention": {
+        "index": 9,
+        "min": [-0.126, -0.007, -0.017],
+        "max": [0.123, 0.038, 0.021],
+        "triangles": 92
+      },
+      "modular_airduct_circular_triple": {
+        "index": 10,
+        "min": [-0.185, -0.185, 0],
+        "max": [0.185, 0.185, 1.422],
+        "triangles": 512
+      },
+      "modular_airduct_circular_double": {
+        "index": 11,
+        "min": [-0.185, -0.185, 0],
+        "max": [0.185, 0.185, 0.948],
+        "triangles": 512
+      },
+      "modular_airduct_circular_smooth_double": {
+        "index": 12,
+        "min": [-0.185, -0.186, 0],
+        "max": [0.185, 0.186, 0.43],
+        "triangles": 448
+      },
+      "modular_airduct_circular_smooth_triple": {
+        "index": 13,
+        "min": [-0.185, -0.186, 0],
+        "max": [0.185, 0.186, 0.85],
+        "triangles": 448
+      },
+      "modular_airduct_circular_bend_half": {
+        "index": 14,
+        "min": [-0.186, -0.198, 0],
+        "max": [0.186, 0.186, 0.296],
+        "triangles": 514
+      },
+      "modular_airduct_circular_bend_quater": {
+        "index": 15,
+        "min": [-0.186, -0.191, 0],
+        "max": [0.186, 0.186, 0.178],
+        "triangles": 512
+      }
+    }
+  },
+  "modular_airduct_rectangular_01": {
+    "name": "Modular Airduct Rectangular 01",
+    "min": [-3.332, -0.706, -1.05],
+    "max": [4.331, 0.55, 1.537],
+    "triangles": 20083,
+    "nodes": {
+      "modular_airduct_rectangular_01_single_01": {
+        "index": 0,
+        "min": [-0.332, -0.256, 0],
+        "max": [0.331, 0.256, 0.6],
+        "triangles": 1385
+      },
+      "modular_airduct_rectangular_01_double_01": {
+        "index": 1,
+        "min": [-0.332, -0.256, 0],
+        "max": [0.331, 0.256, 1.2],
+        "triangles": 1396
+      },
+      "modular_airduct_rectangular_01_tripple_01": {
+        "index": 2,
+        "min": [-0.332, -0.256, 0],
+        "max": [0.332, 0.256, 1.8],
+        "triangles": 1407
+      },
+      "modular_airduct_rectangular_01_corner_01": {
+        "index": 3,
+        "min": [-0.331, -0.256, 0],
+        "max": [0.331, 0.375, 0.631],
+        "triangles": 1419
+      },
+      "modular_airduct_rectangular_01_corner_02": {
+        "index": 4,
+        "min": [-0.5, -0.256, 0],
+        "max": [0.331, 0.256, 0.831],
+        "triangles": 1418
+      },
+      "modular_airduct_rectangular_01_bend_02": {
+        "index": 5,
+        "min": [-0.5, -0.256, 0],
+        "max": [0.331, 0.256, 0.831],
+        "triangles": 1504
+      },
+      "modular_airduct_rectangular_01_bend_01": {
+        "index": 6,
+        "min": [-0.331, -0.256, 0],
+        "max": [0.331, 0.375, 0.631],
+        "triangles": 1504
+      },
+      "modular_airduct_rectangular_01_transition_double_01": {
+        "index": 7,
+        "min": [-0.331, -0.706, 0],
+        "max": [0.331, 0.256, 1.2],
+        "triangles": 1450
+      },
+      "modular_airduct_rectangular_01_transition_double_02": {
+        "index": 8,
+        "min": [-0.332, -0.706, 0],
+        "max": [0.332, 0.256, 1.2],
+        "triangles": 1556
+      },
+      "modular_airduct_rectangular_01_splitter_01": {
+        "index": 9,
+        "min": [-0.4, -0.256, 0],
+        "max": [0.4, 0.256, 0.8],
+        "triangles": 2797
+      },
+      "modular_airduct_rectangular_01_half_01": {
+        "index": 10,
+        "min": [-0.331, -0.256, 0],
+        "max": [0.331, 0.256, 0.4],
+        "triangles": 1386
+      },
+      "modular_airduct_rectangular_01_connector_01": {
+        "index": 11,
+        "min": [-0.331, -0.256, 0],
+        "max": [0.331, 0.256, 0.096],
+        "triangles": 801
+      },
+      "modular_airduct_rectangular_01_vent_01": {
+        "index": 12,
+        "min": [-0.268, -0.202, 0.026],
+        "max": [0.268, 0.202, 0.087],
+        "triangles": 180
+      },
+      "modular_airduct_rectangular_01_vent_02": {
+        "index": 13,
+        "min": [-0.268, -0.202, 0],
+        "max": [0.268, 0.202, 0.057],
+        "triangles": 282
+      },
+      "modular_airduct_rectangular_01_vent_closed_01": {
+        "index": 14,
+        "min": [-0.276, -0.21, 0.027],
+        "max": [0.276, 0.21, 0.093],
+        "triangles": 102
+      },
+      "modular_airduct_rectangular_01_brace_01": {
+        "index": 15,
+        "min": [-0.345, -0.011, -0.017],
+        "max": [0.345, 0.034, 0.022],
+        "triangles": 92
+      },
+      "modular_airduct_rectangular_01_brace_wire_01": {
+        "index": 16,
+        "min": [-0.329, -0.549, -0.005],
+        "max": [0.329, 0.549, 0.005],
+        "triangles": 42
+      },
+      "modular_airduct_rectangular_01_fastener_01.025": {
+        "index": 17,
+        "min": [-0.331, -0.256, -0.026],
+        "max": [0.331, 0.256, 0.026],
+        "triangles": 1362
+      }
+    }
+  },
+  "modular_electricity_poles": {
+    "name": "Modular Electricity Poles",
+    "min": [-7.35, 0, -1.531],
+    "max": [5.762, 7, 0.426],
+    "triangles": 25771,
+    "nodes": {
+      "bolt_large": {
+        "index": 0,
+        "min": [-0.01, -0.011, -0.04],
+        "max": [0.01, 0.011, 0.178],
+        "triangles": 39
+      },
+      "bolt_small": {
+        "index": 1,
+        "min": [-0.01, -0.011, 0.058],
+        "max": [0.01, 0.011, 0.148],
+        "triangles": 50
+      },
+      "cap": {
+        "index": 2,
+        "min": [-0.096, -0.09, -0.015],
+        "max": [0.095, 0.23, 0.015],
+        "triangles": 157
+      },
+      "connection_large_01": {
+        "index": 3,
+        "min": [-0.6, -0.362, -0.426],
+        "max": [0.6, 0.129, 0.426],
+        "triangles": 2914
+      },
+      "connection_large_02": {
+        "index": 4,
+        "min": [-0.6, -0.362, -0.07],
+        "max": [0.6, 0.129, 0.426],
+        "triangles": 1551
+      },
+      "connection_large_offset_01": {
+        "index": 5,
+        "min": [-0.85, -0.362, -0.426],
+        "max": [0.35, 0.129, 0.426],
+        "triangles": 3001
+      },
+      "connection_large_offset_02": {
+        "index": 6,
+        "min": [-0.85, -0.354, -0.063],
+        "max": [0.35, 0.129, 0.426],
+        "triangles": 1525
+      },
+      "connection_single_01": {
+        "index": 7,
+        "min": [-0.074, -0.058, -0.078],
+        "max": [0.078, 0.049, 0.188],
+        "triangles": 379
+      },
+      "connection_single_02": {
+        "index": 8,
+        "min": [-0.074, -0.058, -0.078],
+        "max": [0.078, 0.049, 0.188],
+        "triangles": 379
+      },
+      "connection_single_03": {
+        "index": 9,
+        "min": [-0.04, -0.063, 0],
+        "max": [0.04, 0.063, 0.124],
+        "triangles": 660
+      },
+      "connection_small_01": {
+        "index": 10,
+        "min": [-0.35, -0.362, -0.426],
+        "max": [0.35, 0.129, 0.426],
+        "triangles": 2336
+      },
+      "connection_small_02": {
+        "index": 11,
+        "min": [-0.35, -0.362, -0.087],
+        "max": [0.35, 0.136, 0.426],
+        "triangles": 1313
+      },
+      "fastener": {
+        "index": 12,
+        "min": [-1.422, -3.038, -0.016],
+        "max": [0.016, 0.014, 0.014],
+        "triangles": 203
+      },
+      "fastener_bolt": {
+        "index": 13,
+        "min": [-0.02, -0.021, 0.095],
+        "max": [0.02, 0.021, 0.108],
+        "triangles": 140
+      },
+      "fastener_connection": {
+        "index": 14,
+        "min": [-0.11, -0.015, -0.078],
+        "max": [0.078, 0.015, 0.078],
+        "triangles": 215
+      },
+      "fastener_loop": {
+        "index": 15,
+        "min": [-0.023, 0, -0.007],
+        "max": [0.023, 0.073, 0.007],
+        "triangles": 134
+      },
+      "fastener_nut": {
+        "index": 16,
+        "min": [-0.02, -0.021, -0.07],
+        "max": [0.02, 0.021, -0.045],
+        "triangles": 220
+      },
+      "fuse_01": {
+        "index": 17,
+        "min": [-0.218, -0.229, 0.111],
+        "max": [0.219, -0.03, 0.261],
+        "triangles": 631
+      },
+      "fuse_02": {
+        "index": 18,
+        "min": [-0.469, -0.48, 0.073],
+        "max": [0.468, -0.03, 0.261],
+        "triangles": 702
+      },
+      "insulator_01": {
+        "index": 19,
+        "min": [-0.035, -0.092, 0.083],
+        "max": [0.035, 0.136, 0.426],
+        "triangles": 609
+      },
+      "insulator_02": {
+        "index": 20,
+        "min": [-0.035, -0.146, 0.083],
+        "max": [0.035, 0.136, 0.426],
+        "triangles": 602
+      },
+      "insulator_03": {
+        "index": 21,
+        "min": [-0.035, -0.214, 0.083],
+        "max": [0.047, 0.136, 0.426],
+        "triangles": 594
+      },
+      "insulator_cable_01": {
+        "index": 22,
+        "min": [-0.001, -0.103, -0.415],
+        "max": [0.042, 0.107, 0.086],
+        "triangles": 16
+      },
+      "insulator_cable_02": {
+        "index": 23,
+        "min": [-0.048, -0.213, -0.412],
+        "max": [0.004, 0.054, -0.048],
+        "triangles": 22
+      },
+      "insulator_cable_03": {
+        "index": 24,
+        "min": [-0.005, -0.172, -0.415],
+        "max": [0.041, 0.107, 0.108],
+        "triangles": 20
+      },
+      "insulators_large": {
+        "index": 25,
+        "min": [-0.485, -0.178, 0.083],
+        "max": [0.485, 0.129, 0.426],
+        "triangles": 1283
+      },
+      "insulators_small": {
+        "index": 26,
+        "min": [-0.235, -0.178, 0.083],
+        "max": [0.235, 0.136, 0.426],
+        "triangles": 1116
+      },
+      "nail": {
+        "index": 27,
+        "min": [-0.009, -0.009, 0.065],
+        "max": [0.009, 0.009, 0.087],
+        "triangles": 86
+      },
+      "nail_bent": {
+        "index": 28,
+        "min": [-0.003, -0.003, 0.068],
+        "max": [0.016, 0.045, 0.096],
+        "triangles": 78
+      },
+      "nut": {
+        "index": 29,
+        "min": [-0.01, -0.011, -0.084],
+        "max": [0.01, 0.011, -0.076],
+        "triangles": 92
+      },
+      "pole": {
+        "index": 30,
+        "min": [-0.07, 0, -0.067],
+        "max": [0.07, 6, 0.067],
+        "triangles": 44
+      },
+      "pole_large": {
+        "index": 31,
+        "min": [-0.069, 0, -0.069],
+        "max": [0.062, 7, 0.062],
+        "triangles": 34
+      },
+      "pole_small": {
+        "index": 32,
+        "min": [-0.07, 0, -0.062],
+        "max": [0.07, 5, 0.07],
+        "triangles": 34
+      },
+      "ring_large": {
+        "index": 33,
+        "min": [-0.077, -0.02, -0.077],
+        "max": [0.077, 0.02, 0.077],
+        "triangles": 120
+      },
+      "ring_small": {
+        "index": 34,
+        "min": [-0.075, -0.01, -0.075],
+        "max": [0.075, 0.01, 0.075],
+        "triangles": 120
+      },
+      "support_large_01": {
+        "index": 35,
+        "min": [-0.6, -0.362, -0.142],
+        "max": [0.6, 0.03, 0.141],
+        "triangles": 668
+      },
+      "support_large_02": {
+        "index": 36,
+        "min": [-0.6, -0.362, -0.07],
+        "max": [0.6, 0.03, 0.151],
+        "triangles": 333
+      },
+      "support_large_offset_01": {
+        "index": 37,
+        "min": [-0.85, -0.362, -0.142],
+        "max": [0.35, 0.03, 0.141],
+        "triangles": 679
+      },
+      "support_large_offset_02": {
+        "index": 38,
+        "min": [-0.85, -0.354, -0.009],
+        "max": [0.35, 0.03, 0.151],
+        "triangles": 317
+      },
+      "support_small_01": {
+        "index": 39,
+        "min": [-0.35, -0.362, -0.142],
+        "max": [0.35, 0.03, 0.138],
+        "triangles": 654
+      },
+      "support_small_02": {
+        "index": 40,
+        "min": [-0.35, -0.362, -0.079],
+        "max": [0.35, 0.03, 0.151],
+        "triangles": 367
+      },
+      "transformer_01": {
+        "index": 41,
+        "min": [-0.437, -0.23, -0.132],
+        "max": [0.11, 0.382, 0.153],
+        "triangles": 1314
+      },
+      "transformer_02": {
+        "index": 42,
+        "min": [-0.088, -0.059, -0.073],
+        "max": [0.087, 0.238, 0.142],
+        "triangles": 299
+      },
+      "preset_03_bolt_small_01": {
+        "index": 43,
+        "min": [0.048, -0.01, -0.011],
+        "max": [0.138, 0.013, 0.009],
+        "triangles": 50
+      },
+      "preset_03_bolt_small_02": {
+        "index": 44,
+        "min": [0.038, -0.014, -0.006],
+        "max": [0.128, 0.008, 0.015],
+        "triangles": 50
+      },
+      "preset_03_bolt_small_03": {
+        "index": 45,
+        "min": [0.044, -0.02, 0.008],
+        "max": [0.134, 0.004, 0.051],
+        "triangles": 50
+      },
+      "preset_03_bolt_small_04": {
+        "index": 46,
+        "min": [0.035, -0.039, -0.035],
+        "max": [0.125, -0.001, -0.001],
+        "triangles": 50
+      },
+      "preset_03_bolt_small_05": {
+        "index": 47,
+        "min": [0.048, -0.007, -0.005],
+        "max": [0.138, 0.016, 0.017],
+        "triangles": 50
+      },
+      "preset_03_bolt_small_06": {
+        "index": 48,
+        "min": [0.038, -0.01, -0.011],
+        "max": [0.128, 0.013, 0.01],
+        "triangles": 50
+      },
+      "preset_03_cap": {
+        "index": 49,
+        "min": [-0.096, -0.09, -0.015],
+        "max": [0.095, 0.23, 0.015],
+        "triangles": 157
+      },
+      "preset_03_connection_large_offset_01": {
+        "index": 50,
+        "min": [-0.85, -0.362, -0.426],
+        "max": [0.35, 0.129, 0.426],
+        "triangles": 3001
+      },
+      "preset_03_connection_single_01": {
+        "index": 51,
+        "min": [-0.074, -0.058, -0.078],
+        "max": [0.078, 0.049, 0.188],
+        "triangles": 379
+      },
+      "preset_03_connection_small_01_02": {
+        "index": 52,
+        "min": [-0.35, -0.362, -0.426],
+        "max": [0.35, 0.129, 0.426],
+        "triangles": 2336
+      },
+      "preset_03_fuse_01": {
+        "index": 53,
+        "min": [-0.219, -0.229, -0.261],
+        "max": [0.218, -0.03, -0.111],
+        "triangles": 631
+      },
+      "preset_03_nail_bent": {
+        "index": 54,
+        "min": [-0.003, -0.003, 0.068],
+        "max": [0.016, 0.045, 0.096],
+        "triangles": 78
+      },
+      "preset_03_pole": {
+        "index": 55,
+        "min": [-0.07, 0, -0.067],
+        "max": [0.07, 6, 0.067],
+        "triangles": 44
+      },
+      "preset_03_ring_large_01": {
+        "index": 56,
+        "min": [-0.077, -0.02, -0.077],
+        "max": [0.077, 0.02, 0.077],
+        "triangles": 120
+      },
+      "preset_03_ring_large_02": {
+        "index": 57,
+        "min": [-0.077, -0.02, -0.077],
+        "max": [0.077, 0.02, 0.077],
+        "triangles": 120
+      },
+      "preset_03_ring_small_01": {
+        "index": 58,
+        "min": [-0.075, -0.01, -0.075],
+        "max": [0.075, 0.01, 0.075],
+        "triangles": 120
+      },
+      "preset_03_ring_small_02": {
+        "index": 59,
+        "min": [-0.075, -0.01, -0.075],
+        "max": [0.075, 0.01, 0.075],
+        "triangles": 120
+      },
+      "preset_03_ring_small_03": {
+        "index": 60,
+        "min": [-0.075, -0.01, -0.075],
+        "max": [0.075, 0.01, 0.075],
+        "triangles": 120
+      },
+      "preset_03_ring_small_04": {
+        "index": 61,
+        "min": [-0.075, -0.01, -0.075],
+        "max": [0.075, 0.01, 0.075],
+        "triangles": 120
+      },
+      "preset_03_transformer_01": {
+        "index": 62,
+        "min": [-0.11, -0.23, -0.153],
+        "max": [0.437, 0.382, 0.132],
+        "triangles": 1314
+      },
+      "preset_02_cap": {
+        "index": 63,
+        "min": [-0.096, -0.09, -0.015],
+        "max": [0.095, 0.23, 0.015],
+        "triangles": 157
+      },
+      "preset_02_connection_large_01": {
+        "index": 64,
+        "min": [-0.6, -0.362, -0.426],
+        "max": [0.6, 0.129, 0.426],
+        "triangles": 2914
+      },
+      "preset_02_connection_single_01": {
+        "index": 65,
+        "min": [-0.074, -0.058, -0.078],
+        "max": [0.078, 0.049, 0.188],
+        "triangles": 379
+      },
+      "preset_02_connection_single_01_02": {
+        "index": 66,
+        "min": [-0.077, -0.058, -0.185],
+        "max": [0.077, 0.049, 0.077],
+        "triangles": 379
+      },
+      "preset_02_connection_small_01": {
+        "index": 67,
+        "min": [-0.35, -0.362, -0.426],
+        "max": [0.35, 0.129, 0.426],
+        "triangles": 2336
+      },
+      "preset_02_pole": {
+        "index": 68,
+        "min": [-0.07, 0, -0.067],
+        "max": [0.07, 6, 0.067],
+        "triangles": 44
+      },
+      "preset_02_ring_large": {
+        "index": 69,
+        "min": [-0.077, -0.02, -0.077],
+        "max": [0.077, 0.02, 0.077],
+        "triangles": 120
+      },
+      "preset_02_ring_large_02": {
+        "index": 70,
+        "min": [-0.077, -0.02, -0.077],
+        "max": [0.077, 0.02, 0.077],
+        "triangles": 120
+      },
+      "preset_02_ring_small_01": {
+        "index": 71,
+        "min": [-0.075, -0.01, -0.075],
+        "max": [0.075, 0.01, 0.075],
+        "triangles": 120
+      },
+      "preset_02_ring_small_02": {
+        "index": 72,
+        "min": [-0.075, -0.01, -0.075],
+        "max": [0.075, 0.01, 0.075],
+        "triangles": 120
+      },
+      "preset_02_ring_small_03": {
+        "index": 73,
+        "min": [-0.075, -0.01, -0.075],
+        "max": [0.075, 0.01, 0.075],
+        "triangles": 120
+      },
+      "preset_02_ring_small_04": {
+        "index": 74,
+        "min": [-0.075, -0.01, -0.075],
+        "max": [0.075, 0.01, 0.075],
+        "triangles": 120
+      },
+      "preset_02_ring_small_05": {
+        "index": 75,
+        "min": [-0.075, -0.01, -0.075],
+        "max": [0.075, 0.01, 0.075],
+        "triangles": 120
+      },
+      "preset_01_bolt_small_01": {
+        "index": 76,
+        "min": [0.046, -0.028, -0.001],
+        "max": [0.138, 0.001, 0.027],
+        "triangles": 50
+      },
+      "preset_01_bolt_small_02": {
+        "index": 77,
+        "min": [0.036, -0.022, -0.033],
+        "max": [0.127, 0.004, 0],
+        "triangles": 50
+      },
+      "preset_01_bolt_small_03": {
+        "index": 78,
+        "min": [0.047, -0.006, -0.003],
+        "max": [0.138, 0.017, 0.022],
+        "triangles": 50
+      },
+      "preset_01_bolt_small_04": {
+        "index": 79,
+        "min": [0.036, -0.023, -0.034],
+        "max": [0.127, 0.004, 0],
+        "triangles": 50
+      },
+      "preset_01_bolt_small_05": {
+        "index": 80,
+        "min": [0.046, -0.005, 0.001],
+        "max": [0.138, 0.018, 0.031],
+        "triangles": 50
+      },
+      "preset_01_bolt_small_06": {
+        "index": 81,
+        "min": [0.037, -0.016, -0.022],
+        "max": [0.128, 0.007, 0.004],
+        "triangles": 50
+      },
+      "preset_01_bolt_small_07": {
+        "index": 82,
+        "min": [0.036, -0.005, -0.001],
+        "max": [0.128, 0.018, 0.031],
+        "triangles": 50
+      },
+      "preset_01_bolt_small_08": {
+        "index": 83,
+        "min": [0.047, -0.028, -0.024],
+        "max": [0.138, 0.001, 0.002],
+        "triangles": 50
+      },
+      "preset_01_bolt_small_09": {
+        "index": 84,
+        "min": [0.046, -0.005, 0.001],
+        "max": [0.138, 0.018, 0.031],
+        "triangles": 50
+      },
+      "preset_01_cap": {
+        "index": 85,
+        "min": [-0.096, -0.09, -0.015],
+        "max": [0.095, 0.23, 0.015],
+        "triangles": 157
+      },
+      "preset_01_connection_large_02": {
+        "index": 86,
+        "min": [-0.6, -0.362, -0.07],
+        "max": [0.6, 0.129, 0.426],
+        "triangles": 1551
+      },
+      "preset_01_connection_single_01": {
+        "index": 87,
+        "min": [-0.074, -0.058, -0.078],
+        "max": [0.078, 0.049, 0.188],
+        "triangles": 379
+      },
+      "preset_01_connection_small_02": {
+        "index": 88,
+        "min": [-0.35, -0.362, -0.087],
+        "max": [0.35, 0.136, 0.426],
+        "triangles": 1313
+      },
+      "preset_01_fastener": {
+        "index": 89,
+        "min": [-0.014, -3.038, -1.422],
+        "max": [0.016, 0.014, 0.016],
+        "triangles": 203
+      },
+      "preset_01_fastener_connection": {
+        "index": 90,
+        "min": [-0.078, -0.015, -0.11],
+        "max": [0.078, 0.015, 0.078],
+        "triangles": 215
+      },
+      "preset_01_fastener_loop": {
+        "index": 91,
+        "min": [-0.007, 0, -0.023],
+        "max": [0.007, 0.073, 0.023],
+        "triangles": 134
+      },
+      "preset_01_fuse_01": {
+        "index": 92,
+        "min": [-0.218, -0.229, 0.111],
+        "max": [0.219, -0.03, 0.261],
+        "triangles": 631
+      },
+      "preset_01_fuse_02": {
+        "index": 93,
+        "min": [-0.469, -0.48, 0.073],
+        "max": [0.468, -0.03, 0.261],
+        "triangles": 702
+      },
+      "preset_01_nail_bent": {
+        "index": 94,
+        "min": [-0.003, -0.003, 0.068],
+        "max": [0.016, 0.045, 0.096],
+        "triangles": 78
+      },
+      "preset_01_pole": {
+        "index": 95,
+        "min": [-0.07, 0, -0.067],
+        "max": [0.07, 6, 0.067],
+        "triangles": 44
+      },
+      "preset_01_ring_large": {
+        "index": 96,
+        "min": [-0.077, -0.02, -0.077],
+        "max": [0.077, 0.02, 0.077],
+        "triangles": 120
+      },
+      "preset_01_ring_small": {
+        "index": 97,
+        "min": [-0.075, -0.01, -0.075],
+        "max": [0.075, 0.01, 0.075],
+        "triangles": 120
+      },
+      "preset_01_ring_small_01": {
+        "index": 98,
+        "min": [-0.075, -0.01, -0.075],
+        "max": [0.075, 0.01, 0.075],
+        "triangles": 120
+      },
+      "preset_01_ring_small_02": {
+        "index": 99,
+        "min": [-0.075, -0.01, -0.075],
+        "max": [0.075, 0.01, 0.075],
+        "triangles": 120
+      },
+      "preset_01_ring_small_03": {
+        "index": 100,
+        "min": [-0.075, -0.01, -0.075],
+        "max": [0.075, 0.01, 0.075],
+        "triangles": 120
+      },
+      "preset_01_transformer_01": {
+        "index": 101,
+        "min": [-0.437, -0.23, -0.132],
+        "max": [0.11, 0.382, 0.153],
+        "triangles": 1314
+      },
+      "preset_01_transformer_02": {
+        "index": 102,
+        "min": [-0.088, -0.059, -0.073],
+        "max": [0.087, 0.238, 0.142],
+        "triangles": 299
+      }
+    }
+  },
+  "modular_fire_escape": {
+    "name": "Modular Fire Escape",
+    "min": [-2.401, -3.649, -0.785],
+    "max": [4.26, 6.108, 0.636],
+    "triangles": 11322,
+    "nodes": {
+      "modular_fire_escape_railing_middle": {
+        "index": 0,
+        "min": [-2.354, -0.635, -1.112],
+        "max": [2.358, 0.349, 0.274],
+        "triangles": 932
+      },
+      "modular_fire_escape_platform_railing": {
+        "index": 1,
+        "min": [-0.686, -0.904, -0.25],
+        "max": [1.548, 0.082, 0.48],
+        "triangles": 712
+      },
+      "modular_fire_escape_platform_middle": {
+        "index": 2,
+        "min": [-2.319, -0.7, -0.85],
+        "max": [2.474, 0.072, 0.514],
+        "triangles": 1244
+      },
+      "modular_fire_escape_stairs": {
+        "index": 3,
+        "min": [-1.662, -2.403, -1.142],
+        "max": [1.333, 1.603, 0.229],
+        "triangles": 5810
+      },
+      "modular_fire_escape_ladder_bottom": {
+        "index": 4,
+        "min": [-0.387, -3.565, -0.039],
+        "max": [0.388, 2.901, 0.026],
+        "triangles": 632
+      },
+      "modular_fire_escape_railing_bottom": {
+        "index": 5,
+        "min": [-2.381, -0.689, -1.126],
+        "max": [2.33, 0.295, 0.282],
+        "triangles": 1036
+      },
+      "modular_fire_escape_platform_bottom": {
+        "index": 6,
+        "min": [-2.28, -0.695, -0.892],
+        "max": [2.513, 0.077, 0.472],
+        "triangles": 956
+      }
+    }
+  },
+  "modular_fort_01": {
+    "name": "Modular Fort 01",
+    "min": [10, -0.169, -34],
+    "max": [52.67, 13.503, 37.375],
+    "triangles": 20072,
+    "nodes": {
+      "modular_fort_01_wall_thick_corner_02": {
+        "index": 0,
+        "min": [0, 0, -0.002],
+        "max": [7.073, 8.526, 5.719],
+        "triangles": 592
+      },
+      "modular_fort_01_tower_round": {
+        "index": 1,
+        "min": [-7.92, 0, -7.919],
+        "max": [7.919, 13.498, 7.92],
+        "triangles": 3380
+      },
+      "modular_fort_01_wall_thick_straight_01": {
+        "index": 2,
+        "min": [0, 0, 0],
+        "max": [4.172, 8.526, 14.563],
+        "triangles": 1657
+      },
+      "modular_fort_01_wall_thick_end_02": {
+        "index": 3,
+        "min": [0, 0, 0],
+        "max": [4.172, 8.526, 4.849],
+        "triangles": 568
+      },
+      "modular_fort_01_wall_thick_corner_01": {
+        "index": 4,
+        "min": [0, 0, 0],
+        "max": [5.838, 8.526, 5.838],
+        "triangles": 575
+      },
+      "modular_fort_01_wall_thick_thin_transition_01": {
+        "index": 5,
+        "min": [0, 0, 0],
+        "max": [4.172, 8.567, 3.557],
+        "triangles": 306
+      },
+      "modular_fort_01_wall_thin_straight_01": {
+        "index": 6,
+        "min": [0, 0, -0.001],
+        "max": [2.55, 8.606, 14.819],
+        "triangles": 760
+      },
+      "modular_fort_01_wall_thin_corner_01": {
+        "index": 7,
+        "min": [0, 0, -2.55],
+        "max": [4.563, 8.605, 2.008],
+        "triangles": 462
+      },
+      "modular_fort_01_wall_thin_corner_02": {
+        "index": 8,
+        "min": [0, 0, -0.001],
+        "max": [5.335, 8.606, 5.335],
+        "triangles": 500
+      },
+      "modular_fort_01_wall_thin_straight_02": {
+        "index": 9,
+        "min": [0, 0, 0],
+        "max": [2.55, 8.608, 14.819],
+        "triangles": 1681
+      },
+      "modular_fort_01_wall_thin_straight_04": {
+        "index": 10,
+        "min": [0, 0, -0.001],
+        "max": [2.55, 8.606, 7.41],
+        "triangles": 440
+      },
+      "modular_fort_01_wall_thick_end_01": {
+        "index": 11,
+        "min": [0, 0, 0],
+        "max": [4.172, 7.783, 4.849],
+        "triangles": 312
+      },
+      "modular_fort_01_wall_thin_gate_01": {
+        "index": 12,
+        "min": [-0.122, -0.011, -0.001],
+        "max": [2.55, 8.606, 7.41],
+        "triangles": 969
+      },
+      "modular_fort_01_wall_thin_corner_03": {
+        "index": 13,
+        "min": [0, 0, -4.99],
+        "max": [6.456, 8.606, 0],
+        "triangles": 348
+      },
+      "modular_fort_01_wall_thin_straight_03": {
+        "index": 14,
+        "min": [0, 0, -0.001],
+        "max": [2.55, 7.794, 7.41],
+        "triangles": 286
+      },
+      "modular_fort_01_wall_walkway_straight_01": {
+        "index": 15,
+        "min": [0, -0.169, 0],
+        "max": [3.366, 7.533, 14.563],
+        "triangles": 1878
+      },
+      "modular_fort_01_wall_walkway_corner_01": {
+        "index": 16,
+        "min": [0, 0, -3.12],
+        "max": [7.683, 7.533, 4.557],
+        "triangles": 97
+      },
+      "modular_fort_01_wall_stairs_straight_01": {
+        "index": 17,
+        "min": [0, 0, 0],
+        "max": [3.539, 7.533, 14.819],
+        "triangles": 845
+      },
+      "modular_fort_01_wall_walkway_corner_02": {
+        "index": 18,
+        "min": [0, 0, 0],
+        "max": [2.785, 7.085, 2.785],
+        "triangles": 65
+      },
+      "modular_fort_01_wall_thick_straight_02": {
+        "index": 19,
+        "min": [0, 0, 0],
+        "max": [4.228, 8.521, 14.563],
+        "triangles": 4247
+      },
+      "modular_fort_01_wall_walkway_straight_02": {
+        "index": 20,
+        "min": [0, 0, 0],
+        "max": [3.12, 7.533, 14.563],
+        "triangles": 52
+      },
+      "modular_fort_01_wall_walkway_end_01": {
+        "index": 21,
+        "min": [0, 0, 0],
+        "max": [3.12, 7.533, 4.849],
+        "triangles": 52
+      }
+    }
   },
   "modular_industrial_pipes_01": {
     "name": "Modular Industrial Pipes 01",
-    "min": [
-      -0.704,
-      -1.002,
-      -0.128
-    ],
-    "max": [
-      0.699,
-      0.952,
-      0.179
-    ],
+    "min": [-0.704, -1.002, -0.128],
+    "max": [0.699, 0.952, 0.179],
     "triangles": 7074
+  },
+  "modular_urban_apartments_facade": {
+    "name": "Modular Urban Apartments Facade",
+    "min": [-24.53, -2, -6.24],
+    "max": [27, 15, 0.425],
+    "triangles": 52729,
+    "nodes": {
+      "door_angled_small_01": {
+        "index": 0,
+        "min": [-2.162, 0, -1.193],
+        "max": [-0.807, 2.81, 0.162],
+        "triangles": 591
+      },
+      "door_centered_small_01": {
+        "index": 1,
+        "min": [-2.24, 0, -0.24],
+        "max": [-0.76, 2.81, 0.198],
+        "triangles": 587
+      },
+      "door_centered_large_01": {
+        "index": 2,
+        "min": [-2.54, 0, -0.24],
+        "max": [-0.46, 2.81, 0.198],
+        "triangles": 764
+      },
+      "door_angled_large_01": {
+        "index": 3,
+        "min": [-2.874, 0, -1.905],
+        "max": [-1.095, 2.81, -0.126],
+        "triangles": 1028
+      },
+      "door_offset_small_01": {
+        "index": 4,
+        "min": [-1.31, 0, -0.2],
+        "max": [-0.19, 2.26, 0.03],
+        "triangles": 318
+      },
+      "door_offset_small_02": {
+        "index": 5,
+        "min": [-2.81, 0, -0.2],
+        "max": [-1.69, 2.26, 0.03],
+        "triangles": 315
+      },
+      "door_centered_small_02": {
+        "index": 6,
+        "min": [-2.06, 0, -0.2],
+        "max": [-0.94, 2.26, 0.03],
+        "triangles": 315
+      },
+      "door_window_small_01": {
+        "index": 7,
+        "min": [-2.81, 0, -0.24],
+        "max": [-0.19, 2.3, 0.148],
+        "triangles": 784
+      },
+      "door_window_small_05": {
+        "index": 8,
+        "min": [-2.81, 0, -0.24],
+        "max": [-0.19, 2.3, 0.148],
+        "triangles": 736
+      },
+      "door_window_small_09": {
+        "index": 9,
+        "min": [-2.67, 0, -0.214],
+        "max": [-0.19, 2.26, 0.04],
+        "triangles": 684
+      },
+      "door_window_small_03": {
+        "index": 10,
+        "min": [-2.81, 0, -0.24],
+        "max": [-0.01, 2.81, 0.198],
+        "triangles": 1057
+      },
+      "door_window_small_07": {
+        "index": 11,
+        "min": [-2.81, 0, -0.24],
+        "max": [-0.01, 2.81, 0.198],
+        "triangles": 1010
+      },
+      "door_window_small_011": {
+        "index": 12,
+        "min": [-2.67, 0, -0.24],
+        "max": [-0.01, 2.81, 0.198],
+        "triangles": 952
+      },
+      "door_offset_small_04": {
+        "index": 13,
+        "min": [-2.99, 0, -0.24],
+        "max": [-1.51, 2.81, 0.198],
+        "triangles": 587
+      },
+      "door_offset_small_03": {
+        "index": 14,
+        "min": [-1.49, 0, -0.24],
+        "max": [-0.01, 2.81, 0.198],
+        "triangles": 587
+      },
+      "door_window_small_02": {
+        "index": 15,
+        "min": [-2.81, 0, -0.24],
+        "max": [-0.19, 2.3, 0.148],
+        "triangles": 795
+      },
+      "door_window_small_04": {
+        "index": 16,
+        "min": [-2.99, 0, -0.24],
+        "max": [-0.19, 2.81, 0.198],
+        "triangles": 1057
+      },
+      "door_window_small_06": {
+        "index": 17,
+        "min": [-2.81, 0, -0.24],
+        "max": [-0.19, 2.3, 0.148],
+        "triangles": 745
+      },
+      "door_window_small_08": {
+        "index": 18,
+        "min": [-2.99, 0, -0.24],
+        "max": [-0.19, 2.81, 0.198],
+        "triangles": 1008
+      },
+      "door_window_small_010": {
+        "index": 19,
+        "min": [-2.81, 0, -0.214],
+        "max": [-0.33, 2.26, 0.04],
+        "triangles": 679
+      },
+      "door_window_small_012": {
+        "index": 20,
+        "min": [-2.99, 0, -0.24],
+        "max": [-0.33, 2.81, 0.198],
+        "triangles": 949
+      },
+      "cornice_end_02": {
+        "index": 21,
+        "min": [0, 0, -0.1],
+        "max": [0.14, 0.2, 0.04],
+        "triangles": 68
+      },
+      "cornice_end_01": {
+        "index": 22,
+        "min": [-0.14, 0, -0.1],
+        "max": [0, 0.2, 0.04],
+        "triangles": 68
+      },
+      "cornice_standard_standard_01": {
+        "index": 23,
+        "min": [-3, 0, 0.01],
+        "max": [0, 0.2, 0.027],
+        "triangles": 8
+      },
+      "cornice_standard_angled_large_01": {
+        "index": 24,
+        "min": [-3.04, 0, -3],
+        "max": [0, 0.2, 0.04],
+        "triangles": 118
+      },
+      "cornice_standard_angled_small_01": {
+        "index": 25,
+        "min": [-2.04, 0, -2],
+        "max": [0, 0.2, 0.04],
+        "triangles": 113
+      },
+      "cornice_standard_corner_large_01": {
+        "index": 26,
+        "min": [-3.04, 0, -3],
+        "max": [0, 0.2, 0.04],
+        "triangles": 64
+      },
+      "cornice_standard_corner_large_02": {
+        "index": 27,
+        "min": [-3, 0, -2.997],
+        "max": [-0.001, 0.2, 0],
+        "triangles": 64
+      },
+      "cornice_standard_corner_small_01": {
+        "index": 28,
+        "min": [-2.04, 0, -2],
+        "max": [0, 0.2, 0.04],
+        "triangles": 64
+      },
+      "cornice_standard_corner_small_02": {
+        "index": 29,
+        "min": [-2, 0, -1.997],
+        "max": [-0.001, 0.2, 0],
+        "triangles": 64
+      },
+      "cornice_pier_angled_01": {
+        "index": 30,
+        "min": [-0.247, 0, -0.177],
+        "max": [0.25, 0.2, 0.1],
+        "triangles": 56
+      },
+      "cornice_pier_corner_01": {
+        "index": 31,
+        "min": [-0.1, 0, -0.25],
+        "max": [0.25, 0.2, 0.1],
+        "triangles": 56
+      },
+      "cornice_pier_standard_01": {
+        "index": 32,
+        "min": [-0.175, 0, 0],
+        "max": [0.175, 0.2, 0.1],
+        "triangles": 42
+      },
+      "cornice_pier_corner_02": {
+        "index": 33,
+        "min": [-0.35, 0, 0],
+        "max": [0, 0.2, 0.35],
+        "triangles": 80
+      },
+      "crown_standard_angled_large_01": {
+        "index": 34,
+        "min": [-3.33, 0, -3],
+        "max": [0, 0.75, 0.33],
+        "triangles": 969
+      },
+      "crown_standard_standard_01": {
+        "index": 35,
+        "min": [-3, 0, -0.1],
+        "max": [0, 0.75, 0.33],
+        "triangles": 437
+      },
+      "crown_standard_angled_small_01": {
+        "index": 36,
+        "min": [-2.33, 0, -2],
+        "max": [0, 0.75, 0.33],
+        "triangles": 788
+      },
+      "crown_end_02": {
+        "index": 37,
+        "min": [0, 0, -0.1],
+        "max": [0.43, 0.75, 0.33],
+        "triangles": 264
+      },
+      "crown_end_01": {
+        "index": 38,
+        "min": [-0.43, 0, -0.1],
+        "max": [0, 0.75, 0.33],
+        "triangles": 266
+      },
+      "crown_standard_corner_large_01": {
+        "index": 39,
+        "min": [-3.33, 0, -3],
+        "max": [0, 0.75, 0.33],
+        "triangles": 1103
+      },
+      "crown_standard_corner_large_02": {
+        "index": 40,
+        "min": [-3, 0, -3.1],
+        "max": [0.1, 0.75, 0],
+        "triangles": 1052
+      },
+      "crown_standard_corner_small_01": {
+        "index": 41,
+        "min": [-2.33, 0, -2],
+        "max": [0, 0.75, 0.33],
+        "triangles": 848
+      },
+      "crown_standard_corner_small_02": {
+        "index": 42,
+        "min": [-2, 0, -2.1],
+        "max": [0.1, 0.75, 0],
+        "triangles": 805
+      },
+      "crown_pier_pedestal_01": {
+        "index": 43,
+        "min": [-0.355, -0.055, -0.1],
+        "max": [0.355, 0.78, 0.425],
+        "triangles": 376
+      },
+      "crown_pier_corner_01": {
+        "index": 44,
+        "min": [-0.425, -0.055, -0.43],
+        "max": [0.43, 0.78, 0.425],
+        "triangles": 456
+      },
+      "crown_pier_angled_01": {
+        "index": 45,
+        "min": [-0.626, -0.055, -0.401],
+        "max": [0.446, 0.78, 0.424],
+        "triangles": 468
+      },
+      "crown_pier_corner_02": {
+        "index": 46,
+        "min": [-0.53, -0.055, -0.1],
+        "max": [0.1, 0.78, 0.53],
+        "triangles": 464
+      },
+      "dado_end_02": {
+        "index": 47,
+        "min": [0, 0, -0.04],
+        "max": [0.14, 0.5, 0.04],
+        "triangles": 32
+      },
+      "dado_end_01": {
+        "index": 48,
+        "min": [-0.14, 0, -0.04],
+        "max": [0, 0.5, 0.04],
+        "triangles": 32
+      },
+      "dado_door_centered_large_01": {
+        "index": 49,
+        "min": [-3, 0, -0.04],
+        "max": [0, 0.5, 0.04],
+        "triangles": 40
+      },
+      "dado_door_centered_small_01": {
+        "index": 50,
+        "min": [-3, 0, -0.04],
+        "max": [0, 0.5, 0.04],
+        "triangles": 40
+      },
+      "dado_door_angled_large_01": {
+        "index": 51,
+        "min": [-3.04, 0, -3],
+        "max": [0, 0.5, 0.04],
+        "triangles": 40
+      },
+      "dado_door_angled_small_01": {
+        "index": 52,
+        "min": [-2.04, 0, -2],
+        "max": [0, 0.5, 0.04],
+        "triangles": 52
+      },
+      "dado_door_centered_small_02": {
+        "index": 53,
+        "min": [-3, 0, -0.04],
+        "max": [0, 0.5, 0.04],
+        "triangles": 40
+      },
+      "dado_door_offset_small_01": {
+        "index": 54,
+        "min": [-3, 0, -0.04],
+        "max": [0, 0.5, 0.04],
+        "triangles": 32
+      },
+      "dado_door_offset_small_02": {
+        "index": 55,
+        "min": [-3, 0, -0.04],
+        "max": [0, 0.5, 0.04],
+        "triangles": 32
+      },
+      "dado_door_window_small_01": {
+        "index": 56,
+        "min": [-3, 0, -0.04],
+        "max": [0, 0.5, 0.04],
+        "triangles": 56
+      },
+      "dado_standard_standard_01": {
+        "index": 57,
+        "min": [-3, 0.05, 0.02],
+        "max": [0, 0.48, 0.04],
+        "triangles": 4
+      },
+      "dado_standard_angled_large_01": {
+        "index": 58,
+        "min": [-3.04, 0, -3],
+        "max": [0, 0.5, 0.04],
+        "triangles": 44
+      },
+      "dado_standard_angled_small_01": {
+        "index": 59,
+        "min": [-2.04, 0, -2],
+        "max": [0, 0.5, 0.04],
+        "triangles": 46
+      },
+      "dado_standard_corner_large_01": {
+        "index": 60,
+        "min": [-3.04, 0, -3],
+        "max": [0, 0.5, 0.04],
+        "triangles": 28
+      },
+      "dado_standard_corner_large_02": {
+        "index": 61,
+        "min": [-3, 0, -3],
+        "max": [0, 0.5, 0],
+        "triangles": 28
+      },
+      "dado_standard_corner_small_01": {
+        "index": 62,
+        "min": [-2.04, 0, -2],
+        "max": [0, 0.5, 0.04],
+        "triangles": 30
+      },
+      "dado_standard_corner_small_02": {
+        "index": 63,
+        "min": [-2, 0, -2],
+        "max": [0, 0.5, 0],
+        "triangles": 30
+      },
+      "dado_pier_pedestal_01": {
+        "index": 64,
+        "min": [-0.2, 0, 0],
+        "max": [0.2, 0.54, 0.13],
+        "triangles": 44
+      },
+      "dado_pier_angled_01": {
+        "index": 65,
+        "min": [-0.29, 0, -0.219],
+        "max": [0.28, 0.54, 0.13],
+        "triangles": 60
+      },
+      "dado_pier_corner_01": {
+        "index": 66,
+        "min": [-0.13, 0, -0.28],
+        "max": [0.28, 0.54, 0.13],
+        "triangles": 60
+      },
+      "dado_pier_corner_02": {
+        "index": 67,
+        "min": [-0.38, 0, 0],
+        "max": [0, 0.54, 0.38],
+        "triangles": 96
+      },
+      "wall_door_centered_large_01": {
+        "index": 68,
+        "min": [-3, 0, 0],
+        "max": [0, 3, 0],
+        "triangles": 166
+      },
+      "wall_door_angled_large_01": {
+        "index": 69,
+        "min": [-3, 0, -3],
+        "max": [0, 3, 0],
+        "triangles": 424
+      },
+      "wall_door_angled_small_01": {
+        "index": 70,
+        "min": [-2, 0, -2],
+        "max": [0, 3, 0],
+        "triangles": 354
+      },
+      "wall_window_angled_large_01": {
+        "index": 71,
+        "min": [-3, 0, -3],
+        "max": [0, 3, 0],
+        "triangles": 495
+      },
+      "wall_window_angled_small_01": {
+        "index": 72,
+        "min": [-2, 0, -2],
+        "max": [0, 3, 0],
+        "triangles": 392
+      },
+      "wall_window_centered_large_01": {
+        "index": 73,
+        "min": [-3, 0, 0],
+        "max": [0, 3, 0],
+        "triangles": 218
+      },
+      "wall_window_centered_large_02": {
+        "index": 74,
+        "min": [-3, 0, 0],
+        "max": [0, 3, 0],
+        "triangles": 218
+      },
+      "wall_window_angled_small_02": {
+        "index": 75,
+        "min": [-2, 0, -2],
+        "max": [0, 3, 0],
+        "triangles": 392
+      },
+      "wall_window_angled_large_02": {
+        "index": 76,
+        "min": [-3, 0, -3],
+        "max": [0, 3, 0],
+        "triangles": 495
+      },
+      "wall_window_centered_large_03": {
+        "index": 77,
+        "min": [-3, 0, -0.18],
+        "max": [0, 3, 0],
+        "triangles": 341
+      },
+      "wall_window_centered_double_03": {
+        "index": 78,
+        "min": [-3, 0, -0.18],
+        "max": [0, 3, 0],
+        "triangles": 407
+      },
+      "wall_window_centered_double_02": {
+        "index": 79,
+        "min": [-3, 0, 0],
+        "max": [0, 3, 0],
+        "triangles": 218
+      },
+      "wall_window_centered_double_01": {
+        "index": 80,
+        "min": [-3, 0, 0],
+        "max": [0, 3, 0],
+        "triangles": 218
+      },
+      "wall_door_centered_small_01": {
+        "index": 81,
+        "min": [-3, 0, 0],
+        "max": [0, 3, 0],
+        "triangles": 240
+      },
+      "wall_door_centered_small_02": {
+        "index": 82,
+        "min": [-3, 0, 0],
+        "max": [0, 3, 0],
+        "triangles": 260
+      },
+      "wall_window_centered_small_02": {
+        "index": 83,
+        "min": [-3, 0, 0],
+        "max": [0, 3, 0],
+        "triangles": 279
+      },
+      "wall_window_centered_small_03": {
+        "index": 84,
+        "min": [-3, 0, -0.18],
+        "max": [0, 3, 0],
+        "triangles": 374
+      },
+      "wall_window_centered_small_01": {
+        "index": 85,
+        "min": [-3, 0, 0],
+        "max": [0, 3, 0],
+        "triangles": 279
+      },
+      "wall_window_offset_small_05": {
+        "index": 86,
+        "min": [-3, 0, -0.18],
+        "max": [0, 3, 0],
+        "triangles": 373
+      },
+      "wall_window_offset_small_03": {
+        "index": 87,
+        "min": [-3, 0, 0],
+        "max": [0, 3, 0],
+        "triangles": 279
+      },
+      "wall_window_offset_small_01": {
+        "index": 88,
+        "min": [-3, 0, 0],
+        "max": [0, 3, 0],
+        "triangles": 278
+      },
+      "wall_window_offset_small_06": {
+        "index": 89,
+        "min": [-3, 0, -0.18],
+        "max": [0, 3, 0],
+        "triangles": 374
+      },
+      "wall_window_offset_small_04": {
+        "index": 90,
+        "min": [-3, 0, 0],
+        "max": [0, 3, 0],
+        "triangles": 279
+      },
+      "wall_window_offset_small_02": {
+        "index": 91,
+        "min": [-3, 0, 0],
+        "max": [0, 3, 0],
+        "triangles": 278
+      },
+      "wall_door_offset_small_01": {
+        "index": 92,
+        "min": [-3, 0, 0],
+        "max": [0, 3, 0],
+        "triangles": 259
+      },
+      "wall_door_offset_small_02": {
+        "index": 93,
+        "min": [-3, 0, 0],
+        "max": [0, 3, 0],
+        "triangles": 260
+      },
+      "wall_door_window_small_010": {
+        "index": 94,
+        "min": [-3, 0, -0.18],
+        "max": [0, 3, 0],
+        "triangles": 293
+      },
+      "wall_door_window_small_06": {
+        "index": 95,
+        "min": [-3, 0, 0],
+        "max": [0, 3, 0],
+        "triangles": 199
+      },
+      "wall_door_window_small_02": {
+        "index": 96,
+        "min": [-3, 0, 0],
+        "max": [0, 3, 0],
+        "triangles": 199
+      },
+      "wall_door_window_small_01": {
+        "index": 97,
+        "min": [-3, 0, 0],
+        "max": [0, 3, 0],
+        "triangles": 199
+      },
+      "wall_door_window_small_05": {
+        "index": 98,
+        "min": [-3, 0, 0],
+        "max": [0, 3, 0],
+        "triangles": 199
+      },
+      "wall_door_window_small_09": {
+        "index": 99,
+        "min": [-3, 0, -0.18],
+        "max": [0, 3, 0],
+        "triangles": 293
+      },
+      "wall_door_window_small_013": {
+        "index": 100,
+        "min": [-3, 0, -0.18],
+        "max": [0, 3, 0],
+        "triangles": 273
+      },
+      "wall_door_window_small_08": {
+        "index": 101,
+        "min": [-3, 0, 0],
+        "max": [0, 3, 0],
+        "triangles": 180
+      },
+      "wall_door_window_small_04": {
+        "index": 102,
+        "min": [-3, 0, 0],
+        "max": [0, 3, 0],
+        "triangles": 179
+      },
+      "wall_door_window_small_012": {
+        "index": 103,
+        "min": [-3, 0, -0.18],
+        "max": [0, 3, 0],
+        "triangles": 274
+      },
+      "wall_door_window_small_07": {
+        "index": 104,
+        "min": [-3, 0, 0],
+        "max": [0, 3, 0],
+        "triangles": 180
+      },
+      "wall_door_window_small_03": {
+        "index": 105,
+        "min": [-3, 0, 0],
+        "max": [0, 3, 0],
+        "triangles": 179
+      },
+      "wall_standard_standard_01": {
+        "index": 106,
+        "min": [-3, 0, 0],
+        "max": [0, 3, 0],
+        "triangles": 340
+      },
+      "wall_standard_angled_large_01": {
+        "index": 107,
+        "min": [-3, 0, -3],
+        "max": [0, 3, 0],
+        "triangles": 611
+      },
+      "wall_standard_angled_small_01": {
+        "index": 108,
+        "min": [-2, 0, -2],
+        "max": [0, 3, 0],
+        "triangles": 455
+      },
+      "wall_standard_corner_large_01": {
+        "index": 109,
+        "min": [-3, 0, -3],
+        "max": [0, 3, 0],
+        "triangles": 682
+      },
+      "wall_standard_corner_large_02": {
+        "index": 110,
+        "min": [-3, 0, -3],
+        "max": [0, 3, 0],
+        "triangles": 682
+      },
+      "wall_standard_corner_small_01": {
+        "index": 111,
+        "min": [-2, 0, -2],
+        "max": [0, 3, 0],
+        "triangles": 455
+      },
+      "wall_standard_corner_small_02": {
+        "index": 112,
+        "min": [-2, 0, -2],
+        "max": [0, 3, 0],
+        "triangles": 455
+      },
+      "wall_door_offset_small_04": {
+        "index": 113,
+        "min": [-3, 0, 0],
+        "max": [0, 3, 0],
+        "triangles": 241
+      },
+      "wall_door_offset_small_03": {
+        "index": 114,
+        "min": [-3, 0, 0],
+        "max": [0, 3, 0],
+        "triangles": 240
+      },
+      "wall_pier_angled_01": {
+        "index": 115,
+        "min": [-0.173, 0, -0.141],
+        "max": [0.2, 3, 0.05],
+        "triangles": 200
+      },
+      "wall_pier_corner_01": {
+        "index": 116,
+        "min": [-0.05, 0, -0.2],
+        "max": [0.2, 3, 0.05],
+        "triangles": 294
+      },
+      "wall_pier_corner_02": {
+        "index": 117,
+        "min": [-0.3, 0, 0],
+        "max": [0, 3, 0.3],
+        "triangles": 227
+      },
+      "wall_pier_standard_01": {
+        "index": 118,
+        "min": [-0.125, 0, 0],
+        "max": [0.125, 3, 0.05],
+        "triangles": 363
+      },
+      "base_end_02": {
+        "index": 119,
+        "min": [0, 0, 0],
+        "max": [0.2, 0.75, 0.2],
+        "triangles": 25
+      },
+      "base_end_01": {
+        "index": 120,
+        "min": [-0.2, 0, 0],
+        "max": [0, 0.75, 0.2],
+        "triangles": 27
+      },
+      "base_standard_01": {
+        "index": 121,
+        "min": [-3, 0, 0],
+        "max": [0, 0.75, 0.2],
+        "triangles": 4
+      },
+      "base_angled_large_01": {
+        "index": 122,
+        "min": [-3.2, 0, -3],
+        "max": [0, 0.75, 0.2],
+        "triangles": 58
+      },
+      "base_angled_small_01": {
+        "index": 123,
+        "min": [-2.2, 0, -2],
+        "max": [0, 0.75, 0.2],
+        "triangles": 46
+      },
+      "base_corner_large_02": {
+        "index": 124,
+        "min": [-3, 0, -3],
+        "max": [0, 0.75, 0],
+        "triangles": 24
+      },
+      "base_corner_large_01": {
+        "index": 125,
+        "min": [-3.2, 0, -3],
+        "max": [0, 0.75, 0.2],
+        "triangles": 32
+      },
+      "base_corner_small_02": {
+        "index": 126,
+        "min": [-2, 0, -2],
+        "max": [0, 0.75, 0],
+        "triangles": 24
+      },
+      "base_corner_small_01": {
+        "index": 127,
+        "min": [-2.2, 0, -2],
+        "max": [0, 0.75, 0.2],
+        "triangles": 32
+      },
+      "window_centered_large_02": {
+        "index": 128,
+        "min": [-2.56, 0.302, -0.24],
+        "max": [-0.44, 2.3, 0.148],
+        "triangles": 759
+      },
+      "window_angled_small_02": {
+        "index": 129,
+        "min": [-2, 0.302, -1.066],
+        "max": [-0.934, 2.3, 0],
+        "triangles": 431
+      },
+      "window_angled_large_02": {
+        "index": 130,
+        "min": [-2.818, 0.302, -1.884],
+        "max": [-1.045, 2.3, -0.111],
+        "triangles": 766
+      },
+      "window_centered_large_01": {
+        "index": 131,
+        "min": [-2.56, 0, -0.24],
+        "max": [-0.44, 2.3, 0.148],
+        "triangles": 862
+      },
+      "window_angled_small_01": {
+        "index": 132,
+        "min": [-2, 0, -1.066],
+        "max": [-0.934, 2.3, 0],
+        "triangles": 475
+      },
+      "window_angled_large_01": {
+        "index": 133,
+        "min": [-2.853, 0, -1.919],
+        "max": [-1.081, 2.3, -0.147],
+        "triangles": 866
+      },
+      "window_centered_large_03": {
+        "index": 134,
+        "min": [-2.37, 0.453, -0.164],
+        "max": [-0.63, 2.138, 0.04],
+        "triangles": 660
+      },
+      "window_centered_double_02": {
+        "index": 135,
+        "min": [-2.81, 0.302, -0.24],
+        "max": [-0.19, 2.3, 0.148],
+        "triangles": 842
+      },
+      "window_centered_double_01": {
+        "index": 136,
+        "min": [-2.81, 0, -0.24],
+        "max": [-0.19, 2.3, 0.148],
+        "triangles": 942
+      },
+      "window_centered_double_03": {
+        "index": 137,
+        "min": [-2.67, 0.453, -0.214],
+        "max": [-0.33, 2.138, 0.04],
+        "triangles": 724
+      },
+      "window_offset_small_03": {
+        "index": 138,
+        "min": [-1.31, 0.302, -0.24],
+        "max": [-0.19, 2.3, 0.148],
+        "triangles": 429
+      },
+      "window_offset_small_01": {
+        "index": 139,
+        "min": [-1.31, 0, -0.24],
+        "max": [-0.19, 2.3, 0.148],
+        "triangles": 471
+      },
+      "window_offset_small_05": {
+        "index": 140,
+        "min": [-1.17, 0.453, -0.214],
+        "max": [-0.33, 2.138, 0.04],
+        "triangles": 362
+      },
+      "window_offset_small_04": {
+        "index": 141,
+        "min": [-2.81, 0.302, -0.24],
+        "max": [-1.69, 2.3, 0.148],
+        "triangles": 431
+      },
+      "window_offset_small_02": {
+        "index": 142,
+        "min": [-2.81, 0, -0.24],
+        "max": [-1.69, 2.3, 0.148],
+        "triangles": 471
+      },
+      "window_offset_small_06": {
+        "index": 143,
+        "min": [-2.67, 0.453, -0.214],
+        "max": [-1.83, 2.138, 0.04],
+        "triangles": 362
+      },
+      "window_centered_small_02": {
+        "index": 144,
+        "min": [-2.06, 0.302, -0.24],
+        "max": [-0.94, 2.3, 0.148],
+        "triangles": 433
+      },
+      "window_centered_small_01": {
+        "index": 145,
+        "min": [-2.06, 0, -0.24],
+        "max": [-0.94, 2.3, 0.148],
+        "triangles": 471
+      },
+      "window_centered_small_03": {
+        "index": 146,
+        "min": [-1.92, 0.453, -0.214],
+        "max": [-1.08, 2.138, 0.04],
+        "triangles": 362
+      }
+    }
+  },
+  "moon_rock_01": {
+    "name": "Moon Rock 01",
+    "min": [-0.105, -0.003, -0.049],
+    "max": [0.107, 0.073, 0.062],
+    "triangles": 2994
+  },
+  "moon_rock_02": {
+    "name": "Moon Rock 02",
+    "min": [-0.125, -0.006, -0.125],
+    "max": [0.122, 0.196, 0.126],
+    "triangles": 3000
+  },
+  "moon_rock_03": {
+    "name": "Moon Rock 03",
+    "min": [-0.053, -0.002, -0.045],
+    "max": [0.059, 0.057, 0.041],
+    "triangles": 3000
   },
   "mountainside": {
     "name": "Mountainside",
-    "min": [
-      -5.022,
-      -0.2,
-      -3.681
-    ],
-    "max": [
-      5.17,
-      10.32,
-      1.566
-    ],
+    "min": [-5.022, -0.2, -3.681],
+    "max": [5.17, 10.32, 1.566],
     "triangles": 5999
+  },
+  "mounted_fluorescent_lights": {
+    "name": "Mounted Fluorescent Lights",
+    "min": [-0.456, -0.035, -0.325],
+    "max": [0.456, 0, 0.32],
+    "triangles": 2982
   },
   "old_tyre": {
     "name": "Old Tyre",
-    "min": [
-      -0.3,
-      -0.3,
-      -0.083
-    ],
-    "max": [
-      0.3,
-      0.3,
-      0.082
-    ],
+    "min": [-0.3, -0.3, -0.083],
+    "max": [0.3, 0.3, 0.082],
     "triangles": 1000
   },
   "portable_generator": {
     "name": "Portable Generator",
-    "min": [
-      -0.415,
-      0.002,
-      -0.282
-    ],
-    "max": [
-      0.4,
-      0.577,
-      0.282
-    ],
+    "min": [-0.415, 0.002, -0.282],
+    "max": [0.4, 0.577, 0.282],
     "triangles": 6065
+  },
+  "power_box_01": {
+    "name": "Power Box 01",
+    "min": [-0.286, -0.252, -0.047],
+    "max": [0.175, 0.252, 0.352],
+    "triangles": 3963
   },
   "propane_tank": {
     "name": "Propane Tank",
-    "min": [
-      -0.169,
-      0,
-      -0.169
-    ],
-    "max": [
-      0.169,
-      0.554,
-      0.169
-    ],
+    "min": [-0.169, 0, -0.169],
+    "max": [0.169, 0.554, 0.169],
     "triangles": 2000
   },
   "rock_face_02": {
     "name": "Rock Face 02",
-    "min": [
-      -2.261,
-      -0.139,
-      -1.188
-    ],
-    "max": [
-      0.449,
-      2.332,
-      0.939
-    ],
+    "min": [-2.261, -0.139, -1.188],
+    "max": [0.449, 2.332, 0.939],
     "triangles": 2000
+  },
+  "rock_moss_set_01": {
+    "name": "Rock Moss Set 01",
+    "min": [-3.914, -0.656, -3.818],
+    "max": [4.091, 1.103, 3.124],
+    "triangles": 3022,
+    "nodes": {
+      "rock_moss_set_01_rock01": {
+        "index": 0,
+        "min": [-1.114, -0.642, -1.696],
+        "max": [1.122, 0.816, 1.661],
+        "triangles": 522
+      },
+      "rock_moss_set_01_rock02": {
+        "index": 1,
+        "min": [-1.266, -0.458, -1.629],
+        "max": [1.376, 0.79, 1.609],
+        "triangles": 522
+      },
+      "rock_moss_set_01_rock03": {
+        "index": 2,
+        "min": [-1.015, -0.406, -1.017],
+        "max": [1.091, 0.678, 1.056],
+        "triangles": 264
+      },
+      "rock_moss_set_01_rock04": {
+        "index": 3,
+        "min": [-0.95, -0.656, -0.884],
+        "max": [1.172, 1.103, 1.071],
+        "triangles": 502
+      },
+      "rock_moss_set_01_rock05": {
+        "index": 4,
+        "min": [-0.858, -0.569, -1.35],
+        "max": [0.953, 0.631, 1.647],
+        "triangles": 786
+      },
+      "rock_moss_set_01_rock06": {
+        "index": 5,
+        "min": [-1.201, -0.52, -1.475],
+        "max": [0.925, 0.727, 1.265],
+        "triangles": 426
+      }
+    }
   },
   "rollershutter_door": {
     "name": "Rollershutter Door",
-    "min": [
-      -0.54,
-      0,
-      -0.001
-    ],
-    "max": [
-      2.54,
-      2.4,
-      0.299
-    ],
+    "min": [-0.54, 0, -0.001],
+    "max": [2.54, 2.4, 0.299],
     "triangles": 1104
+  },
+  "rusted_wheel_rim_01": {
+    "name": "Rusted Wheel Rim 01",
+    "min": [-0.202, -0.202, -0.075],
+    "max": [0.202, 0.202, 0.075],
+    "triangles": 2000
+  },
+  "security_camera_01": {
+    "name": "Security Camera 01",
+    "min": [-0.085, -0.024, -0.303],
+    "max": [0.085, 0.261, 0.25],
+    "triangles": 2500
+  },
+  "shrub_02": {
+    "name": "Shrub 02",
+    "min": [-2.092, -0.025, -1.13],
+    "max": [3.962, 1.677, 1.155],
+    "triangles": 27254,
+    "nodes": {
+      "shrub_02_a": {
+        "index": 0,
+        "min": [-0.544, -0.006, -0.863],
+        "max": [0.768, 1.683, 0.778],
+        "triangles": 7590
+      },
+      "shrub_02_b": {
+        "index": 1,
+        "min": [-0.551, -0.002, -0.5],
+        "max": [0.56, 1.505, 0.78],
+        "triangles": 5242
+      },
+      "shrub_02_c": {
+        "index": 2,
+        "min": [-0.729, -0.017, -1.124],
+        "max": [1.038, 1.298, 1.161],
+        "triangles": 9234
+      },
+      "shrub_02_d": {
+        "index": 3,
+        "min": [-0.377, -0.02, -0.649],
+        "max": [0.703, 1.209, 0.449],
+        "triangles": 5188
+      }
+    }
+  },
+  "shrub_03": {
+    "name": "Shrub 03",
+    "min": [-0.074, -0.002, -0.073],
+    "max": [1.293, 0.401, 0.078],
+    "triangles": 8287,
+    "nodes": {
+      "shrub_03_a": {
+        "index": 0,
+        "min": [-0.074, -0.002, -0.073],
+        "max": [0.127, 0.401, 0.078],
+        "triangles": 2385
+      },
+      "shrub_03_b": {
+        "index": 1,
+        "min": [-0.093, -0.001, -0.062],
+        "max": [0.092, 0.352, 0.06],
+        "triangles": 2134
+      },
+      "shrub_03_c": {
+        "index": 2,
+        "min": [-0.035, -0.001, -0.053],
+        "max": [0.06, 0.304, 0.06],
+        "triangles": 1790
+      },
+      "shrub_03_d": {
+        "index": 3,
+        "min": [-0.048, -0.001, -0.035],
+        "max": [0.065, 0.255, 0.054],
+        "triangles": 1978
+      }
+    }
   },
   "steel_frame_shelves_01": {
     "name": "Steel Frame Shelves 01",
-    "min": [
-      -5.487,
-      -0.011,
-      -2.511
-    ],
-    "max": [
-      5.487,
-      21.394,
-      2.511
-    ],
+    "min": [-5.487, -0.011, -2.511],
+    "max": [5.487, 21.394, 2.511],
     "triangles": 4348
+  },
+  "stone_fire_pit": {
+    "name": "Stone Fire Pit",
+    "min": [-0.736, -0.193, -0.715],
+    "max": [0.712, 0.195, 0.718],
+    "triangles": 2500
   },
   "street_lamp_01": {
     "name": "Street Lamp 01",
-    "min": [
-      -0.351,
-      0,
-      -0.193
-    ],
-    "max": [
-      0.352,
-      3.87,
-      0.193
-    ],
+    "min": [-0.351, 0, -0.193],
+    "max": [0.352, 3.87, 0.193],
     "triangles": 3163
+  },
+  "street_lamp_02": {
+    "name": "Street Lamp 02",
+    "min": [-0.193, -0.393, 0],
+    "max": [0.192, 1.28, 0.806],
+    "triangles": 3644
   },
   "trashbag": {
     "name": "Trashbag",
-    "min": [
-      -0.26,
-      -0.001,
-      -0.24
-    ],
-    "max": [
-      0.268,
-      0.571,
-      0.223
-    ],
+    "min": [-0.26, -0.001, -0.24],
+    "max": [0.268, 0.571, 0.223],
     "triangles": 1200
   },
   "tree_stump_01": {
     "name": "Tree Stump 01",
-    "min": [
-      -0.784,
-      -0.193,
-      -0.759
-    ],
-    "max": [
-      0.641,
-      0.378,
-      0.829
-    ],
+    "min": [-0.784, -0.193, -0.759],
+    "max": [0.641, 0.378, 0.829],
     "triangles": 1499
   },
   "utility_box_01": {
     "name": "Utility Box 01",
-    "min": [
-      -0.26,
-      0,
-      -0.21
-    ],
-    "max": [
-      0.26,
-      1.12,
-      0.221
-    ],
+    "min": [-0.26, 0, -0.21],
+    "max": [0.26, 1.12, 0.221],
     "triangles": 1500
   },
   "utility_box_02": {
     "name": "Utility Box 02",
-    "min": [
-      -0.46,
-      0.001,
-      -0.21
-    ],
-    "max": [
-      0.46,
-      1.12,
-      0.222
-    ],
+    "min": [-0.46, 0.001, -0.21],
+    "max": [0.46, 1.12, 0.222],
     "triangles": 3000
+  },
+  "water_manhole_cover": {
+    "name": "Water Manhole Cover",
+    "min": [-0.345, -0.029, -0.345],
+    "max": [0.345, 0.039, 0.345],
+    "triangles": 1525
+  },
+  "wine_barrel_01": {
+    "name": "Wine Barrel 01",
+    "min": [-0.37, 0.002, -0.37],
+    "max": [0.37, 0.871, 0.384],
+    "triangles": 2606
+  },
+  "wooden_barrels_01": {
+    "name": "Wooden Barrels 01",
+    "min": [-2.332, -0.039, -1.93],
+    "max": [2.108, 0.913, 1.412],
+    "triangles": 7634
   },
   "wooden_crate_01": {
     "name": "Wooden Crate 01",
-    "min": [
-      -0.412,
-      -0.008,
-      -0.196
-    ],
-    "max": [
-      0.412,
-      0.342,
-      0.212
-    ],
+    "min": [-0.412, -0.008, -0.196],
+    "max": [0.412, 0.342, 0.212],
     "triangles": 2996
+  },
+  "wooden_ladder": {
+    "name": "Wooden Ladder",
+    "min": [-0.485, 0, -0.25],
+    "max": [0.474, 1.335, 0.25],
+    "triangles": 2499
+  },
+  "wooden_lantern_01": {
+    "name": "Wooden Lantern 01",
+    "min": [-0.11, -0.01, -0.11],
+    "max": [0.111, 0.518, 0.124],
+    "triangles": 2531
   }
 } as const;

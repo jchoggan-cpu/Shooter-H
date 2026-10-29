@@ -1,0 +1,14 @@
+{
+  "id": "wooden_lantern_01",
+  "name": "Wooden Lantern 01",
+  "authors": [
+    "James Ray Cock"
+  ],
+  "source": "https://polyhaven.com/a/wooden_lantern_01",
+  "license": "CC0-1.0",
+  "maxTriangles": 2500,
+  "sourceTriangles": 8321,
+  "files": {
+    "models/wooden_lantern_01.glb": "eec63d8741d601c289b6d2a9acb1bb87"
+  }
+}

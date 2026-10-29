@@ -1,0 +1,14 @@
+{
+  "id": "rusted_wheel_rim_01",
+  "name": "Rusted Wheel Rim 01",
+  "authors": [
+    "John Hutcheson"
+  ],
+  "source": "https://polyhaven.com/a/rusted_wheel_rim_01",
+  "license": "CC0-1.0",
+  "maxTriangles": 2000,
+  "sourceTriangles": 16440,
+  "files": {
+    "models/rusted_wheel_rim_01.glb": "3fc680cbe4c948b7ad17dcd63940e44a"
+  }
+}

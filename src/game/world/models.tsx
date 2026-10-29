@@ -12,9 +12,6 @@ const models = createLifetime<GLTF>((gltf, url) => {
   useLoader.clear(GLTFLoader, url);
 });
 
-/** URLs of the glTF files currently loaded (for checks in the browser console and tests). */
-export const loadedModelUrls = () => models.keys();
-
 function disposeGltf(gltf: GLTF) {
   gltf.scene.traverse((o) => {
     if (!(o instanceof Mesh)) return;

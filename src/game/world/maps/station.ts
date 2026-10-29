@@ -1065,12 +1065,17 @@ function equipmentHalf(): Solid[] {
       }),
     );
   }
-  // Docking bay workshop corner against the hull, and a generator by the gantry leg.
+  // Docking bay workshop corner against the hull, and a power cell by the gantry leg. (The Poly Haven
+  // portable_generator is not used: its glass is KHR_materials_transmission, which makes three.js
+  // redraw every opaque mesh into a transmission buffer each frame, about +110 draw calls and +800k triangles.)
   out.push(modelAt('shelves-dock', 'steel_frame_shelves_01', -46, wallZ - 0.27, Math.PI, { scale: 0.1 }));
   out.push(modelAt('toolchest-dock', 'metal_tool_chest', -44.2, wallZ - 0.25, Math.PI));
   out.push(modelAt('drum-dock1', 'Barrel_01', -48.6, wallZ - 0.4, 0.4, { scale: 1.2 }));
   out.push(modelAt('drum-dock2', 'barrel_03', -49.4, wallZ - 1.0, 1.1, { scale: 1.1 }));
-  out.push(modelAt('generator-dock', 'portable_generator', -47, 11.6, 0.3));
+  out.push(
+    boxAt('generator-dock', 'prop', 'hullDark', -47, 11.6, [1.26, 1, 1.26]),
+    boxAt('generator-dock-band', 'decor', 'glowAmber', -47, 11.6, [1.28, 0.05, 1.28], 0.72),
+  );
   // Plastic supply crates stacked in corners, out of the lanes.
   const crate = (id: string, x: number, z: number, yaw: number, y = 0) =>
     modelAt(id, 'industrial_pastic_container', x, z, yaw, { role: 'decor', scale: 2, y });

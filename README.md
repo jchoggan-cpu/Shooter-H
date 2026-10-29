@@ -19,5 +19,6 @@ Add `?debug` to the URL to see physics collider outlines, or `?map=station` (als
 
 `npm run check` runs the asset checks, typecheck, tests and production build (the same thing CI runs).
 If the game runs slowly, add `?lowfx` to the address to turn off the heavier visual effects.
+Add `?stats` for an FPS and draw-call overlay, or `?spawn=<n>` to start at the n-th spawn point (0-based).
 
 See `docs/ARCHITECTURE.md` for the design and phase plan.

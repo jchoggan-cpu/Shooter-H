@@ -2125,12 +2125,6 @@ export const MODELS = {
     "max": [0.3, 0.3, 0.082],
     "triangles": 1000
   },
-  "portable_generator": {
-    "name": "Portable Generator",
-    "min": [-0.415, 0.002, -0.282],
-    "max": [0.4, 0.577, 0.282],
-    "triangles": 6065
-  },
   "power_box_01": {
     "name": "Power Box 01",
     "min": [-0.286, -0.252, -0.047],

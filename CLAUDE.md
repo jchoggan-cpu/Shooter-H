@@ -38,7 +38,7 @@ and Zustand. Architecture and phase plan: `docs/ARCHITECTURE.md`.
 
 - Unit tests cover pure logic only (map structure and validation, look math, kit pieces, surface heights,
   scatter and grass placement and budgets). Nothing automatically proves the game renders, that maps look right or are
-  fun to play, that shaders (cover, sway, flames, holograms, sky body, weather) compile and look right, the
+  fun to play, that shaders (cover, sway, flames, holograms, grass, light shafts, screens, sky body, weather) compile and look right, the
   physics world runs, or pointer lock works in a real browser; that is checked by hand each phase. No end-to-end test yet: nothing automatically proves a player can complete the main
   journey (spawn, move, shoot, see the result). Decision: accepted for now; a browser smoke test is
   scheduled once Phase 3 gives the game a real journey.

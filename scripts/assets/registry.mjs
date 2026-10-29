@@ -25,6 +25,7 @@ for (const kind of ['textures', 'models']) {
 for (const [id, maxTriangles, textureSize] of manifests.models) {
   const e = lock.models[id];
   if (!e) continue;
+  if (e.maxTriangles !== maxTriangles) problems.push(`model "${id}" was built with maxTriangles ${e.maxTriangles} but its manifest asks for ${maxTriangles} (run npm run assets:fetch)`);
   if (e.textureSize !== textureSize) problems.push(`model "${id}" was built with textureSize ${e.textureSize} but its manifest asks for ${textureSize} (run npm run assets:fetch)`);
 }
 

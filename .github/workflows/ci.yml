@@ -22,5 +22,5 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
-      # Same command developers run locally: typecheck, unit tests, production build.
+      # Same command developers run locally: asset checks, typecheck, unit tests, production build.
       - run: npm run check

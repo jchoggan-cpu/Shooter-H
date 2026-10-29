@@ -1,7 +1,7 @@
 # Shooter-H technical architecture
 
 A browser first-person shooter: Fortnite-style fluid movement, Counter-Strike-style tactical gunplay.
-Everything is built from primitive shapes and flat colours so the game runs with zero external assets.
+The maps are primitive shapes plus CC0 Poly Haven textures and models stored in the repo (nothing is downloaded at runtime).
 
 ## 1. Stack and why
 
@@ -26,6 +26,7 @@ src/
                           later keyboard and bobbing
   game/
     Game.tsx              <Canvas> + <Physics> root; composes everything below
+    PerfStats.tsx         `?stats` overlay: FPS, draw calls, triangles, GPU resource counts
     SpawnCamera.tsx       Phase 1 stand-in for the player: camera at the spawn point with mouse look
     world/
       mapTypes.ts         the map data format (solids, models, materials, theme, spawn points)
@@ -42,6 +43,9 @@ src/
       hdri.ts             lazy imports of the bundled HDR environments
       MapEnvironment.tsx  per-map sky, fog, sun, accent lights, star field, image-based light, sky body, weather
       SkyBody.tsx, Weather.tsx  planet/moon in the sky; GPU snow/dust/ash/embers around the camera
+      skyBody.ts          sky body maths (pure, tested)
+      grass.ts, Grass.tsx procedural grass: placement and budget maths (pure, tested); instanced renderer
+      lifetime.ts         ref-counted load/free of shared GPU resources such as glTF files (pure, tested)
       MapDecorations.tsx  scatter (Scatter.tsx) and effects (effects/: fire, hologram, light shaft, screens)
       MapEffects.tsx      post-processing chain
       maps/               one file per map + index.ts registry
@@ -72,7 +76,7 @@ That keeps React re-renders out of the hot loop.
 - Canvas, renderer (PCF shadows; SMAA anti-aliasing in the effect chain, MSAA when effects are off), lighting and fog.
 - Rapier physics world with game-tuned gravity, fixed 60 Hz step, `?debug` URL flag to draw colliders.
 - `usePointerLock` hook (Pointer Lock API, state mirrored into the store) and `useMouseLook` (yaw/pitch with pitch clamp).
-- Multi-map environment system (see section 5): Downtown Ruins, Mountain Pass, Orbital Station and a plain
+- Multi-map environment system (see section 5): Downtown Ruins, Mountain Pass, Lunar Station and a plain
   Training Ground, chosen on the start screen.
 
 
@@ -112,7 +116,7 @@ material key, or a `model` with a model id and scale. The map also has a theme (
 light, up to 8 accent lights, optional stars and physical sky, effect settings) and spawn points.
 
 - **Rendering:** primitives sharing a shape and material become one `InstancedMesh`, and every copy of a model
-  shares one `InstancedMesh` per mesh part, so a map with over a thousand pieces costs about 70 to 110 draw calls.
+  shares one `InstancedMesh` per mesh part, so a map with over a thousand pieces stays at roughly 200 to 250 draw calls on the full maps (about 57 on Training) and under 1.5M triangles; check with `?stats`.
 - **Physics:** every static collider sits on a single fixed Rapier body. `dynamic` solids (crates, barrels,
   debris) get their own bodies. `decor` has no collider.
 - **Validation:** `validateMap` checks every registered map in the unit tests: unique ids, known materials,
@@ -162,8 +166,10 @@ light, up to 8 accent lights, optional stars and physical sky, effect settings) 
   draw whose positions are a function of time, wrapped into a box around the camera. `theme.fog.density`
   switches to exponential fog.
 - **Budgets** (checked by `validateMap`): point lights including fire lights ≤ 8, scatter ≤ 20k instances
-  and ≤ 5M estimated triangles (instances × the registry's triangle counts, before culling), particles ≤ 12k,
-  effects ≤ 64. `?lowfx` halves scatter and particles; `?stats` shows FPS, draw calls, triangles and GPU
+  and ≤ 5M estimated triangles (instances × the registry's triangle counts, before culling; grass triangles
+  count inside this same 5M), grass tufts ≤ 150k (`MAP_LIMITS.maxGrassTufts`), stars ≤ 3000, particles ≤ 12k,
+  effects ≤ 64. `?lowfx` halves scatter, grass and particles, lowers the shadow map size (4096 to 2048) and
+  turns off the post effects; `?stats` shows FPS, draw calls, triangles and GPU
   resource counts.
 - **Asset pipeline:** all textures and models are CC0 from Poly Haven.
   - `assets/manifests/<map>.json` lists the ids each map needs.
@@ -181,4 +187,4 @@ light, up to 8 accent lights, optional stars and physical sky, effect settings) 
 npm ci
 npm run dev      # http://localhost:5173
 ```
-Click the screen to capture the mouse; Esc releases it. Add `?debug` to the URL to see physics colliders.
+Pick a map and press Play to capture the mouse; Esc releases it. Add `?debug` to the URL to see physics colliders.

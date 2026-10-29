@@ -40,11 +40,6 @@
       "maxTriangles": 4000
     },
     {
-      "id": "portable_generator",
-      "textureSize": 512,
-      "maxTriangles": 6000
-    },
-    {
       "id": "modular_industrial_pipes_01",
       "maxTriangles": 6000
     },

@@ -1,7 +1,7 @@
 import { PLAYER } from '../../config/constants';
 import { BOUNDARY_HEIGHT } from './mapBuilders';
 import { isModelId, scatterVariants, worldAabb } from './mapGeometry';
-import { hasCollider, type EffectDef, type GameMap, type Solid, type Vec3 } from './mapTypes';
+import { hasCollider, type EffectDef, type GameMap, type Vec3 } from './mapTypes';
 import { grassBudget } from './grass';
 import { scatterBudget } from './scatter';
 import { isTextureSet } from './textures';
@@ -259,6 +259,3 @@ export function validateMap(map: GameMap): string[] {
 
   return errors;
 }
-
-/** Ids of solids in a list; handy in tests. */
-export const idsOf = (solids: Solid[]) => solids.map((s) => s.id);

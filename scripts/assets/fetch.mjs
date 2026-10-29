@@ -26,7 +26,7 @@ const getJson = async (url) => JSON.parse((await download({ url })).toString('ut
 const refetchArg = process.argv.indexOf('--refetch');
 const refetchValue = refetchArg > 0 ? process.argv[refetchArg + 1] : undefined;
 if (refetchArg > 0 && (!refetchValue || refetchValue.startsWith('--'))) {
-  console.error('--refetch needs a comma-separated list of model ids, e.g. --refetch moon_rock_01,fern_02');
+  console.error('--refetch needs a comma-separated list of model ids, e.g. --refetch fern_02,Barrel_01');
   process.exit(1);
 }
 const REFETCH = new Set(refetchValue ? refetchValue.split(',') : []);
@@ -180,6 +180,9 @@ async function fetchModel(id, maxTriangles, textureSize, lock) {
     const doc = await io.read(join(tmp, `${id}.gltf`));
     const lods = keepBestLods(doc);
     if (lods) await doc.transform(prune());
+    // A transmissive material makes three.js redraw every opaque mesh into an extra pass each frame
+    // (it doubled the station's draw calls), so drop it; the glass falls back to its base colour.
+    doc.getRoot().listExtensionsUsed().find((e) => e.extensionName === 'KHR_materials_transmission')?.dispose();
     await mergeAlphaMaps(doc, id, files);
     await recompressTextures(doc, textureSize);
     const triangles = () =>

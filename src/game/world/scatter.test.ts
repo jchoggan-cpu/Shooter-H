@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { boundary, boxAt, groundSlab } from './mapBuilders';
 import { modelInfo } from './mapGeometry';
 import type { GameMap, ScatterDef, Solid } from './mapTypes';
-import { chunkInstances, scatterBudget, scatterInstances, wantedInstances } from './scatter';
+import { cellReach, chunkInstances, scatterBudget, scatterInstances, swayReach, wantedInstances } from './scatter';
 
 const mapWith = (solids: Solid[], scatter: ScatterDef[] = []): GameMap => ({
   id: 't',
@@ -74,10 +74,24 @@ describe('scatterInstances', () => {
 });
 
 describe('chunkInstances', () => {
-  it('groups by square cells', () => {
+  it('groups by square cells with their geometric centres', () => {
     const at = (x: number, z: number) => ({ position: [x, 0, z] as [number, number, number] });
     const cells = chunkInstances([at(1, 1), at(15, 15), at(17, 1), at(-1, 1)], 16);
-    expect(cells.map((c) => c.length).sort()).toEqual([1, 1, 2]);
+    expect(cells.map((c) => c.items.length).sort()).toEqual([1, 1, 2]);
+    const first = cells.find((c) => c.ix === 0 && c.iz === 0)!;
+    expect(first.centre).toEqual([8, 8]); // not the average of (1, 1) and (15, 15)
+    expect(cells.find((c) => c.ix === -1)!.centre).toEqual([-8, 8]);
+  });
+});
+
+describe('cellReach', () => {
+  it('covers the cell corner plus the widest variant at the largest scale and its sway', () => {
+    const def: ScatterDef = { model: 'Barrel_01', scale: [1, 2], sway: 0 };
+    const b = modelInfo('Barrel_01')!;
+    const widest = Math.max(...[b.min[0], b.max[0], b.min[2], b.max[2]].map(Math.abs)) * Math.SQRT2;
+    expect(cellReach(def, 16)).toBeCloseTo(8 * Math.SQRT2 + widest * 2);
+    expect(swayReach({ ...def, sway: 1 })).toBeGreaterThan(0);
+    expect(cellReach({ ...def, sway: 1 }, 16)).toBeCloseTo(cellReach(def, 16) + swayReach({ ...def, sway: 1 }));
   });
 });
 
@@ -88,5 +102,11 @@ describe('scatterBudget', () => {
     const b = scatterBudget(mapWith([], [def]));
     expect(b.instances).toBe(11);
     expect(b.triangles).toBe(11 * modelInfo('Barrel_01')!.triangles);
+  });
+
+  it('counts shadow-casting scatter twice (it is drawn into the shadow map too)', () => {
+    const def: ScatterDef = { model: 'Barrel_01', areas: [[0, 0, 1, 1]], count: 10 };
+    const plain = scatterBudget(mapWith([], [def])).triangles;
+    expect(scatterBudget(mapWith([], [{ ...def, castShadow: true }])).triangles).toBe(plain * 2);
   });
 });

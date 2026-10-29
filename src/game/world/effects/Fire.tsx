@@ -74,9 +74,12 @@ const EMBER_VERTEX = /* glsl */ `
   uniform float pixelScale;
   attribute vec4 aFire; // base xyz, flame size
   attribute float aSeed;
+  attribute vec3 aColor;
   varying float vAlpha;
+  varying vec3 vColor;
   #include <fog_pars_vertex>
   void main() {
+    vColor = aColor;
     // Each ember loops: rises about three flame heights, drifting and swirling, fading as it goes.
     float life = fract( time * ( 0.35 + aSeed * 0.3 ) + aSeed * 7.0 );
     float s = aFire.w;
@@ -92,12 +95,12 @@ const EMBER_VERTEX = /* glsl */ `
   }`;
 
 const EMBER_FRAGMENT = /* glsl */ `
-  uniform vec3 color;
   varying float vAlpha;
+  varying vec3 vColor;
   #include <fog_pars_fragment>
   void main() {
     float a = smoothstep( 0.5, 0.0, length( gl_PointCoord - 0.5 ) ) * vAlpha;
-    gl_FragColor = vec4( color * a * 4.0, 1.0 );
+    gl_FragColor = vec4( vColor * a * 4.0, 1.0 );
     ${ADDITIVE_FOG}
     ${OUTPUT}
   }`;
@@ -126,19 +129,23 @@ export function Fires({ fires }: { fires: FireEffect[] }) {
     });
     const fire: number[] = [];
     const seeds: number[] = [];
+    const colors: number[] = [];
     fires.forEach((f) => {
       const base = fireSeed(f.position);
+      const c = new Color(f.color ?? DEFAULT_COLOR);
       for (let i = 0; i < (f.embers ?? 0); i++) {
         fire.push(...f.position, f.size);
         seeds.push((base * 7.31 + i * 0.6180339) % 1);
+        colors.push(c.r, c.g, c.b);
       }
     });
     const emberGeometry = new BufferGeometry();
     emberGeometry.setAttribute('position', new BufferAttribute(new Float32Array(seeds.length * 3), 3));
     emberGeometry.setAttribute('aFire', new BufferAttribute(new Float32Array(fire), 4));
     emberGeometry.setAttribute('aSeed', new BufferAttribute(new Float32Array(seeds), 1));
+    emberGeometry.setAttribute('aColor', new BufferAttribute(new Float32Array(colors), 3));
     const emberMaterial = new ShaderMaterial({
-      uniforms: withFog({ time: effectTime, pixelScale, color: { value: new Color(DEFAULT_COLOR) } }),
+      uniforms: withFog({ time: effectTime, pixelScale }),
       vertexShader: EMBER_VERTEX,
       fragmentShader: EMBER_FRAGMENT,
       blending: AdditiveBlending,

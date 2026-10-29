@@ -53,7 +53,7 @@ export const ADDITIVE_FOG = /* glsl */ `
  */
 export const withFog = (own: Record<string, IUniform>) => ({ ...UniformsUtils.clone(UniformsLib.fog), ...own });
 
-/** One clock for every animated effect shader, advanced once per frame by useEffectClock. */
+/** One clock for every animated effect shader (and scatter sway), advanced once per frame by MapDecorations. */
 export const effectTime: IUniform<number> = { value: 0 };
 
 /**

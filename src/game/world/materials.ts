@@ -10,29 +10,38 @@ import {
   type Texture,
 } from 'three';
 import type { CoverDef, MaterialDef } from './mapTypes';
+import { createLifetime } from './lifetime';
 import { textureSizeMetres, textureUrl } from './textures';
 
 const loader = new TextureLoader();
-const cache = new Map<string, Texture>();
+/** Texture images, shared by every material that names them and freed once no mounted map holds them. */
+const textures = createLifetime<Texture>((tex) => tex.dispose());
+/** Which cached textures each material uses (kept out of userData, which Material.clone serialises). */
+const usedTextures = new WeakMap<Material, Map<string, Texture>>();
 
-/** Frees every loaded texture image from the GPU; called when a map is unloaded. */
-export function disposeTextures() {
-  for (const tex of cache.values()) tex.dispose();
-  cache.clear();
+/** Loads (once) and configures one texture image for `owner`; it fills in asynchronously. */
+function loadTexture(set: string, channel: 'color' | 'normal' | 'roughness', owner: Material): Texture {
+  const key = `${set}/${channel}`;
+  const tex = textures.use(key, () => {
+    const t = loader.load(textureUrl(set, channel));
+    t.wrapS = t.wrapT = RepeatWrapping;
+    t.anisotropy = 8;
+    if (channel === 'color') t.colorSpace = SRGBColorSpace;
+    return t;
+  });
+  if (!usedTextures.has(owner)) usedTextures.set(owner, new Map());
+  usedTextures.get(owner)!.set(key, tex);
+  return tex;
 }
 
-/** Loads (once) and configures one texture image; it fills in asynchronously. */
-function loadTexture(set: string, channel: 'color' | 'normal' | 'roughness'): Texture {
-  const key = `${set}/${channel}`;
-  let tex = cache.get(key);
-  if (!tex) {
-    tex = loader.load(textureUrl(set, channel));
-    tex.wrapS = tex.wrapT = RepeatWrapping;
-    tex.anisotropy = 8;
-    if (channel === 'color') tex.colorSpace = SRGBColorSpace;
-    cache.set(key, tex);
-  }
-  return tex;
+/**
+ * Holds the cached textures these materials use while they are mounted; returns the release.
+ * Call it from the effect that owns the materials, and call the release before disposing them.
+ */
+export function holdTextures(materials: Material[]): () => void {
+  const held = materials.flatMap((m) => [...(usedTextures.get(m) ?? [])]);
+  for (const [key, tex] of held) textures.hold(key, tex);
+  return () => held.forEach(([key]) => textures.release(key));
 }
 
 /** The uv varyings three.js's standard shader chunks sample with; all are replaced by our world-space uv. */
@@ -96,7 +105,12 @@ float coverFbm( vec2 p ) { return 0.5 * coverNoise( p ) + 0.3 * coverNoise( p * 
  * edge wanders naturally, and amount 1 reaches steep slopes and wall tops but never overhangs.
  */
 const COVER_MASK = `
-  float coverUp = normalize( vBoxNormal ).y;
+  // A double-sided surface seen from behind faces the other way (a leaf's underside takes no snow).
+  vec3 coverGeoN = normalize( vBoxNormal );
+  #ifdef DOUBLE_SIDED
+    coverGeoN *= gl_FrontFacing ? 1.0 : -1.0;
+  #endif
+  float coverUp = coverGeoN.y;
   float coverBreak = coverFbm( vBoxPos.xz / coverNoiseScale ) - 0.5;
   float coverT = 1.0 - coverAmount * 1.25;
   float coverW = 0.5 / coverSharpness;
@@ -117,7 +131,7 @@ function coverChunks(local: boolean): Record<string, string> {
     normal_fragment_maps: local
       ? ''
       : `vec3 coverTex = texture2D( coverNormalMap, coverUv ).xyz * 2.0 - 1.0;
-        vec3 coverWorldN = normalize( normalize( vBoxNormal ) + vec3( coverTex.x, 0.0, coverTex.y ) * 0.8 );
+        vec3 coverWorldN = normalize( coverGeoN + vec3( coverTex.x, 0.0, coverTex.y ) * 0.8 );
         normal = normalize( mix( normal, normalize( ( viewMatrix * vec4( coverWorldN, 0.0 ) ).xyz ), coverMask ) );`,
     emissivemap_fragment: `totalEmissiveRadiance *= 1.0 - coverMask;`,
   };
@@ -139,9 +153,9 @@ interface WorldPatch {
  */
 function applyWorldPatch(material: MeshStandardMaterial, { tile, local, cover }: WorldPatch) {
   const coverUniforms = cover && {
-    coverMap: { value: loadTexture(cover.def.set, 'color') },
-    coverNormalMap: { value: loadTexture(cover.def.set, 'normal') },
-    coverRoughMap: { value: loadTexture(cover.def.set, 'roughness') },
+    coverMap: { value: loadTexture(cover.def.set, 'color', material) },
+    coverNormalMap: { value: loadTexture(cover.def.set, 'normal', material) },
+    coverRoughMap: { value: loadTexture(cover.def.set, 'roughness', material) },
     coverTint: { value: new Color(cover.def.tint ?? '#ffffff') },
     coverAmount: { value: cover.amount },
     coverSharpness: { value: cover.def.sharpness ?? 4 },
@@ -197,10 +211,10 @@ export function makeMaterial(def: MaterialDef, local = false, cover?: CoverParam
   if (def.texture) {
     const { set, normalScale = 1 } = def.texture;
     tile = def.texture.tile ?? textureSizeMetres(set);
-    material.map = loadTexture(set, 'color');
-    material.normalMap = loadTexture(set, 'normal');
+    material.map = loadTexture(set, 'color', material);
+    material.normalMap = loadTexture(set, 'normal', material);
     material.normalScale = new Vector2(normalScale, normalScale);
-    material.roughnessMap = loadTexture(set, 'roughness');
+    material.roughnessMap = loadTexture(set, 'roughness', material);
     // The roughness map multiplies `roughness`, so 1 lets the texture decide.
     material.roughness = def.roughness ?? 1;
   }
@@ -209,12 +223,13 @@ export function makeMaterial(def: MaterialDef, local = false, cover?: CoverParam
 }
 
 /**
- * Adds the cover layer to a loaded model's material (once). Models keep their own uvs and maps;
- * the cover is sampled in world x/z on their upward-facing surfaces.
+ * A copy of a loaded model's material with the cover layer added. Cached glTF materials are shared
+ * with every map using the model, so they are never changed in place; the caller owns (holds the
+ * textures of, and disposes) the copy. Non-standard materials are returned as they are.
  */
-export function coverModelMaterial(material: Material, cover: CoverParams) {
-  if (!(material instanceof MeshStandardMaterial) || material.userData.covered) return;
-  material.userData.covered = true;
-  applyWorldPatch(material, { local: false, cover });
-  material.needsUpdate = true;
+export function coveredCopy(material: Material, cover: CoverParams): Material {
+  if (!(material instanceof MeshStandardMaterial)) return material;
+  const copy = material.clone();
+  applyWorldPatch(copy, { local: false, cover });
+  return copy;
 }

@@ -73,6 +73,8 @@ function validateLooks(map: GameMap, err: (msg: string) => void) {
     if (!inRange(d.colorJitter, 0, 1) || !inRange(d.sway, 0, 10)) err(`${at} colorJitter must be 0..1 and sway 0..10`);
     if (!inRange(d.maxDistance, 1, 1000) || !inRange(d.cellSize, 2, 200)) err(`${at} maxDistance or cellSize out of range`);
     if (!isColor(d.tint)) err(`${at} tint must be a #rgb or #rrggbb colour`);
+    if (d.maxHeight !== undefined && !Number.isFinite(d.maxHeight)) err(`${at} maxHeight must be a finite height`);
+    if (d.seed !== undefined && !Number.isInteger(d.seed)) err(`${at} seed must be a whole number`);
   });
   const budget = scatterBudget(map);
   if (budget.instances > MAP_LIMITS.maxScatterInstances) err(`${budget.instances} scatter instances exceeds ${MAP_LIMITS.maxScatterInstances}`);
@@ -98,8 +100,9 @@ function effectProblem(e: EffectDef): string | undefined {
       if (e.light && !(e.light.intensity > 0 && e.light.distance > 0 && isColor(e.light.color))) return 'light needs positive intensity and distance';
       return;
     case 'hologram':
-      if (!finite(...e.position) || !(e.radius > 0)) return 'needs a finite position and positive radius';
-      if (!inRange(e.rings, 0, 4) || !inRange(e.coneHeight, 0, 50)) return 'rings must be 0..4 and coneHeight 0..50';
+      if (!finite(...e.position) || !(e.radius > 0 && e.radius <= 20)) return 'needs a finite position and a radius in (0, 20]';
+      if ((e.rings !== undefined && !(Number.isInteger(e.rings) && e.rings >= 0 && e.rings <= 4)) || !inRange(e.coneHeight, 0, 50))
+        return 'rings must be a whole number 0..4 and coneHeight 0..50';
       return;
     case 'lightShaft':
       if (!finite(...e.from, ...e.to) || e.from.every((v, k) => v === e.to[k])) return 'needs distinct, finite from and to';

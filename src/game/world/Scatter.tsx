@@ -19,13 +19,14 @@ import { effectTime } from './effects/glsl';
 import { scatterVariants } from './mapGeometry';
 import type { GameMap, ScatterDef } from './mapTypes';
 import { ModelErrorBoundary, modelParts, useModels } from './models';
-import { chunkInstances, scatterInstances, type ScatterInstance } from './scatter';
+import { cellReach, chunkInstances, scatterInstances, swayReach, type ScatterInstance } from './scatter';
 
 /**
  * Vertex code for scatter instances: each instance's base is its instance translation. Beyond
  * `swayFar` metres it shrinks to nothing toward that base (so far grass fades out instead of popping),
  * and it bends with a gusting wind in proportion to height above the base, so roots stay put.
  */
+// The bend below peaks at 1.2 × strength × 0.1 × h / (1 + 0.3 h); swayReach in scatter.ts mirrors it.
 const SWAY_VERTEX = `
   vec4 mvPosition = vec4( transformed, 1.0 );
   #ifdef USE_INSTANCING
@@ -73,13 +74,13 @@ function scatterMaterial(source: Material, strength: number, far: number) {
   return m;
 }
 
-/** Shadow-pass material that cuts out the same leaves and sways the same way as the colour pass. */
-function scatterDepthMaterial(source: Material & { map?: unknown }, strength: number, far: number) {
-  const d = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, side: DoubleSide });
-  if (source.alphaTest > 0) {
-    d.map = (source as { map: MeshDepthMaterial['map'] }).map;
-    d.alphaTest = source.alphaTest;
-  }
+/**
+ * Shadow-pass material that sways the same way as the colour pass. three.js copies `map`, `alphaMap`,
+ * `alphaTest` and `side` from the colour material onto a custom depth material every shadow render
+ * (WebGLShadowMap.getDepthMaterial), so the leaves are cut out by the cutout copy's own settings.
+ */
+function scatterDepthMaterial(strength: number, far: number) {
+  const d = new MeshDepthMaterial({ depthPacking: RGBADepthPacking });
   applySway(d, strength, far);
   return d;
 }
@@ -93,7 +94,7 @@ interface Batch {
   colors: Color[];
 }
 
-function InstanceBatch({ batch, shadow }: { batch: Batch; shadow: boolean }) {
+function InstanceBatch({ batch, shadow, sway }: { batch: Batch; shadow: boolean; sway: number }) {
   const ref = useRef<InstancedMesh>(null);
   useLayoutEffect(() => {
     const mesh = ref.current!;
@@ -101,8 +102,11 @@ function InstanceBatch({ batch, shadow }: { batch: Batch; shadow: boolean }) {
     batch.colors.forEach((c, i) => mesh.setColorAt(i, c));
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    mesh.computeBoundingSphere(); // the cell's own bounds, so frustum culling skips cells off screen
-  }, [batch]);
+    // The cell's own bounds, so frustum culling skips cells off screen; grown by the sway, which moves
+    // vertices in the shader beyond where the instance matrices put them.
+    mesh.computeBoundingSphere();
+    mesh.boundingSphere!.radius += sway;
+  }, [batch, sway]);
   return (
     <instancedMesh
       ref={ref}
@@ -119,6 +123,7 @@ function ScatterEntry({ map, def, density }: { map: GameMap; def: ScatterDef; de
   const gltfs = useModels(variants);
   const shadow = def.castShadow ?? false;
   const far = def.maxDistance ?? 1e6;
+  const sway = swayReach(def);
 
   const { cells, materials } = useMemo(() => {
     const strength = def.sway ?? 1;
@@ -126,7 +131,7 @@ function ScatterEntry({ map, def, density }: { map: GameMap; def: ScatterDef; de
     const materialFor = (src: Material) => {
       let entry = materials.get(src);
       if (!entry) {
-        entry = { material: scatterMaterial(src, strength, far), depth: shadow ? scatterDepthMaterial(src, strength, far) : undefined };
+        entry = { material: scatterMaterial(src, strength, far), depth: shadow ? scatterDepthMaterial(strength, far) : undefined };
         materials.set(src, entry);
       }
       return entry;
@@ -134,13 +139,12 @@ function ScatterEntry({ map, def, density }: { map: GameMap; def: ScatterDef; de
     const parts = variants.map((ref, i) => modelParts(gltfs[i], ref));
     const tint = new Color(def.tint ?? '#ffffff');
     const cellSize = def.cellSize ?? 16;
-    const cells = chunkInstances(scatterInstances(map, def, density), cellSize).map((list, c) => {
+    const reach = cellReach(def, cellSize);
+    const cells = chunkInstances(scatterInstances(map, def, density), cellSize).map((cell) => {
       const batches = new Map<string, Batch>();
-      const centre = new Vector3();
-      for (const inst of list) centre.add(new Vector3(...inst.position));
-      centre.divideScalar(list.length);
-      for (const inst of list) addInstance(inst, parts[inst.variant], `${c}|${inst.variant}`, batches, materialFor, tint);
-      return { key: `cell${c}`, centre, radius: cellSize * Math.SQRT1_2 + 2, batches: [...batches.values()] };
+      const key = `${cell.ix},${cell.iz}`;
+      for (const inst of cell.items) addInstance(inst, parts[inst.variant], `${key}|${inst.variant}`, batches, materialFor, tint);
+      return { key, centre: cell.centre, reach, batches: [...batches.values()] };
     });
     return { cells, materials };
   }, [map, def, density, variants, gltfs, shadow, far]);
@@ -161,7 +165,7 @@ function ScatterEntry({ map, def, density }: { map: GameMap; def: ScatterDef; de
     if (far >= 1e6) return;
     cells.forEach((cell, i) => {
       const g = groups.current[i];
-      if (g) g.visible = Math.hypot(cell.centre.x - camera.position.x, cell.centre.z - camera.position.z) - cell.radius < far;
+      if (g) g.visible = Math.hypot(cell.centre[0] - camera.position.x, cell.centre[1] - camera.position.z) - cell.reach < far;
     });
   });
 
@@ -170,7 +174,7 @@ function ScatterEntry({ map, def, density }: { map: GameMap; def: ScatterDef; de
       {cells.map((cell, i) => (
         <group key={cell.key} ref={(g) => void (groups.current[i] = g)}>
           {cell.batches.map((b) => (
-            <InstanceBatch key={b.key} batch={b} shadow={shadow} />
+            <InstanceBatch key={b.key} batch={b} shadow={shadow} sway={sway} />
           ))}
         </group>
       ))}

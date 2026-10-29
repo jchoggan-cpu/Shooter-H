@@ -60,7 +60,8 @@ export function Screens({ screens }: { screens: ScreenEffect[] }) {
     const byKey = new Map<string, ScreenEffect[]>();
     for (const s of screens) {
       const key = `${s.variant}|${screenColor(s)}`;
-      byKey.set(key, [...(byKey.get(key) ?? []), s]);
+      if (!byKey.has(key)) byKey.set(key, []);
+      byKey.get(key)!.push(s);
     }
     const groups: ScreenGroup[] = [...byKey.entries()].map(([key, list], i) => {
       const canvas = document.createElement('canvas');

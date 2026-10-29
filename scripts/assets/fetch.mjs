@@ -25,28 +25,58 @@ const getJson = async (url) => JSON.parse((await download({ url })).toString('ut
 
 /** `--refetch id1,id2` re-downloads those models even if they are already up to date. */
 const refetchArg = process.argv.indexOf('--refetch');
-const REFETCH = new Set(refetchArg > 0 ? process.argv[refetchArg + 1].split(',') : []);
+const refetchValue = refetchArg > 0 ? process.argv[refetchArg + 1] : undefined;
+if (refetchArg > 0 && (!refetchValue || refetchValue.startsWith('--'))) {
+  console.error('--refetch needs a comma-separated list of model ids, e.g. --refetch moon_rock_01,fern_02');
+  process.exit(1);
+}
+const REFETCH = new Set(refetchValue ? refetchValue.split(',') : []);
 
 /**
  * Poly Haven's glTFs give foliage a JPEG base colour with no alpha and ship the leaf cut-out as a
  * separate "alpha" map, so without this merge grass and leaves render as opaque cards.
  * For each blended/masked material, its `<set>_diff` texture is matched with the `<set>_alpha` map
- * and replaced by a lossless RGBA PNG (sharp's PNG output is deterministic, so re-runs give identical files).
+ * and replaced by a lossless RGBA PNG. A material with no alpha map is left as it is, with a warning.
+ * Output is byte-identical across runs with the same sharp/libvips build (checked when this was added).
  */
 async function mergeAlphaMaps(doc, id, files) {
   const keys = Object.fromEntries(Object.keys(files).map((k) => [k.toLowerCase(), k]));
   for (const material of doc.getRoot().listMaterials()) {
     const tex = material.getBaseColorTexture();
     if (material.getAlphaMode() === 'OPAQUE' || !tex || tex.getMimeType() !== 'image/jpeg') continue;
-    const set = tex.getURI().split('/').pop().replace(`${id}_`, '').replace(/_1k\.jpg$/, '');
+    const set = (tex.getURI() || tex.getName()).split('/').pop().replace(`${id}_`, '').replace(/_1k\.jpg$/, '');
     const alphaKey = keys[set.replace(/diff$/, 'alpha')];
     const file = alphaKey && files[alphaKey]?.['1k']?.png;
-    if (!file) throw new Error(`model ${id}: no 1k alpha map for blended material "${material.getName()}"`);
+    if (!file) {
+      console.warn(`model ${id}: ${material.getAlphaMode()} material "${material.getName()}" has no 1k alpha map; left as is`);
+      continue;
+    }
     const { width, height } = await sharp(tex.getImage()).metadata();
     const alpha = await sharp(await download(file)).greyscale().resize(width, height).extractChannel(0).raw().toBuffer();
     const png = await sharp(tex.getImage()).removeAlpha().joinChannel(alpha, { raw: { width, height, channels: 1 } }).png().toBuffer();
     tex.setImage(png).setMimeType('image/png').setURI(tex.getURI().replace(/\.jpg$/, '.png'));
   }
+}
+
+/**
+ * Some Poly Haven models carry every level of detail as sibling nodes (`rock_LOD0` ... `rock_LOD3`),
+ * which would all draw on top of each other. Keep only the most detailed level of each such group;
+ * the triangle budget then simplifies that one. Nodes without a `_LOD<n>` suffix are untouched.
+ */
+function keepBestLods(doc) {
+  const groups = new Map();
+  for (const node of doc.getRoot().listNodes()) {
+    const m = node.getName().match(/^(.*)_LOD(\d+)$/i);
+    if (!m) continue;
+    if (!groups.has(m[1])) groups.set(m[1], []);
+    groups.get(m[1]).push({ node, level: Number(m[2]) });
+  }
+  let removed = 0;
+  for (const list of groups.values()) {
+    const best = Math.min(...list.map((l) => l.level));
+    for (const { node, level } of list) if (level !== best) (node.dispose(), removed++);
+  }
+  return removed;
 }
 
 /** Fetch with up to 4 attempts and exponential backoff; verifies the md5 when one is given. */
@@ -111,6 +141,8 @@ async function fetchModel(id, maxTriangles, lock) {
     await MeshoptSimplifier.ready;
     const io = new NodeIO().registerExtensions(KHRONOS_EXTENSIONS);
     const doc = await io.read(join(tmp, `${id}.gltf`));
+    const lods = keepBestLods(doc);
+    if (lods) await doc.transform(prune());
     await mergeAlphaMaps(doc, id, files);
     const triangles = () =>
       doc.getRoot().listMeshes().flatMap((m) => m.listPrimitives())

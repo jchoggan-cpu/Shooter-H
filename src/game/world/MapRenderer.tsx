@@ -16,9 +16,9 @@ import {
 } from 'three';
 import { BallCollider, ConeCollider, CuboidCollider, CylinderCollider, RigidBody } from '@react-three/rapier';
 import { collisionShape, modelCollisionBox, parseModelRef } from './mapGeometry';
-import { coverFor, coverModelMaterial, disposeTextures, makeMaterial, type CoverParams } from './materials';
+import { coverFor, coveredCopy, holdTextures, makeMaterial, type CoverParams } from './materials';
 import { castsShadow, hasCollider, isVisible, type CoverDef, type GameMap, type ModelSolid, type PrimitiveSolid, type Solid } from './mapTypes';
-import { disposeModels, ModelErrorBoundary, modelParts, modelRoot, useModel } from './models';
+import { ModelErrorBoundary, modelParts, modelRoot, useModel } from './models';
 
 // Unit-sized geometries shared by every map; each instance is scaled to its solid's size.
 const UNIT_GEOMETRY: Record<PrimitiveSolid['shape'], BufferGeometry> = {
@@ -74,32 +74,43 @@ function Instances({
   return <instancedMesh ref={ref} args={[geometry, material, matrices.length]} castShadow={shadow} receiveShadow />;
 }
 
-/** The cover layer for a model, if the theme's cover reaches models (`models: true` or a list naming it or its kit). */
+/** Whether the theme's cover reaches a model (`models: true`, or a list naming it or its kit). */
 function modelCover(cover: CoverDef | undefined, ref: string): CoverParams | undefined {
   const list = cover?.models;
   const applies = list === true || (Array.isArray(list) && (list.includes(ref) || list.includes(parseModelRef(ref).model)));
   return applies ? coverFor(cover) : undefined;
 }
 
+/** Maps a model's own material to the material to draw it with (a covered copy, or itself). */
+type MaterialFor = (m: Material) => Material;
+const asIs: MaterialFor = (m) => m;
+
+/** Holds the cached textures of a component's covered copies while it is mounted. */
+function useHeldTextures(materials: Material[]) {
+  useLayoutEffect(() => holdTextures(materials), [materials]);
+}
+
 /**
  * Every static copy of one model (or kit piece), instanced per mesh part: a model made of three
  * meshes costs three draw calls however many times it appears.
  */
-function ModelInstances({ model, solids, shadow, cover }: { model: string; solids: ModelSolid[]; shadow: boolean; cover?: CoverParams }) {
+function ModelInstances({ model, solids, shadow, materialFor }: { model: string; solids: ModelSolid[]; shadow: boolean; materialFor: MaterialFor }) {
   const gltf = useModel(model);
   const parts = useMemo(
     () =>
-      modelParts(gltf, model).map(({ mesh, matrix }) => {
-        if (cover) for (const m of [mesh.material].flat()) coverModelMaterial(m, cover);
-        return { mesh, matrices: solids.map((s) => solidMatrix(s).multiply(matrix)) };
-      }),
-    [gltf, model, solids, cover],
+      modelParts(gltf, model).map(({ mesh, matrix }) => ({
+        mesh,
+        material: materialFor(mesh.material as Material),
+        matrices: solids.map((s) => solidMatrix(s).multiply(matrix)),
+      })),
+    [gltf, model, solids, materialFor],
   );
+  useHeldTextures(useMemo(() => parts.map((p) => p.material), [parts]));
 
   return (
     <>
-      {parts.map(({ mesh, matrices }) => (
-        <Instances key={mesh.uuid} geometry={mesh.geometry} material={mesh.material as Material} matrices={matrices} shadow={shadow} />
+      {parts.map(({ mesh, material, matrices }) => (
+        <Instances key={mesh.uuid} geometry={mesh.geometry} material={material} matrices={matrices} shadow={shadow} />
       ))}
     </>
   );
@@ -129,19 +140,31 @@ function DynamicPrimitive({ s, material }: { s: PrimitiveSolid; material: MeshSt
   );
 }
 
-function DynamicModel({ s, cover }: { s: ModelSolid; cover?: CoverParams }) {
+function DynamicModel({ s, materialFor }: { s: ModelSolid; materialFor: MaterialFor }) {
   const gltf = useModel(s.model);
   const scene = useMemo(() => {
-    // A kit piece is cloned on its own and moved to the body's origin, keeping its rotation and scale.
+    // A kit piece is cloned on its own and moved to the body's origin. It keeps its world rotation and
+    // scale, including any wrapper node's, exactly as the static path (modelParts) and the registry bounds do.
     const root = modelRoot(gltf, s.model)!;
     const clone = root.clone();
-    if (root !== gltf.scene) clone.position.set(0, 0, 0);
+    if (root !== gltf.scene) {
+      gltf.scene.updateMatrixWorld(true);
+      root.matrixWorld.decompose(new Vector3(), clone.quaternion, clone.scale);
+      clone.position.set(0, 0, 0);
+    }
     clone.traverse((o) => {
-      if (o instanceof Mesh && cover) for (const m of [o.material].flat()) coverModelMaterial(m, cover);
-      if (o instanceof Mesh) o.castShadow = o.receiveShadow = true;
+      if (!(o instanceof Mesh)) return;
+      o.material = Array.isArray(o.material) ? o.material.map(materialFor) : materialFor(o.material);
+      o.castShadow = o.receiveShadow = true;
     });
     return clone;
-  }, [gltf, s.model, cover]);
+  }, [gltf, s.model, materialFor]);
+  const materials = useMemo(() => {
+    const list: Material[] = [];
+    scene.traverse((o) => o instanceof Mesh && list.push(...[o.material].flat()));
+    return list;
+  }, [scene]);
+  useHeldTextures(materials);
   // The collider box in the body's own frame: offset from the origin by the box centre, unrotated.
   const box = modelCollisionBox({ ...s, position: [0, 0, 0], rotation: undefined });
   return (
@@ -163,11 +186,24 @@ export function MapRenderer({ map }: { map: GameMap }) {
     () => Object.fromEntries(Object.entries(map.materials).map(([k, def]) => [k, makeMaterial(def, true, coverFor(cover, def.cover))])),
     [map, cover],
   );
-  // One cover setting per model reference, memoised so model instances keep stable props.
-  const modelCovers = useMemo(() => {
+  // Covered copies of model materials, one per source material, owned (and disposed) by this map.
+  const coverCopies = useMemo(() => new Map<Material, Material>(), [map, cover]);
+  const materialFors = useMemo(() => {
     const refs = new Set(map.solids.flatMap((s) => (s.shape === 'model' ? [s.model] : [])));
-    return new Map([...refs].map((ref) => [ref, modelCover(cover, ref)]));
-  }, [map, cover]);
+    return new Map(
+      [...refs].map((ref): [string, MaterialFor] => {
+        const params = modelCover(cover, ref);
+        if (!params) return [ref, asIs];
+        return [
+          ref,
+          (m) => {
+            if (!coverCopies.has(m)) coverCopies.set(m, coveredCopy(m, params));
+            return coverCopies.get(m)!;
+          },
+        ];
+      }),
+    );
+  }, [map, cover, coverCopies]);
 
   const { primitiveGroups, modelGroups, staticColliders, dynamic } = useMemo(() => {
     const primitives = new Map<string, PrimitiveSolid[]>();
@@ -176,10 +212,12 @@ export function MapRenderer({ map }: { map: GameMap }) {
       if (s.dynamic || !isVisible(s)) continue;
       if (s.shape === 'model') {
         const key = `${s.model}|${castsShadow(s)}`;
-        models.set(key, [...(models.get(key) ?? []), s]);
+        if (!models.has(key)) models.set(key, []);
+        models.get(key)!.push(s);
       } else {
         const key = `${s.shape}|${s.material}|${castsShadow(s)}`;
-        primitives.set(key, [...(primitives.get(key) ?? []), s]);
+        if (!primitives.has(key)) primitives.set(key, []);
+        primitives.get(key)!.push(s);
       }
     }
     return {
@@ -190,15 +228,22 @@ export function MapRenderer({ map }: { map: GameMap }) {
     };
   }, [map]);
 
-  // Free GPU programs when the map changes. Disposing is safe even under StrictMode's dev-only
-  // remount: three.js re-uploads a disposed material the next time it is drawn.
+  // Hold this map's textures while mounted; free GPU programs when the map changes. Textures and models
+  // are reference-counted (lifetime.ts), so ones the next map shares are kept. Disposing materials is safe
+  // even under StrictMode's dev-only remount: three.js re-uploads a disposed material when next drawn.
+  useLayoutEffect(() => {
+    const release = holdTextures([...Object.values(materials), ...Object.values(localMaterials)]);
+    return () => {
+      release();
+      [...Object.values(materials), ...Object.values(localMaterials)].forEach((m) => m.dispose());
+    };
+  }, [materials, localMaterials]);
   useLayoutEffect(
     () => () => {
-      [...Object.values(materials), ...Object.values(localMaterials)].forEach((m) => m.dispose());
-      disposeTextures();
-      disposeModels();
+      // Not cleared: after StrictMode's dev remount the same copies are drawn (and re-uploaded) again.
+      for (const [source, copy] of coverCopies) if (copy !== source) copy.dispose();
     },
-    [materials, localMaterials],
+    [coverCopies],
   );
 
   return (
@@ -214,7 +259,7 @@ export function MapRenderer({ map }: { map: GameMap }) {
       ))}
       {modelGroups.map(([key, solids]) => (
         <ModelErrorBoundary key={key} model={solids[0].model}>
-          <ModelInstances model={solids[0].model} solids={solids} shadow={castsShadow(solids[0])} cover={modelCovers.get(solids[0].model)} />
+          <ModelInstances model={solids[0].model} solids={solids} shadow={castsShadow(solids[0])} materialFor={materialFors.get(solids[0].model)!} />
         </ModelErrorBoundary>
       ))}
       {/* Every static collider lives on one fixed body: cheap for the physics engine. */}
@@ -226,7 +271,7 @@ export function MapRenderer({ map }: { map: GameMap }) {
       {dynamic.map((s) =>
         s.shape === 'model' ? (
           <ModelErrorBoundary key={s.id} model={s.model}>
-            <DynamicModel s={s} cover={modelCovers.get(s.model)} />
+            <DynamicModel s={s} materialFor={materialFors.get(s.model)!} />
           </ModelErrorBoundary>
         ) : (
           <DynamicPrimitive key={s.id} s={s} material={localMaterials[s.material]} />

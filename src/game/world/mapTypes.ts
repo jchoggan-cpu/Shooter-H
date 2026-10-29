@@ -130,7 +130,7 @@ export interface ParticlesDef {
   size?: number;
   /** Fall (or rise) speed multiplier, default 1. */
   speed?: number;
-  /** Constant horizontal drift in m/s, [x, z]. Default [0.6, 0.2] for snow and ash, none otherwise. */
+  /** Constant horizontal drift in m/s, [x, z]. Default [0.6, 0.2] for snow and ash, [0.08, 0.03] dust, [0.2, 0.1] embers. */
   wind?: [number, number];
   /** Edge length of the box around the camera in metres, default 40. */
   area?: number;

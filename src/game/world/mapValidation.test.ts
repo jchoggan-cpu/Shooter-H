@@ -235,4 +235,19 @@ describe('look fields', () => {
     expect(errs).toMatch(/effects\[1\] \(lightShaft\) needs distinct/);
     expect(errs).toMatch(/effects\[2\] \(fire\) colour/);
   });
+
+  it('catch a bad scatter seed or maxHeight, and holograms too big or with fractional rings', () => {
+    const m = baseMap({
+      scatter: [{ model: 'Barrel_01', points: [[0, 0]], seed: 1.5, maxHeight: Number.NaN }],
+      effects: [
+        { kind: 'hologram', position: [0, 2, 0], radius: 50 },
+        { kind: 'hologram', position: [0, 2, 0], radius: 1, rings: 2.5 },
+      ],
+    });
+    const errs = validateMap(m).join('\n');
+    expect(errs).toMatch(/scatter\[0\] seed must be a whole number/);
+    expect(errs).toMatch(/scatter\[0\] maxHeight must be a finite height/);
+    expect(errs).toMatch(/effects\[0\] \(hologram\) needs a finite position and a radius in \(0, 20\]/);
+    expect(errs).toMatch(/effects\[1\] \(hologram\) rings must be a whole number/);
+  });
 });

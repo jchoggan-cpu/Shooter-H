@@ -1,43 +1,57 @@
-import { Component, type ReactNode } from 'react';
+import { Component, useEffect, useMemo, type ReactNode } from 'react';
 import { useLoader } from '@react-three/fiber';
 import { Matrix4, Mesh, Vector3, type MeshStandardMaterial, type Object3D, type Texture } from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { modelInfo, parseModelRef } from './mapGeometry';
+import { createLifetime } from './lifetime';
 import { modelUrl } from './textures';
 
-/** glTFs loaded for the current map, so they can be freed from the GPU when the map unloads. */
-const loadedModels = new Map<string, GLTF>();
+/** Loaded glTF files, freed once no mounted map uses them (see lifetime.ts for why it is counted). */
+const models = createLifetime<GLTF>((gltf, url) => {
+  disposeGltf(gltf);
+  useLoader.clear(GLTFLoader, url);
+});
 
-/** Loads (suspending) the file behind a model or kit-piece reference. */
-export function useModel(ref: string): GLTF {
-  const url = modelUrl(parseModelRef(ref).model);
-  const gltf = useLoader(GLTFLoader, url);
-  loadedModels.set(url, gltf);
-  return gltf;
+/** URLs of the glTF files currently loaded (for checks in the browser console and tests). */
+export const loadedModelUrls = () => models.keys();
+
+function disposeGltf(gltf: GLTF) {
+  gltf.scene.traverse((o) => {
+    if (!(o instanceof Mesh)) return;
+    o.geometry.dispose();
+    for (const m of [o.material].flat() as MeshStandardMaterial[]) {
+      for (const value of Object.values(m)) if ((value as Texture)?.isTexture) (value as Texture).dispose();
+      m.dispose();
+    }
+  });
 }
 
-/** Loads several files at once (one suspension instead of a waterfall). */
+const urlOf = (ref: string) => modelUrl(parseModelRef(ref).model);
+
+/**
+ * Loads (suspending) the files behind model or kit-piece references and holds them while mounted.
+ * `refs` must keep the same length for a component's lifetime: there is one useLoader call per file,
+ * so each file has its own cache entry that can be freed on its own. The returned array is stable.
+ */
 export function useModels(refs: string[]): GLTF[] {
-  const urls = [...new Set(refs.map((r) => modelUrl(parseModelRef(r).model)))];
-  const gltfs = useLoader(GLTFLoader, urls);
-  urls.forEach((u, i) => loadedModels.set(u, gltfs[i]));
-  return refs.map((r) => gltfs[urls.indexOf(modelUrl(parseModelRef(r).model))]);
+  const urls = refs.map(urlOf);
+  // Start every download at once, then wait on each in turn: no waterfall.
+  urls.forEach((u) => useLoader.preload(GLTFLoader, u));
+  const gltfs = urls.map((u) => useLoader(GLTFLoader, u));
+  urls.forEach((u, i) => models.use(u, () => gltfs[i]));
+  const key = urls.join('|');
+  useEffect(() => {
+    const held = key.split('|');
+    held.forEach((u, i) => models.hold(u, gltfs[i]));
+    return () => held.forEach((u) => models.release(u));
+    // gltfs follow from key: the same files give the same objects.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return useMemo(() => gltfs, gltfs); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
-export function disposeModels() {
-  for (const [url, gltf] of loadedModels) {
-    gltf.scene.traverse((o) => {
-      if (!(o instanceof Mesh)) return;
-      o.geometry.dispose();
-      for (const m of [o.material].flat() as MeshStandardMaterial[]) {
-        for (const value of Object.values(m)) if ((value as Texture)?.isTexture) (value as Texture).dispose();
-        m.dispose();
-      }
-    });
-    useLoader.clear(GLTFLoader, url);
-  }
-  loadedModels.clear();
-}
+/** Loads (suspending) the file behind a model or kit-piece reference and holds it while mounted. */
+export const useModel = (ref: string): GLTF => useModels([ref])[0];
 
 /** The object a reference draws: the whole scene, or one kit piece found by its glTF node index. */
 export function modelRoot(gltf: GLTF, ref: string): Object3D | undefined {

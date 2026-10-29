@@ -35,7 +35,8 @@ function blockerTest(map: GameMap) {
     for (let ix = Math.floor(b.min[0] / CELL); ix <= Math.floor(b.max[0] / CELL); ix++)
       for (let iz = Math.floor(b.min[2] / CELL); iz <= Math.floor(b.max[2] / CELL); iz++) {
         const k = `${ix},${iz}`;
-        cells.set(k, [...(cells.get(k) ?? []), b]);
+        if (!cells.has(k)) cells.set(k, []);
+        cells.get(k)!.push(b);
       }
   }
   return (x: number, y: number, z: number) =>
@@ -92,14 +93,50 @@ export function scatterInstances(map: GameMap, def: ScatterDef, density = 1): Sc
   return out;
 }
 
+/** A square spatial cell of scatter instances: its index and bounds, so it can be culled on its own. */
+export interface ScatterCell<T> {
+  ix: number;
+  iz: number;
+  /** Geometric centre of the cell (x, z), whatever the instances inside. */
+  centre: [number, number];
+  items: T[];
+}
+
 /** Groups instances into square cells of `size` metres, so each cell can be frustum- and distance-culled on its own. */
-export function chunkInstances<T extends { position: Vec3 }>(instances: T[], size: number): T[][] {
-  const cells = new Map<string, T[]>();
+export function chunkInstances<T extends { position: Vec3 }>(instances: T[], size: number): ScatterCell<T>[] {
+  const cells = new Map<string, ScatterCell<T>>();
   for (const inst of instances) {
-    const k = `${Math.floor(inst.position[0] / size)},${Math.floor(inst.position[2] / size)}`;
-    cells.set(k, [...(cells.get(k) ?? []), inst]);
+    const ix = Math.floor(inst.position[0] / size);
+    const iz = Math.floor(inst.position[2] / size);
+    const k = `${ix},${iz}`;
+    let cell = cells.get(k);
+    if (!cell) cells.set(k, (cell = { ix, iz, centre: [(ix + 0.5) * size, (iz + 0.5) * size], items: [] }));
+    cell.items.push(inst);
   }
   return [...cells.values()];
+}
+
+/**
+ * Farthest any part of an instance can be from its cell's centre, horizontally: half the cell diagonal
+ * plus the largest horizontal reach of any variant at the largest scale, plus the sway. Used to decide
+ * when a whole cell is beyond the draw distance, so lopsided cells never pop out early.
+ */
+export function cellReach(def: ScatterDef, cellSize: number): number {
+  const scale = (def.scale ?? [0.8, 1.2])[1];
+  const reach = Math.max(
+    0,
+    ...scatterVariants(def.model).map((ref) => {
+      const b = modelInfo(ref);
+      return b ? Math.max(...[b.min[0], b.max[0], b.min[2], b.max[2]].map(Math.abs)) * Math.SQRT2 : 0;
+    }),
+  );
+  return (cellSize * Math.SQRT2) / 2 + reach * scale + swayReach(def);
+}
+
+/** Largest sideways sway (m) of an entry's tallest variant; mirrors SWAY_VERTEX in Scatter.tsx (gust peaks at 1.2). */
+export function swayReach(def: ScatterDef): number {
+  const h = Math.max(0, ...scatterVariants(def.model).map((ref) => modelInfo(ref)?.max[1] ?? 0)) * (def.scale ?? [0.8, 1.2])[1];
+  return 1.2 * (def.sway ?? 1) * 0.1 * (h / (1 + 0.3 * h));
 }
 
 /** Average triangles of an entry's variants (instances pick variants uniformly). */
@@ -118,7 +155,8 @@ export function scatterBudget(map: GameMap, density = 1): { instances: number; t
   for (const def of map.scatter ?? []) {
     const n = wantedInstances(def, density);
     instances += n;
-    triangles += n * averageTriangles(def);
+    // Shadow casters are drawn again into the shadow map.
+    triangles += n * averageTriangles(def) * (def.castShadow ? 2 : 1);
   }
   return { instances, triangles: Math.round(triangles) };
 }

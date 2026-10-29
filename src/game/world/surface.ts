@@ -41,7 +41,8 @@ function buildIndex(map: GameMap): SurfaceIndex {
     for (let ix = Math.floor(min[0] / CELL); ix <= Math.floor(max[0] / CELL); ix++)
       for (let iz = Math.floor(min[2] / CELL); iz <= Math.floor(max[2] / CELL); iz++) {
         const k = key(ix, iz);
-        cells.set(k, [...(cells.get(k) ?? []), entry]);
+        if (!cells.has(k)) cells.set(k, []);
+        cells.get(k)!.push(entry);
       }
   }
   return { cell: CELL, cells };

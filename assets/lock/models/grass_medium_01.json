@@ -8,8 +8,9 @@
   "source": "https://polyhaven.com/a/grass_medium_01",
   "license": "CC0-1.0",
   "maxTriangles": 25000,
+  "textureSize": 1024,
   "sourceTriangles": 24730,
   "files": {
-    "models/grass_medium_01.glb": "d7a2e241814db787ea0cc4675537c8fc"
+    "models/grass_medium_01.glb": "67ffd4082edd325e48697cc4de9e962f"
   }
 }

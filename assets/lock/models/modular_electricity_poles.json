@@ -7,8 +7,9 @@
   "source": "https://polyhaven.com/a/modular_electricity_poles",
   "license": "CC0-1.0",
   "maxTriangles": 20000,
+  "textureSize": 1024,
   "sourceTriangles": 200610,
   "files": {
-    "models/modular_electricity_poles.glb": "5e9127d30e3e1866bdda49c7c4bf33d9"
+    "models/modular_electricity_poles.glb": "1720a9eeadedfaf44776fff8f964318e"
   }
 }

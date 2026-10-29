@@ -6,14 +6,9 @@
     "rock_wall_02",
     "wooden_rough_planks",
     "weathered_planks",
-    "roof_07",
-    "mossy_stone_wall",
-    "pine_bark",
     "snow_02",
-    "snow_01",
     "snow_field_aerial",
     "thatch_roof_angled",
-    "reed_roof_04",
     "roof_planks",
     "medieval_wall_01",
     "tree_bark_03"
@@ -32,16 +27,13 @@
       "maxTriangles": 1500
     },
     {
-      "id": "fir_sapling_medium",
-      "maxTriangles": 40000,
-      "split": true
-    },
-    {
       "id": "wooden_lantern_01",
+      "textureSize": 512,
       "maxTriangles": 2500
     },
     {
       "id": "stone_fire_pit",
+      "textureSize": 512,
       "maxTriangles": 2500
     },
     {
@@ -50,14 +42,12 @@
     },
     {
       "id": "wine_barrel_01",
+      "textureSize": 512,
       "maxTriangles": 2500
     },
     {
       "id": "kite_shield",
-      "maxTriangles": 2500
-    },
-    {
-      "id": "wooden_ladder",
+      "textureSize": 512,
       "maxTriangles": 2500
     },
     {
@@ -65,13 +55,13 @@
       "maxTriangles": 4000
     },
     {
-      "id": "modular_fort_01",
-      "maxTriangles": 20000,
+      "id": "rock_moss_set_01",
+      "maxTriangles": 3000,
       "split": true
     },
     {
-      "id": "rock_moss_set_01",
-      "maxTriangles": 3000,
+      "id": "grass_medium_01",
+      "maxTriangles": 25000,
       "split": true
     }
   ]

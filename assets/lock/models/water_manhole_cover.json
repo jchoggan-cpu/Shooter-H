@@ -7,8 +7,9 @@
   "source": "https://polyhaven.com/a/water_manhole_cover",
   "license": "CC0-1.0",
   "maxTriangles": 1500,
+  "textureSize": 512,
   "sourceTriangles": 6301,
   "files": {
-    "models/water_manhole_cover.glb": "6734531871a20214e827a18772e31107"
+    "models/water_manhole_cover.glb": "788b873e213711fe740c8cd3b58f474b"
   }
 }

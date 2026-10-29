@@ -51,7 +51,7 @@ export type PrimitiveSolid =
 export interface ModelSolid extends SolidBase {
   shape: 'model';
   /**
-   * A model id, or one piece of a kit as `'<model>#<node>'` (e.g. 'modular_fort_01#modular_fort_01_tower_round')
+   * A model id, or one piece of a kit as `'<model>#<node>'` (e.g. 'rock_moss_set_01#rock_moss_set_01_rock01')
    * for models whose manifest entry is `"split": true`; MODELS[id].nodes lists the pieces and their bounds.
    * A piece is placed by its own origin and keeps its authored rotation and scale; its spot in the kit file is dropped.
    */
@@ -84,7 +84,7 @@ export interface MaterialDef {
   };
   /**
    * Opt out of the theme's surface cover (`false`, e.g. glowing windows, interiors) or override its
-   * amount for this material (0..1, e.g. 0.3 for walls that should only catch a little snow).
+   * amount for this material (0..1; see CoverDef.amount, e.g. 0.05 to dust its tops only patchily).
    */
   cover?: false | number;
 }
@@ -104,7 +104,13 @@ export interface PointLightDef {
 export interface CoverDef {
   /** Texture set (TEXTURE_SETS) for the cover, e.g. 'snow_02'. */
   set: string;
-  /** 0 = none, 0.5 = flat tops only, 1 = nearly everything that faces up, edges included. */
+  /**
+   * How far down the slopes the cover reaches. It rises fast: share covered at the default sharpness
+   * (measured) — 0.05: flat 68 %, 30° slopes 26 %; 0.1: flat 84 %, 30° 46 %; 0.15: flat 94 %,
+   * 30° 67 %, 45° 15 %; 0.2: flat 98 %, 45° 33 %; 0.3: flat and 30° full, 45° 77 %, 60° 8 %;
+   * 0.5: up to 45° full, 60° 91 %; walls start at 0.7 (3 %), are half covered at 0.8 and full at 1.
+   * So patchy ground is below about 0.1, and above 0.15 flat ground is all covered.
+   */
   amount: number;
   /** Multiplies the cover texture's colour, default '#ffffff'. */
   tint?: string;
@@ -147,6 +153,13 @@ export interface SkyBodyDef {
   angularSize: number;
   /** Turns the body about its axis so a different face shows, degrees. Default 0. */
   spin?: number;
+  /**
+   * Direction the body is lit from, in the same compass azimuth and elevation (-90..90) as its own
+   * position. Default: the map's sun. Lets a map keep its sun where the floors need it while the body
+   * shows the phase the art wants: the lit share of the disc is (1 - cos θ) / 2, θ being the angle
+   * between this direction and the body's (θ 180° = full, 90° = half, 120° ≈ 3/4 lit).
+   */
+  light?: { azimuth: number; elevation: number };
 }
 
 export interface MapTheme {
@@ -255,6 +268,50 @@ export interface ScatterDef {
   cellSize?: number;
 }
 
+/**
+ * A procedural grass carpet (map.grass): tufts of a few tapered blades (12 triangles each, no textures),
+ * coloured from a dark base to a light tip, swaying, receiving but not casting shadows, shrinking away
+ * toward `maxDistance`. About 100x cheaper than a Poly Haven grass model, so tens of thousands of tufts
+ * fit: aim for 200-400k triangles on screen. Placement is seeded and stands on surfaceHeightAt like
+ * scatter. Drawn as one instanced mesh per culling cell. `?lowfx` halves the density.
+ */
+export interface GrassFieldDef {
+  /** Rectangles to fill. Overlapping rectangles add up, so many thin strips along kerbs work well. */
+  areas: Rect[];
+  /** Tufts per square metre of open area, before `edgeBias`. Sparse weeds 0.5, lush lawn 6-10. */
+  density: number;
+  /** Rectangles to keep clear, e.g. the middle of roads and doorways. */
+  avoid?: Rect[];
+  /**
+   * Thickens the grass where it meets something: within `width` m of the footprint edge of any
+   * colliding solid (walls, kerbs, pavement slabs, cars) the density is multiplied by 1 + `strength`.
+   * For weeds in the cracks along kerbs and wall feet, e.g. { width: 0.6, strength: 4 }.
+   */
+  edgeBias?: { width: number; strength: number };
+  /** Tuft height range in metres. Default [0.25, 0.55]. */
+  height?: [number, number];
+  /** Blade width multiplier. Default 1 (blades about 6 cm wide at the root). */
+  width?: number;
+  /** Colour at the root, default '#2c4219'. Darker than the tip so tufts read as lit from above. */
+  baseColor?: string;
+  /** Colour at the blade tips, default '#9cb35a'. Dry grass: '#b9a46a'. */
+  tipColor?: string;
+  /** Random per-tuft brightness variation, 0..1. Default 0.2. */
+  colorJitter?: number;
+  /** Random seed; change it to reshuffle. Default 1. */
+  seed?: number;
+  /** Beyond this distance (m) tufts shrink away and their cells stop drawing. Default 30. */
+  maxDistance?: number;
+  /** Wind sway strength; 0 = still. Default 1.5. */
+  sway?: number;
+  /** Only place on surfaces lower than this height (keeps grass off roofs). Default: any height. */
+  maxHeight?: number;
+  /** Skip points inside colliding solids, like scatter. Default true. */
+  exclude?: boolean;
+  /** Spatial cell size in metres for culling. Default 20. */
+  cellSize?: number;
+}
+
 /** A decorative, non-colliding effect: fire, hologram, light shaft or animated screen. */
 export type EffectDef = FireEffect | HologramEffect | LightShaftEffect | ScreenEffect;
 
@@ -335,6 +392,8 @@ export interface GameMap {
   spawnPoints: SpawnPoint[];
   /** Foliage and clutter without colliders. */
   scatter?: ScatterDef[];
+  /** Procedural grass carpets: cheap tufts by the tens of thousands. */
+  grass?: GrassFieldDef[];
   /** Fires, holograms, light shafts and screens. */
   effects?: EffectDef[];
 }

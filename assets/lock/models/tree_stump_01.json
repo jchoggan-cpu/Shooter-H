@@ -7,8 +7,9 @@
   "source": "https://polyhaven.com/a/tree_stump_01",
   "license": "CC0-1.0",
   "maxTriangles": 1500,
+  "textureSize": 1024,
   "sourceTriangles": 41046,
   "files": {
-    "models/tree_stump_01.glb": "e59482c19d0794eb354d5b77cfb2becd"
+    "models/tree_stump_01.glb": "fcd8490ade277c32d4cd3aab8caf4137"
   }
 }

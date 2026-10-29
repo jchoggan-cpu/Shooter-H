@@ -2,6 +2,7 @@ import { useEffect, useMemo } from 'react';
 import { MathUtils, Matrix3, Matrix4, NormalBlending, PlaneGeometry, ShaderMaterial, Vector3 } from 'three';
 import { effectTime, NOISE3, OUTPUT } from './effects/glsl';
 import type { SkyBodyDef, Vec3 } from './mapTypes';
+import { skyBodyLight, skyDirection } from './skyBody';
 
 /** How far from the camera the body is drawn: past all scenery, nearer than the star sphere, inside the far plane. */
 const DISTANCE = 400;
@@ -131,13 +132,9 @@ const FRAGMENT = /* glsl */ `
     ${OUTPUT}
   }`;
 
-/** Unit direction of a compass azimuth and elevation in degrees, measured like PhysicalSky's sun. */
-export const skyDirection = (azimuth: number, elevation: number) =>
-  new Vector3().setFromSphericalCoords(1, MathUtils.degToRad(90 - elevation), MathUtils.degToRad(azimuth));
-
 /**
  * A planet or moon drawn at infinity (theme.skyBody): unaffected by fog and camera movement, behind all
- * scenery, in front of the stars. Lit from `sunPosition`'s direction.
+ * scenery, in front of the stars. Lit from its own `light` direction, or else from `sunPosition`'s.
  */
 export function SkyBody({ body, sunPosition }: { body: SkyBodyDef; sunPosition: Vec3 }) {
   const { geometry, material } = useMemo(() => {
@@ -153,7 +150,7 @@ export function SkyBody({ body, sunPosition }: { body: SkyBodyDef; sunPosition: 
         dir: { value: dir },
         right: { value: right },
         up: { value: up },
-        sun: { value: new Vector3(...sunPosition).normalize() },
+        sun: { value: skyBodyLight(body, sunPosition) },
         spin: { value: spin },
         time: effectTime,
         radius: { value: DISTANCE * Math.tan(MathUtils.degToRad(body.angularSize / 2)) },

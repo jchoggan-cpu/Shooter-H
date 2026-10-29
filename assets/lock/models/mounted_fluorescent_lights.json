@@ -7,8 +7,9 @@
   "source": "https://polyhaven.com/a/mounted_fluorescent_lights",
   "license": "CC0-1.0",
   "maxTriangles": 3000,
+  "textureSize": 512,
   "sourceTriangles": 17820,
   "files": {
-    "models/mounted_fluorescent_lights.glb": "8b3e724aaf20f8b352addbe6bb42cc5a"
+    "models/mounted_fluorescent_lights.glb": "0d8d0d4c6e67df9ed4b3fa581e1afa72"
   }
 }

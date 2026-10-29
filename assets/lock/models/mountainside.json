@@ -8,8 +8,9 @@
   "source": "https://polyhaven.com/a/mountainside",
   "license": "CC0-1.0",
   "maxTriangles": 6000,
+  "textureSize": 1024,
   "sourceTriangles": 153472,
   "files": {
-    "models/mountainside.glb": "cc73c35a2d94e62b3f52255c03217962"
+    "models/mountainside.glb": "74400d3322d690c2f744bbbcef32af06"
   }
 }

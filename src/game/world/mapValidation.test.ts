@@ -164,7 +164,7 @@ describe('ramp', () => {
 describe('look fields', () => {
   it('accept a map using every new field', () => {
     const m = baseMap({
-      scatter: [{ model: 'grass_medium_02', areas: [[-5, -5, 5, 5]], count: 100, maxDistance: 30 }],
+      scatter: [{ model: 'fern_02', areas: [[-5, -5, 5, 5]], count: 100, maxDistance: 30 }],
       effects: [
         { kind: 'fire', position: [3, 0, 3], size: 0.8, embers: 10, light: { intensity: 5, distance: 8 } },
         { kind: 'hologram', position: [0, 3, 0], radius: 1, coneHeight: 2 },
@@ -172,7 +172,7 @@ describe('look fields', () => {
         { kind: 'screen', position: [0, 2, -9], size: [1.6, 1], variant: 'graph' },
       ],
     });
-    m.solids.push({ id: 'piece', role: 'structure', shape: 'model', model: 'modular_fort_01#modular_fort_01_wall_thin_straight_01', position: [-6, 0, 0], scale: 0.3 });
+    m.solids.push({ id: 'piece', role: 'structure', shape: 'model', model: 'rock_moss_set_01#rock_moss_set_01_rock05', position: [-6, 0, 0], scale: 0.8 });
     m.theme = {
       ...m.theme,
       fog: { ...m.theme.fog, density: 0.03 },
@@ -184,13 +184,21 @@ describe('look fields', () => {
     expect(validateMap(m)).toEqual([]);
   });
 
+  it('catch a sky body light out of range', () => {
+    const m = baseMap();
+    m.theme = { ...m.theme, skyBody: { kind: 'earth', azimuth: 0, elevation: 10, angularSize: 10, light: { azimuth: 30, elevation: 95 } } };
+    expect(validateMap(m).join('\n')).toMatch(/sky body light/);
+    m.theme.skyBody!.light = { azimuth: 30, elevation: 20 };
+    expect(validateMap(m)).toEqual([]);
+  });
+
   it('catch unknown kit pieces, scatter models and cover sets', () => {
-    const m = baseMap({ scatter: [{ model: ['grass_medium_02#nope', 'no_model'], points: [[0, 0]] }] });
-    m.solids.push({ id: 'p', role: 'prop', shape: 'model', model: 'modular_fort_01#nope', position: [3, 0, 0] });
+    const m = baseMap({ scatter: [{ model: ['fern_02#nope', 'no_model'], points: [[0, 0]] }] });
+    m.solids.push({ id: 'p', role: 'prop', shape: 'model', model: 'rock_moss_set_01#nope', position: [3, 0, 0] });
     m.theme = { ...m.theme, cover: { set: 'nope', amount: 2 } };
     const errs = validateMap(m).join('\n');
-    expect(errs).toMatch(/unknown model "modular_fort_01#nope"/);
-    expect(errs).toMatch(/scatter\[0\] uses unknown model "grass_medium_02#nope"/);
+    expect(errs).toMatch(/unknown model "rock_moss_set_01#nope"/);
+    expect(errs).toMatch(/scatter\[0\] uses unknown model "fern_02#nope"/);
     expect(errs).toMatch(/scatter\[0\] uses unknown model "no_model"/);
     expect(errs).toMatch(/cover uses unknown texture set "nope"/);
     expect(errs).toMatch(/cover amount must be 0..1/);

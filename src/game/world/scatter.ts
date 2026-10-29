@@ -19,14 +19,14 @@ const ATTEMPTS_PER_INSTANCE = 4;
 /** A plant counts as inside a solid when the solid reaches this far above the surface it stands on. */
 const CLEARANCE = 0.05;
 
-const inRect = (r: Rect, x: number, z: number) => x >= r[0] && x <= r[2] && z >= r[1] && z <= r[3];
-const rectArea = (r: Rect) => Math.max(0, r[2] - r[0]) * Math.max(0, r[3] - r[1]);
+export const inRect = (r: Rect, x: number, z: number) => x >= r[0] && x <= r[2] && z >= r[1] && z <= r[3];
+export const rectArea = (r: Rect) => Math.max(0, r[2] - r[0]) * Math.max(0, r[3] - r[1]);
 
 /**
  * Whether a plant at (x, y, z) would be inside a colliding cover, prop or structure: the solid's
  * footprint holds the point and it reaches above the surface. Bucketed in a grid for speed.
  */
-function blockerTest(map: GameMap) {
+export function blockerTest(map: GameMap) {
   const CELL = 8;
   const cells = new Map<string, { min: Vec3; max: Vec3 }[]>();
   for (const s of map.solids) {

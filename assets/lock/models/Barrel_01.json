@@ -7,8 +7,9 @@
   "source": "https://polyhaven.com/a/Barrel_01",
   "license": "CC0-1.0",
   "maxTriangles": 2000,
+  "textureSize": 512,
   "sourceTriangles": 2682,
   "files": {
-    "models/Barrel_01.glb": "9a69eb65a7493c0f5266e2e05c2bedfd"
+    "models/Barrel_01.glb": "13bb814b3a0061fc92fae4d010ecb077"
   }
 }

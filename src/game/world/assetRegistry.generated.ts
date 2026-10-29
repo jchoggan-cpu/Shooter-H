@@ -27,17 +27,9 @@ export const TEXTURE_SETS = {
     "name": "Brick Wall 10",
     "sizeMetres": 1.8999998569488525
   },
-  "concrete_floor_worn_001": {
-    "name": "Concrete Floor Worn 001",
-    "sizeMetres": 3
-  },
   "concrete_moss": {
     "name": "Concrete Moss",
     "sizeMetres": 3.000000238418579
-  },
-  "concrete_panels": {
-    "name": "Concrete Panels",
-    "sizeMetres": 8
   },
   "concrete_pavement": {
     "name": "Concrete Pavement",
@@ -46,10 +38,6 @@ export const TEXTURE_SETS = {
   "concrete_wall_006": {
     "name": "Concrete Wall 006",
     "sizeMetres": 2
-  },
-  "container_side": {
-    "name": "Container Side",
-    "sizeMetres": 1.940000057220459
   },
   "dirty_concrete": {
     "name": "Dirty Concrete",
@@ -63,14 +51,6 @@ export const TEXTURE_SETS = {
     "name": "Green Metal Rust",
     "sizeMetres": 1
   },
-  "hangar_concrete_floor": {
-    "name": "Hangar Concrete Floor",
-    "sizeMetres": 2
-  },
-  "leafy_grass": {
-    "name": "Leafy Grass",
-    "sizeMetres": 2
-  },
   "medieval_wall_01": {
     "name": "Medieval Wall 01",
     "sizeMetres": 2
@@ -78,10 +58,6 @@ export const TEXTURE_SETS = {
   "metal_plate": {
     "name": "Metal Plate",
     "sizeMetres": 0.5
-  },
-  "metal_plate_02": {
-    "name": "Metal Plate 02",
-    "sizeMetres": 2
   },
   "moon_01": {
     "name": "Moon 01",
@@ -99,57 +75,25 @@ export const TEXTURE_SETS = {
     "name": "Mossy Brick",
     "sizeMetres": 1.4499999284744263
   },
-  "mossy_stone_wall": {
-    "name": "Mossy Stone Wall",
-    "sizeMetres": 1.9999996423721313
-  },
-  "overgrown_concrete_pavers": {
-    "name": "Overgrown Concrete Pavers",
-    "sizeMetres": 2
-  },
   "painted_brick": {
     "name": "Painted Brick",
     "sizeMetres": 1.8000000715255737
-  },
-  "painted_metal_shutter": {
-    "name": "Painted Metal Shutter",
-    "sizeMetres": 2
-  },
-  "pine_bark": {
-    "name": "Pine Bark",
-    "sizeMetres": 1.9999996423721313
   },
   "rectangular_facade_tiles": {
     "name": "Rectangular Facade Tiles",
     "sizeMetres": 2
   },
-  "reed_roof_04": {
-    "name": "Reed Roof 04",
-    "sizeMetres": 2.5
-  },
   "river_small_rocks": {
     "name": "River Small Rocks",
     "sizeMetres": 2.9000000953674316
-  },
-  "road_damaged": {
-    "name": "Road Damaged",
-    "sizeMetres": 2.200000047683716
   },
   "rock_wall_02": {
     "name": "Rock Wall 02",
     "sizeMetres": 2
   },
-  "roof_07": {
-    "name": "Roof 07",
-    "sizeMetres": 2
-  },
   "roof_planks": {
     "name": "Roof Planks",
     "sizeMetres": 1.5000001192092896
-  },
-  "rubber_tiles": {
-    "name": "Rubber Tiles",
-    "sizeMetres": 1.9999996423721313
   },
   "rubble": {
     "name": "Rubble",
@@ -159,17 +103,9 @@ export const TEXTURE_SETS = {
     "name": "Rusty Metal 02",
     "sizeMetres": 1
   },
-  "rusty_metal_sheet": {
-    "name": "Rusty Metal Sheet",
-    "sizeMetres": 1.9999996423721313
-  },
   "rusty_painted_metal": {
     "name": "Rusty Painted Metal",
     "sizeMetres": 2.200000047683716
-  },
-  "snow_01": {
-    "name": "Snow 01",
-    "sizeMetres": 2
   },
   "snow_02": {
     "name": "Snow 02",
@@ -233,23 +169,11 @@ export const MODELS = {
     "max": [0.77, 0.822, 0.344],
     "triangles": 2000
   },
-  "concrete_road_barrier_02": {
-    "name": "Concrete Road Barrier 02",
-    "min": [-0.775, -0.003, -0.254],
-    "max": [0.789, 1.108, 0.188],
-    "triangles": 3000
-  },
   "covered_car": {
     "name": "Covered Car",
     "min": [-0.847, 0.006, -2.166],
     "max": [0.941, 1.411, 2.209],
     "triangles": 5995
-  },
-  "dead_tree_trunk": {
-    "name": "Dead Tree Trunk",
-    "min": [-1.539, -0.028, -0.171],
-    "max": [1.511, 0.26, 0.107],
-    "triangles": 4000
   },
   "dead_tree_trunk_02": {
     "name": "Dead Tree Trunk 02",
@@ -286,32 +210,6 @@ export const MODELS = {
         "min": [-0.291, -0.014, -0.352],
         "max": [0.282, 0.2, 0.241],
         "triangles": 816
-      }
-    }
-  },
-  "fir_sapling_medium": {
-    "name": "Fir Sapling Medium",
-    "min": [-2.519, -0.13, -2.507],
-    "max": [12.165, 8.696, 2.671],
-    "triangles": 36720,
-    "nodes": {
-      "fir_sapling_medium_a_LOD0": {
-        "index": 0,
-        "min": [-2.519, -0.021, -2.507],
-        "max": [2.394, 8.696, 2.671],
-        "triangles": 16393
-      },
-      "fir_sapling_medium_b_LOD0": {
-        "index": 1,
-        "min": [-1.995, -0.105, -1.887],
-        "max": [2.125, 7.545, 2.007],
-        "triangles": 10076
-      },
-      "fir_sapling_medium_c_LOD0": {
-        "index": 2,
-        "min": [-2.016, -0.13, -1.913],
-        "max": [2.165, 5.62, 2.071],
-        "triangles": 10251
       }
     }
   },
@@ -428,44 +326,6 @@ export const MODELS = {
         "min": [-0.003, -0.003, -0.046],
         "max": [0.052, 0.044, 0.023],
         "triangles": 60
-      }
-    }
-  },
-  "grass_medium_02": {
-    "name": "Grass Medium 02",
-    "min": [-0.056, -0.006, -0.175],
-    "max": [1.255, 0.4, 0.258],
-    "triangles": 7842,
-    "nodes": {
-      "grass_medium_02_a": {
-        "index": 0,
-        "min": [-0.056, -0.003, -0.057],
-        "max": [0.064, 0.154, 0.063],
-        "triangles": 714
-      },
-      "grass_medium_02_b": {
-        "index": 1,
-        "min": [-0.06, -0.004, -0.105],
-        "max": [0.119, 0.176, 0.094],
-        "triangles": 1760
-      },
-      "grass_medium_02_c": {
-        "index": 2,
-        "min": [-0.139, -0.006, -0.161],
-        "max": [0.123, 0.226, 0.089],
-        "triangles": 1215
-      },
-      "grass_medium_02_d": {
-        "index": 3,
-        "min": [-0.181, -0.005, -0.154],
-        "max": [0.136, 0.255, 0.208],
-        "triangles": 2489
-      },
-      "grass_medium_02_e": {
-        "index": 4,
-        "min": [-0.213, -0.003, -0.175],
-        "max": [0.142, 0.4, 0.258],
-        "triangles": 1664
       }
     }
   },
@@ -1336,196 +1196,6 @@ export const MODELS = {
         "min": [-0.088, -0.059, -0.073],
         "max": [0.087, 0.238, 0.142],
         "triangles": 299
-      }
-    }
-  },
-  "modular_fire_escape": {
-    "name": "Modular Fire Escape",
-    "min": [-2.401, -3.649, -0.785],
-    "max": [4.26, 6.108, 0.636],
-    "triangles": 11322,
-    "nodes": {
-      "modular_fire_escape_railing_middle": {
-        "index": 0,
-        "min": [-2.354, -0.635, -1.112],
-        "max": [2.358, 0.349, 0.274],
-        "triangles": 932
-      },
-      "modular_fire_escape_platform_railing": {
-        "index": 1,
-        "min": [-0.686, -0.904, -0.25],
-        "max": [1.548, 0.082, 0.48],
-        "triangles": 712
-      },
-      "modular_fire_escape_platform_middle": {
-        "index": 2,
-        "min": [-2.319, -0.7, -0.85],
-        "max": [2.474, 0.072, 0.514],
-        "triangles": 1244
-      },
-      "modular_fire_escape_stairs": {
-        "index": 3,
-        "min": [-1.662, -2.403, -1.142],
-        "max": [1.333, 1.603, 0.229],
-        "triangles": 5810
-      },
-      "modular_fire_escape_ladder_bottom": {
-        "index": 4,
-        "min": [-0.387, -3.565, -0.039],
-        "max": [0.388, 2.901, 0.026],
-        "triangles": 632
-      },
-      "modular_fire_escape_railing_bottom": {
-        "index": 5,
-        "min": [-2.381, -0.689, -1.126],
-        "max": [2.33, 0.295, 0.282],
-        "triangles": 1036
-      },
-      "modular_fire_escape_platform_bottom": {
-        "index": 6,
-        "min": [-2.28, -0.695, -0.892],
-        "max": [2.513, 0.077, 0.472],
-        "triangles": 956
-      }
-    }
-  },
-  "modular_fort_01": {
-    "name": "Modular Fort 01",
-    "min": [10, -0.169, -34],
-    "max": [52.67, 13.503, 37.375],
-    "triangles": 20072,
-    "nodes": {
-      "modular_fort_01_wall_thick_corner_02": {
-        "index": 0,
-        "min": [0, 0, -0.002],
-        "max": [7.073, 8.526, 5.719],
-        "triangles": 592
-      },
-      "modular_fort_01_tower_round": {
-        "index": 1,
-        "min": [-7.92, 0, -7.919],
-        "max": [7.919, 13.498, 7.92],
-        "triangles": 3380
-      },
-      "modular_fort_01_wall_thick_straight_01": {
-        "index": 2,
-        "min": [0, 0, 0],
-        "max": [4.172, 8.526, 14.563],
-        "triangles": 1657
-      },
-      "modular_fort_01_wall_thick_end_02": {
-        "index": 3,
-        "min": [0, 0, 0],
-        "max": [4.172, 8.526, 4.849],
-        "triangles": 568
-      },
-      "modular_fort_01_wall_thick_corner_01": {
-        "index": 4,
-        "min": [0, 0, 0],
-        "max": [5.838, 8.526, 5.838],
-        "triangles": 575
-      },
-      "modular_fort_01_wall_thick_thin_transition_01": {
-        "index": 5,
-        "min": [0, 0, 0],
-        "max": [4.172, 8.567, 3.557],
-        "triangles": 306
-      },
-      "modular_fort_01_wall_thin_straight_01": {
-        "index": 6,
-        "min": [0, 0, -0.001],
-        "max": [2.55, 8.606, 14.819],
-        "triangles": 760
-      },
-      "modular_fort_01_wall_thin_corner_01": {
-        "index": 7,
-        "min": [0, 0, -2.55],
-        "max": [4.563, 8.605, 2.008],
-        "triangles": 462
-      },
-      "modular_fort_01_wall_thin_corner_02": {
-        "index": 8,
-        "min": [0, 0, -0.001],
-        "max": [5.335, 8.606, 5.335],
-        "triangles": 500
-      },
-      "modular_fort_01_wall_thin_straight_02": {
-        "index": 9,
-        "min": [0, 0, 0],
-        "max": [2.55, 8.608, 14.819],
-        "triangles": 1681
-      },
-      "modular_fort_01_wall_thin_straight_04": {
-        "index": 10,
-        "min": [0, 0, -0.001],
-        "max": [2.55, 8.606, 7.41],
-        "triangles": 440
-      },
-      "modular_fort_01_wall_thick_end_01": {
-        "index": 11,
-        "min": [0, 0, 0],
-        "max": [4.172, 7.783, 4.849],
-        "triangles": 312
-      },
-      "modular_fort_01_wall_thin_gate_01": {
-        "index": 12,
-        "min": [-0.122, -0.011, -0.001],
-        "max": [2.55, 8.606, 7.41],
-        "triangles": 969
-      },
-      "modular_fort_01_wall_thin_corner_03": {
-        "index": 13,
-        "min": [0, 0, -4.99],
-        "max": [6.456, 8.606, 0],
-        "triangles": 348
-      },
-      "modular_fort_01_wall_thin_straight_03": {
-        "index": 14,
-        "min": [0, 0, -0.001],
-        "max": [2.55, 7.794, 7.41],
-        "triangles": 286
-      },
-      "modular_fort_01_wall_walkway_straight_01": {
-        "index": 15,
-        "min": [0, -0.169, 0],
-        "max": [3.366, 7.533, 14.563],
-        "triangles": 1878
-      },
-      "modular_fort_01_wall_walkway_corner_01": {
-        "index": 16,
-        "min": [0, 0, -3.12],
-        "max": [7.683, 7.533, 4.557],
-        "triangles": 97
-      },
-      "modular_fort_01_wall_stairs_straight_01": {
-        "index": 17,
-        "min": [0, 0, 0],
-        "max": [3.539, 7.533, 14.819],
-        "triangles": 845
-      },
-      "modular_fort_01_wall_walkway_corner_02": {
-        "index": 18,
-        "min": [0, 0, 0],
-        "max": [2.785, 7.085, 2.785],
-        "triangles": 65
-      },
-      "modular_fort_01_wall_thick_straight_02": {
-        "index": 19,
-        "min": [0, 0, 0],
-        "max": [4.228, 8.521, 14.563],
-        "triangles": 4247
-      },
-      "modular_fort_01_wall_walkway_straight_02": {
-        "index": 20,
-        "min": [0, 0, 0],
-        "max": [3.12, 7.533, 14.563],
-        "triangles": 52
-      },
-      "modular_fort_01_wall_walkway_end_01": {
-        "index": 21,
-        "min": [0, 0, 0],
-        "max": [3.12, 7.533, 4.849],
-        "triangles": 52
       }
     }
   },
@@ -2425,12 +2095,6 @@ export const MODELS = {
       }
     }
   },
-  "moon_rock_01": {
-    "name": "Moon Rock 01",
-    "min": [-0.105, -0.003, -0.049],
-    "max": [0.107, 0.073, 0.062],
-    "triangles": 2994
-  },
   "moon_rock_02": {
     "name": "Moon Rock 02",
     "min": [-0.125, -0.006, -0.125],
@@ -2535,12 +2199,6 @@ export const MODELS = {
     "max": [2.54, 2.4, 0.299],
     "triangles": 1104
   },
-  "rusted_wheel_rim_01": {
-    "name": "Rusted Wheel Rim 01",
-    "min": [-0.202, -0.202, -0.075],
-    "max": [0.202, 0.202, 0.075],
-    "triangles": 2000
-  },
   "security_camera_01": {
     "name": "Security Camera 01",
     "min": [-0.085, -0.024, -0.303],
@@ -2579,38 +2237,6 @@ export const MODELS = {
       }
     }
   },
-  "shrub_03": {
-    "name": "Shrub 03",
-    "min": [-0.074, -0.002, -0.073],
-    "max": [1.293, 0.401, 0.078],
-    "triangles": 8287,
-    "nodes": {
-      "shrub_03_a": {
-        "index": 0,
-        "min": [-0.074, -0.002, -0.073],
-        "max": [0.127, 0.401, 0.078],
-        "triangles": 2385
-      },
-      "shrub_03_b": {
-        "index": 1,
-        "min": [-0.093, -0.001, -0.062],
-        "max": [0.092, 0.352, 0.06],
-        "triangles": 2134
-      },
-      "shrub_03_c": {
-        "index": 2,
-        "min": [-0.035, -0.001, -0.053],
-        "max": [0.06, 0.304, 0.06],
-        "triangles": 1790
-      },
-      "shrub_03_d": {
-        "index": 3,
-        "min": [-0.048, -0.001, -0.035],
-        "max": [0.065, 0.255, 0.054],
-        "triangles": 1978
-      }
-    }
-  },
   "steel_frame_shelves_01": {
     "name": "Steel Frame Shelves 01",
     "min": [-5.487, -0.011, -2.511],
@@ -2628,12 +2254,6 @@ export const MODELS = {
     "min": [-0.351, 0, -0.193],
     "max": [0.352, 3.87, 0.193],
     "triangles": 3163
-  },
-  "street_lamp_02": {
-    "name": "Street Lamp 02",
-    "min": [-0.193, -0.393, 0],
-    "max": [0.192, 1.28, 0.806],
-    "triangles": 3644
   },
   "trashbag": {
     "name": "Trashbag",
@@ -2682,12 +2302,6 @@ export const MODELS = {
     "min": [-0.412, -0.008, -0.196],
     "max": [0.412, 0.342, 0.212],
     "triangles": 2996
-  },
-  "wooden_ladder": {
-    "name": "Wooden Ladder",
-    "min": [-0.485, 0, -0.25],
-    "max": [0.474, 1.335, 0.25],
-    "triangles": 2499
   },
   "wooden_lantern_01": {
     "name": "Wooden Lantern 01",

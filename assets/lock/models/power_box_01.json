@@ -8,8 +8,9 @@
   "source": "https://polyhaven.com/a/power_box_01",
   "license": "CC0-1.0",
   "maxTriangles": 2500,
+  "textureSize": 512,
   "sourceTriangles": 21272,
   "files": {
-    "models/power_box_01.glb": "20b8c9cf7b632b58c0b03cecdddb2612"
+    "models/power_box_01.glb": "6c21c4cc19fd6386c0bc48b282129c7d"
   }
 }

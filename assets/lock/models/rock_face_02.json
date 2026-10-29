@@ -8,8 +8,9 @@
   "source": "https://polyhaven.com/a/rock_face_02",
   "license": "CC0-1.0",
   "maxTriangles": 2000,
+  "textureSize": 1024,
   "sourceTriangles": 29566,
   "files": {
-    "models/rock_face_02.glb": "03bae3718bc2704eaab388fd1ac455a9"
+    "models/rock_face_02.glb": "88efad0377ec6d2699803bff608eccd3"
   }
 }

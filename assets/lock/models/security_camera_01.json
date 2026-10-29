@@ -8,8 +8,9 @@
   "source": "https://polyhaven.com/a/security_camera_01",
   "license": "CC0-1.0",
   "maxTriangles": 2500,
+  "textureSize": 512,
   "sourceTriangles": 13571,
   "files": {
-    "models/security_camera_01.glb": "0cb330d00df9ba0d758631381f63d709"
+    "models/security_camera_01.glb": "d3789891d9efd498559b20290222a0bb"
   }
 }

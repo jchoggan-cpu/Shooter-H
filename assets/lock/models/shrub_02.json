@@ -7,8 +7,9 @@
   "source": "https://polyhaven.com/a/shrub_02",
   "license": "CC0-1.0",
   "maxTriangles": 28000,
+  "textureSize": 1024,
   "sourceTriangles": 27254,
   "files": {
-    "models/shrub_02.glb": "f863eeea1ecb5f24a81bc9ea64462f13"
+    "models/shrub_02.glb": "0569b9b897a8939f691340f37c485213"
   }
 }

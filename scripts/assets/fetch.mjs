@@ -14,12 +14,11 @@ import { KHRONOS_EXTENSIONS } from '@gltf-transform/extensions';
 import { dedup, prune, simplify, weld } from '@gltf-transform/functions';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import sharp from 'sharp';
-import { LOCK_DIR, MODEL_DIR, ROOT, TEXTURE_DIR, loadManifests, md5, md5File, readLock, writeLockEntry } from './common.mjs';
+import { DEFAULT_MAX_TRIANGLES, LOCK_DIR, MODEL_DIR, ROOT, TEXTURE_DIR, loadManifests, md5, md5File, readLock, writeLockEntry } from './common.mjs';
 
 const API = 'https://api.polyhaven.com';
 /** Refuse sources so heavy that downloading and simplifying them is impractical. */
 const MAX_SOURCE_POLYCOUNT = 3_000_000;
-const DEFAULT_MAX_TRIANGLES = 15_000;
 
 const getJson = async (url) => JSON.parse((await download({ url })).toString('utf8'));
 
@@ -37,7 +36,7 @@ const REFETCH = new Set(refetchValue ? refetchValue.split(',') : []);
  * separate "alpha" map, so without this merge grass and leaves render as opaque cards.
  * For each blended/masked material, its `<set>_diff` texture is matched with the `<set>_alpha` map
  * and replaced by a lossless RGBA PNG. A material with no alpha map is left as it is, with a warning.
- * Output is byte-identical across runs with the same sharp/libvips build (checked when this was added).
+ * (recompressTextures then shrinks it again.) Output is byte-identical across runs with the same sharp/libvips build (checked when this was added).
  */
 async function mergeAlphaMaps(doc, id, files) {
   const keys = Object.fromEntries(Object.keys(files).map((k) => [k.toLowerCase(), k]));
@@ -53,8 +52,46 @@ async function mergeAlphaMaps(doc, id, files) {
     }
     const { width, height } = await sharp(tex.getImage()).metadata();
     const alpha = await sharp(await download(file)).greyscale().resize(width, height).extractChannel(0).raw().toBuffer();
-    const png = await sharp(tex.getImage()).removeAlpha().joinChannel(alpha, { raw: { width, height, channels: 1 } }).png().toBuffer();
+    // Interleave by hand: sharp's joinChannel + png() wrote a 3-band PNG here, silently dropping the alpha.
+    const rgb = await sharp(tex.getImage()).removeAlpha().raw().toBuffer();
+    const rgba = Buffer.alloc(width * height * 4);
+    for (let i = 0; i < width * height; i++) {
+      rgba[i * 4] = rgb[i * 3];
+      rgba[i * 4 + 1] = rgb[i * 3 + 1];
+      rgba[i * 4 + 2] = rgb[i * 3 + 2];
+      rgba[i * 4 + 3] = alpha[i];
+    }
+    const png = await sharp(rgba, { raw: { width, height, channels: 4 } }).png().toBuffer();
     tex.setImage(png).setMimeType('image/png').setURI(tex.getURI().replace(/\.jpg$/, '.png'));
+  }
+}
+
+/**
+ * Shrinks and re-encodes every texture embedded in the model so downloads stay small:
+ * longest edge capped at `textureSize` (never upscaled), opaque maps as JPEG (an existing JPEG that already fits and is smaller than the re-encode is kept) (quality 85, normal maps 90 with
+ * full-resolution chroma), textures that really carry transparency (foliage) kept as lossless PNG.
+ * Deterministic for a given sharp/libvips build.
+ */
+async function recompressTextures(doc, textureSize) {
+  const normals = new Set(doc.getRoot().listMaterials().map((m) => m.getNormalTexture()).filter(Boolean));
+  for (const tex of doc.getRoot().listTextures()) {
+    const input = tex.getImage();
+    const { width, height, channels } = await sharp(input).metadata();
+    const hasAlpha = channels === 4;
+    const resize = Math.max(width, height) > textureSize;
+    let img = sharp(input);
+    if (resize) img = img.resize({ width: textureSize, height: textureSize, fit: 'inside', kernel: 'lanczos3' });
+    const translucent = hasAlpha && (await sharp(input).stats()).channels[3].min < 255;
+    const base = (tex.getURI() || tex.getName() || 'texture').replace(/\.(png|jpe?g)$/i, '');
+    if (translucent) {
+      tex.setImage(await img.png({ compressionLevel: 9, effort: 10 }).toBuffer()).setMimeType('image/png').setURI(`${base}.png`);
+    } else {
+      const jpeg = normals.has(tex) ? { quality: 90, chromaSubsampling: '4:4:4' } : { quality: 85 };
+      const out = await img.removeAlpha().jpeg({ ...jpeg, mozjpeg: true }).toBuffer();
+      // A JPEG that already fits and is smaller than our re-encode stays as it is (no generation loss, no growth).
+      if (!resize && tex.getMimeType() === 'image/jpeg' && out.length >= input.length) continue;
+      tex.setImage(out).setMimeType('image/jpeg').setURI(`${base}.jpg`);
+    }
   }
 }
 
@@ -122,9 +159,9 @@ async function fetchTexture(id, lock) {
   console.log(`texture ${id}`);
 }
 
-async function fetchModel(id, maxTriangles, lock) {
+async function fetchModel(id, maxTriangles, textureSize, lock) {
   const out = join(MODEL_DIR, `${id}.glb`);
-  if (lock.models[id]?.maxTriangles === maxTriangles && existsSync(out) && !REFETCH.has(id)) return;
+  if (lock.models[id]?.maxTriangles === maxTriangles && lock.models[id]?.textureSize === textureSize && existsSync(out) && !REFETCH.has(id)) return;
   const [info, files] = await Promise.all([getJson(`${API}/info/${id}`), getJson(`${API}/files/${id}`)]);
   if ((info.polycount ?? 0) > MAX_SOURCE_POLYCOUNT)
     throw new Error(`model ${id} has ${info.polycount} polygons; pick one under ${MAX_SOURCE_POLYCOUNT}`);
@@ -144,6 +181,7 @@ async function fetchModel(id, maxTriangles, lock) {
     const lods = keepBestLods(doc);
     if (lods) await doc.transform(prune());
     await mergeAlphaMaps(doc, id, files);
+    await recompressTextures(doc, textureSize);
     const triangles = () =>
       doc.getRoot().listMeshes().flatMap((m) => m.listPrimitives())
         .reduce((n, p) => n + (p.getIndices()?.getCount() ?? p.getAttribute('POSITION').getCount()) / 3, 0);
@@ -158,6 +196,7 @@ async function fetchModel(id, maxTriangles, lock) {
     lock.models[id] = {
       ...creditOf(id, info),
       maxTriangles,
+      textureSize,
       sourceTriangles: Math.round(before),
       files: { [`models/${id}.glb`]: md5File(out) },
     };
@@ -169,7 +208,7 @@ async function fetchModel(id, maxTriangles, lock) {
 }
 
 const lock = readLock();
-const { textures, models } = loadManifests(DEFAULT_MAX_TRIANGLES);
+const { textures, models } = loadManifests();
 
 // Delete assets no manifest asks for any more, so unused files never linger in the repo.
 const wanted = { textures: new Set(textures), models: new Set(models.map(([id]) => id)) };
@@ -190,7 +229,7 @@ for (const kind of ['textures', 'models']) {
 
 const failures = [];
 for (const id of textures) await fetchTexture(id, lock).catch((e) => failures.push(e.message));
-for (const [id, max] of models) await fetchModel(id, max, lock).catch((e) => failures.push(e.message));
+for (const [id, max, size] of models) await fetchModel(id, max, size, lock).catch((e) => failures.push(e.message));
 if (failures.length) {
   console.error(`\n${failures.length} asset(s) failed:\n- ${failures.join('\n- ')}`);
   process.exit(1);

@@ -7,8 +7,9 @@
   "source": "https://polyhaven.com/a/rollershutter_door",
   "license": "CC0-1.0",
   "maxTriangles": 1200,
+  "textureSize": 1024,
   "sourceTriangles": 1104,
   "files": {
-    "models/rollershutter_door.glb": "eda7723886facf2099595b24e6f5091f"
+    "models/rollershutter_door.glb": "8ad612cb5d3b11ecb0c81533e4903fbc"
   }
 }

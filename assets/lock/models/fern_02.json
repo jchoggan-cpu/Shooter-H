@@ -8,8 +8,9 @@
   "source": "https://polyhaven.com/a/fern_02",
   "license": "CC0-1.0",
   "maxTriangles": 6300,
+  "textureSize": 1024,
   "sourceTriangles": 6232,
   "files": {
-    "models/fern_02.glb": "38296a7e94b5fd64e900b1a58de64ef3"
+    "models/fern_02.glb": "755e174e2e0e402011942c833f78aa84"
   }
 }

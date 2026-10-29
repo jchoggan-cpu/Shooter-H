@@ -7,8 +7,9 @@
   "source": "https://polyhaven.com/a/modular_urban_apartments_facade",
   "license": "CC0-1.0",
   "maxTriangles": 20000,
+  "textureSize": 1024,
   "sourceTriangles": 270045,
   "files": {
-    "models/modular_urban_apartments_facade.glb": "cc8146249a9ff8f8bdad224f00cdb91d"
+    "models/modular_urban_apartments_facade.glb": "4a22347bd6fea396af2b91f50893b654"
   }
 }

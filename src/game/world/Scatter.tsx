@@ -26,8 +26,8 @@ import { cellReach, chunkInstances, scatterInstances, swayReach, type ScatterIns
  * `swayFar` metres it shrinks to nothing toward that base (so far grass fades out instead of popping),
  * and it bends with a gusting wind in proportion to height above the base, so roots stay put.
  */
-// The bend below peaks at 1.2 × strength × 0.1 × h / (1 + 0.3 h); swayReach in scatter.ts mirrors it.
-const SWAY_VERTEX = `
+// The bend below peaks at 1.2 × strength × 0.1 × h / (1 + 0.3 h); swayReach (scatter.ts) and grassSwayReach (grass.ts) mirror it.
+export const SWAY_VERTEX = `
   vec4 mvPosition = vec4( transformed, 1.0 );
   #ifdef USE_INSTANCING
     mvPosition = instanceMatrix * mvPosition;

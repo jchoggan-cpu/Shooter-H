@@ -7,8 +7,9 @@
   "source": "https://polyhaven.com/a/street_lamp_01",
   "license": "CC0-1.0",
   "maxTriangles": 3000,
+  "textureSize": 512,
   "sourceTriangles": 30610,
   "files": {
-    "models/street_lamp_01.glb": "41e2968fcd0b550b62a6abf85e34cad3"
+    "models/street_lamp_01.glb": "3bbed0a41cbf3c6dc04e659556893d48"
   }
 }

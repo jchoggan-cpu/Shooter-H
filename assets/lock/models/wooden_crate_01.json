@@ -7,8 +7,9 @@
   "source": "https://polyhaven.com/a/wooden_crate_01",
   "license": "CC0-1.0",
   "maxTriangles": 3000,
+  "textureSize": 512,
   "sourceTriangles": 6576,
   "files": {
-    "models/wooden_crate_01.glb": "9777297f4c53393e93870c5a4202910b"
+    "models/wooden_crate_01.glb": "4450d5a19a9b84c1bc010cd5aa736575"
   }
 }

@@ -21,6 +21,13 @@ for (const kind of ['textures', 'models']) {
   for (const id of Object.keys(lock[kind])) if (!wanted[kind].has(id)) problems.push(`${kind} "${id}" is downloaded but no manifest lists it (run npm run assets:fetch to remove it)`);
 }
 
+// What decides a model's bytes (triangle budget, texture size) must match its manifest, or the file is stale.
+for (const [id, maxTriangles, textureSize] of manifests.models) {
+  const e = lock.models[id];
+  if (!e) continue;
+  if (e.textureSize !== textureSize) problems.push(`model "${id}" was built with textureSize ${e.textureSize} but its manifest asks for ${textureSize} (run npm run assets:fetch)`);
+}
+
 for (const entry of [...Object.values(lock.textures), ...Object.values(lock.models)]) {
   for (const [rel, hash] of Object.entries(entry.files)) {
     const path = join(ROOT, 'public', rel);

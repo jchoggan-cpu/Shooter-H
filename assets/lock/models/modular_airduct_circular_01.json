@@ -7,8 +7,9 @@
   "source": "https://polyhaven.com/a/modular_airduct_circular_01",
   "license": "CC0-1.0",
   "maxTriangles": 20000,
+  "textureSize": 1024,
   "sourceTriangles": 14280,
   "files": {
-    "models/modular_airduct_circular_01.glb": "c4cd72957bf9d5a7a5a7fc3324d3c564"
+    "models/modular_airduct_circular_01.glb": "83510dc44402ab12d66f7e90de2c8679"
   }
 }

@@ -7,8 +7,9 @@
   "source": "https://polyhaven.com/a/modular_industrial_pipes_01",
   "license": "CC0-1.0",
   "maxTriangles": 6000,
+  "textureSize": 1024,
   "sourceTriangles": 12340,
   "files": {
-    "models/modular_industrial_pipes_01.glb": "dcaa773ce8815278f9c8db783b5b85a5"
+    "models/modular_industrial_pipes_01.glb": "9002651e0d7206fbeaefc8a3fafab92c"
   }
 }

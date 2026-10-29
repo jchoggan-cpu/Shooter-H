@@ -21,7 +21,7 @@ const mapWith = (solids: Solid[], scatter: ScatterDef[] = []): GameMap => ({
   scatter,
 });
 
-const grass: ScatterDef = { model: 'grass_medium_02', areas: [[-10, -10, 10, 10]], count: 300, seed: 7 };
+const grass: ScatterDef = { model: 'fern_02', areas: [[-10, -10, 10, 10]], count: 300, seed: 7 };
 
 describe('scatterInstances', () => {
   it('is deterministic for a seed and changes with it', () => {
@@ -39,7 +39,7 @@ describe('scatterInstances', () => {
       expect(scale).toBeGreaterThanOrEqual(0.5);
       expect(scale).toBeLessThanOrEqual(0.7);
       expect(variant).toBeGreaterThanOrEqual(0);
-      expect(variant).toBeLessThan(5); // grass_medium_02 has five pieces
+      expect(variant).toBeLessThan(4); // fern_02 has four pieces
     }
   });
 

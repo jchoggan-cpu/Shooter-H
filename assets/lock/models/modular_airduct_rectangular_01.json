@@ -7,8 +7,9 @@
   "source": "https://polyhaven.com/a/modular_airduct_rectangular_01",
   "license": "CC0-1.0",
   "maxTriangles": 20000,
+  "textureSize": 1024,
   "sourceTriangles": 45090,
   "files": {
-    "models/modular_airduct_rectangular_01.glb": "a7b23b74d84e6e97c98bf82744778923"
+    "models/modular_airduct_rectangular_01.glb": "0bf9b1e579611e111bc1bcac8789d428"
   }
 }

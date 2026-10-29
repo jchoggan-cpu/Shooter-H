@@ -134,7 +134,9 @@ light, up to 8 accent lights, optional stars and physical sky, effect settings) 
   Models collide as their bounding box unless the map supplies `invisible` primitive colliders instead.
 - **Cover layer** (`theme.cover`): a second texture set (snow, moss, dust) blended in the same shader patch
   onto upward-facing surfaces in world space, its edge broken up by noise. Applies to every map material
-  (`MaterialDef.cover` opts out or overrides the amount) and, with `models`, to glTF models.
+  (`MaterialDef.cover` opts out or overrides the amount) and, with `models`, to glTF models. The amount
+  rises fast: flat ground is patchy below about 0.1 and fully covered above 0.15, 45° slopes fill by 0.4
+  and walls only from 0.7 (measured table on `CoverDef.amount`).
 - **Kits:** a model whose manifest entry is `"split": true` (modular kits, and foliage files holding several
   variants) is recorded per piece in the registry; a solid places one piece as `'<model>#<node>'`, drawn
   instanced from its own origin and colliding as its own box.
@@ -143,6 +145,13 @@ light, up to 8 accent lights, optional stars and physical sky, effect settings) 
   and mesh part, so off-screen cells are frustum-culled; `maxDistance` shrinks far instances away in the
   vertex shader and stops drawing their cells; leaves sway with height. Foliage materials become alpha-tested,
   double-sided cut-outs (blended ones too, so nothing needs sorting), with a matching shadow material.
+- **Grass** (`map.grass`): procedural carpets for when model grass (~1.5k triangles a tuft) is too dear.
+  Each tuft is 4 tapered, curved blades (12 triangles, no textures) with a dark-root-to-light-tip vertex
+  colour and upward-bent normals that back faces do not flip, so it lights like a soft mound. Seeded placement
+  by density over rects on `surfaceHeightAt`, with scatter's exclusions plus `edgeBias` (denser within a few
+  decimetres of solids' footprint edges: kerbs, wall feet). One instanced mesh per 20 m cell; same sway and
+  distance shrink as scatter; receives shadows, casts none. Measured: 50k tufts = 320k triangles and 9 draw
+  calls on screen. Its worst-case triangles count toward the scatter triangle budget.
 - **Effects** (`map.effects`): fire (noise-shader flame billboards in one draw, rising embers, optional
   flickering point light, each seeded by position), hologram (fresnel wire globe, orbiting rings, projector
   cone), light shaft (soft additive cone fading at its ends and above the floor under it; no depth read) and

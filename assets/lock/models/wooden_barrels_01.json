@@ -7,8 +7,9 @@
   "source": "https://polyhaven.com/a/wooden_barrels_01",
   "license": "CC0-1.0",
   "maxTriangles": 3000,
+  "textureSize": 1024,
   "sourceTriangles": 33142,
   "files": {
-    "models/wooden_barrels_01.glb": "861b949e72d00b4c4107c3e2080b540e"
+    "models/wooden_barrels_01.glb": "c657bcc17a6b3ba3668f850df1df60f9"
   }
 }

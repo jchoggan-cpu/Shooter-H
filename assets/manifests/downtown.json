@@ -11,18 +11,17 @@
     "green_metal_rust",
     "weathered_planks",
     "mossy_brick",
-    "overgrown_concrete_pavers",
-    "road_damaged",
     "worn_mossy_plasterwall",
     "concrete_moss",
-    "leafy_grass",
     "yellow_bricks",
     "painted_brick",
-    "rectangular_facade_tiles"
+    "rectangular_facade_tiles",
+    "tree_bark_03"
   ],
   "models": [
     {
       "id": "concrete_road_barrier",
+      "textureSize": 512,
       "maxTriangles": 2000
     },
     {
@@ -31,22 +30,27 @@
     },
     {
       "id": "street_lamp_01",
+      "textureSize": 512,
       "maxTriangles": 3000
     },
     {
       "id": "Barrel_01",
+      "textureSize": 512,
       "maxTriangles": 1500
     },
     {
       "id": "old_tyre",
+      "textureSize": 512,
       "maxTriangles": 1000
     },
     {
       "id": "trashbag",
+      "textureSize": 512,
       "maxTriangles": 1200
     },
     {
       "id": "utility_box_01",
+      "textureSize": 512,
       "maxTriangles": 1500
     },
     {
@@ -55,31 +59,18 @@
     },
     {
       "id": "fire_hydrant",
-      "maxTriangles": 3000
-    },
-    {
-      "id": "street_lamp_02",
-      "maxTriangles": 3500
-    },
-    {
-      "id": "concrete_road_barrier_02",
+      "textureSize": 512,
       "maxTriangles": 3000
     },
     {
       "id": "metal_trash_can",
+      "textureSize": 512,
       "maxTriangles": 2500
     },
     {
-      "id": "rusted_wheel_rim_01",
-      "maxTriangles": 2000
-    },
-    {
       "id": "water_manhole_cover",
+      "textureSize": 512,
       "maxTriangles": 1500
-    },
-    {
-      "id": "dead_tree_trunk",
-      "maxTriangles": 4000
     },
     {
       "id": "modular_electricity_poles",
@@ -87,23 +78,8 @@
       "split": true
     },
     {
-      "id": "modular_fire_escape",
-      "maxTriangles": 20000,
-      "split": true
-    },
-    {
       "id": "modular_urban_apartments_facade",
       "maxTriangles": 20000,
-      "split": true
-    },
-    {
-      "id": "grass_medium_01",
-      "maxTriangles": 25000,
-      "split": true
-    },
-    {
-      "id": "grass_medium_02",
-      "maxTriangles": 8000,
       "split": true
     },
     {
@@ -114,11 +90,6 @@
     {
       "id": "shrub_02",
       "maxTriangles": 28000,
-      "split": true
-    },
-    {
-      "id": "shrub_03",
-      "maxTriangles": 8500,
       "split": true
     }
   ]

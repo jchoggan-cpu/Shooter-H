@@ -1,58 +1,52 @@
 {
   "textures": [
-    "concrete_floor_worn_001",
     "metal_plate",
-    "painted_metal_shutter",
-    "hangar_concrete_floor",
     "blue_metal_plate",
-    "container_side",
     "box_profile_metal_sheet",
-    "green_metal_rust",
-    "rusty_metal_sheet",
     "moon_dusted_02",
     "moon_01",
     "moon_footprints_01",
-    "anti_skid_tiles",
-    "rubber_tiles",
-    "metal_plate_02",
-    "concrete_panels"
+    "anti_skid_tiles"
   ],
   "models": [
     {
       "id": "Barrel_01",
+      "textureSize": 512,
       "maxTriangles": 2000
     },
     {
       "id": "barrel_03",
+      "textureSize": 512,
       "maxTriangles": 1500
     },
     {
       "id": "propane_tank",
+      "textureSize": 512,
       "maxTriangles": 2000
     },
     {
       "id": "utility_box_02",
+      "textureSize": 512,
       "maxTriangles": 3000
     },
     {
       "id": "steel_frame_shelves_01",
+      "textureSize": 512,
       "maxTriangles": 4400
     },
     {
       "id": "metal_tool_chest",
+      "textureSize": 512,
       "maxTriangles": 4000
     },
     {
       "id": "portable_generator",
+      "textureSize": 512,
       "maxTriangles": 6000
     },
     {
       "id": "modular_industrial_pipes_01",
       "maxTriangles": 6000
-    },
-    {
-      "id": "moon_rock_01",
-      "maxTriangles": 3000
     },
     {
       "id": "moon_rock_02",
@@ -64,6 +58,7 @@
     },
     {
       "id": "mounted_fluorescent_lights",
+      "textureSize": 512,
       "maxTriangles": 3000
     },
     {
@@ -78,14 +73,17 @@
     },
     {
       "id": "security_camera_01",
+      "textureSize": 512,
       "maxTriangles": 2500
     },
     {
       "id": "industrial_pastic_container",
+      "textureSize": 512,
       "maxTriangles": 2500
     },
     {
       "id": "power_box_01",
+      "textureSize": 512,
       "maxTriangles": 2500
     }
   ]

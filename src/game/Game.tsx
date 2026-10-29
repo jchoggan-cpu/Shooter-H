@@ -15,7 +15,7 @@ import { SpawnCamera } from './SpawnCamera';
 const params = new URLSearchParams(window.location.search);
 /** `?debug` draws physics collider outlines. */
 const debugPhysics = params.has('debug');
-/** `?lowfx` turns off screen effects (ambient occlusion, bloom), halves shadow detail, scatter and weather particles. */
+/** `?lowfx` turns off screen effects (ambient occlusion, bloom), halves shadow detail, scatter, grass and weather particles. */
 const lowFx = params.has('lowfx');
 /** `?stats` shows FPS, draw calls, triangles and GPU resource counts in a corner. */
 const showStats = params.has('stats');

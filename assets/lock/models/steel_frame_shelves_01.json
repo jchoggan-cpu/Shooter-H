@@ -7,8 +7,9 @@
   "source": "https://polyhaven.com/a/steel_frame_shelves_01",
   "license": "CC0-1.0",
   "maxTriangles": 4400,
+  "textureSize": 512,
   "sourceTriangles": 4348,
   "files": {
-    "models/steel_frame_shelves_01.glb": "0d611087f1ad63b4117cbe3589d1c350"
+    "models/steel_frame_shelves_01.glb": "bad09a7bc311cf8f813d0e61a8b39da3"
   }
 }

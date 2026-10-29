@@ -7,8 +7,9 @@
   "source": "https://polyhaven.com/a/rock_moss_set_01",
   "license": "CC0-1.0",
   "maxTriangles": 3000,
+  "textureSize": 1024,
   "sourceTriangles": 63127,
   "files": {
-    "models/rock_moss_set_01.glb": "a837f88aaa7806d109d0d1e8ba361bd7"
+    "models/rock_moss_set_01.glb": "b753490cc9755e7ac7e382e0ecb0ae70"
   }
 }

@@ -2,6 +2,7 @@ import { PLAYER } from '../../config/constants';
 import { BOUNDARY_HEIGHT } from './mapBuilders';
 import { isModelId, scatterVariants, worldAabb } from './mapGeometry';
 import { hasCollider, type EffectDef, type GameMap, type Solid, type Vec3 } from './mapTypes';
+import { grassBudget } from './grass';
 import { scatterBudget } from './scatter';
 import { isTextureSet } from './textures';
 
@@ -16,7 +17,9 @@ export const MAP_LIMITS = {
   maxPointLights: 8,
   maxStars: 3000,
   maxScatterInstances: 20000,
+  /** Scatter and procedural grass together (grass tufts are 12 triangles each). */
   maxScatterTriangles: 5_000_000,
+  maxGrassTufts: 150_000,
   maxParticles: 12000,
   maxEffects: 64,
   maxEmbersPerFire: 48,
@@ -30,7 +33,7 @@ const isColor = (c: string | undefined) => c === undefined || /^#([0-9a-f]{3}|[0
 const finite = (...v: number[]) => v.every(Number.isFinite);
 const inRange = (v: number | undefined, lo: number, hi: number) => v === undefined || (v >= lo && v <= hi);
 
-/** Checks the optional look fields: cover, particles, sky body, fog density, scatter and effects. */
+/** Checks the optional look fields: cover, particles, sky body, fog density, scatter, grass and effects. */
 function validateLooks(map: GameMap, err: (msg: string) => void) {
   const { cover, particles, skyBody, fog } = map.theme;
   if (fog.density !== undefined && !(fog.density > 0 && fog.density <= 0.5)) err('fog density must be in (0, 0.5]');
@@ -57,6 +60,8 @@ function validateLooks(map: GameMap, err: (msg: string) => void) {
     if (!['earth', 'moon', 'gasGiant'].includes(skyBody.kind)) err(`unknown sky body "${skyBody.kind}"`);
     if (!inRange(skyBody.elevation, -90, 90) || !finite(skyBody.azimuth, skyBody.spin ?? 0)) err('sky body angles out of range');
     if (!(skyBody.angularSize > 0 && skyBody.angularSize <= 60)) err('sky body angularSize must be in (0, 60] degrees');
+    if (skyBody.light && !(finite(skyBody.light.azimuth, skyBody.light.elevation) && inRange(skyBody.light.elevation, -90, 90)))
+      err('sky body light needs a finite azimuth and an elevation in -90..90');
   }
 
   (map.scatter ?? []).forEach((d, i) => {
@@ -76,10 +81,32 @@ function validateLooks(map: GameMap, err: (msg: string) => void) {
     if (d.maxHeight !== undefined && !Number.isFinite(d.maxHeight)) err(`${at} maxHeight must be a finite height`);
     if (d.seed !== undefined && !Number.isInteger(d.seed)) err(`${at} seed must be a whole number`);
   });
+  (map.grass ?? []).forEach((g, i) => {
+    const at = `grass[${i}]`;
+    if (!g.areas?.length) err(`${at} has no areas`);
+    for (const r of [...(g.areas ?? []), ...(g.avoid ?? [])])
+      if (!finite(...r) || !(r[0] < r[2] && r[1] < r[3])) err(`${at} has a rect that is not [x0, z0, x1, z1] with x0 < x1, z0 < z1`);
+    if (!(g.density > 0 && g.density <= 40)) err(`${at} density must be in (0, 40] tufts per m²`);
+    if (g.height && !(g.height[0] > 0 && g.height[0] <= g.height[1] && g.height[1] <= 3)) err(`${at} height must be [min, max] with 0 < min <= max <= 3`);
+    if (g.width !== undefined && !(g.width > 0 && g.width <= 5)) err(`${at} width must be in (0, 5]`);
+    if (g.edgeBias && !(g.edgeBias.width > 0 && g.edgeBias.width <= 5 && inRange(g.edgeBias.strength, 0, 20) && finite(g.edgeBias.strength)))
+      err(`${at} edgeBias needs width in (0, 5] and strength 0..20`);
+    if (!isColor(g.baseColor) || !isColor(g.tipColor)) err(`${at} baseColor and tipColor must be #rgb or #rrggbb colours`);
+    if (!inRange(g.colorJitter, 0, 1) || !inRange(g.sway, 0, 10)) err(`${at} colorJitter must be 0..1 and sway 0..10`);
+    if (!inRange(g.maxDistance, 1, 200) || !inRange(g.cellSize, 4, 200)) err(`${at} maxDistance or cellSize out of range`);
+    if (g.maxHeight !== undefined && !Number.isFinite(g.maxHeight)) err(`${at} maxHeight must be a finite height`);
+    if (g.seed !== undefined && !Number.isInteger(g.seed)) err(`${at} seed must be a whole number`);
+  });
   const budget = scatterBudget(map);
+  const grass = grassBudget(map);
   if (budget.instances > MAP_LIMITS.maxScatterInstances) err(`${budget.instances} scatter instances exceeds ${MAP_LIMITS.maxScatterInstances}`);
-  if (budget.triangles > MAP_LIMITS.maxScatterTriangles)
-    err(`scatter would draw ~${budget.triangles} triangles, over ${MAP_LIMITS.maxScatterTriangles}: fewer instances or lighter models`);
+  if (grass.tufts > MAP_LIMITS.maxGrassTufts) err(`up to ${grass.tufts} grass tufts exceeds ${MAP_LIMITS.maxGrassTufts}: lower density or smaller areas`);
+  if (budget.triangles + grass.triangles > MAP_LIMITS.maxScatterTriangles)
+    err(
+      grass.triangles
+        ? `scatter (~${budget.triangles}) and grass (~${grass.triangles}) would draw ~${budget.triangles + grass.triangles} triangles, over ${MAP_LIMITS.maxScatterTriangles}: fewer instances, lighter models or less grass`
+        : `scatter would draw ~${budget.triangles} triangles, over ${MAP_LIMITS.maxScatterTriangles}: fewer instances or lighter models`,
+    );
 
   const effects = map.effects ?? [];
   if (effects.length > MAP_LIMITS.maxEffects) err(`${effects.length} effects exceeds ${MAP_LIMITS.maxEffects}`);

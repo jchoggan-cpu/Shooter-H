@@ -34,22 +34,28 @@ export function writeLockEntry(kind, id, entry) {
   writeFileSync(join(LOCK_DIR, kind, `${id}.json`), JSON.stringify(entry, null, 2) + '\n');
 }
 
+export const DEFAULT_MAX_TRIANGLES = 15_000;
+/** Longest edge, in pixels, of the textures embedded in a model unless its manifest entry sets `"textureSize"`. */
+export const DEFAULT_TEXTURE_SIZE = 1024;
+
 /**
- * Union of every assets/manifests/*.json: texture ids, model ids with the largest triangle budget asked for,
+ * Union of every assets/manifests/*.json: texture ids, model ids as [id, largest triangle budget asked for, largest texture size asked for],
  * and the ids of models any manifest marks `"split": true` (kits whose pieces maps can place one by one).
  */
-export function loadManifests(defaultMaxTriangles) {
+export function loadManifests(defaultMaxTriangles = DEFAULT_MAX_TRIANGLES) {
   const textures = new Set();
   const models = new Map();
+  const textureSizes = new Map();
   const split = new Set();
   for (const file of readdirSync(MANIFEST_DIR).filter((f) => f.endsWith('.json'))) {
     const m = readJson(join(MANIFEST_DIR, file));
     for (const id of m.textures ?? []) textures.add(id);
     for (const entry of m.models ?? []) {
-      const { id, maxTriangles = defaultMaxTriangles, split: isSplit = false } = typeof entry === 'string' ? { id: entry } : entry;
+      const { id, maxTriangles = defaultMaxTriangles, textureSize = DEFAULT_TEXTURE_SIZE, split: isSplit = false } = typeof entry === 'string' ? { id: entry } : entry;
       models.set(id, Math.max(models.get(id) ?? 0, maxTriangles));
+      textureSizes.set(id, Math.max(textureSizes.get(id) ?? 0, textureSize));
       if (isSplit) split.add(id);
     }
   }
-  return { textures: [...textures].sort(), models: [...models].sort(([a], [b]) => a.localeCompare(b)), split };
+  return { textures: [...textures].sort(), models: [...models].sort(([a], [b]) => a.localeCompare(b)).map(([id, max]) => [id, max, textureSizes.get(id)]), split };
 }

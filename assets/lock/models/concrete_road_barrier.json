@@ -7,8 +7,9 @@
   "source": "https://polyhaven.com/a/concrete_road_barrier",
   "license": "CC0-1.0",
   "maxTriangles": 2000,
+  "textureSize": 512,
   "sourceTriangles": 60928,
   "files": {
-    "models/concrete_road_barrier.glb": "431d9157e2ea549941f22f333add91b8"
+    "models/concrete_road_barrier.glb": "9f2d6e17358ae91f86c7300cb4270798"
   }
 }

@@ -7,8 +7,9 @@
   "source": "https://polyhaven.com/a/trashbag",
   "license": "CC0-1.0",
   "maxTriangles": 1200,
+  "textureSize": 512,
   "sourceTriangles": 4482,
   "files": {
-    "models/trashbag.glb": "1e0004e3b45a89483a81655db24f4b60"
+    "models/trashbag.glb": "1b297750412e29b2c0c224d5b13a9eff"
   }
 }

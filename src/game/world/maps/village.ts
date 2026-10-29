@@ -1,7 +1,7 @@
 import { boundary, boxAt, coneAt, cylinderAt, groundSlab, prefixIds, ramp, seededRandom } from '../mapBuilders';
 import { MODELS } from '../assetRegistry.generated';
 import { modelInfo } from '../mapGeometry';
-import type { GameMap, PointLightDef, Solid, SpawnPoint, Vec3 } from '../mapTypes';
+import type { FireEffect, GameMap, PointLightDef, ScatterDef, Solid, SpawnPoint, Vec3 } from '../mapTypes';
 
 /**
  * Mountain Pass: a timber village on the floor of a wooded valley. Team A spawns in the south
@@ -49,18 +49,19 @@ function mirrorZ(solids: Solid[]): Solid[] {
       ...(r ? { rotation: [-r[0], -r[1], r[2]] as Vec3 } : {}),
     };
     if (s.shape === 'model') {
-      // A model is turned, not reflected, so its off-centre bounding box would land in the wrong place:
-      // move its origin so the box centre mirrors exactly.
+      // A model is turned, not reflected: to yaw PI - yaw, so whatever faced +z (a shield on a south wall)
+      // now faces -z. Move its origin so its bounding-box centre mirrors exactly.
       const m = modelInfo(s.model)!;
       const sc = s.scale ?? 1;
       const ox = ((m.min[0] + m.max[0]) / 2) * sc;
       const oz = ((m.min[2] + m.max[2]) / 2) * sc;
       const yaw = r?.[1] ?? 0;
-      const [c, sn] = [Math.cos(yaw), Math.sin(yaw)];
-      const centreX = x + ox * c + oz * sn;
-      const centreZ = z - ox * sn + oz * c;
-      // Turned by -yaw: offset (ox c - oz s, ox s + oz c).
-      mirrored.position = [centreX - (ox * c - oz * sn), y, -centreZ - (ox * sn + oz * c)];
+      const turned = Math.PI - yaw;
+      const centreX = x + ox * Math.cos(yaw) + oz * Math.sin(yaw);
+      const centreZ = z - ox * Math.sin(yaw) + oz * Math.cos(yaw);
+      const [c, sn] = [Math.cos(turned), Math.sin(turned)];
+      mirrored.position = [centreX - (ox * c + oz * sn), y, -centreZ - (-ox * sn + oz * c)];
+      mirrored.rotation = [r?.[0] ?? 0, turned, r?.[2] ?? 0];
     }
     return mirrored;
   });
@@ -119,16 +120,40 @@ interface CabinSpec {
   /** Footprint along x (the roof ridge runs along x) and z. */
   w: number;
   d: number;
+  /** The first door gets the porch, torches and barrel. */
   doors: { side: Side; at: number }[];
   windows: { side: Side; at: number }[];
+  /** Kite shields hung on the outside walls. */
+  shields: { side: Side; at: number }[];
+  /** Firewood stacked against an outside wall. */
+  firewood?: { side: Side; at: number };
+  /** Where the barrel stands (just off a wall). */
+  barrel: { side: Side; at: number };
+  /** Interior hearth (x, z): a stone ring with a low fire whose glow shows through doors and windows. */
+  hearth: [number, number];
 }
 
+const ROOF_PITCH = (52 * Math.PI) / 180; // steep longhouse roof
+const ROOF_T = 0.36; // thatch thickness; deep enough to hide the gable steps' corners
+const EAVE = 1.0; // eave overhang past the long walls
+const GABLE_OVER = 0.9; // roof overhang past the end walls
+const FIRE_WARM = '#ff8a28';
+
+/** Unit outward normal and along-wall axis of a cabin side, and the yaw that turns a +z-facing model outward. */
+const SIDE_AXES: Record<Side, { out: [number, number]; along: [number, number]; yaw: number }> = {
+  n: { out: [0, -1], along: [1, 0], yaw: Math.PI },
+  s: { out: [0, 1], along: [1, 0], yaw: 0 },
+  w: { out: [-1, 0], along: [0, 1], yaw: -Math.PI / 2 },
+  e: { out: [1, 0], along: [0, 1], yaw: Math.PI / 2 },
+};
+
 /**
- * A log cabin: four walls with real door and window gaps, a plank floor, stepped log gables, a 45°
- * pitched roof from two tilted boxes with a snow dusting, and an outside stone chimney. Returns the lantern
- * position by the first door so the caller can light it.
+ * A snowy longhouse: four log walls with real door and window gaps on a stone footing, a plank floor,
+ * stepped log gables, a steep thatched roof with deep overhangs, a ridge beam and crossed gable beams
+ * (the Norse "horns"), a porch over the first door flanked by torches, shields on the
+ * walls, glowing window panes and a hearth inside. Returns the interior light position and the fires so the caller can mirror them.
  */
-function cabin(id: string, c: CabinSpec): { solids: Solid[]; lantern: Vec3 } {
+function cabin(id: string, c: CabinSpec): { solids: Solid[]; light: Vec3; fires: FireEffect[] } {
   const { x, z, w, d } = c;
   const gaps = (side: Side): Opening[] => [
     ...c.doors.filter((o) => o.side === side).map((o) => door(o.at)),
@@ -140,96 +165,166 @@ function cabin(id: string, c: CabinSpec): { solids: Solid[]; lantern: Vec3 } {
     ...wall('wall-s', 'timber', 'x', z + d / 2 - WALL_T / 2, x, w, WALL_H, gaps('s')),
     ...wall('wall-w', 'timber', 'z', x - w / 2 + WALL_T / 2, z, d - WALL_T * 2, WALL_H, gaps('w')),
     ...wall('wall-e', 'timber', 'z', x + w / 2 - WALL_T / 2, z, d - WALL_T * 2, WALL_H, gaps('e')),
-    boxAt('floor', 'ground', 'timberDark', x, z, [w - WALL_T * 2, 0.08, d - WALL_T * 2]),
+    boxAt('floor', 'ground', 'floor', x, z, [w - WALL_T * 2, 0.08, d - WALL_T * 2]),
   ];
 
-  // Stepped log gables on the two end walls, staying under the 45° roof.
-  const step = 0.5;
-  for (let k = 0; d / 2 - (k + 1) * step > 0.15; k++) {
-    const span = (d / 2 - (k + 1) * step) * 2;
-    for (const sx of [-1, 1]) {
-      solids.push(
-        boxAt(`gable-${sx > 0 ? 'e' : 'w'}${k}`, 'structure', 'timber', x + sx * (w / 2 - WALL_T / 2), z, [WALL_T, step, span], WALL_H + k * step),
-      );
-    }
+  // Stone footing: a decor band a little proud of the walls, open at the doors.
+  const doorsOn = (side: Side) => c.doors.filter((o) => o.side === side).map((o) => door(o.at));
+  const FT = WALL_T + 0.08; // inner face flush with the wall's, 8 cm proud outside
+  const FH = 0.55;
+  solids.push(
+    ...[
+      ...wall('foot-n', 'stoneBase', 'x', z - d / 2 + WALL_T / 2 - 0.04, x, w + 0.16, FH, doorsOn('n'), 0, FT),
+      ...wall('foot-s', 'stoneBase', 'x', z + d / 2 - WALL_T / 2 + 0.04, x, w + 0.16, FH, doorsOn('s'), 0, FT),
+      ...wall('foot-w', 'stoneBase', 'z', x - w / 2 + WALL_T / 2 - 0.04, z, d - WALL_T * 2, FH, doorsOn('w'), 0, FT),
+      ...wall('foot-e', 'stoneBase', 'z', x + w / 2 - WALL_T / 2 + 0.04, z, d - WALL_T * 2, FH, doorsOn('e'), 0, FT),
+    ].map((s): Solid => ({ ...s, role: 'decor', castShadow: false })),
+  );
+
+  // Stepped log gables on the two end walls. Each step is as wide as the roof at its foot, so its upper
+  // corners tuck into the thick thatch and the gable reads as closed.
+  const tanA = Math.tan(ROOF_PITCH);
+  const step = 0.55;
+  for (let k = 0; ; k++) {
+    const half = d / 2 - (k * step) / tanA;
+    if (half < 0.2) break;
+    for (const sx of [-1, 1])
+      solids.push(boxAt(`gable-${sx > 0 ? 'e' : 'w'}${k}`, 'structure', 'timber', x + sx * (w / 2 - WALL_T / 2), z, [WALL_T, step, half * 2], WALL_H + k * step));
   }
 
-  // Roof: two panels resting on the long walls' top edges, overlapping a little at the ridge.
-  const a = Math.PI / 4;
-  const t = 0.22;
-  const s = d / 2 + 0.6; // horizontal reach from the ridge, including the eave overhang
-  const u0 = -t; // start just past the ridge so the panels overlap
+  // Roof: two thick thatch panels resting on the long walls' top edges, overlapping at the ridge.
+  const a = ROOF_PITCH;
+  const t = ROOF_T;
+  const s = d / 2 + EAVE; // horizontal reach from the ridge, including the eave overhang
+  const u0 = -t * 0.8; // start just past the ridge so the panels overlap
   const um = (u0 + s) / 2;
   const slopeLen = (s - u0) / Math.cos(a);
-  const undersideY = WALL_H + d / 2 - um;
+  const roofW = w + GABLE_OVER * 2;
+  /** A point `n` metres out along the panel normal from the underside line, `u` metres (horizontally) from the ridge. */
+  const onRoof = (sz: number, u: number, n: number, px = x): Vec3 => [
+    px,
+    WALL_H + (d / 2 - u) * tanA + n * Math.cos(a),
+    z + sz * (u + n * Math.sin(a)),
+  ];
   for (const sz of [-1, 1]) {
     const tag = sz > 0 ? 's' : 'n';
-    solids.push({
-      id: `roof-${tag}`,
-      role: 'structure',
-      shape: 'box',
-      material: 'roof',
-      position: [x, undersideY + (t / 2) * Math.cos(a), z + sz * (um + (t / 2) * Math.sin(a))],
-      size: [w + 1.0, t, slopeLen],
-      rotation: [sz * a, 0, 0],
-    });
-    // Snow dusting: a thin decor layer lifted off the roof along its normal.
-    const lift = t / 2 + 0.05;
-    solids.push({
-      id: `roof-snow-${tag}`,
-      role: 'decor',
-      shape: 'box',
-      material: 'snow',
-      position: [x, undersideY + (t / 2 + lift) * Math.cos(a), z + sz * (um + (t / 2 + lift) * Math.sin(a))],
-      size: [w + 0.8, 0.06, slopeLen * 0.8],
-      rotation: [sz * a, 0, 0],
-    });
+    // The thatch is drawn in full but only blocks over the walls: the eave band past the wall comes down
+    // to head height, and a collider there would choke the doors.
+    solids.push({ id: `roof-${tag}`, role: 'decor', castShadow: true, shape: 'box', material: 'roof', position: onRoof(sz, um, t / 2), size: [roofW, t, slopeLen], rotation: [sz * a, 0, 0] });
+    const uw = (u0 + d / 2) / 2;
+    solids.push({ id: `roof-${tag}-solid`, role: 'structure', invisible: true, shape: 'box', material: 'roof', position: onRoof(sz, uw, t / 2), size: [w, t, (d / 2 - u0) / Math.cos(a)], rotation: [sz * a, 0, 0] });
+    // Crossed gable beams: barge boards on both roof ends that run on past the ridge and cross.
+    const over = 1.15; // how far (horizontally) each beam runs past the ridge
+    const bh = 0.24;
+    const uc = (s - over) / 2;
+    for (const ex of [-1, 1])
+      solids.push({
+        id: `horn-${tag}${ex > 0 ? 'e' : 'w'}`,
+        role: 'decor',
+        castShadow: true,
+        shape: 'box',
+        material: 'timberDark',
+        position: onRoof(sz, uc, t + bh / 2 - 0.02, x + ex * (roofW / 2 - 0.1)),
+        size: [0.18, bh, (s + over) / Math.cos(a)],
+        rotation: [sz * a, 0, 0],
+      });
   }
-  // Stone chimney against the outside of the east end wall, rising past the roof.
-  solids.push(boxAt('chimney', 'structure', 'stone', x + w / 2 + 0.45, z - d / 4, [0.9, WALL_H + d / 4 + 1.6, 1.0]));
+  // Ridge beam along the top.
+  const ridgeY = WALL_H + (d / 2) * tanA + t / Math.cos(a);
+  solids.push(boxAt('ridge', 'decor', 'timberDark', x, z, [roofW - 0.3, 0.26, 0.34], ridgeY - 0.12, { castShadow: true }));
 
-  // Shutters beside each window (decor, just off the outside face).
+  // Stone chimney against the outside of the east end wall, rising past the roof.
+  solids.push(boxAt('chimney', 'structure', 'stone', x + w / 2 + 0.45, z - d / 4, [0.9, WALL_H + (d / 4) * tanA + 1.6, 1.0]));
+
+  // Each window gap holds a faint pane of firelight: it glows warm from outside but stays see-through,
+  // and as decor it never stops a bullet.
+  const wallPoint = (side: Side, at: number, off: number): [number, number] => {
+    const { out, along } = SIDE_AXES[side];
+    const half = out[0] !== 0 ? w / 2 : d / 2;
+    return [x + out[0] * (half + off) + along[0] * at, z + out[1] * (half + off) + along[1] * at];
+  };
   c.windows.forEach((o, i) => {
-    for (const side of [-1, 1]) {
-      const along = o.at + side * 0.95;
-      const off = 0.06; // outside the wall's outer face
-      const pos: Record<Side, [number, number, Vec3]> = {
-        n: [x + along, z - d / 2 - off, [0.6, 1.1, 0.05]],
-        s: [x + along, z + d / 2 + off, [0.6, 1.1, 0.05]],
-        w: [x - w / 2 - off, z + along, [0.05, 1.1, 0.6]],
-        e: [x + w / 2 + off, z + along, [0.05, 1.1, 0.6]],
-      };
-      const [px, pz, size] = pos[o.side];
-      solids.push(boxAt(`shutter${i}-${side > 0 ? 'b' : 'a'}`, 'decor', 'shutter', px, pz, size, 0.95));
-    }
+    const [px, pz] = wallPoint(o.side, o.at, -WALL_T / 2);
+    const size: Vec3 = SIDE_AXES[o.side].out[0] !== 0 ? [0.04, 1.0, 1.2] : [1.2, 1.0, 0.04];
+    solids.push(boxAt(`pane${i}`, 'decor', 'windowGlow', px, pz, size, 1.0));
   });
 
-  // Lantern beside the first door, just outside the wall.
+  const fires: FireEffect[] = [];
+  // Porch over the first door: two posts and a plank lean-to roof sloping away from the wall.
   const first = c.doors[0];
-  const out = 0.25;
-  const by = first.at + 1.25;
-  const lanternPos: Record<Side, Vec3> = {
-    n: [x + by, 2.5, z - d / 2 - out],
-    s: [x + by, 2.5, z + d / 2 + out],
-    w: [x - w / 2 - out, 2.5, z + by],
-    e: [x + w / 2 + out, 2.5, z + by],
-  };
-  const lantern = lanternPos[first.side];
-  solids.push({ id: 'lantern', role: 'decor', shape: 'sphere', material: 'lantern', position: lantern, radius: 0.16 });
+  const ax = SIDE_AXES[first.side];
+  const depth = 2.0;
+  for (const k of [-1, 1]) {
+    const [px, pz] = wallPoint(first.side, first.at + k * 1.4, depth - 0.15);
+    solids.push(cylinderAt(`porch-post${k > 0 ? 'b' : 'a'}`, 'prop', 'timberDark', px, pz, 0.12, 2.4));
+  }
+  const tilt = 0.24;
+  const [rx, rz] = wallPoint(first.side, first.at, depth / 2 - 0.05);
+  const porchTop = WALL_H - 0.12 - Math.tan(tilt) * (depth / 2);
+  const alongX = ax.out[0] === 0;
+  solids.push({
+    id: 'porch-roof',
+    role: 'decor',
+    castShadow: true,
+    shape: 'box',
+    material: 'roofPlanks',
+    position: [rx, porchTop, rz],
+    size: alongX ? [3.5, 0.14, depth + 0.3] : [depth + 0.3, 0.14, 3.5],
+    // Tilt so the roof falls away from the wall.
+    rotation: alongX ? [ax.out[1] * tilt, 0, 0] : [0, 0, -ax.out[0] * tilt],
+  });
+  // Torches either side of the door, on short iron brackets.
+  for (const k of [-1, 1]) {
+    const [px, pz] = wallPoint(first.side, first.at + k * 1.05, 0.2);
+    const [bx, bz] = wallPoint(first.side, first.at + k * 1.05, 0.1);
+    solids.push(cylinderAt(`torch${k > 0 ? 'b' : 'a'}`, 'decor', 'timberDark', px, pz, 0.05, 0.55, 1.7));
+    solids.push(boxAt(`torch${k > 0 ? 'b' : 'a'}-bracket`, 'decor', 'iron', bx, bz, ax.out[0] === 0 ? [0.06, 0.06, 0.22] : [0.22, 0.06, 0.06], 1.86));
+    fires.push({ kind: 'fire', position: [px, 2.24, pz], size: 0.45, embers: 4, color: FIRE_WARM });
+  }
+  // A barrel beside the porch.
+  {
+    const [px, pz] = wallPoint(c.barrel.side, c.barrel.at, 0.55);
+    solids.push({ id: 'barrel', role: 'prop', shape: 'model', model: 'wine_barrel_01', position: [px, 0, pz], rotation: [0, 0.7, 0] });
+  }
+  // Shields on the walls, facing out.
+  c.shields.forEach((o, i) => {
+    const [px, pz] = wallPoint(o.side, o.at, 0.1);
+    solids.push({ id: `shield${i}`, role: 'decor', shape: 'model', model: 'kite_shield', position: [px, 1.95, pz], rotation: [0, SIDE_AXES[o.side].yaw, 0], scale: 1.25 });
+  });
+  if (c.firewood) {
+    const [px, pz] = wallPoint(c.firewood.side, c.firewood.at, 0.33);
+    const size: Vec3 = SIDE_AXES[c.firewood.side].out[0] !== 0 ? [0.55, 1.15, 1.7] : [1.7, 1.15, 0.55];
+    solids.push(boxAt('firewood', 'prop', 'firewood', px, pz, size));
+  }
+  // Hearth inside: no collider, it only glows.
+  const [hx, hz] = c.hearth;
+  solids.push({ id: 'hearth', role: 'decor', shape: 'model', model: 'stone_fire_pit', position: [hx, 0.08, hz], scale: 0.8 });
+  fires.push({ kind: 'fire', position: [hx, 0.15, hz], size: 0.7, embers: 6, color: FIRE_WARM });
 
-  return { solids: prefixIds(id, solids), lantern };
+  return { solids: prefixIds(id, solids), light: [hx, 1.9, hz], fires };
 }
 
-/** A conifer: a solid trunk with decor canopy cones (bullets and players pass the needles, not the trunk). */
+/**
+ * A snowy spruce: a solid trunk with four drooping decor tiers (bullets and players pass the needles,
+ * not the trunk). The theme's snow cover settles on each tier's upper face; the dark undersides keep
+ * the layers readable in the fog.
+ */
 function pine(id: string, x: number, z: number, scale: number, base = 0, light = false): Solid[] {
   const s = scale;
-  const canopy = light ? 'pineLight' : 'pine';
-  const b1 = base + Math.max(2.0, 1.7 * s);
+  void light; // one needle material for every spruce keeps the draw calls down
+  const canopy = 'pine';
+  const b1 = base + Math.max(1.2, 1.0 * s);
+  const tiers: [number, number, number][] = [
+    // radius, height, base offset (all × scale): wide drooping skirts narrowing to a spire
+    [1.65, 2.6, 0],
+    [1.4, 2.5, 1.5],
+    [1.12, 2.4, 2.9],
+    [0.82, 2.3, 4.2],
+    [0.48, 2.4, 5.4],
+  ];
   return [
-    cylinderAt(`${id}-trunk`, 'prop', 'bark', x, z, 0.22 * s, b1 - base + 2.2 * s, base),
-    coneAt(`${id}-c1`, 'decor', canopy, x, z, 1.9 * s, 3.2 * s, b1),
-    coneAt(`${id}-c2`, 'decor', canopy, x, z, 1.45 * s, 2.8 * s, b1 + 1.4 * s),
-    coneAt(`${id}-c3`, 'decor', canopy, x, z, 0.95 * s, 2.4 * s, b1 + 2.7 * s),
+    cylinderAt(`${id}-trunk`, 'prop', 'bark', x, z, 0.2 * s, b1 - base + 3.4 * s, base),
+    ...tiers.map(([r, h, o], i) => coneAt(`${id}-c${i + 1}`, 'decor', canopy, x, z, r * s, h * s, b1 + o * s)),
   ];
 }
 
@@ -312,7 +407,7 @@ function hayStack(id: string, x: number, z: number, count: number): Solid[] {
   return out;
 }
 
-/** A split-rail fence from (x0, z0) to (x1, z1): posts plus two rails. */
+/** A split-rail fence from (x0, z0) to (x1, z1): sharpened stakes plus two rails. */
 function fence(id: string, x0: number, z0: number, x1: number, z1: number): Solid[] {
   const len = Math.hypot(x1 - x0, z1 - z0);
   const yaw = Math.atan2(x1 - x0, z1 - z0);
@@ -320,7 +415,10 @@ function fence(id: string, x0: number, z0: number, x1: number, z1: number): Soli
   const out: Solid[] = [];
   for (let i = 0; i <= n; i++) {
     const f = i / n;
-    out.push(cylinderAt(`${id}-post${i}`, 'prop', 'timberDark', x0 + (x1 - x0) * f, z0 + (z1 - z0) * f, 0.08, 1.15));
+    const [px, pz] = [x0 + (x1 - x0) * f, z0 + (z1 - z0) * f];
+    out.push(cylinderAt(`${id}-post${i}`, 'prop', 'timberDark', px, pz, 0.09, 1.3));
+    // Sharpened stake top.
+    out.push(coneAt(`${id}-tip${i}`, 'decor', 'timberDark', px, pz, 0.09, 0.28, 1.3));
   }
   const cx = (x0 + x1) / 2;
   const cz = (z0 + z1) / 2;
@@ -330,11 +428,13 @@ function fence(id: string, x0: number, z0: number, x1: number, z1: number): Soli
   return out;
 }
 
-/** A flat decor strip (road, path) from point to point, with round joints at the waypoints. */
+/** A flat decor strip (road, path) from point to point, with round joints at the bends. */
 function path(id: string, material: string, points: [number, number][], width: number, y = ROAD_Y): Solid[] {
   const out: Solid[] = [];
   points.forEach(([x, z], i) => {
-    out.push({ id: `${id}-j${i}`, role: 'decor', shape: 'cylinder', material, position: [x, y, z], radius: width / 2, height: 0.02 });
+    // Round joints only at the bends; the ends stay square.
+    if (i > 0 && i < points.length - 1)
+      out.push({ id: `${id}-j${i}`, role: 'decor', shape: 'cylinder', material, position: [x, y, z], radius: width / 2, height: 0.02 });
     if (i === 0) return;
     const [px, pz] = points[i - 1];
     out.push({
@@ -372,7 +472,9 @@ function cliffRock(id: string, edgeX: number, z: number, size: Vec3, lean: numbe
 
 const rand = seededRandom(9127);
 const lights: PointLightDef[] = [];
-const LANTERN = { color: '#ffb35c', intensity: 22, distance: 13 };
+const fires: FireEffect[] = [];
+/** Warm light inside each longhouse: it fills the doors and window gaps with firelight. */
+const HEARTH_LIGHT = { color: '#ff9c4a', intensity: 14, distance: 8 };
 
 function southHalf(): Solid[] {
   const out: Solid[] = [];
@@ -400,7 +502,7 @@ function southHalf(): Solid[] {
   // Rough faces along the ridge's village side.
   for (const [i, z] of [5, 10, 24, 29].entries())
     out.push(boxAt(`ridge-face${i}`, 'structure', 'rockDark', -42.1, z, [1.2, RIDGE_TOP + 0.4 - (i % 2) * 0.8, 3.2], 0, { rotation: [0, 0.2 * (i % 2 ? 1 : -1), 0] }));
-  for (const [i, z] of [13, 26, 32].entries()) out.push(...pine(`ridge-pine${i}`, -49.3, z, 0.8 + (i % 2) * 0.2, RIDGE_TOP, i % 2 === 0));
+  for (const [i, z] of [13, 26, 32].entries()) out.push(...pine(`ridge-pine${i}`, -48.5, z, 0.8 + (i % 2) * 0.2, RIDGE_TOP, i % 2 === 0));
 
   // West cliff: leaning slabs from the creek bed up to 9 to 15 m.
   for (let i = 0; i < 10; i++) {
@@ -427,6 +529,10 @@ function southHalf(): Solid[] {
     d: 7,
     doors: [{ side: 'e', at: 0.8 }, { side: 's', at: -2 }],
     windows: [{ side: 'n', at: -2.5 }, { side: 'n', at: 2 }, { side: 'w', at: 0 }, { side: 's', at: 2.2 }],
+    shields: [{ side: 'n', at: -0.25 }, { side: 'w', at: 2.2 }],
+    firewood: { side: 's', at: 0 },
+    barrel: { side: 'e', at: 3.0 },
+    hearth: [-18, 21],
   });
   const cabinB = cabin('cabin-b', {
     x: 15,
@@ -435,13 +541,18 @@ function southHalf(): Solid[] {
     d: 6,
     doors: [{ side: 'w', at: -0.6 }, { side: 'n', at: 1.8 }],
     windows: [{ side: 'n', at: -1.8 }, { side: 'e', at: 0 }, { side: 's', at: -1.6 }, { side: 's', at: 1.8 }],
+    shields: [{ side: 'n', at: 0 }, { side: 'e', at: 1.9 }],
+    firewood: { side: 'w', at: 1.9 },
+    barrel: { side: 'n', at: -3.3 },
+    hearth: [13.6, 25.4],
   });
   out.push(...cabinA.solids, ...cabinB.solids);
-  lights.push({ position: cabinA.lantern, ...LANTERN }, { position: cabinB.lantern, ...LANTERN });
+  fires.push(...cabinA.fires, ...cabinB.fires);
+  lights.push({ position: cabinA.light, ...HEARTH_LIGHT }, { position: cabinB.light, ...HEARTH_LIGHT });
   // Furniture inside.
-  out.push(boxAt('cabin-a-table', 'prop', 'timberDark', -21, 22.5, [1.8, 0.8, 1], 0.08));
-  out.push(boxAt('cabin-a-bunk', 'prop', 'timberDark', -23.2, 24.2, [2.2, 0.6, 1.3], 0.08));
-  out.push(boxAt('cabin-b-bench', 'prop', 'timberDark', 17.5, 25.6, [3, 0.5, 0.8], 0.08));
+  out.push(boxAt('cabin-a-table', 'prop', 'furniture', -21, 22.5, [1.8, 0.8, 1], 0.08));
+  out.push(boxAt('cabin-a-bunk', 'prop', 'furniture', -23.2, 24.2, [2.2, 0.6, 1.3], 0.08));
+  out.push(boxAt('cabin-b-bench', 'prop', 'furniture', 17.5, 25.6, [3, 0.5, 0.8], 0.08));
 
   // Stone well in the little square.
   out.push({ id: 'square', role: 'decor', shape: 'cylinder', material: 'cobble', position: [0, ROAD_Y + 0.01, 14], radius: 5, height: 0.02 });
@@ -451,6 +562,34 @@ function southHalf(): Solid[] {
   out.push(cylinderAt('well-post-e', 'prop', 'timberDark', 1.15, 14, 0.09, 2.3, 0.9));
   out.push(boxAt('well-beam', 'decor', 'timberDark', 0, 14, [2.6, 0.14, 0.14], 2.6));
   out.push(coneAt('well-roof', 'decor', 'roof', 0, 14, 1.7, 0.9, 3.15));
+
+  // Fire pit by the square with log benches: the village's warm centre.
+  out.push({ id: 'firepit', role: 'decor', shape: 'model', model: 'stone_fire_pit', position: [4.5, 0.02, 18], scale: 1.1 });
+  fires.push({ kind: 'fire', position: [4.5, 0.12, 18], size: 1.3, embers: 16, color: FIRE_WARM, light: { intensity: 9, distance: 10, color: '#ff9a48' } });
+  out.push({ id: 'bench-n', role: 'decor', castShadow: true, shape: 'cylinder', material: 'log', position: [4.5, 0.24, 20.1], radius: 0.24, height: 2.2, rotation: [0, 0, Math.PI / 2] });
+  out.push({ id: 'bench-e', role: 'decor', castShadow: true, shape: 'cylinder', material: 'log', position: [6.7, 0.24, 17.6], radius: 0.24, height: 2.0, rotation: [Math.PI / 2, 0, 0] });
+
+  // Banners on poles: a crossbar arm with a cloth hanging from it.
+  const banner = (bid: string, bx: number, bz: number, dir: 1 | -1) => {
+    out.push(cylinderAt(`${bid}-pole`, 'prop', 'timberDark', bx, bz, 0.08, 4.6));
+    out.push(boxAt(`${bid}-arm`, 'decor', 'timberDark', bx + dir * 0.55, bz, [1.25, 0.08, 0.08], 4.2, { castShadow: true }));
+    out.push(boxAt(`${bid}-cloth`, 'decor', 'banner', bx + dir * 0.62, bz, [0.95, 1.7, 0.04], 2.48, { castShadow: true }));
+  };
+  banner('banner-square', -3.3, 19.2, 1);
+  banner('banner-gate', 13.9, 5.5, -1);
+  banner('banner-meadow', -9, 41.6, 1);
+
+  // Torches on posts along the road.
+  for (const [i, [tx, tz]] of [[0.2, 44.5], [-9, 22]].entries()) {
+    out.push(cylinderAt(`torchpost${i}`, 'prop', 'timberDark', tx, tz, 0.09, 2.2));
+    out.push(cylinderAt(`torchpost${i}-head`, 'decor', 'timberDark', tx, tz, 0.13, 0.22, 2.12));
+    fires.push({ kind: 'fire', position: [tx, 2.3, tz], size: 0.55, embers: 5, color: FIRE_WARM });
+  }
+
+  // Barrel stack in the paddock corner, and fallen trunks in the woods.
+  out.push({ id: 'barrels-paddock', role: 'decor', castShadow: true, shape: 'model', model: 'wooden_barrels_01', position: [23.9, 0, 27.9], rotation: [0, Math.PI, 0] });
+  out.push({ id: 'deadtrunk-e', role: 'decor', castShadow: true, shape: 'model', model: 'dead_tree_trunk_02', position: [44, 0.1, 28], rotation: [0, 0.4, 0] });
+  out.push({ id: 'deadtrunk-w', role: 'decor', castShadow: true, shape: 'model', model: 'dead_tree_trunk_02', position: [-33, 0.1, 46], rotation: [0, 1.2, 0] });
 
   // Cover along the middle, roughly every 8 to 10 m from the meadow to the creek.
   out.push(boxAt('wagon', 'prop', 'timber', 0, 38, [2.2, 1.0, 3.6], 0.55));
@@ -642,7 +781,7 @@ function centre(): Solid[] {
   const gd = CREEK * 2 + 1; // spans the creek plus 0.5 m onto each bank
   const wallTop = DECK - 0.3;
   // The floor fills only the channel; the bank tops beside it are already at y = 0 (avoids z-fighting).
-  out.push(boxAt('tower-floor', 'ground', 'stone', gx, 0, [gw, -BED, CREEK * 2], BED));
+  out.push(boxAt('tower-floor', 'ground', 'stoneFloor', gx, 0, [gw, -BED, CREEK * 2], BED));
   out.push(...wall('tower-wall-n', 'stone', 'x', -gd / 2 + 0.25, gx, gw, wallTop, [door(0, 1.8, 2.6)], 0, 0.5));
   out.push(...wall('tower-wall-s', 'stone', 'x', gd / 2 - 0.25, gx, gw, wallTop, [door(0, 1.8, 2.6)], 0, 0.5));
   const slit = (at: number): Opening => ({ at, width: 1.0, bottom: 1.1, top: 2.1 });
@@ -662,10 +801,23 @@ function centre(): Solid[] {
   // Lookout roof on four posts.
   for (const [i, [px, pz]] of [[15, -3.6], [15, 3.6], [21.6, -3.6], [21.6, 3.6]].entries())
     out.push(cylinderAt(`tower-post${i}`, 'structure', 'timberDark', px, pz, 0.15, 3.1, DECK));
-  out.push(coneAt('tower-roof', 'structure', 'roof', 18.3, 0, 5.6, 2.8, DECK + 3.1));
-  out.push(coneAt('tower-roof-snow', 'decor', 'snow', 18.3, 0, 2.05, 1.0, DECK + 4.93));
-  out.push({ id: 'tower-lantern', role: 'decor', shape: 'sphere', material: 'lantern', position: [18.3, DECK + 2.8, 0], radius: 0.2 });
-  out.push({ id: 'bridge-lantern', role: 'decor', shape: 'sphere', material: 'lantern', position: [-4.92, 1.34, 0], radius: 0.14 });
+  // A tall, steep spire so the lookout reads as a watchtower from across the valley.
+  out.push(coneAt('tower-roof', 'structure', 'roof', 18.3, 0, 5.6, 4.6, DECK + 3.1));
+  // A lantern hanging under the lookout roof; its flame lights the deck.
+  out.push(cylinderAt('tower-lantern-rope', 'decor', 'rope', 18.3, 0, 0.02, 0.75, DECK + 2.6));
+  out.push({ id: 'tower-lantern', role: 'decor', shape: 'model', model: 'wooden_lantern_01', position: [18.3, DECK + 2.1, 0], scale: 1.3 });
+  fires.push({ kind: 'fire', position: [18.3, DECK + 2.24, 0], size: 0.22, color: FIRE_WARM, light: { intensity: 16, distance: 10, color: '#ffae5c' } });
+  // Torches beside both gatehouse doors, and one lighting the covered crossing.
+  for (const sz of [-1, 1]) for (const dx of [-1.45]) {
+    const tz = sz * (gd / 2 + 0.12);
+    const tag = `${sz > 0 ? 's' : 'n'}${dx > 0 ? 'e' : 'w'}`;
+    out.push(cylinderAt(`gate-torch${tag}`, 'decor', 'timberDark', gx + dx, tz, 0.05, 0.55, 1.75));
+    out.push(boxAt(`gate-torch${tag}-bracket`, 'decor', 'iron', gx + dx, sz * (gd / 2 + 0.06), [0.06, 0.06, 0.14], 1.91));
+    fires.push({ kind: 'fire', position: [gx + dx, 2.29, tz], size: 0.45, embers: 4, color: FIRE_WARM });
+  }
+  out.push(cylinderAt('gate-torch-inside', 'decor', 'timberDark', gx - gw / 2 + 0.62, 0, 0.05, 0.55, 1.75));
+  out.push(boxAt('gate-torch-inside-bracket', 'decor', 'iron', gx - gw / 2 + 0.56, 0, [0.14, 0.06, 0.06], 1.91));
+  fires.push({ kind: 'fire', position: [gx - gw / 2 + 0.62, 2.29, 0], size: 0.45, embers: 4, color: FIRE_WARM, light: { intensity: 7, distance: 8, color: '#ff9a48' } });
 
   return out;
 }
@@ -678,35 +830,36 @@ function backdrop(): Solid[] {
   const r = seededRandom(4471);
   const out: Solid[] = [];
   let n = 0;
-  const peak = (x: number, z: number, radius: number, height: number, far: boolean) => {
+  const peak = (x: number, z: number, radius: number, height: number) => {
     const id = `peak${n++}`;
-    out.push(coneAt(id, 'decor', far ? 'peakFar' : 'peak', x, z, radius, height, -2));
-    // Snow cap shares the apex and slope; slightly fatter so it covers the rock beneath.
-    const f = 0.32 + r() * 0.1;
-    out.push(coneAt(`${id}-snow`, 'decor', 'snow', x, z, radius * f * 1.03, height * f, -2 + height * (1 - f) + 0.08));
+    out.push(coneAt(id, 'decor', 'peak', x, z, radius, height, -2));
+    // The snow cover whitens the upper slopes; this draw only keeps the seeded sequence stable.
+    r();
   };
   // East and west ranges.
   for (const side of [-1, 1]) {
     for (let i = 0; i < 9; i++) {
       const z = -110 + i * 27 + (r() - 0.5) * 10;
-      peak(side * (78 + r() * 14), z, 20 + r() * 10, 38 + r() * 26, false);
-      peak(side * (120 + r() * 25), z + 13, 30 + r() * 12, 60 + r() * 30, true);
+      peak(side * (78 + r() * 14), z, 20 + r() * 10, 38 + r() * 26);
+      peak(side * (120 + r() * 25), z + 13, 30 + r() * 12, 60 + r() * 30);
     }
   }
   // The pass continues north and south: lower, distant summits.
   for (const side of [-1, 1]) {
-    for (let i = 0; i < 4; i++) peak(-60 + i * 40 + (r() - 0.5) * 12, side * (125 + r() * 20), 26 + r() * 10, 45 + r() * 20, true);
+    for (let i = 0; i < 4; i++) peak(-60 + i * 40 + (r() - 0.5) * 12, side * (125 + r() * 20), 26 + r() * 10, 45 + r() * 20);
   }
-  // Tree lines just past the north and south walls, and on the cliff tops.
+  // Two staggered rows of slim spruce silhouettes just past the north and south walls, layering into
+  // the fog, and a row on the cliff tops.
   for (const side of [-1, 1]) {
     for (let i = 0; i < 21; i++) {
       const x = -52 + i * 5.2 + (r() - 0.5) * 2;
       const z = side * (59 + r() * 9);
       const s = 1 + r() * 0.8;
-      out.push(coneAt(`treeline${n++}`, 'decor', i % 3 ? 'pine' : 'pineLight', x, z, 2.2 * s, 7 * s, 0));
+      out.push(coneAt(`treeline${n++}`, 'decor', 'pine', x, z, 1.9 * s, 9 * s, 0));
+      out.push(coneAt(`treeline${n++}`, 'decor', 'pine', x + 2.6, side * (Math.abs(z) + 6 + (i % 3) * 2), 2.2 * s, 11 * s, 0));
     }
-    for (let i = 0; i < 16; i++) {
-      const z = -54 + i * 7.2 + (r() - 0.5) * 3;
+    for (let i = 0; i < 12; i++) {
+      const z = -54 + i * 9.6 + (r() - 0.5) * 3;
       const x = side * (60 + r() * 6);
       const s = 1 + r() * 0.6;
       out.push(coneAt(`clifftrees${n++}`, 'decor', 'pine', x, z, 2.2 * s, 7 * s, 15 + r() * 1.5));
@@ -737,10 +890,8 @@ function backdrop(): Solid[] {
 const south = southHalf();
 const lightsSouth = [...lights];
 for (const l of lightsSouth) lights.push({ ...l, position: [l.position[0], l.position[1], -l.position[2]] });
-lights.push(
-  { position: [18.3, DECK + 2.5, 0], color: '#ffb35c', intensity: 30, distance: 16 },
-  { position: [-4.92, 1.7, 0.4], color: '#ffb35c', intensity: 14, distance: 10 },
-);
+const firesSouth = [...fires];
+for (const f of firesSouth) fires.push({ ...f, position: [f.position[0], f.position[1], -f.position[2]] });
 
 const solids: Solid[] = [
   groundSlab('creekbed', SIZE, 'gravel', BED),
@@ -757,51 +908,106 @@ const spawnPoints: SpawnPoint[] = SPAWNS_SOUTH.flatMap(([x, z], i) => [
   { id: `spawn-b${i + 1}`, position: [x, 0, -z] as Vec3, yaw: Math.PI },
 ]);
 
+/** Both halves' rectangles for a south-half rect [x0, z0, x1, z1]. */
+const bothHalves = (r: [number, number, number, number]): [number, number, number, number][] => [r, [r[0], -r[3], r[2], -r[1]]];
+const TRAIL_CLEAR = [...bothHalves([34.4, 2, 37.6, 22]), ...bothHalves([30, 20, 37, 36]), ...bothHalves([14, 33, 31, 47])];
+const ROAD_CLEAR = [...bothHalves([-8.5, 4, 5.5, 59])];
+
+const scatter: ScatterDef[] = [
+  // Snow-dusted stones among the trees and along the cliff feet (rigid, no shadows).
+  {
+    model: 'rock_moss_set_01#rock_moss_set_01_rock05',
+    cellSize: 36,
+    areas: [...bothHalves([26, 6, 50, 52]), ...bothHalves([-41, 6, -26, 52]), ...bothHalves([-54, 6, -50, 52]), ...bothHalves([50, 6, 54, 52])],
+    count: 150,
+    seed: 11,
+    scale: [0.35, 0.9],
+    tint: '#b4bac2',
+    colorJitter: 0.12,
+    sway: 0,
+    avoid: TRAIL_CLEAR,
+    maxHeight: 0.5,
+  },
+  // Dry grass tufts poking through the snow in the meadows and village.
+  {
+    model: 'grass_medium_01#grass_medium_01_tall_a_LOD0',
+    cellSize: 32,
+    areas: [...bothHalves([-40, 5, 50, 55])],
+    count: 500,
+    seed: 5,
+    scale: [1.6, 2.6],
+    tint: '#d8c49a',
+    colorJitter: 0.2,
+    sway: 0.6,
+    maxHeight: 0.2,
+    maxDistance: 32,
+    avoid: [...ROAD_CLEAR],
+  },
+];
+
 export const villageMap: GameMap = {
   id: 'village',
   name: 'Mountain Pass',
-  description: 'Timber village and dry creek in a wooded pass.',
+  description: 'Snowbound longhouse village and frozen creek in a wooded mountain pass.',
   size: SIZE,
   materials: {
     boundary: { color: '#000000' },
-    grass: { color: '#c8dca8', texture: { set: 'forrest_ground_01', tile: 2.6 } },
-    gravel: { color: '#e2ddd4', texture: { set: 'river_small_rocks' } },
-    dirt: { color: '#ffdcb0', texture: { set: 'stony_dirt_path', tile: 2.4 } },
-    cobble: { color: '#d8d4cc', texture: { set: 'mossy_stone_wall', tile: 2.2 } },
-    rock: { color: '#d4d6d8', texture: { set: 'rock_wall_02', tile: 3.5, normalScale: 1.4 } },
-    rockDark: { color: '#a3a7ab', texture: { set: 'rock_wall_02', tile: 4.5, normalScale: 1.4 } },
-    stone: { color: '#e4e0d8', texture: { set: 'mossy_stone_wall', tile: 2.2 } },
-    snow: { color: '#ffffff', texture: { set: 'snow_02', tile: 3 } },
-    timber: { color: '#c79f80', texture: { set: 'wooden_rough_planks', tile: 2.2 } },
-    timberDark: { color: '#e0d2c4', texture: { set: 'weathered_planks', tile: 1.6 } },
-    log: { color: '#d8c8b4', texture: { set: 'pine_bark', tile: 1.4 } },
-    roof: { color: '#d0ccc4', texture: { set: 'roof_07', tile: 2.4 } },
-    shutter: { color: '#8aa3b0', texture: { set: 'weathered_planks', tile: 1.2 } },
-    bark: { color: '#ffffff', texture: { set: 'pine_bark', tile: 1.4 } },
-    pine: { color: '#3e5a40', texture: { set: 'forrest_ground_01', tile: 1.6, normalScale: 2 } },
-    pineLight: { color: '#55744f', texture: { set: 'forrest_ground_01', tile: 1.6, normalScale: 2 } },
-    hay: { color: '#b89c5e', roughness: 1 },
-    crate: { color: '#d9b48e', texture: { set: 'weathered_planks', tile: 0.9 } },
-    barrel: { color: '#b08a68', texture: { set: 'weathered_planks', tile: 0.8 } },
-    rope: { color: '#b49a72' },
-    water: { color: '#1c2a33', roughness: 0.15 },
-    lantern: { color: '#ffd08a', emissive: '#ffb35c', emissiveIntensity: 4 },
-    peak: { color: '#8f98a3', texture: { set: 'rock_wall_02', tile: 16, normalScale: 2 } },
-    peakFar: { color: '#a9b4c2', texture: { set: 'rock_wall_02', tile: 22, normalScale: 2 } },
-    spawn: { color: '#7fc8ff', emissive: '#7fc8ff', emissiveIntensity: 0.5, opacity: 0.7 },
+    // Ground: trodden snow on the banks, a gravel creek bed with drifts, muddy slush on the paths.
+    grass: { color: '#f6f8fc', texture: { set: 'snow_field_aerial', tile: 44 }, cover: false },
+    gravel: { color: '#b4b0aa', texture: { set: 'river_small_rocks' }, cover: 0.42 },
+    dirt: { color: '#8a7462', texture: { set: 'stony_dirt_path', tile: 2.4 }, cover: 0.03 },
+    cobble: { color: '#b8b4ae', texture: { set: 'medieval_wall_01', tile: 2.2 }, cover: 0.3 },
+    rock: { color: '#b8bcc2', texture: { set: 'rock_wall_02', tile: 3.5, normalScale: 1.4 }, cover: 0.62 },
+    rockDark: { color: '#8a8f96', texture: { set: 'rock_wall_02', tile: 4.5, normalScale: 1.4 }, cover: 0.62 },
+    stone: { color: '#a29e98', texture: { set: 'medieval_wall_01', tile: 2.2 } },
+    stoneFloor: { color: '#a29e98', texture: { set: 'medieval_wall_01', tile: 2.2 }, cover: false },
+    stoneBase: { color: '#a8a49e', texture: { set: 'medieval_wall_01', tile: 1.8 }, cover: 0.7 },
+    // Old, dark, weathered timber.
+    timber: { color: '#6e5444', texture: { set: 'wooden_rough_planks', tile: 2.2 }, cover: 0.4 },
+    timberDark: { color: '#7c6858', texture: { set: 'weathered_planks', tile: 1.6 } },
+    floor: { color: '#9a8270', texture: { set: 'weathered_planks', tile: 1.6 }, cover: false },
+    furniture: { color: '#8a7262', texture: { set: 'weathered_planks', tile: 1.2 }, cover: false },
+    log: { color: '#a89888', texture: { set: 'tree_bark_03', tile: 1.2 }, cover: 0.22 },
+    firewood: { color: '#c0a890', texture: { set: 'tree_bark_03', tile: 0.6 }, cover: 0.55 },
+    roof: { color: '#9a8a72', texture: { set: 'thatch_roof_angled', tile: 1.3, normalScale: 1.5 }, cover: 0.26 },
+    roofPlanks: { color: '#8e7c6c', texture: { set: 'roof_planks', tile: 1.5 }, cover: 0.55 },
+    // A faint film of firelight in the window gaps: warm from outside, still see-through.
+    windowGlow: { color: '#ffb468', emissive: '#ff9038', emissiveIntensity: 2.2, opacity: 0.15, cover: false },
+    iron: { color: '#2a2826', roughness: 0.6, metalness: 0.6 },
+    bark: { color: '#c8c0b8', texture: { set: 'tree_bark_03', tile: 1.2 } },
+    // Spruce needles: near-black green so the snow on each tier reads.
+    pine: { color: '#223228', texture: { set: 'forrest_ground_01', tile: 1.6, normalScale: 2 }, cover: 0.42 },
+    // Stacked supply crates (the old hay bales' cover boxes).
+    hay: { color: '#f0d8bc', texture: { set: 'weathered_planks', tile: 1.1 }, cover: 0.4 },
+    barrel: { color: '#a07e60', texture: { set: 'weathered_planks', tile: 0.8 }, cover: 0.4 },
+    crate: { color: '#b49478', texture: { set: 'weathered_planks', tile: 0.9 } },
+    rope: { color: '#8a7a62' },
+    banner: { color: '#7a2a22', roughness: 0.95, cover: false },
+    water: { color: '#a8b8c4', roughness: 0.25 },
+    peak: { color: '#8a929c', texture: { set: 'rock_wall_02', tile: 16, normalScale: 2 }, cover: 0.56 },
+    spawn: { color: '#7fc8ff', emissive: '#7fc8ff', emissiveIntensity: 0.5, opacity: 0.7, cover: false },
   },
   theme: {
-    sky: '#b4c4d6',
-    fog: { color: '#b9c6d3', near: 60, far: 330 },
-    hemisphere: { sky: '#dce6f2', ground: '#4a4d3e', intensity: 0.35 },
-    // Morning sun low in the east, across the lanes (so neither team spawns staring into it);
-    // long shadows fall west over the road and village.
-    sun: { position: [135, 58, 36], color: '#ffdcb4', intensity: 2.5 },
-    environment: { hdri: 'forest', intensity: 0.55 },
-    physicalSky: { elevation: 28, azimuth: 75, turbidity: 1.2, rayleigh: 0.7 },
-    post: { aoIntensity: 2.2, bloomIntensity: 0.07, bloomThreshold: 1, vignette: 0.3, saturation: 0.12 },
+    // Overcast winter afternoon: flat grey-blue sky, soft cold light, exponential snow haze.
+    sky: '#90a0b6',
+    fog: { color: '#93a2b8', near: 30, far: 220, density: 0.02 },
+    hemisphere: { sky: '#b8c6da', ground: '#606878', intensity: 0.5 },
+    sun: { position: [70, 140, 50], color: '#c8d6ea', intensity: 0.6 },
+    environment: { hdri: 'forest', intensity: 0.32 },
+    post: { aoIntensity: 2.0, bloomIntensity: 0.45, bloomThreshold: 0.85, vignette: 0.38, saturation: 0 },
     pointLights: lights,
+    cover: {
+      set: 'snow_02',
+      amount: 0.5,
+      tint: '#f2f5fa',
+      sharpness: 4,
+      noiseScale: 2.5,
+      models: ['rock_face_02', 'mountainside', 'tree_stump_01', 'dead_tree_trunk_02', 'wooden_barrels_01', 'rock_moss_set_01'],
+    },
+    particles: { kind: 'snow', count: 4500, wind: [0.9, 0.3], area: 40 },
   },
+  scatter,
+  effects: fires,
   solids,
   spawnPoints,
 };

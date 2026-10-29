@@ -1,9 +1,9 @@
 import { Euler, Quaternion, Vector3 } from 'three';
-import { boundary, boxAt, coneAt, cylinderAt, groundSlab, ramp, seededRandom } from '../mapBuilders';
-import type { GameMap, ModelSolid, PointLightDef, Solid, SolidRole, Vec3 } from '../mapTypes';
+import { boundary, boxAt, cylinderAt, groundSlab, ramp, seededRandom } from '../mapBuilders';
+import type { EffectDef, GameMap, GrassFieldDef, ModelSolid, PointLightDef, Rect, ScatterDef, Solid, SolidRole, Vec3 } from '../mapTypes';
 
 /**
- * Downtown Ruins: a wrecked city centre on a hazy afternoon. Teams spawn in the south and north
+ * Downtown Ruins: a wrecked city centre, years abandoned and going green, on a hazy afternoon. Teams spawn in the south and north
  * plazas (z = ±49) and fight across a 110 m square.
  *
  * Lanes (north-south): the main AVENUE (x -9..9) with the bus on its side at dead centre; the WEST
@@ -139,40 +139,6 @@ function room(
   ];
 }
 
-/**
- * Dark window panes on one building face. `normal` is the direction the face looks; `at` is the
- * face's coordinate. Panes float 0.01 m off the face so they never z-fight. Some are skipped
- * (blown out / boarded) for a ruined look.
- */
-function windowGrid(
-  id: string,
-  normal: '+x' | '-x' | '+z' | '-z',
-  at: number,
-  a0: number,
-  a1: number,
-  y0: number,
-  y1: number,
-  rand: () => number,
-  spacing = 4.2,
-  floorH = 3.4,
-): Solid[] {
-  const out: Solid[] = [];
-  const cols = Math.floor((a1 - a0) / spacing);
-  const start = (a0 + a1) / 2 - ((cols - 1) * spacing) / 2;
-  const sign = normal[0] === '+' ? 1 : -1;
-  const offset = at + sign * 0.03;
-  let n = 0;
-  for (let y = y0; y + 1.6 <= y1; y += floorH) {
-    for (let i = 0; i < cols; i++) {
-      if (rand() < 0.12) continue;
-      const a = start + i * spacing;
-      const size: Vec3 = normal[1] === 'x' ? [0.04, 1.6, 1.3] : [1.3, 1.6, 0.04];
-      out.push(normal[1] === 'x' ? boxAt(`${id}-${n++}`, 'decor', 'window', offset, a, size, y) : boxAt(`${id}-${n++}`, 'decor', 'window', a, offset, size, y));
-    }
-  }
-  return out;
-}
-
 /** Continuous dark ribbon windows, one per floor, for plainer concrete blocks (cheaper than panes). */
 function windowBands(id: string, normal: '+x' | '-x' | '+z' | '-z', at: number, a0: number, a1: number, y0: number, y1: number, floorH = 3.6): Solid[] {
   const out: Solid[] = [];
@@ -224,7 +190,7 @@ function rubblePile(id: string, cx: number, cz: number, radius: number, count: n
  */
 function car(burnt = true): Solid[] {
   // Old tyre model: 0.6 m across, axle along its local z; turned so the axle runs along x.
-  const wheel = (id: string, x: number, z: number): Solid => ({ ...model(id, 'old_tyre', 'decor', [x, 0.33, z], Math.PI / 2, 1.1), castShadow: true });
+  const wheel = (id: string, x: number, z: number): Solid => ({ ...model(id, 'old_tyre', 'decor', [x, 0.33, z], Math.PI / 2, 1.1), castShadow: false });
   if (!burnt)
     return [
       // Colliders fitted to the model at 1.05 scale: a full-length body to the bonnet line, the cabin hump to the roof (1.48 m).
@@ -245,7 +211,7 @@ function car(burnt = true): Solid[] {
 /** A city bus lying on its side: 11 m long along local x, 2.5 m tall, roof facing -z. */
 function bus(): Solid[] {
   // Old tyre model (axle along its local z, which is already the bus's up-facing side), centred on the axle.
-  const wheel = (id: string, x: number, y: number): Solid => ({ ...model(id, 'old_tyre', 'decor', [x, y, 1.62], 0, 1.67), castShadow: true });
+  const wheel = (id: string, x: number, y: number): Solid => ({ ...model(id, 'old_tyre', 'decor', [x, y, 1.62], 0, 1.67), castShadow: false });
   return [
     boxAt('body', 'cover', 'bus', 0, 0, [11, 2.5, 3]),
     // The window side now faces the sky; front and rear windscreens on the ends.
@@ -275,14 +241,14 @@ function streetLight(toppled = false): Solid[] {
   if (!toppled)
     return [
       hide(cylinderAt('pole', 'prop', 'metal', 0, 0, 0.12, 6.5)),
-      model('lamp', 'street_lamp_01', 'decor', [0, 0, 0], 0, LAMP_SCALE, { castShadow: true }),
+      model('lamp', 'street_lamp_01', 'decor', [0, 0, 0], 0, LAMP_SCALE, { castShadow: false }),
     ];
   return [
     // Lying along +x with the cross-arm flat, its lantern resting on the ground (drawn up to 0.63 m).
     hide({ id: 'pole', role: 'prop', shape: 'cylinder', material: 'metal', position: [3.3, 0.31, 0], radius: 0.22, height: 6.4, rotation: [0, 0, Math.PI / 2] }),
     hide(boxAt('lantern', 'prop', 'metal', 6.15, 0, [0.9, 0.63, 0.63])),
     boxAt('base', 'prop', 'metal', 0, 0, [0.5, 0.35, 0.5]),
-    model('lamp', 'street_lamp_01', 'decor', [0.1, 0.31, 0], 0, LAMP_SCALE, { rotation: [Math.PI / 2, 0, -Math.PI / 2], castShadow: true }),
+    model('lamp', 'street_lamp_01', 'decor', [0.1, 0.31, 0], 0, LAMP_SCALE, { rotation: [Math.PI / 2, 0, -Math.PI / 2], castShadow: false }),
   ];
 }
 
@@ -293,13 +259,6 @@ const dumpster = (): Solid[] => [
   model('bag-1', 'trashbag', 'decor', [1.35, 0, 0.25], 0.4),
   model('bag-2', 'trashbag', 'decor', [1.5, 0, -0.35], 2.1, 0.9),
   model('bag-3', 'trashbag', 'decor', [-1.3, 0, 0.45], 1.2, 1.1),
-];
-
-/** Fire visual: two emissive cones. Pair with a point light in the theme. */
-const flames = (base: number, scale = 1): Solid[] => [
-  coneAt('flame', 'decor', 'fire', 0, 0, 0.55 * scale, 1.3 * scale, base),
-  coneAt('flame2', 'decor', 'ember', 0.25 * scale, 0.2 * scale, 0.3 * scale, 0.8 * scale, base),
-  coneAt('flame3', 'decor', 'fire', -0.3 * scale, -0.15 * scale, 0.28 * scale, 0.9 * scale, base),
 ];
 
 /** Burned-out newspaper kiosk: a solid booth with a roof overhang. */
@@ -340,13 +299,157 @@ const billboard = (): Solid[] => [
   boxAt('leg-b', 'prop', 'metal', 2.2, 0.6, [0.16, 0.16, 1.6], 0, { rotation: [-0.3, 0, 0] }),
 ];
 
-const barrelFire = (): Solid[] => [model('barrel', 'Barrel_01', 'prop', [0, 0, 0], 0, 1.1), ...flames(0.95, 0.6)];
+const barrelFire = (): Solid[] => [model('barrel', 'Barrel_01', 'prop', [0, 0, 0], 0, 1.1)];
 
 /** Steel drum, dynamic so it can be knocked over (collides as its box). */
 const barrel = (id: string, x: number, z: number, base = 0.1, yaw = 0): Solid => model(id, 'Barrel_01', 'prop', [x, base, z], yaw, 1.1, { dynamic: true });
 
 // ---------------------------------------------------------------------------------------------
-// Ground: asphalt, raised sidewalks, lane markings, cracks
+// Overgrown-city dressing: framed windows, ivy, power lines, traffic lights, small trees
+// ---------------------------------------------------------------------------------------------
+
+const FACADE = 'modular_urban_apartments_facade#';
+const POLES = 'modular_electricity_poles#';
+
+/** Yaw that turns a kit piece's front (+z) to face `normal`. */
+const faceYaw = (normal: '+x' | '-x' | '+z' | '-z') => ({ '+z': 0, '+x': Math.PI / 2, '-z': Math.PI, '-x': -Math.PI / 2 })[normal];
+
+/**
+ * A framed sash window from the apartment facade kit on a flat wall: the kit frame and sill stand
+ * proud of the face and a dark pane box fills the opening (the kit's own glass is see-through and
+ * would show the wall behind). `a` is the window centre along the wall, `y` the bottom of the frame.
+ */
+function framedWindow(id: string, normal: '+x' | '-x' | '+z' | '-z', at: number, a: number, y: number): Solid[] {
+  const sign = normal[0] === '+' ? 1 : -1;
+  const alongX = normal[1] === 'z';
+  // The piece's window centre sits 1.5 m along its local -x from its origin. Turned to face +x, local
+  // -x points along world +z (and along -z when facing -x); facing +z it stays -x, facing -z it is +x.
+  const yaw = faceYaw(normal);
+  const off = 1.5;
+  const ox = alongX ? a + (normal === '+z' ? off : -off) : at;
+  const oz = alongX ? at : a + (normal === '+x' ? -off : off);
+  const pane: Vec3 = alongX ? [0.92, 1.95, 0.04] : [0.04, 1.95, 0.92];
+  const px = alongX ? a : at + sign * 0.02;
+  const pz = alongX ? at + sign * 0.02 : a;
+  return [
+    boxAt(`${id}-pane`, 'decor', 'window', px, pz, pane, y + 0.2),
+    model(`${id}-frame`, `${FACADE}window_centered_small_01`, 'decor', [ox, y, oz], yaw, 1, { castShadow: false }),
+  ];
+}
+
+const IVY = ['fern_02#fern_02_d', 'fern_02#fern_02_a'];
+
+/**
+ * Ivy on a wall facing +x at x = `at`: low fern pieces stood flat against the face (fronds parallel to
+ * the wall, 5 cm off it) in `rows` staggered rows under `top`, centred at `z`. Decor.
+ */
+function wallGreen(id: string, at: number, z: number, top: number, cols: number, rows: number, rand: () => number): Solid[] {
+  const out: Solid[] = [];
+  for (let r = 0; r < rows; r++)
+    for (let c = 0; c < cols - (r % 2); c++)
+      out.push(
+        model(`${id}-${r}-${c}`, IVY[(r + c) % 2], 'decor', [at + 0.05, top - 0.55 - r * 0.95 + (rand() - 0.5) * 0.3, z + (c - (cols - 1 - (r % 2)) / 2) * 1.2 + (rand() - 0.5) * 0.3], 0, 2.4 + rand() * 0.7, {
+          // Up (+y) turned to face out of the wall (+x), then spun about the wall normal.
+          rotation: [rand() * Math.PI * 2, 0, -Math.PI / 2],
+          castShadow: false,
+        }),
+      );
+  return out;
+}
+
+/** wallGreen on a wall facing `normal` whose face is at `at`, centred at `a` along it. */
+function greenOn(id: string, normal: '+x' | '-x' | '+z' | '-z', at: number, a: number, top: number, cols: number, rows: number, rand: () => number): Solid[] {
+  const yaw = { '+x': 0, '-x': Math.PI, '+z': -Math.PI / 2, '-z': Math.PI / 2 }[normal];
+  const [cx, cz] = normal[1] === 'x' ? [at, a] : [a, at];
+  return place(id, cx, cz, yaw, wallGreen('g', 0, 0, top, cols, rows, rand));
+}
+
+/** A wooden utility pole with a cross-arm of insulators on top (arm along local x). */
+const POLE_H = 8.4; // pole_large is 7 m; scaled 1.2
+function utilityPole(transformer = false): Solid[] {
+  const out: Solid[] = [
+    model('pole', `${POLES}pole_large`, 'prop', [0, 0, 0], 0, 1.2, { castShadow: true }),
+    model('arm', `${POLES}connection_large_01`, 'decor', [0, POLE_H - 0.5, 0], 0, 1.2, { castShadow: false }),
+  ];
+  if (transformer) out.push(model('xfmr', `${POLES}transformer_01`, 'decor', [0, POLE_H - 2.2, 0.1], 0, 1.4, { castShadow: false }));
+  return out;
+}
+
+/** Point `t` (0..1) along a cable from a to b that sags by `sag` in the middle. */
+const cablePoint = (a: Vec3, b: Vec3, sag: number, t: number): Vec3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - 4 * sag * t * (1 - t), a[2] + (b[2] - a[2]) * t];
+
+/** A sagging cable from a to b, drawn as `segments` thin straight pieces along a parabola. Decor. */
+function wire(id: string, a: Vec3, b: Vec3, sag: number, segments = 3): Solid[] {
+  const out: Solid[] = [];
+  for (let i = 0; i < segments; i++) {
+    const p = cablePoint(a, b, sag, i / segments);
+    const q = cablePoint(a, b, sag, (i + 1) / segments);
+    const d = new Vector3(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
+    const len = d.length();
+    const quat = new Quaternion().setFromUnitVectors(new Vector3(1, 0, 0), d.normalize());
+    const e = new Euler().setFromQuaternion(quat, 'XYZ');
+    out.push({
+      id: `${id}-${i}`,
+      role: 'decor',
+      shape: 'box',
+      material: 'soot',
+      position: [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2],
+      size: [len + 0.02, 0.035, 0.035],
+      rotation: [e.x, e.y, e.z],
+      castShadow: false,
+    });
+  }
+  return out;
+}
+
+/** Fern tufts hanging upside-down off a cable at the given fractions along it. Decor. */
+const cableWeeds = (id: string, a: Vec3, b: Vec3, sag: number, ts: number[]): Solid[] =>
+  ts.map((t, i) => model(`${id}-${i}`, 'fern_02#fern_02_d', 'decor', cablePoint(a, b, sag, t), 0, 1.6, { rotation: [Math.PI, i * 1.7, 0], castShadow: false }));
+
+/** World position of one end of a pole's cross-arm (side -1 or 1) for a pole at (x, z) whose arm runs along x. */
+const armTip = (x: number, z: number, side: number): Vec3 => [x + side * 0.55, POLE_H - 0.42, z];
+
+/**
+ * A dead traffic light on the corner: pole, a mast arm over the road along local +x, two signal
+ * heads and a street-name sign. Only the pole collides.
+ */
+function trafficLight(reach = 6.5): Solid[] {
+  const out: Solid[] = [
+    cylinderAt('pole', 'prop', 'metal', 0, 0, 0.13, 6.2, 0),
+    boxAt('arm', 'decor', 'metal', reach / 2, 0, [reach, 0.16, 0.16], 5.8),
+    boxAt('brace', 'decor', 'metal', 1.2, 0, [2.6, 0.08, 0.08], 5.1, { rotation: [0, 0, 0.42] }),
+    boxAt('name', 'decor', 'dumpster', 0.75, 0, [1.3, 0.28, 0.04], 5.2),
+    boxAt('ped', 'decor', 'soot', 0.24, 0, [0.3, 0.42, 0.3], 2.9),
+  ];
+  for (const [i, x] of [reach * 0.55, reach - 0.3].entries()) {
+    out.push(boxAt(`head-${i}`, 'decor', 'soot', x, 0, [0.38, 1.05, 0.34], 4.7));
+    out.push(boxAt(`lens-${i}`, 'decor', 'rust', x, 0.18, [0.2, 0.2, 0.02], 5.45 - i * 0.66));
+  }
+  return out;
+}
+
+/**
+ * A young street tree grown out of the pavement: a dark bark trunk (a thin collider) under a crown of
+ * two shrub clumps scaled up, leaning toward local +x (away from the wall it stands by). The crown
+ * starts above head height and casts no shadow.
+ */
+function streetTree(seed: number): Solid[] {
+  const rand = seededRandom(seed);
+  const h = 3.1 + rand() * 0.7;
+  const crowns = ['shrub_02#shrub_02_a', 'shrub_02#shrub_02_b', 'shrub_02#shrub_02_c', 'shrub_02#shrub_02_d'];
+  const first = Math.floor(rand() * 4);
+  return [
+    cylinderAt('trunk', 'prop', 'bark', 0, 0, 0.2, h),
+    ...[0, 1].map((i) =>
+      model(`crown-${i}`, crowns[(first + i * 2) % 4], 'decor', [(i ? 1.4 : 0.7) + (rand() - 0.5) * 0.3, h - 1.1 + i * 0.5, (rand() - 0.5) * 0.6], rand() * Math.PI * 2, 2.8 + rand() * 0.2, {
+        castShadow: false,
+      }),
+    ),
+  ];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Ground: asphalt, raised sidewalks, lane markings, potholes
 // ---------------------------------------------------------------------------------------------
 
 function streets(): Solid[] {
@@ -375,14 +478,8 @@ function streets(): Solid[] {
   for (const x of [-4.5, 4.5]) for (let z = -36; z <= 36; z += 6) if (Math.abs(z) > 6) out.push(paint(`dash-${n++}`, x, z, 0.15, 3));
   // Crosswalks where the avenue meets the plazas and the cross street.
   for (const zc of [-40, 40]) for (let x = -7.5; x <= 7.5; x += 1.5) out.push(paint(`zebra-${n++}`, x, zc, 0.7, 2.6));
-  // Cracks and scorch marks scattered over the asphalt.
+  // Potholes; the cracks are now carried by the grass and moss growing in them.
   const rand = seededRandom(77);
-  for (let i = 0; i < 28; i++) {
-    const lane = [0, -42, 42, 0][i % 4];
-    const x = i % 4 === 3 ? (rand() - 0.5) * 80 : lane + (rand() - 0.5) * 14;
-    const z = i % 4 === 3 ? (rand() > 0.5 ? 1 : -1) * (40 + rand() * 12) : (rand() - 0.5) * 90;
-    out.push(boxAt(`crack-${i}`, 'decor', 'crack', x, z, [0.12 + rand() * 0.15, 0.02, 2 + rand() * 4], 0.008, { rotation: [0, rand() * Math.PI, 0] }));
-  }
   for (let i = 0; i < 8; i++) {
     out.push({ id: `pothole-${i}`, role: 'decor', shape: 'cylinder', material: 'pothole', position: [(rand() - 0.5) * 16, 0.014, (rand() - 0.5) * 70], radius: 0.6 + rand() * 0.9, height: 0.024 });
   }
@@ -413,6 +510,8 @@ function officeTower(seed: number): Solid[] {
     boxSpan('crown-a', 'structure', 'concrete', x0 - 0.2, -27, z0 - 0.2, -24, top, top + 6.5),
     boxSpan('crown-b', 'structure', 'concrete', -24, x1 + 0.2, z0 - 0.2, -29, top, top + 3.2),
     boxAt('crown-slab', 'decor', 'concrete', -20, -14, [6, 0.4, 5], top + 0.6, { rotation: [0.45, 0, 0.2] }),
+    // Greenery spilling off the broken crown and the band over the lobby.
+    ...greenOn('green-crown', '+x', x1 + 0.2, -29.5, top, 3, 2, rand),
     // Band between lobby and offices.
     boxSpan('band', 'decor', 'trim', x0 - 0.3, x1 + 0.3, z0 - 0.3, z1 + 0.3, KERB + lobbyH + 0.1, KERB + lobbyH + 0.6),
     // Lobby interior: columns, the reception desk, fallen ceiling, loose junk.
@@ -429,11 +528,35 @@ function officeTower(seed: number): Solid[] {
     barrel('barrel-a', -33, -21.5, KERB + 0.1),
     ...rubblePile('lobby-rubble', -27.5, -32.5, 1.6, 5, 1.0, seed + 1),
   ];
-  // Window grids on all four faces of the office storeys.
-  out.push(...windowGrid('win-e', '+x', x1 + 0.2, z0, z1, 5.6, top, rand));
-  out.push(...windowGrid('win-w', '-x', x0 - 0.2, z0, z1, 5.6, top, rand));
-  out.push(...windowGrid('win-s', '+z', z1 + 0.2, x0, x1, 5.6, top, rand));
-  out.push(...windowGrid('win-n', '-z', z0 - 0.2, x0, x1, 5.6, top, rand));
+  // Office storeys: ribbon glazing (the mullion grid is in the glass texture) over a ledge on every
+  // floor; the ledges catch moss. One face per floor has a run of blown-out glass.
+  const faces: ['+x' | '-x' | '+z' | '-z', number, number, number][] = [
+    ['+x', x1 + 0.2, z0, z1],
+    ['-x', x0 - 0.2, z0, z1],
+    ['+z', z1 + 0.2, x0, x1],
+    ['-z', z0 - 0.2, x0, x1],
+  ];
+  for (const [normal, at, a0, a1] of faces) {
+    const sign = normal[0] === '+' ? 1 : -1;
+    const alongX = normal[1] === 'z';
+    const span = (id: string, mat: string, from: number, to: number, y0: number, h: number, depth: number, off: number) => {
+      const c = at + sign * (off + depth / 2);
+      out.push(alongX ? boxSpan(id, 'decor', mat, from, to, c - depth / 2, c + depth / 2, y0, y0 + h) : boxSpan(id, 'decor', mat, c - depth / 2, c + depth / 2, from, to, y0, y0 + h));
+    };
+    let f = 0;
+    for (let y = 5.6; y + 1.8 <= top; y += 3.4, f++) {
+      const id = `glaze-${normal}-${f}`;
+      // ±x ledges run past the corners; ±z ledges stop at the mass, so corner ledges never overlap (no z-fighting).
+      if (alongX) span(`${id}-ledge`, 'trim', a0 - 0.2, a1 + 0.2, y - 0.5, 0.3, 0.32, 0);
+      else span(`${id}-ledge`, 'trim', a0 - 0.52, a1 + 0.52, y - 0.5, 0.3, 0.32, 0);
+      if (rand() < 0.3) {
+        const cut = a0 + 2 + rand() * (a1 - a0 - 8);
+        span(`${id}-a`, 'officeGlass', a0 + 0.6, cut, y, 2.1, 0.05, 0.02);
+        span(`${id}-gap`, 'window', cut, cut + 4, y, 2.1, 0.05, 0.01);
+        span(`${id}-b`, 'officeGlass', cut + 4, a1 - 0.6, y, 2.1, 0.05, 0.02);
+      } else span(id, 'officeGlass', a0 + 0.6, a1 - 0.6, y, 2.1, 0.05, 0.02);
+    }
+  }
   return out;
 }
 
@@ -455,6 +578,10 @@ function shop(): Solid[] {
       west: [door(15, 17.5), win(19, 22, 1)],
       south: [win(-28, -22, 1)],
     }),
+    // A tree growing out of the collapse, leaning out over the plaza side.
+    ...place('tree', -26.2, 30.4, -Math.PI / 2, streetTree(5)),
+    // Ivy on the broken first floor over the shopfront.
+    ...greenOn('green-e', '+x', x1 + 0.2, 15.5, FLOOR2 + 2.9, 2, 2, seededRandom(71)),
     // Shop sign band over the shopfront.
     boxSpan('sign', 'decor', 'trim', x1 + 0.2, x1 + 0.35, 10.5, 24, KERB + 2.75, KERB + 3.45),
     boxSpan('sign-text', 'decor', 'lineYellow', x1 + 0.35, x1 + 0.38, 13, 21, KERB + 2.95, KERB + 3.25),
@@ -489,7 +616,6 @@ function shop(): Solid[] {
     ...rubblePile('collapse', -24.5, 29, 4, 12, 2.2, 31, true),
     // Slab chunk on top of the heap lying slightly tilted.
     boxAt('collapse-roof', 'cover', 'concrete', -21, 30.5, [3.5, 0.3, 2.5], 0.6, { rotation: [0.2, 0.3, 0.35] }),
-    ...place('fire', -28.5, 31.5, 0, flames(KERB)),
   ];
   return out;
 }
@@ -535,7 +661,6 @@ function parking(): Solid[] {
     // Deck markings and wrecks.
     ...[20, 24, 28, 32].map((x, i) => boxAt(`bay-${i}`, 'decor', 'paint', x, -27, [0.12, 0.02, 5], FLOOR2 + 0.005)),
     ...place('deck-car', 26, -28.5, 0.15, car(true)).map((s) => ({ ...s, position: [s.position[0], s.position[1] + FLOOR2, s.position[2]] as Vec3 })),
-    ...place('deck-fire', 24.2, -25.8, 0, flames(FLOOR2, 0.8)),
     ...place('deck-jersey', 27, -15, 0.2, jersey()).map((s) => ({ ...s, position: [s.position[0], s.position[1] + FLOOR2, s.position[2]] as Vec3 })),
     boxAt('deck-crate', 'prop', 'wood', 32, -13, [1, 1, 1], FLOOR2 + 0.1, { dynamic: true }),
     boxAt('deck-crate2', 'prop', 'wood', 32.4, -14.2, [0.8, 0.8, 0.8], FLOOR2 + 0.1, { dynamic: true }),
@@ -557,7 +682,6 @@ function southHalfDressing(): Solid[] {
   return [
     // Avenue, from the plaza toward the centre: cover roughly every 8 m, staggered side to side.
     ...place('av-car-1', -4.5, 33, 0.3, car(true)),
-    ...place('av-car-1-fire', -4.5, 33.3, 0, flames(1.7, 0.9)),
     ...place('av-jersey-1', 4, 27, 0.15, jersey()),
     ...place('av-jersey-2', 7, 25.6, -0.35, jersey()),
     ...place('av-car-2', 3.5, 18.5, -0.45, car(false)),
@@ -625,6 +749,29 @@ function southHalfDressing(): Solid[] {
     ...place('pz-dumpster', 0, 47, 0, dumpster()),
     ...place('pz-lamp-1', -20, 39.5, 0, streetLight()),
     ...place('pz-lamp-2', 32, 39.5, Math.PI, streetLight()),
+
+    // Overgrown-city dressing (decor except the thin pole and trunk colliders, each placed clear of the routes).
+    // Power poles on the avenue sidewalks, with cables along the street and one span across it.
+    ...place('pole-w1', -10.8, 10.5, 0, utilityPole()),
+    ...place('pole-w2', -10.8, 26.5, 0, utilityPole(true)),
+    ...place('pole-e1', 10.8, 18.5, 0, utilityPole()),
+    ...place('pole-e2', 10.8, 33.5, 0, utilityPole()),
+    ...[-1, 1].flatMap((side) => [
+      ...wire(`wire-w-${side}`, armTip(-10.8, 10.5, side), armTip(-10.8, 26.5, side), 0.7),
+      ...wire(`wire-e-${side}`, armTip(10.8, 18.5, side), armTip(10.8, 33.5, side), 0.8),
+    ]),
+    ...wire('wire-x-1', armTip(-10.8, 26.5, 1), armTip(10.8, 33.5, -1), 1.3, 4),
+    ...wire('wire-x-2', armTip(-10.8, 26.5, -1), armTip(10.8, 33.5, 1), 1.5, 4),
+    ...cableWeeds('wire-weeds', armTip(-10.8, 26.5, 1), armTip(10.8, 33.5, -1), 1.3, [0.32, 0.47, 0.63]),
+    // A wire down to the shop's corner.
+    ...wire('wire-shop', armTip(-10.8, 10.5, -1), [-15.8, 6.4, 9.6], 0.4, 3),
+    // Dead traffic light on the corner by the plaza crosswalk.
+    ...place('signal', -10.9, 37.4, 0, trafficLight()),
+    // Street trees: on the alley-side pavements tight to the walls, at the plaza wall and in the collapsed shop.
+    ...place('tree-1', -46.55, 12, 0, streetTree(1)),
+    ...place('tree-2', -46.55, 44.5, 0, streetTree(2)),
+    ...place('tree-3', 46.55, 33, Math.PI, streetTree(3)),
+    ...place('tree-4', 20, 54.6, Math.PI / 2, streetTree(4)),
   ];
 }
 
@@ -664,11 +811,24 @@ function outerBuildings(): Solid[] {
     [-31, -18, 8],
     [-18, -5, 13],
   ];
-  for (const [z0, z1, h] of runs) {
+  // Each building on the row gets its own skin, like the mismatched walk-ups in the concept art.
+  const skins = ['mossBrick', 'yellowBrick', 'plaster', 'paintedBrick', 'brick', 'plaster', 'mossBrick', 'yellowBrick'];
+  for (const [k, [z0, z1, h]] of runs.entries()) {
     const id = `w-${z0}`;
-    out.push(boxSpan(id, 'structure', h > 12 ? 'concrete' : 'brick', -55, -47, z0, z1, 0, h));
-    out.push(boxSpan(`${id}-cornice`, 'decor', 'trim', -47.3, -46.95, z0, z1, h - 0.6, h - 0.2));
-    out.push(...(h > 12 ? windowBands(`${id}-win`, '+x', -47, z0, z1, 4.4, h - 0.8) : windowGrid(`${id}-win`, '+x', -47, z0 + 0.6, z1 - 0.6, 4.4, h - 0.8, rand, 4.2, 3.6)));
+    out.push(boxSpan(id, 'structure', skins[k], -55, -47, z0, z1, 0, h));
+    // Cornice: a deep moulding under a thinner coping; both tops catch moss.
+    out.push(boxSpan(`${id}-cornice`, 'decor', 'trim', -47.45, -46.95, z0, z1, h - 0.75, h - 0.3));
+    out.push(boxSpan(`${id}-coping`, 'decor', 'trim', -47.25, -46.95, z0, z1, h - 0.3, h + 0.25));
+    // Framed sash windows, three metres apart, on every floor above the shops.
+    const cols = Math.floor((z1 - z0 - 1) / 3);
+    const start = (z0 + z1) / 2 - ((cols - 1) * 3) / 2;
+    // Two of the buildings had their windows bricked up: frames and sills only.
+    const bricked = k === 3 || k === 7;
+    let n = 0;
+    for (let y = 3.9; y + 2.4 <= h - 0.8; y += 3.4)
+      for (let i = 0; i < cols; i++) out.push(...framedWindow(`${id}-win-${n++}`, '+x', -47, start + i * 3, y).filter((p) => !bricked || !p.id.endsWith('pane')));
+    // Ivy under the cornice on every other building.
+    if (k % 2 === 0) out.push(...wallGreen(`${id}-ivy`, -46.95, z0 + 3 + rand() * (z1 - z0 - 6), h - 0.75, 2, 2, rand));
     // Shuttered shop fronts at street level: two roller shutters (3.1 m wide, 0.3 m deep; set into the wall so the front is 0.02 m proud).
     const zc = (z0 + z1) / 2;
     for (const [k, dz] of [-1.7, 1.7].entries())
@@ -677,6 +837,9 @@ function outerBuildings(): Solid[] {
   }
   // A collapsed one: rubble spilling into the alley from the gap.
   out.push(...rubblePile('w-spill', -45.2, -24.5, 2, 6, 1.6, 51, true));
+  // A faded vertical blade sign over the shops, like an old hotel or theatre sign.
+  out.push(boxSpan('w-blade', 'decor', 'soot', -46.95, -45.75, 22.4, 22.6, 4.2, 9.6));
+  out.push(boxSpan('w-blade-face', 'decor', 'rust', -46.9, -45.8, 22.33, 22.67, 4.5, 9.3));
   return out;
 }
 
@@ -687,31 +850,40 @@ function skyline(): Solid[] {
   for (const sz of [-1, 1]) {
     for (let x = -54, i = 0; x < 54; i++) {
       const w = 9 + rand() * 7;
-      const h = 10 + rand() * 14;
+      const h = 12 + rand() * 20;
       const x1 = Math.min(54, x + w);
       const z0 = sz > 0 ? 57.2 : -65;
       const z1 = sz > 0 ? 65 : -57.2;
       const id = `near-${sz}-${i}`;
-      out.push(boxSpan(id, 'decor', i % 2 ? 'brick' : 'concrete', x, x1, z0, z1, 0, h));
-      out.push(
-        ...(i % 3 === 1
-          ? windowGrid(`${id}-win`, sz > 0 ? '-z' : '+z', sz > 0 ? z0 : z1, x + 0.5, x1 - 0.5, 4.4, h - 0.6, rand, 4.6, 3.8)
-          : windowBands(`${id}-win`, sz > 0 ? '-z' : '+z', sz > 0 ? z0 : z1, x, x1, 4.4, h - 0.6, 3.8)),
-      );
+      const face = sz > 0 ? z0 : z1;
+      const normal = sz > 0 ? '-z' : '+z';
+      // Three kinds of block: a glazed office slab (window grid in the texture), a brick walk-up with
+      // ribbon windows, and a plaster block; all with a cornice whose top catches moss.
+      const kind = i % 3;
+      out.push(boxSpan(id, 'decor', ['skylineGlass', 'mossBrick', 'plaster'][kind], x, x1, z0, z1, 0, h));
+      if (kind !== 0) out.push(...windowBands(`${id}-win`, normal, face, x, x1, 4.4, h - 0.6, 3.8));
+      out.push(boxSpan(`${id}-cornice`, 'decor', 'trim', x - 0.2, x1 + 0.2, face - 0.4, face + 0.4, h - 0.5, h));
       x = x1 + 0.3;
     }
   }
-  // Distant towers in every direction, some with broken tops, lost in the haze.
+  // Distant towers in every direction, some with broken tops, lost in the haze. The facade-tile
+  // texture at this scale reads as a grid of windows.
   for (let i = 0; i < 26; i++) {
     const a = (i / 26) * Math.PI * 2 + rand() * 0.2;
     const r = 85 + rand() * 45;
     const w = 10 + rand() * 14;
-    const h = 25 + rand() * 50;
+    const h = 35 + rand() * 60;
     const x = Math.cos(a) * r;
     const z = Math.sin(a) * r;
-    out.push(boxAt(`far-${i}`, 'decor', 'skyline', x, z, [w, h, w * (0.7 + rand() * 0.6)]));
-    if (i % 3 === 0) out.push(boxAt(`far-${i}-broken`, 'decor', 'skyline', x - w * 0.2, z, [w * 0.5, 6, w * 0.6], h, { rotation: [0, 0, 0.35] }));
-    if (i % 4 === 1) out.push(boxAt(`far-${i}-mast`, 'decor', 'metal', x, z, [0.4, 8, 0.4], h));
+    const d = w * (0.7 + rand() * 0.6);
+    const mat = i % 2 ? 'skyline' : 'skylineGlass';
+    out.push(boxAt(`far-${i}`, 'decor', mat, x, z, [w, h, d]));
+    // Concrete towers get a glass curtain wall inset between corner piers, so they read as offices.
+    if (i % 2) out.push(boxAt(`far-${i}-glass`, 'decor', 'officeGlass', x, z, [w * 0.86, h * 0.9, d + 0.3], h * 0.06));
+    // Set-back upper storeys on some, broken crowns or masts on others.
+    if (i % 3 === 1) out.push(boxAt(`far-${i}-setback`, 'decor', mat, x, z, [w * 0.7, h * 0.25, d * 0.7], h));
+    if (i % 3 === 0) out.push(boxAt(`far-${i}-broken`, 'decor', mat, x - w * 0.2, z, [w * 0.5, 6, w * 0.6], h, { rotation: [0, 0, 0.35] }));
+    if (i % 4 === 1) out.push(boxAt(`far-${i}-mast`, 'decor', 'metal', x, z, [0.4, 10, 0.4], h * 1.25));
   }
   return out;
 }
@@ -720,13 +892,32 @@ function skyline(): Solid[] {
 // Assembly
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * Street clutter (decor): hydrants on the kerbs, bins against walls, manhole covers in the roads.
+ * Listed for both halves by hand, because the two halves' blocks are not mirror images.
+ */
+function streetProps(): Solid[] {
+  const hydrants: [number, number, number][] = [
+    [-10.5, 20.5, KERB], [10.5, 8.6, KERB], [-37.7, 12.6, KERB], [-10.5, 41, 0],
+    [10.5, -19, KERB], [-10.5, -8.6, KERB], [37.6, -30, KERB], [10.5, -41, 0],
+  ];
+  const bins: [number, number, number, number][] = [
+    [-15.3, 27.8, KERB, Math.PI / 2], [13.2, 36.6, KERB, 0], [-45.6, 46.5, KERB, Math.PI / 2],
+    [15.3, -29.5, KERB, -Math.PI / 2], [-13.2, -36.6, KERB, Math.PI], [45.6, -46.5, KERB, -Math.PI / 2],
+  ];
+  const manholes: [number, number][] = [[2.4, 22], [-2.2, 44.5], [-41.6, 26], [-26, -0.6], [-2.4, -22], [2.2, -44.5], [41.6, -26], [26, 0.6]];
+  return [
+    ...hydrants.map(([x, z, y], i) => model(`hydrant-${i}`, 'fire_hydrant', 'decor', [x, y, z], i * 1.3, 1)),
+    ...bins.map(([x, z, y, yaw], i) => model(`bins-${i}`, 'metal_trash_can', 'decor', [x, y, z], yaw, 1)),
+    ...manholes.map(([x, z], i) => model(`manhole-${i}`, 'water_manhole_cover', 'decor', [x, 0.01, z], i, 1.1)),
+  ];
+}
+
 const centrepiece: Solid[] = [
   ...place('bus', 0.2, 0.3, 0.22, bus()),
   ...place('bus-jersey', -8, -3.2, 1.3, jersey()),
   boxAt('bus-debris-1', 'prop', 'rubble', 3, 3.4, [0.7, 0.4, 0.6], 0.1, { dynamic: true }),
   boxAt('bus-debris-2', 'prop', 'rubble', -2.6, -3.5, [0.6, 0.5, 0.7], 0.1, { dynamic: true }),
-  // Centre fire by the bus.
-  ...place('bus-fire', 7.4, 2.8, 0, flames(0)),
 ];
 
 const solids: Solid[] = [
@@ -743,6 +934,7 @@ const solids: Solid[] = [
   ...prefixAll('outer-a', outerBuildings()),
   ...mirror('outer-b', outerBuildings()),
   ...prefixAll('centre', centrepiece),
+  ...prefixAll('props', streetProps()),
   ...skyline(),
 ];
 
@@ -750,28 +942,193 @@ function prefixAll(prefix: string, parts: Solid[]): Solid[] {
   return parts.map((s) => ({ ...s, id: `${prefix}-${s.id}` }));
 }
 
-// Fires: warm, short-range lights that pick out the burning wrecks against the grey haze.
+// Fires: warm, short-range lights that pick out the burning wrecks against the haze.
 const fire = (x: number, y: number, z: number, intensity = 28): PointLightDef => ({ position: [x, y, z], color: '#ff7a2e', intensity, distance: 16 });
+
+// ---------------------------------------------------------------------------------------------
+// Vegetation and small clutter (instanced scatter, no colliders), effects
+// ---------------------------------------------------------------------------------------------
+
+/** The 180° point mirror of a rectangle or a spot, for the north half. */
+const mirrorRect = ([x0, z0, x1, z1]: Rect): Rect => [-x1, -z1, -x0, -z0];
+const bothRects = (rects: Rect[]) => [...rects, ...rects.map(mirrorRect)];
+
+/** Strips where weeds crowd: kerb lines, building bases, the foot of the plaza walls (south half; mirrored). */
+const EDGES: Rect[] = bothRects([
+  [-10.9, 5, -9.4, 38], // avenue kerbs
+  [9.4, 5, 10.9, 38],
+  [-15.8, 9, -14.8, 33], // shop front
+  [14.8, 9, 15.8, 35], // SE tower base on the avenue
+  [-39, 5, -37.6, 38], // alley kerbs
+  [37.6, 5, 39, 38],
+  [-47, 5, -45.6, 55], // outer building bases and kerbs
+  [-45.4, 5, -44.2, 55],
+  [45.6, 5, 47, 55],
+  [44.2, 5, 45.4, 55],
+  [-38, 4.4, -10, 5.8], // cross-street kerbs
+  [10, 4.4, 38, 5.8],
+  [-38, 37.6, -10, 39], // block corners on the plaza
+  [10, 37.6, 38, 39],
+  [-47, 53, 47, 55], // foot of the plaza wall
+]);
+/** The avenue's centre line, where weeds push up between the painted lines. */
+const CENTRE: Rect[] = bothRects([[-0.9, 6, 0.9, 38]]);
+/** The plazas behind the spawns. */
+const PLAZAS: Rect[] = bothRects([[-47, 39, 47, 53]]);
+
+const LOW_FERNS = ['fern_02#fern_02_d', 'fern_02#fern_02_a'];
+
+// Model scatter is now only accents: low ferns at wall feet and bushes against walls. The green
+// carpet is the procedural grass below. Nothing but the wall-side bushes grows above ~0.6 m, so
+// plants never hide a player.
+const scatter: ScatterDef[] = [
+  // Low ferns at the foot of walls and kerbs.
+  { model: LOW_FERNS, areas: EDGES, count: 240, seed: 15, scale: [1.6, 2.2], tint: '#d8f0b8', colorJitter: 0.2, maxHeight: 1, maxDistance: 32, cellSize: 16 },
+  // Bushes, only where they stand against a wall.
+  {
+    model: 'shrub_02#shrub_02_d',
+    points: [
+      [-46.3, 8.5], [-46.3, 40.5], [-15.3, 31.6], [46.3, 13], [46.3, 37], [-30, 33.9],
+      [46.3, -8.5], [46.3, -40.5], [15.3, -31.6], [-46.3, -13], [-46.3, -37], [30, -33.9],
+    ],
+    seed: 18,
+    scale: [1, 1.3],
+    tint: '#d0e8b0',
+    colorJitter: 0.2,
+    maxDistance: 50,
+    sway: 0.4,
+    cellSize: 16,
+  },
+];
+
+/** Doorways kept clear of grass: shop doors (SW only) and the office towers' lobby doors (both towers). */
+const DOORS: Rect[] = [
+  [-17, 11, -14.5, 13.6], [-17, 21, -14.5, 23.5], [-24, 7.5, -21.5, 10.5], [-36.5, 15, -33.5, 17.5],
+  ...bothRects([[-17, -24, -14.5, -20.5], [-36.5, -20, -33.5, -16.5], [-28, -10.5, -24.5, -7.5]]),
+];
+/** Wheel tracks down the avenue and along the cross street, worn clear of growth. */
+const TRACKS: Rect[] = [...bothRects([[-6.6, 5, -2.4, 38], [2.4, 5, 6.6, 38]]), [-40, -1.6, 40, 1.6]];
+
+/** Overgrown lots and plazas (south half; bothRects mirrors them north). */
+const LOTS_S: Rect[] = [[-38, 5, -10, 38], [10, 5, 38, 38], [-47, 39, -16, 53], [-16, 39, 16, 53], [16, 39, 47, 53]];
+
+/** `n` random rectangles `size` m across inside each region, mirrored to the north: overlapping clumps. */
+function clumps(regions: Rect[], n: number, size: [number, number], seed: number): Rect[] {
+  const rand = seededRandom(seed);
+  const out: Rect[] = [];
+  for (const [x0, z0, x1, z1] of regions)
+    for (let i = 0; i < n; i++) {
+      const w = size[0] + rand() * (size[1] - size[0]);
+      const d = size[0] + rand() * (size[1] - size[0]);
+      const x = x0 + rand() * (x1 - x0 - w);
+      const z = z0 + rand() * (z1 - z0 - d);
+      out.push([x, z, x + w, z + d]);
+    }
+  return bothRects(out);
+}
+
+// The green carpet is layered so its density varies: a thin open layer everywhere, thick bands along
+// kerbs and wall feet, broad overlapping patches in the lots and plazas, and dense, taller cores
+// inside them (open ~2, patches ~5, cores ~8-9 tufts/m², more where patches overlap). maxHeight keeps
+// it off every roof and the parking deck; under a roof the topmost surface is the roof, so interiors
+// stay clear. Doorways stay clear. Nothing grows above ~0.62 m, so grass never hides a player.
+const GREEN = { baseColor: '#1f3314', tipColor: '#62803a', colorJitter: 0.4, maxHeight: 0.5, maxDistance: 30, cellSize: 30 };
+const grass: GrassFieldDef[] = [
+  // Thin open layer over the plazas, block pavements, alley verges and the avenue's centre line.
+  {
+    ...GREEN,
+    areas: [...PLAZAS, ...bothRects([[-38, 5, -10, 38], [10, 5, 38, 38], [-47, 5, -45, 55], [45, 5, 47, 55]]), ...CENTRE],
+    avoid: DOORS,
+    density: 2.4,
+    height: [0.18, 0.42],
+    edgeBias: { width: 0.8, strength: 2 },
+    tipColor: '#6c8040',
+    seed: 1,
+  },
+  // Thick bands along kerbs and wall feet.
+  { ...GREEN, areas: EDGES, avoid: DOORS, density: 5, height: [0.25, 0.52], edgeBias: { width: 0.5, strength: 1 }, seed: 3 },
+  // Broad overlapping patches in the lots and plazas.
+  { ...GREEN, areas: clumps(LOTS_S, 14, [3, 8], 31), avoid: DOORS, density: 3.5, height: [0.25, 0.5], width: 1.25, seed: 4 },
+  // Dense, taller cores inside them.
+  {
+    ...GREEN,
+    areas: clumps(LOTS_S, 22, [1.2, 3.2], 37),
+    avoid: DOORS,
+    density: 5.5,
+    height: [0.38, 0.62],
+    width: 1.35,
+    baseColor: '#1a2c10',
+    tipColor: '#587a30',
+    seed: 5,
+  },
+  // Short, dry weeds in the road cracks: sparse in the open, thick along kerbs; wheel tracks stay clear.
+  {
+    areas: [...bothRects([[-10, 5, 10, 38], [-45, 5, -38, 55], [38, 5, 45, 55]]), [-47, -5, 47, 5]],
+    avoid: TRACKS,
+    density: 0.5,
+    height: [0.12, 0.3],
+    edgeBias: { width: 0.4, strength: 5 },
+    baseColor: '#2e3a1a',
+    tipColor: '#8a9450',
+    colorJitter: 0.35,
+    maxHeight: 0.5,
+    maxDistance: 25,
+    cellSize: 30,
+    seed: 2,
+  },
+];
+
+/** Sun direction (towards the sun), for light shafts that line up with the real shadows. */
+const SUN: Vec3 = [-60, 70, 25];
+const SUN_DIR = new Vector3(...SUN).normalize();
+const shaft = (to: Vec3, length: number, radius: [number, number], intensity = 0.14): EffectDef => ({
+  kind: 'lightShaft',
+  from: [to[0] + SUN_DIR.x * length, to[1] + SUN_DIR.y * length, to[2] + SUN_DIR.z * length],
+  to,
+  radius,
+  intensity,
+  color: '#ffe9c4',
+});
+const burning = (x: number, y: number, z: number, size: number): EffectDef => ({ kind: 'fire', position: [x, y, z], size, embers: 8 });
+
+const effects: EffectDef[] = [
+  // Burning wrecks (their lights are the theme's point lights).
+  burning(-4.5, 1.7, 33.3, 1.2),
+  burning(4.5, 1.7, -33.3, 1.2),
+  burning(7.4, 0, 2.8, 1.3),
+  burning(-28.5, KERB, 31.5, 1.3),
+  // Sun shafts, each starting below the roofline: into the collapsed shop, and through the gaps where
+  // the cross street meets the two alleys (the sun is low in the west, so it pours along the street).
+  shaft([-26, KERB + 0.3, 28], 14, [1.4, 2.4], 0.3),
+  shaft([-40.5, 0.3, 0], 13, [1.6, 2.6], 0.2),
+  shaft([41.5, 0.3, -1], 13, [1.6, 2.6], 0.2),
+];
 
 export const downtownMap: GameMap = {
   id: 'downtown',
   name: 'Downtown Ruins',
-  description: 'Burned-out city streets, collapsed shops and a parking deck.',
+  description: 'Overgrown city streets, collapsed shops and a parking deck.',
   size: SIZE,
   materials: {
     boundary: { color: '#000000' },
-    // Photo textures (Poly Haven, CC0) on every large surface; tints only nudge them toward the haze.
-    asphalt: { color: '#d6d0c6', texture: { set: 'asphalt_02', tile: 4 } },
-    sidewalk: { color: '#bfb8ac', texture: { set: 'concrete_pavement' } },
+    // Photo textures (Poly Haven, CC0) on every large surface; the theme's moss cover grows over them.
+    asphalt: { color: '#c8c4b8', texture: { set: 'asphalt_02', tile: 4 }, cover: false },
+    sidewalk: { color: '#bfb8ac', texture: { set: 'concrete_pavement' }, cover: 0.1 },
     paint: { color: '#a8a496', roughness: 0.9 },
     lineYellow: { color: '#a8904a', roughness: 0.9 },
-    crack: { color: '#3a3632', texture: { set: 'rubble', tile: 1 } },
     pothole: { color: '#6e675e', texture: { set: 'rubble', tile: 1.2, normalScale: 2 } },
     concrete: { color: '#e2dbd0', texture: { set: 'concrete_wall_006', tile: 3.5 } },
     brick: { color: '#e6d6c8', texture: { set: 'brick_wall_10' } },
-    trim: { color: '#8a837a', texture: { set: 'dirty_concrete', tile: 2 } },
-    window: { color: '#262a2e', roughness: 0.35, metalness: 0.3 },
-    rubble: { color: '#b4aa9c', texture: { set: 'rubble', tile: 1.6, normalScale: 1.4 } },
+    mossBrick: { color: '#f0eee6', texture: { set: 'mossy_brick', tile: 2.5 } },
+    yellowBrick: { color: '#e6dcc4', texture: { set: 'yellow_bricks', tile: 2.2 } },
+    plaster: { color: '#e4ddd0', texture: { set: 'worn_mossy_plasterwall', tile: 3 } },
+    paintedBrick: { color: '#b4b4ae', texture: { set: 'painted_brick', tile: 2.2 } },
+    trim: { color: '#8a837a', texture: { set: 'dirty_concrete', tile: 2 }, cover: 0.35 },
+    window: { color: '#1e2226', roughness: 0.3, metalness: 0.4, cover: false },
+    // Dark reflective curtain glass; the facade-tile texture at 16 m per repeat gives it a fine mullion grid.
+    officeGlass: { color: '#3c464e', texture: { set: 'rectangular_facade_tiles', tile: 16, normalScale: 0.4 }, roughness: 0.12, metalness: 0.8, cover: false },
+    bark: { color: '#5a4a40', texture: { set: 'tree_bark_03', tile: 1.2 } },
+    rubble: { color: '#b4aa9c', texture: { set: 'rubble', tile: 1.6, normalScale: 1.4 }, cover: 0.25 },
     barrier: { color: '#d4cdc2', texture: { set: 'dirty_concrete' } },
     rust: { color: '#ffffff', texture: { set: 'rusty_painted_metal', tile: 1.8 }, metalness: 0.3 },
     paint2: { color: '#7d8c97', texture: { set: 'rusty_metal_02', tile: 1.5 }, metalness: 0.3 },
@@ -780,28 +1137,33 @@ export const downtownMap: GameMap = {
     bus: { color: '#ecd068', texture: { set: 'rusty_metal_02', tile: 3 }, metalness: 0.3 },
     dumpster: { color: '#ffffff', texture: { set: 'green_metal_rust', tile: 1.3 }, metalness: 0.3 },
     wood: { color: '#ffffff', texture: { set: 'weathered_planks', tile: 1.2 } },
-    tarp: { color: '#3f5a6e', roughness: 0.95 },
-    fire: { color: '#ff6a1a', emissive: '#ff5a10', emissiveIntensity: 2.2 },
-    ember: { color: '#ffc04a', emissive: '#ffb030', emissiveIntensity: 2.5 },
-    skyline: { color: '#a29a8c', texture: { set: 'concrete_wall_006', tile: 6 } },
+    tarp: { color: '#3f5a6e', roughness: 0.95, cover: false },
+    skyline: { color: '#8c857a', texture: { set: 'concrete_wall_006', tile: 6 }, cover: false },
+    skylineGlass: { color: '#6e767c', texture: { set: 'rectangular_facade_tiles', tile: 7 }, roughness: 0.4, metalness: 0.4, cover: false },
   },
   theme: {
-    sky: '#9d968a',
-    fog: { color: '#9a9284', near: 25, far: 150 },
-    hemisphere: { sky: '#d9d1c2', ground: '#7d7365', intensity: 0.6 },
-    sun: { position: [-30, 80, 12], color: '#f0dcbc', intensity: 1.5 },
-    environment: { hdri: 'city', intensity: 0.55 },
-    post: { saturation: -0.12, vignette: 0.4, bloomThreshold: 0.85 },
+    sky: '#c8cdd0',
+    // Warm afternoon haze: exponential fog lets the near streets stay crisp while the skyline fades.
+    fog: { color: '#aeb0a4', near: 30, far: 200, density: 0.0035 },
+    hemisphere: { sky: '#dadfd8', ground: '#666a4c', intensity: 0.55 },
+    sun: { position: SUN, color: '#ffe4bc', intensity: 2.3 },
+    environment: { hdri: 'city', intensity: 0.5 },
+    physicalSky: { elevation: 47, azimuth: 293, turbidity: 7, rayleigh: 1.4 },
+    post: { aoIntensity: 2, bloomIntensity: 0.2, bloomThreshold: 0.95, vignette: 0.3, saturation: 0.05 },
+    // Moss on upward faces: none on the roads (the grass carries the green there), patchy on pavements,
+    // full on ledges, cornices and rubble.
+    cover: { set: 'concrete_moss', amount: 0.07, tint: '#7c8a5a', sharpness: 7, noiseScale: 1.5, models: ['covered_car', 'concrete_road_barrier'] },
+    particles: { kind: 'dust', count: 1800, color: '#efe2c4' },
     pointLights: [
       fire(-4.5, 2.6, 33.3),
       fire(4.5, 2.6, -33.3),
       fire(7.4, 1.8, 2.8),
-      fire(-42, 2.2, 11, 20),
-      fire(42, 2.2, -11, 20),
       fire(-28.5, 1.8, 31.5),
-      fire(24.2, FLOOR2 + 1.6, -25.8),
     ],
   },
+  scatter,
+  grass,
+  effects,
   solids,
   spawnPoints: [
     { id: 'south-1', position: [-34, 0, 49], yaw: 0 },

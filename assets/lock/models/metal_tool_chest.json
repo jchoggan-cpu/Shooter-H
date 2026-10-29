@@ -8,8 +8,9 @@
   "source": "https://polyhaven.com/a/metal_tool_chest",
   "license": "CC0-1.0",
   "maxTriangles": 4000,
+  "textureSize": 512,
   "sourceTriangles": 13360,
   "files": {
-    "models/metal_tool_chest.glb": "d2bf260ec733c37cb4541441b159e613"
+    "models/metal_tool_chest.glb": "a0113d437b4701e5dc8e7523c51fdc9e"
   }
 }

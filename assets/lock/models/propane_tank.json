@@ -7,8 +7,9 @@
   "source": "https://polyhaven.com/a/propane_tank",
   "license": "CC0-1.0",
   "maxTriangles": 2000,
+  "textureSize": 512,
   "sourceTriangles": 5238,
   "files": {
-    "models/propane_tank.glb": "d3234edfc15bf62f6487aac31aeae58d"
+    "models/propane_tank.glb": "c0a9237671a6c7f1a871f9e2cfaacdb4"
   }
 }

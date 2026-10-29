@@ -7,8 +7,9 @@
   "source": "https://polyhaven.com/a/utility_box_01",
   "license": "CC0-1.0",
   "maxTriangles": 1500,
+  "textureSize": 512,
   "sourceTriangles": 4404,
   "files": {
-    "models/utility_box_01.glb": "b2ccbf2f16ded400f194673418323897"
+    "models/utility_box_01.glb": "61271e95ff5a70c767548f3ebeac4981"
   }
 }

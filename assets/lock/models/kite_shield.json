@@ -7,8 +7,9 @@
   "source": "https://polyhaven.com/a/kite_shield",
   "license": "CC0-1.0",
   "maxTriangles": 2500,
+  "textureSize": 512,
   "sourceTriangles": 10306,
   "files": {
-    "models/kite_shield.glb": "2a0f0f79c9c116447a4f37936feec64d"
+    "models/kite_shield.glb": "37eedf2c3475a90708ef385e4d8235e9"
   }
 }

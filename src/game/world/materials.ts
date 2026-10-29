@@ -62,6 +62,16 @@ export function coverFor(cover: CoverDef | undefined, override?: false | number)
 }
 
 /**
+ * Transforms a normal by a rotation × scale matrix: the inverse-transpose, which for such a matrix is
+ * m · (n / squared column lengths). Plain `m * n` tilts normals of non-uniformly scaled slopes the wrong
+ * way (a tall narrow cone would face up like a wide flat one). The result is normalised in the fragment shader.
+ */
+const BOX_NORMAL_PARS = `vec3 boxNormalBy( mat3 m, vec3 n ) {
+  return m * ( n / vec3( dot( m[0], m[0] ), dot( m[1], m[1] ), dot( m[2], m[2] ) ) );
+}
+`;
+
+/**
  * Vertex code: world (or, for moving bodies, the mesh's own scaled) position and normal of each vertex,
  * including the instance transform, for box mapping and the cover layer.
  */
@@ -70,15 +80,16 @@ const worldVaryings = (local: boolean) => `#include <project_vertex>
   vec3 boxN = objectNormal;
   #ifdef USE_INSTANCING
     boxPos = instanceMatrix * boxPos;
-    boxN = mat3( instanceMatrix ) * boxN;
+    boxN = boxNormalBy( mat3( instanceMatrix ), boxN );
   #endif
   ${
     local
       ? // Moving bodies: project in the mesh's own (scaled) space so the texture travels with it.
-        `vBoxPos = boxPos.xyz * vec3( length( modelMatrix[0].xyz ), length( modelMatrix[1].xyz ), length( modelMatrix[2].xyz ) );
-         vBoxNormal = boxN;`
+        `vec3 boxScale = vec3( length( modelMatrix[0].xyz ), length( modelMatrix[1].xyz ), length( modelMatrix[2].xyz ) );
+         vBoxPos = boxPos.xyz * boxScale;
+         vBoxNormal = boxN / boxScale;`
       : `vBoxPos = ( modelMatrix * boxPos ).xyz;
-         vBoxNormal = mat3( modelMatrix ) * boxN;`
+         vBoxNormal = boxNormalBy( mat3( modelMatrix ), boxN );`
   }`;
 
 /** Value-noise fbm for breaking up the cover's edge, and the cover's uniforms. */
@@ -165,7 +176,7 @@ function applyWorldPatch(material: MeshStandardMaterial, { tile, local, cover }:
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { boxTile: { value: tile ?? 1 } }, coverUniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('void main() {', 'varying vec3 vBoxPos;\nvarying vec3 vBoxNormal;\nvoid main() {')
+      .replace('void main() {', `varying vec3 vBoxPos;\nvarying vec3 vBoxNormal;\n${BOX_NORMAL_PARS}void main() {`)
       .replace('#include <project_vertex>', worldVaryings(local));
     let frag = shader.fragmentShader.replace(
       'void main() {',

@@ -26,7 +26,7 @@ and Zustand. Architecture and phase plan: `docs/ARCHITECTURE.md`.
 - Only CC0 assets (Poly Haven) go in `public/`; every one is recorded with its authors in `assets/lock/`.
   Mark kits and multi-variant foliage `"split": true` in their manifest entry so maps can place single pieces
   (`'model#node'`); scatter then uses a split model's pieces as variants.
-- Map looks are data too: `theme.cover` / `particles` / `skyBody` / `fog.density`, `map.scatter`,
+- Map looks are data too: `theme.cover` / `particles` / `skyBody` / `fog.density`, `map.scatter`, `map.grass`,
   `map.effects` (fire, hologram, lightShaft, screen); all documented in `mapTypes.ts` and checked by
   `validateMap`, including budgets (fire lights count toward the 8 point lights). Check performance with `?stats`.
 
@@ -37,7 +37,7 @@ and Zustand. Architecture and phase plan: `docs/ARCHITECTURE.md`.
 ## Known test gaps
 
 - Unit tests cover pure logic only (map structure and validation, look math, kit pieces, surface heights,
-  scatter placement and budgets). Nothing automatically proves the game renders, that maps look right or are
+  scatter and grass placement and budgets). Nothing automatically proves the game renders, that maps look right or are
   fun to play, that shaders (cover, sway, flames, holograms, sky body, weather) compile and look right, the
   physics world runs, or pointer lock works in a real browser; that is checked by hand each phase. No end-to-end test yet: nothing automatically proves a player can complete the main
   journey (spawn, move, shoot, see the result). Decision: accepted for now; a browser smoke test is

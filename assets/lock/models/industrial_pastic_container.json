@@ -7,8 +7,9 @@
   "source": "https://polyhaven.com/a/industrial_pastic_container",
   "license": "CC0-1.0",
   "maxTriangles": 2500,
+  "textureSize": 512,
   "sourceTriangles": 7118,
   "files": {
-    "models/industrial_pastic_container.glb": "ba7c34fb1c83863fc5e96aa508262a64"
+    "models/industrial_pastic_container.glb": "bab3d1b20461ed8656260ca58cc46d63"
   }
 }

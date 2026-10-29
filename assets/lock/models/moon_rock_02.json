@@ -9,8 +9,9 @@
   "source": "https://polyhaven.com/a/moon_rock_02",
   "license": "CC0-1.0",
   "maxTriangles": 3000,
+  "textureSize": 1024,
   "sourceTriangles": 3304,
   "files": {
-    "models/moon_rock_02.glb": "eac5062d36221c9803b6db09700f7947"
+    "models/moon_rock_02.glb": "bf913a8b0143a497b7b521b688fcfa0d"
   }
 }

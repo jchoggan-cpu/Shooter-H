@@ -4,7 +4,8 @@ import { boundary, boxAt, groundSlab, ramp } from './mapBuilders';
 import { modelCollisionBox, worldAabb } from './mapGeometry';
 import { MODELS } from './assetRegistry.generated';
 import type { GameMap, Solid, Vec3 } from './mapTypes';
-import { pointLightCount, validateMap } from './mapValidation';
+import { pointLightCount, validateMap, walkSlope } from './mapValidation';
+import { MAPS } from './maps';
 
 const baseMap = (extra: Partial<GameMap> = {}): GameMap => ({
   id: 't',
@@ -257,5 +258,25 @@ describe('look fields', () => {
     expect(errs).toMatch(/scatter\[0\] maxHeight must be a finite height/);
     expect(errs).toMatch(/effects\[0\] \(hologram\) needs a finite position and a radius in \(0, 20\]/);
     expect(errs).toMatch(/effects\[1\] \(hologram\) rings must be a whole number/);
+  });
+});
+
+describe('climbability checks', () => {
+  const steep = (deg: number) => ramp('r', 'm', 0, 0, 2, 4, 4 * Math.tan((deg * Math.PI) / 180), '+z');
+
+  it('measures a ramp by the slope of its top face, in either direction', () => {
+    expect((walkSlope(steep(30)) * 180) / Math.PI).toBeCloseTo(30);
+    expect((walkSlope(ramp('r', 'm', 0, 0, 2, 4, 2, '-x')) * 180) / Math.PI).toBeCloseTo((Math.atan(0.5) * 180) / Math.PI);
+    expect(walkSlope(boxAt('b', 'ground', 'm', 0, 0, [1, 1, 1]))).toBe(0);
+  });
+
+  it('every registered map passes, and a too-steep ramp or too-tall riser is caught', () => {
+    for (const m of MAPS) expect(validateMap(m).filter((e) => /ramp|stairs/.test(e))).toEqual([]);
+    const base = MAPS.find((m) => m.id === 'training')!;
+    const withRamp = { ...base, solids: [...base.solids, steep(60)] };
+    expect(validateMap(withRamp).some((e) => e.includes('steeper than the player can climb'))).toBe(true);
+    const tall = [1, 2].map((i) => boxAt(`stair-${i}`, 'ground', 'm', 5, 5 + i, [1, 0.5 * i, 1]));
+    const withStairs = { ...base, solids: [...base.solids, ...tall] };
+    expect(validateMap(withStairs).some((e) => e.includes('riser'))).toBe(true);
   });
 });

@@ -13,7 +13,9 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:5173, pick a map, press Play to capture the mouse, and look around. Press Esc to release the mouse.
+Open http://localhost:5173, pick a map and press Play to capture the mouse. WASD moves, the mouse looks, Space jumps,
+holding Shift while moving forward sprints, and holding C crouches. Press Esc to release the mouse. (Crouch is not on
+Ctrl because Ctrl+W closes the browser tab and the game cannot stop it.)
 Add `?debug` to the URL to see physics collider outlines, or `?map=station` (also `downtown`, `village`,
 `training`) to jump straight to a map.
 

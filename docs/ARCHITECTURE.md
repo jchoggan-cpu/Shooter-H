@@ -20,14 +20,13 @@ All versions are pinned exactly; see `package.json` and `.nvmrc`.
 
 ```
 src/
-  config/constants.ts     tuning numbers (gravity, eye height, mouse sensitivity, later speeds/damage)
+  config/constants.ts     tuning numbers (gravity, mouse sensitivity, player size, speeds, jump, bob; later damage)
   state/gameStore.ts      Zustand store: pointer lock, selected map (health, ammo, score in P3; inventory, match state later)
-  hooks/                  input + camera hooks: usePointerLock, useMouseLook, lookMath (pure, tested);
-                          later keyboard and bobbing
+  hooks/                  input + camera hooks: usePointerLock, useMouseLook, lookMath (pure, tested),
+                          useMoveInput (keyboard into a ref), keyBindings (pure, tested)
   game/
     Game.tsx              <Canvas> + <Physics> root; composes everything below
     PerfStats.tsx         `?stats` overlay: FPS, draw calls, triangles, GPU resource counts
-    SpawnCamera.tsx       Phase 1 stand-in for the player: camera at the spawn point with mouse look
     world/
       mapTypes.ts         the map data format (solids, models, materials, theme, spawn points)
       mapBuilders.ts      helpers maps compose: boundary, ground slab, boxes, ramps, seeded scatter
@@ -49,7 +48,10 @@ src/
       MapDecorations.tsx  scatter (Scatter.tsx) and effects (effects/: fire, hologram, light shaft, screens)
       MapEffects.tsx      post-processing chain
       maps/               one file per map + index.ts registry
-    player/      (P2)     Player controller, movement math
+    player/
+      Player.tsx          kinematic capsule + Rapier character controller; owns the camera (eye height, bob, dip)
+      movementMath.ts     wish direction, momentum, jump/coyote/buffer, crouch eye ease, bob (pure, tested)
+      testHooks.ts        `?testhooks` (dev server only): window.__player to drive the player from a headless browser
     weapons/     (P3)     Weapon view-model, hitscan + grenade projectile
     enemies/     (P4)     NPC spawner, simple chase AI
     props/       (P4)     destructible props
@@ -72,7 +74,7 @@ That keeps React re-renders out of the hot loop.
 
 ## 4. Systems by phase
 
-### Phase 1: Foundation (this PR)
+### Phase 1: Foundation
 - Canvas, renderer (PCF shadows; SMAA anti-aliasing in the effect chain, MSAA when effects are off), lighting and fog.
 - Rapier physics world with game-tuned gravity, fixed 60 Hz step, `?debug` URL flag to draw colliders.
 - `usePointerLock` hook (Pointer Lock API, state mirrored into the store) and `useMouseLook` (yaw/pitch with pitch clamp).
@@ -81,11 +83,23 @@ That keeps React re-renders out of the hot loop.
 
 
 ### Phase 2: Player controller
-- Player = Rapier capsule driven by the kinematic character controller, so walls and cover block movement.
-- Momentum movement: input sets a *target* velocity; actual velocity accelerates toward it (higher accel on the
-  ground, lower in the air for air-strafing). Walk, sprint (Shift), crouch (Ctrl/C: shorter capsule, slower,
-  lower camera), jump (Space, ground check via the controller's `computedGrounded`).
-- Camera bobbing driven by horizontal speed, damped when crouched or airborne.
+- Player = Rapier capsule driven by the kinematic character controller, so walls, props and cover block movement.
+  The controller climbs steps up to 0.4 m (Downtown's stairs use 0.3 m risers, the Mountain Pass gatehouse 0.35 m),
+  walks slopes up to 50° (map ramps stay under 35°), stays grounded walking down steps up to 0.4 m, and pushes loose
+  props. Falling below `PLAYER.killY` respawns.
+- Momentum movement: input sets a *target* velocity; actual velocity accelerates toward it (high accel and
+  friction on the ground, low accel in the air for limited air-strafing; in the air you can speed up to the normal target speed and
+  steer, but never go faster than max(target, current speed), so there is no bunny-hop speed gain). Walk, sprint (Shift while moving forward: W held), crouch (C:
+  shorter capsule, slower, lower camera; stays crouched while something is above the head), jump (Space, ground
+  check via the controller's `computedGrounded`, with coyote time and a jump buffer).
+- Keys use `KeyboardEvent.code` (physical positions, so AZERTY works) and only count while the mouse is captured.
+  Crouch is C only: Ctrl+W closes the tab (pages cannot stop it) and Ctrl+click is a right-click on macOS.
+  Held keys are tracked as a set, so keys sharing an action (both Shifts) behave.
+- Timing: movement runs in the fixed 60 Hz physics step; the camera blends between the last two step positions
+  every frame, so it is smooth at any refresh rate. Physics gets `updatePriority={-1}` so it steps first; the
+  camera runs at -0.5 so everything else that frame (sky, grass, scatter) sees the new camera position.
+- Camera bobbing driven by horizontal speed, damped when crouched, faded out in the air; a small dip on landing;
+  stair steps are smoothed (the camera lags a climbed riser and glides up) while physics climbs them instantly.
 - Movement math written as pure functions so it is unit-tested like Phase 1's look math.
 
 ### Phase 3: Weapons and HUD

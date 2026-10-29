@@ -32,7 +32,10 @@ export function Overlay({ onStart }: { onStart: () => void }) {
         Play
       </button>
       {refused && <p className="warn">The browser didn't capture the mouse. Wait a second and click again.</p>}
-      <p className="hint">Mouse to look · Esc to release the mouse</p>
+      <p className="hint">
+        WASD to move · Mouse to look · Space to jump · Shift while moving forward to sprint · C to crouch · Esc to
+        release the mouse
+      </p>
     </div>
   );
 }

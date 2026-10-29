@@ -1,4 +1,5 @@
-import { PLAYER } from '../../config/constants';
+import { Euler, Quaternion, Vector3 } from 'three';
+import { CHARACTER, PLAYER } from '../../config/constants';
 import { BOUNDARY_HEIGHT } from './mapBuilders';
 import { isModelId, scatterVariants, worldAabb } from './mapGeometry';
 import { hasCollider, type EffectDef, type GameMap, type Vec3 } from './mapTypes';
@@ -32,6 +33,16 @@ export const pointLightCount = (map: GameMap) =>
 const isColor = (c: string | undefined) => c === undefined || /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(c);
 const finite = (...v: number[]) => v.every(Number.isFinite);
 const inRange = (v: number | undefined, lo: number, hi: number) => v === undefined || (v >= lo && v <= hi);
+
+/**
+ * Slope of a box's own top face (radians from horizontal): how steep a ramp built by tilting a box (see
+ * mapBuilders.ramp) is to walk on. An unrotated box, or any other shape, is 0.
+ */
+export function walkSlope(s: { shape: string; rotation?: Vec3 }): number {
+  if (s.shape !== 'box' || !s.rotation) return 0;
+  const up = new Vector3(0, 1, 0).applyQuaternion(new Quaternion().setFromEuler(new Euler(...s.rotation)));
+  return Math.acos(Math.min(1, Math.abs(up.y)));
+}
 
 /** Checks the optional look fields: cover, particles, sky body, fog density, scatter, grass and effects. */
 function validateLooks(map: GameMap, err: (msg: string) => void) {
@@ -233,6 +244,31 @@ export function validateMap(map: GameMap): string[] {
     // Shrink slightly so resting contact (touching faces) is allowed.
     const inner = { min: db.min.map((v) => v + 0.02) as Vec3, max: db.max.map((v) => v - 0.02) as Vec3 };
     for (const { s, b } of statics) if (overlaps(inner, b)) err(`dynamic solid "${d.id}" starts inside "${s.id}"`);
+  }
+
+  // Climbability, so a map edit cannot silently strand the player: tilted walkable boxes (ramps) must be no steeper
+  // than the character controller climbs, and stairs (walkable boxes whose id names a "stair" or "step", numbered
+  // per flight) must rise no more than it steps up, from the floor to the first tread and tread to tread.
+  // Rubble or rocks marked 'ground' with odd angles would need a different role; other stairs need such an id.
+  for (const s of map.solids) {
+    if (s.role !== 'ground' || s.shape !== 'box') continue;
+    const slope = walkSlope(s);
+    if (slope > CHARACTER.maxClimbAngle + 1e-6)
+      err(`ramp "${s.id}" is ${((slope * 180) / Math.PI).toFixed(1)}°, steeper than the player can climb`);
+  }
+  const flights = new Map<string, { bottom: number; top: number }[]>();
+  for (const s of map.solids) {
+    if (s.role !== 'ground' || s.shape !== 'box' || s.rotation || !/stair|step/i.test(s.id)) continue;
+    const key = s.id.replace(/\d+(?=\D*$)/, '#'); // "stair-3" and "stair-4" belong to one flight
+    const b = worldAabb(s);
+    if (!flights.has(key)) flights.set(key, []);
+    flights.get(key)!.push({ bottom: b.min[1], top: b.max[1] });
+  }
+  for (const [key, treads] of flights) {
+    treads.sort((a, b) => a.top - b.top);
+    const rises = treads.map((t, i) => t.top - (i === 0 ? t.bottom : treads[i - 1].top));
+    const worst = Math.max(...rises);
+    if (worst > CHARACTER.stepHeight + 1e-6) err(`stairs "${key}" have a ${worst.toFixed(2)} m riser, taller than the player steps up`);
   }
 
   // Spawn points: enough of them, inside, standing on something, and not inside anything.

@@ -20,7 +20,7 @@ and Zustand. Architecture and phase plan: `docs/ARCHITECTURE.md`.
 - GitHub Actions are pinned by commit SHA with the version in a trailing comment.
 - Tuning numbers live in `src/config/constants.ts`; maps are data in `src/game/world/maps/`
   (format in `mapTypes.ts`, helpers in `mapBuilders.ts`). Every map must pass `validateMap`.
-- Game logic that can be expressed as pure functions (look math, map building and validation, later movement) lives
+- Game logic that can be expressed as pure functions (look math, map building and validation, movement) lives
   in plain `.ts` files with `*.test.ts` next to them, so it is testable without WebGL.
 
 - Only CC0 assets (Poly Haven) go in `public/`; every one is recorded with its authors in `assets/lock/`.
@@ -37,8 +37,11 @@ and Zustand. Architecture and phase plan: `docs/ARCHITECTURE.md`.
 ## Known test gaps
 
 - Unit tests cover pure logic only (map structure and validation, look math, kit pieces, surface heights,
-  scatter and grass placement and budgets). Nothing automatically proves the game renders, that maps look right or are
-  fun to play, that shaders (cover, sway, flames, holograms, grass, light shafts, screens, sky body, weather) compile and look right, the
+  scatter and grass placement and budgets, movement math, key bindings). Nothing automatically proves the game renders, that maps look right or are
+  fun to play, that the character controller climbs every map's stairs and ramps or feels right, or that the Player's
+  glue code works (camera blend between physics steps, stair smoothing, stand-up check, landing and ceiling detection,
+  keyboard wiring with pointer-lock gating and key release on blur or Esc); all checked by hand with `?testhooks`,
+  which exposes `window.__player` on the dev server. Nothing proves that shaders (cover, sway, flames, holograms, grass, light shafts, screens, sky body, weather) compile and look right, the
   physics world runs, or pointer lock works in a real browser; that is checked by hand each phase. No end-to-end test yet: nothing automatically proves a player can complete the main
   journey (spawn, move, shoot, see the result). Decision: accepted for now; a browser smoke test is
   scheduled once Phase 3 gives the game a real journey.

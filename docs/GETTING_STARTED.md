@@ -60,7 +60,14 @@ npm run dev
 ```
 
 After a few seconds it prints a line like `Local: http://localhost:5173/`. Open that address in Chrome or
-Edge. Pick a map, click **Play**, and move the mouse to look around. Press **Esc** to get your mouse back.
+Edge. Pick a map and click **Play**. The controls:
+
+- **W A S D**: move (forward, left, back, right)
+- **Mouse**: look around
+- **Space**: jump
+- **Shift**: sprint (hold it while moving forward)
+- **C**: crouch (hold it)
+- **Esc**: get your mouse back
 
 **Leave the Command Prompt open while you play**: closing it stops the game. To stop it on purpose, click the
 Command Prompt and press **Ctrl + C**.

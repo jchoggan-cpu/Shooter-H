@@ -1,7 +1,7 @@
 import { seededRandom } from './mapBuilders';
 import { worldAabb } from './mapGeometry';
 import { hasCollider, type GameMap, type GrassFieldDef, type Vec3 } from './mapTypes';
-import { blockerTest, inRect, rectArea } from './scatter';
+import { blockerTest, inRect, rectArea } from './scatterMath';
 import { surfaceHeightAt } from './surface';
 
 /** Blades per tuft and triangles per blade (a tapered quad and a pointed tip): 12 triangles a tuft. */

@@ -19,14 +19,14 @@ import { effectTime } from './effects/glsl';
 import { scatterVariants } from './mapGeometry';
 import type { GameMap, ScatterDef } from './mapTypes';
 import { ModelErrorBoundary, modelParts, useModels } from './models';
-import { cellReach, chunkInstances, scatterInstances, swayReach, type ScatterInstance } from './scatter';
+import { cellReach, chunkInstances, scatterInstances, swayReach, type ScatterInstance } from './scatterMath';
 
 /**
  * Vertex code for scatter instances: each instance's base is its instance translation. Beyond
  * `swayFar` metres it shrinks to nothing toward that base (so far grass fades out instead of popping),
  * and it bends with a gusting wind in proportion to height above the base, so roots stay put.
  */
-// The bend below peaks at 1.2 × strength × 0.1 × h / (1 + 0.3 h); swayReach (scatter.ts) and grassSwayReach (grass.ts) mirror it.
+// The bend below peaks at 1.2 × strength × 0.1 × h / (1 + 0.3 h); swayReach (scatterMath.ts) and grassSwayReach (grassMath.ts) mirror it.
 export const SWAY_VERTEX = `
   vec4 mvPosition = vec4( transformed, 1.0 );
   #ifdef USE_INSTANCING
@@ -210,7 +210,7 @@ function addInstance(
 
 /**
  * Foliage and clutter without colliders (map.scatter): each entry is seeded-scattered over its areas
- * (see scatter.ts), then drawn instanced per spatial cell, model variant and mesh part, so cells off
+ * (see scatterMath.ts), then drawn instanced per spatial cell, model variant and mesh part, so cells off
  * screen or beyond the draw distance cost nothing. `density` is 0.5 with ?lowfx.
  */
 export function Scatter({ map, density = 1 }: { map: GameMap; density?: number }) {

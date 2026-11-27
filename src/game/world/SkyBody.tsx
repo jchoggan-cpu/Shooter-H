@@ -2,7 +2,7 @@ import { useEffect, useMemo } from 'react';
 import { MathUtils, Matrix3, Matrix4, NormalBlending, PlaneGeometry, ShaderMaterial, Vector3 } from 'three';
 import { effectTime, NOISE3, OUTPUT } from './effects/glsl';
 import type { SkyBodyDef, Vec3 } from './mapTypes';
-import { skyBodyLight, skyDirection } from './skyBody';
+import { skyBodyLight, skyDirection } from './skyBodyMath';
 
 /** How far from the camera the body is drawn: past all scenery, nearer than the star sphere, inside the far plane. */
 const DISTANCE = 400;

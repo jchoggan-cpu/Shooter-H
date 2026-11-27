@@ -39,7 +39,7 @@ src/
       mapBuilders.ts      helpers maps compose: boundary, ground slab, boxes, ramps, seeded scatter
       mapGeometry.ts      bounding boxes, model collision boxes, model/kit-piece lookups (pure, used by validation)
       surface.ts          surfaceHeightAt: top of the walkable surface at (x, z) (pure)
-      scatter.ts          seeded scatter placement, spatial cells, budget estimates (pure)
+      scatterMath.ts      seeded scatter placement, spatial cells, budget estimates (pure)
       mapValidation.ts    structural and budget checks every map must pass (run by the unit tests)
       targetPlacement.ts  checks map targets: inside the map, clear of solids, spawns and each other, balloons at a
                           reachable height over a walkable surface, buddies standing on one (pure, tested)
@@ -51,8 +51,8 @@ src/
       hdri.ts             lazy imports of the bundled HDR environments
       MapEnvironment.tsx  per-map sky, fog, sun, accent lights, star field, image-based light, sky body, weather
       SkyBody.tsx, Weather.tsx  planet/moon in the sky; GPU snow/dust/ash/embers around the camera
-      skyBody.ts          sky body maths (pure, tested)
-      grass.ts, Grass.tsx procedural grass: placement and budget maths (pure, tested); instanced renderer
+      skyBodyMath.ts      sky body maths (pure, tested)
+      grassMath.ts, Grass.tsx procedural grass: placement and budget maths (pure, tested); instanced renderer
       lifetime.ts         ref-counted load/free of shared GPU resources such as glTF files (pure, tested)
       MapDecorations.tsx  scatter (Scatter.tsx) and effects (effects/: fire, hologram, light shaft, screens)
       MapEffects.tsx      post-processing chain

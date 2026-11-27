@@ -3,8 +3,8 @@ import { CHARACTER, PLAYER } from '../../config/constants';
 import { BOUNDARY_HEIGHT } from './mapBuilders';
 import { isModelId, scatterVariants, worldAabb } from './mapGeometry';
 import { hasCollider, type EffectDef, type GameMap, type Vec3 } from './mapTypes';
-import { grassBudget } from './grass';
-import { scatterBudget } from './scatter';
+import { grassBudget } from './grassMath';
+import { scatterBudget } from './scatterMath';
 import { targetProblems } from './targetPlacement';
 import { isTextureSet } from './textures';
 

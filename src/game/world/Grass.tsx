@@ -15,9 +15,9 @@ import {
   Vector3,
 } from 'three';
 import { effectTime } from './effects/glsl';
-import { grassCellReach, grassSwayReach, grassTufts, tuftData, type GrassTuft } from './grass';
+import { grassCellReach, grassSwayReach, grassTufts, tuftData, type GrassTuft } from './grassMath';
 import type { GameMap, GrassFieldDef } from './mapTypes';
-import { chunkInstances } from './scatter';
+import { chunkInstances } from './scatterMath';
 import { SWAY_VERTEX } from './Scatter';
 
 /** One tuft's geometry for a field, with its base-to-tip colour baked into the vertex colours. */
@@ -113,7 +113,7 @@ function GrassField({ map, def, density }: { map: GameMap; def: GrassFieldDef; d
   );
 }
 
-/** Procedural grass carpets (map.grass, see grass.ts): one instanced mesh per cell and field. `density` is 0.5 with ?lowfx. */
+/** Procedural grass carpets (map.grass, see grassMath.ts): one instanced mesh per cell and field. `density` is 0.5 with ?lowfx. */
 export function Grass({ map, density = 1 }: { map: GameMap; density?: number }) {
   return (
     <>

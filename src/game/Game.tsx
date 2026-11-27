@@ -1,6 +1,6 @@
-import { Suspense } from 'react';
+import { Suspense, useMemo } from 'react';
 import { Canvas } from '@react-three/fiber';
-import { ACESFilmicToneMapping, NoToneMapping } from 'three';
+import { ACESFilmicToneMapping, NoToneMapping, Vector3 } from 'three';
 import { Physics } from '@react-three/rapier';
 import { PHYSICS } from '../config/constants';
 import { useGameStore } from '../state/gameStore';
@@ -10,12 +10,13 @@ import { MapDecorations } from './world/MapDecorations';
 import { MapEnvironment } from './world/MapEnvironment';
 import { MapRenderer } from './world/MapRenderer';
 import { PerfStats } from './PerfStats';
-import { Player, SpawnView } from './player/Player';
+import { Player, SpawnView, type PlayerEye } from './player/Player';
+import { PaintSystem } from './paint/PaintSystem';
 
 const params = new URLSearchParams(window.location.search);
 /** `?debug` draws physics collider outlines. */
 const debugPhysics = params.has('debug');
-/** `?lowfx` turns off screen effects (ambient occlusion, bloom), halves shadow detail, scatter, grass and weather particles. */
+/** `?lowfx` turns off screen effects (ambient occlusion, bloom, the painterly look; `?nopaint` turns off only the last), halves shadow detail, scatter, grass and weather particles. */
 const lowFx = params.has('lowfx');
 /** `?stats` shows FPS, draw calls, triangles and GPU resource counts in a corner. */
 const showStats = params.has('stats');
@@ -25,6 +26,8 @@ const spawnIndex = Math.max(0, Math.floor(Number(params.get('spawn') ?? 0)) || 0
 export function Game() {
   const map = getMap(useGameStore((s) => s.mapId));
   const spawn = map.spawnPoints[spawnIndex % map.spawnPoints.length];
+  // The player's simulated eye, written each physics step; paintballs launch from it. Fresh per map and spawn.
+  const eye = useMemo<PlayerEye>(() => ({ position: new Vector3(), ready: false }), [map.id, spawn.id]);
 
   return (
     <Canvas
@@ -43,7 +46,9 @@ export function Game() {
           <Physics gravity={PHYSICS.gravity} timeStep={PHYSICS.timeStep} updatePriority={-1} debug={debugPhysics}>
             <MapRenderer map={map} />
             {/* Keyed by spawn so a different spawn builds a fresh player there (body, velocity, look). */}
-            <Player key={spawn.id} spawn={spawn} />
+            <Player key={spawn.id} spawn={spawn} eye={eye} />
+            {/* The blaster, paintballs, splats and targets: paintballs ray-cast this physics world. */}
+            <PaintSystem map={map} eye={eye} />
           </Physics>
         </Suspense>
         {/* Decorations load their own models; they have no colliders, so they live outside the physics world. */}

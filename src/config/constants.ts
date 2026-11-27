@@ -110,3 +110,97 @@ export const LOOK = {
   /** Just shy of straight up/down so the camera never flips over. */
   maxPitch: Math.PI / 2 - 0.01,
 } as const;
+
+/** Splat Squad paint blaster: projectiles, fire rate and the paint tank. */
+export const PAINT = {
+  /** The player's paint colour (hot pink). Teams pick other colours later. */
+  color: '#ff2d95',
+  /** Paintball speed leaving the barrel (m/s). Real paintball markers shoot about 90 m/s; slower reads better. */
+  muzzleSpeed: 45,
+  /** Downward pull on a paintball (m/s²). Real gravity rather than the player's snappy jump gravity, so the arc is gentle. */
+  gravity: 9.81,
+  /** Shots per second while the trigger is held. */
+  fireRate: 6,
+  /** Random aim wobble per shot: the largest angle from the crosshair (radians, about 0.7°). */
+  spread: 0.012,
+  /** Shots in a full paint tank. */
+  tankSize: 30,
+  /** Seconds to refill the tank (R, or automatically when it runs dry). */
+  reloadTime: 1.2,
+  /** Paintball radius as drawn (m); the hit test is a thin ray. */
+  ballRadius: 0.04,
+  /** A paintball that has hit nothing after this long is dropped (s). */
+  maxFlightTime: 3,
+  /** Paintballs in flight at once (fixed pool; 6/s × 3 s needs 18). */
+  maxInFlight: 48,
+  /** Drawn paintballs glide from the blaster's muzzle onto the true path from the eye over this long (s). */
+  muzzleBlend: 0.12,
+} as const;
+
+/** Paint splats left on surfaces. */
+export const SPLATS = {
+  /** Splats kept at once; the oldest is recycled after this (ring buffer). */
+  max: 600,
+  /** Splat diameter range (m). */
+  minSize: 0.38,
+  maxSize: 0.78,
+  /** Lifted off the surface along its normal (m): clears the decor strips maps lay 1.2 cm over the ground (roads) and never flickers into the wall. */
+  surfaceOffset: 0.02,
+  /** Splats on drawn model and decor surfaces (trees, rocks, roofs) are decals fitted to the mesh, kept in a ring
+   *  of this many (each is its own small geometry, so far fewer than flat splats). */
+  maxDecals: 96,
+  /** How deep a decal reaches into and out of a bumpy surface, as a fraction of its size. */
+  decalDepth: 0.8,
+} as const;
+
+/** Paint droplets bursting from a splat or a popped balloon. */
+export const DROPLETS = {
+  pool: 320,
+  perSplat: 9,
+  perPop: 18,
+  /** Launch speed range (m/s) and lifetime (s). */
+  minSpeed: 1.2,
+  maxSpeed: 3.6,
+  life: 0.55,
+  radius: 0.03,
+} as const;
+
+/** Balloon targets and practice buddies. */
+export const TARGETS = {
+  /** Splats a balloon takes before it pops, and seconds until it floats back. */
+  balloonHits: 1,
+  balloonRespawn: 4,
+  /** Splats a practice buddy takes before it is painted out, and seconds until it comes back. */
+  buddyHits: 3,
+  buddyRespawn: 3,
+  /** Balloon radius (m); drawn slightly taller than wide. */
+  balloonRadius: 0.42,
+  /** Gentle bobbing: height (m) and speed (radians/s). */
+  bobHeight: 0.15,
+  bobSpeed: 1.3,
+  /** Practice buddy footprint half-width and height (m). */
+  buddyHalfWidth: 0.4,
+  buddyHeight: 1.7,
+  /** How long the crosshair shows a hit marker (s). */
+  hitMarkerTime: 0.18,
+} as const;
+
+/** The first-person paint blaster (view model). Offsets are in camera space: +x right, +y up, -z forward (m). */
+export const BLASTER = {
+  offset: [0.25, -0.25, -0.52] as [number, number, number],
+  /** Overall size of the blaster model (1 = as modelled, about 40 cm long). */
+  scale: 0.8,
+  /** Where the paint leaves the barrel, relative to the blaster's origin (unscaled model units). */
+  muzzle: [0, 0.02, -0.36] as [number, number, number],
+  /** Recoil per shot: how far it slides back (m) and tips up (radians); recovery rate (1/s). */
+  recoilBack: 0.05,
+  recoilTip: 0.12,
+  recoilRecovery: 14,
+  /** Lag behind mouse turns: radians of tilt per radian/s of turning, capped; recovery rate (1/s). */
+  swayPerTurn: 0.02,
+  maxSway: 0.08,
+  swayRecovery: 10,
+  /** Walking bob (m at walk speed) and its cycle per metre (radians). */
+  bob: 0.012,
+  bobPerMetre: 2.1,
+} as const;

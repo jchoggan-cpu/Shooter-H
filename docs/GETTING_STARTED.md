@@ -24,12 +24,15 @@ Node.js is the program that runs the game's development tools. Version 22 (22.21
 
 ## 2. Get the game's code (once)
 
-1. Download the code as a ZIP:
-   https://github.com/jchoggan-cpu/Shooter-H/archive/refs/heads/main.zip
-   (until the current pull request is merged, use this link for the newest version instead:
-   https://github.com/jchoggan-cpu/Shooter-H/archive/refs/heads/claude/project-thread-phsfcl.zip)
+1. Download the code as a ZIP (this link always gives the newest version of the Splat Squad work):
+   https://github.com/jchoggan-cpu/Shooter-H/archive/refs/heads/claude/project-thread-51pwl3.zip
+   Your browser saves a file called `Shooter-H-claude-project-thread-51pwl3.zip`, usually in your **Downloads** folder.
 2. Right-click the ZIP, choose **Extract All…**, and extract it somewhere easy, for example
-   `C:\Users\<you>\2018.10.28 - games\`. You'll get a folder such as `Shooter-H-main`.
+   `C:\Users\<you>\2018.10.28 - games\`. You'll get a folder called `Shooter-H-claude-project-thread-51pwl3`
+   (sometimes Windows puts it one level deeper, inside another folder with the same name; open folders until you
+   see `package.json`).
+3. Downloading a newer version later? Delete the old `Shooter-H-claude-project-thread-51pwl3` folder first (or
+   extract the new ZIP somewhere else), then repeat steps 1 and 2 and section 4 below.
 
 ## 3. Open a Command Prompt *inside* the game folder
 
@@ -60,10 +63,12 @@ npm run dev
 ```
 
 After a few seconds it prints a line like `Local: http://localhost:5173/`. Open that address in Chrome or
-Edge. Pick a map and click **Play**. The controls:
+Edge. Pick a map (Mountain Pass and Training Ground have balloons and practice buddies to paint) and click **Play**. The controls:
 
 - **W A S D**: move (forward, left, back, right)
 - **Mouse**: look around
+- **Left click**: shoot paint (hold it to keep shooting)
+- **R**: refill the paint tank (it also refills by itself when it runs out)
 - **Space**: jump
 - **Shift**: sprint (hold it while moving forward)
 - **C**: crouch (hold it)

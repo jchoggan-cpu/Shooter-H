@@ -1,7 +1,9 @@
-# Shooter-H
+# Shooter-H (Splat Squad)
 
-Browser FPS built with React Three Fiber + Three.js, Rapier physics (`@react-three/rapier`),
-and Zustand. Architecture and phase plan: `docs/ARCHITECTURE.md`.
+Splat Squad: a family-friendly, non-violent first-person paintball game in the browser, built with React Three
+Fiber + Three.js, Rapier physics (`@react-three/rapier`) and Zustand. Architecture and phase plan: `docs/ARCHITECTURE.md`.
+Players are aged 9+: nothing may look like a real gun, and no violent words in the game ("splat", "painted out",
+never "kill", "damage", "die").
 
 ## Commands
 
@@ -36,15 +38,32 @@ and Zustand. Architecture and phase plan: `docs/ARCHITECTURE.md`.
 
 ## Known test gaps
 
-- Unit tests cover pure logic only (map structure and validation, look math, kit pieces, surface heights,
-  scatter and grass placement and budgets, movement math, key bindings). Nothing automatically proves the game renders, that maps look right or are
-  fun to play, that the character controller climbs every map's stairs and ramps or feels right, or that the Player's
-  glue code works (camera blend between physics steps, stair smoothing, stand-up check, landing and ceiling detection,
-  keyboard wiring with pointer-lock gating and key release on blur or Esc); all checked by hand with `?testhooks`,
-  which exposes `window.__player` on the dev server. Nothing proves that shaders (cover, sway, flames, holograms, grass, light shafts, screens, sky body, weather) compile and look right, the
-  physics world runs, or pointer lock works in a real browser; that is checked by hand each phase. No end-to-end test yet: nothing automatically proves a player can complete the main
-  journey (spawn, move, shoot, see the result). Decision: accepted for now; a browser smoke test is
-  scheduled once Phase 3 gives the game a real journey.
+- **What unit tests cover:** pure logic only.
+  - Maps: structure and validation, kit pieces, surface heights, scatter and grass placement and budgets, target placement.
+  - Player: look math, movement math, key bindings (including ignoring Ctrl/Cmd/Alt shortcuts).
+  - Paint: paintball flight, fire rate / paint tank / refill, the splat ring buffer, the target hit / painted-out /
+    respawn state machine with balloon timing, paint collision groups, the segment-near-sphere pre-test, and the
+    HUD store's map reset.
+- **Paint glue not covered:** nothing automatically proves the glue code in `PaintSystem.tsx`, `Targets.tsx`,
+  `Blaster.tsx` and `paintSurfaces.ts` (Rapier ray casts, drawn-mesh ray casts, splat placement, target bodies).
+  - Nor that shooting feels right, splats sit on the surface they hit without floating or flickering, the
+    blaster never clips into walls, targets bob, pop and spin as intended, or sounds play.
+- **Player glue not covered:** nothing automatically proves the camera blend between physics steps, stair
+  smoothing, the stand-up check, landing and ceiling detection, or the keyboard and mouse wiring (pointer-lock
+  gating, key release on blur or Esc).
+  - Nor that the character controller climbs every map's stairs and ramps or feels right.
+- **Rendering not covered:** nothing proves the game renders, that maps look right or are fun to play, that the
+  physics world runs, or that pointer lock works in a real browser.
+  - Nor that any shader compiles and looks right: cover, sway, flames, holograms, grass, light shafts, screens,
+    sky body, weather, painterly, splats, blaster.
+- **How these are checked:** by hand in a browser each phase.
+  - `?testhooks` exposes `window.__player` and `window.__paint` on the dev server, so a headless browser can fire
+    shots and read counts and the last hit.
+  - `?nopaint` compares with and without the painterly effect.
+- **No end-to-end test:** nothing automatically proves the main journey (spawn, move, shoot paint, see the splat).
+  - Step 1 was smoke-tested by hand in headless Chromium with `window.__paint`: wall, ground, tree, model and
+    boundary shots, a balloon popped, a buddy painted out. That script is not in the repo or CI.
+  - Decision: accepted for now; an automated browser smoke test is still to come.
 
 ## Manual steps ledger
 

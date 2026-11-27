@@ -7,8 +7,9 @@ import { villageMap } from './village';
 /** Every playable map, in the order the map picker shows them. */
 export const MAPS: GameMap[] = [downtownMap, villageMap, stationMap, trainingMap];
 
-export const DEFAULT_MAP_ID = MAPS[0].id;
+/** Mountain Pass for now: it has balloons and practice buddies to paint (Splat Squad step 1). */
+export const DEFAULT_MAP_ID = villageMap.id;
 
 export function getMap(id: string): GameMap {
-  return MAPS.find((m) => m.id === id) ?? MAPS[0];
+  return MAPS.find((m) => m.id === id) ?? villageMap;
 }

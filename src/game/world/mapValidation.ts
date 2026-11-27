@@ -5,6 +5,7 @@ import { isModelId, scatterVariants, worldAabb } from './mapGeometry';
 import { hasCollider, type EffectDef, type GameMap, type Vec3 } from './mapTypes';
 import { grassBudget } from './grass';
 import { scatterBudget } from './scatter';
+import { targetProblems } from './targetPlacement';
 import { isTextureSet } from './textures';
 
 /**
@@ -24,6 +25,8 @@ export const MAP_LIMITS = {
   maxParticles: 12000,
   maxEffects: 64,
   maxEmbersPerFire: 48,
+  /** Balloons and practice buddies: each is a draw or two and a physics body. */
+  maxTargets: 24,
 } as const;
 
 /** Point lights the map will create: theme lights plus one per fire effect that has a light. */
@@ -210,6 +213,14 @@ export function validateMap(map: GameMap): string[] {
   if ((map.theme.stars?.count ?? 0) > MAP_LIMITS.maxStars) err('too many stars');
 
   validateLooks(map, err);
+  for (const problem of targetProblems(map)) err(problem);
+  if ((map.targets?.length ?? 0) > MAP_LIMITS.maxTargets) err(`${map.targets!.length} targets exceeds ${MAP_LIMITS.maxTargets}`);
+  const rim = map.theme.rimLight;
+  if (rim && (!isColor(rim.color) || !inRange(rim.intensity, 0, 5))) err('rimLight needs a #rgb or #rrggbb colour and intensity 0..5');
+  const post = map.theme.post ?? {};
+  for (const k of ['paintStrength', 'paintTexture', 'paintSplitTone', 'paintInk'] as const)
+    if (!inRange(post[k], 0, 1)) err(`post.${k} must be 0..1`);
+  if (!inRange(post.paintRadius, 1, 6)) err('post.paintRadius must be 1..6 pixels');
 
   // Enclosure: four boundary walls, tall enough, hugging the playable square.
   const bounds = map.solids.filter((s) => s.role === 'boundary').map(worldAabb);

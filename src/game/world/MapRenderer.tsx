@@ -15,6 +15,8 @@ import {
   type Material,
 } from 'three';
 import { BallCollider, ConeCollider, CuboidCollider, CylinderCollider, RigidBody } from '@react-three/rapier';
+import { PAINT_BLOCK_GROUPS, PAINT_PASS_GROUPS } from '../paint/paintGroups';
+import { paintSurfaces } from '../paint/paintSurfaces';
 import { collisionShape, modelCollisionBox, parseModelRef } from './mapGeometry';
 import { coverFor, coveredCopy, holdTextures, makeMaterial, type CoverParams } from './materials';
 import { castsShadow, hasCollider, isVisible, type CoverDef, type GameMap, type ModelSolid, type PrimitiveSolid, type Solid } from './mapTypes';
@@ -56,11 +58,14 @@ function Instances({
   material,
   matrices,
   shadow,
+  paintIds,
 }: {
   geometry: BufferGeometry;
   material: Material;
   matrices: Matrix4[];
   shadow: boolean;
+  /** Instances paint should land on as drawn (no collider keeps splats for them): see paintSurfaces.ts. */
+  paintIds?: number[];
 }) {
   const ref = useRef<InstancedMesh>(null);
 
@@ -70,6 +75,11 @@ function Instances({
     mesh.instanceMatrix.needsUpdate = true;
     mesh.computeBoundingSphere(); // so frustum culling sees every instance, not just the origin
   }, [matrices]);
+
+  useLayoutEffect(() => {
+    if (!paintIds?.length) return;
+    return paintSurfaces.register(ref.current!, paintIds);
+  }, [paintIds, matrices]);
 
   return <instancedMesh ref={ref} args={[geometry, material, matrices.length]} castShadow={shadow} receiveShadow />;
 }
@@ -105,20 +115,31 @@ function ModelInstances({ model, solids, shadow, materialFor }: { model: string;
       })),
     [gltf, model, solids, materialFor],
   );
+  // Paint lands on the drawn model, not its collision box.
+  const paintIds = useMemo(() => solids.map((_, i) => i), [solids]);
   useHeldTextures(useMemo(() => parts.map((p) => p.material), [parts]));
 
   return (
     <>
       {parts.map(({ mesh, material, matrices }) => (
-        <Instances key={mesh.uuid} geometry={mesh.geometry} material={material} matrices={matrices} shadow={shadow} />
+        <Instances key={mesh.uuid} geometry={mesh.geometry} material={material} matrices={matrices} shadow={shadow} paintIds={paintIds} />
       ))}
     </>
   );
 }
 
-function SolidCollider({ s, local = false }: { s: PrimitiveSolid; local?: boolean }) {
+/** How a static collider treats paintballs (paintGroups.ts): keeps splats, blocks silently, or lets them through. */
+type PaintMode = 'splat' | 'block' | 'pass';
+const PAINT_GROUPS: Record<PaintMode, number | undefined> = { splat: undefined, block: PAINT_BLOCK_GROUPS, pass: PAINT_PASS_GROUPS };
+
+/** Boundary walls block paint; colliders whose surface is not drawn exactly (invisible stand-ins, model boxes) let it
+ *  through to the drawn meshes; visible primitives keep splats. */
+const paintMode = (s: Solid): PaintMode => (s.role === 'boundary' ? 'block' : isVisible(s) && s.shape !== 'model' ? 'splat' : 'pass');
+
+function SolidCollider({ s, local = false, paint = 'splat' }: { s: PrimitiveSolid; local?: boolean; paint?: PaintMode }) {
   // Inside a dynamic RigidBody the collider is placed relative to the body; static colliders carry their own transform.
-  const props = local ? {} : { position: s.position, rotation: s.rotation };
+  const groups = PAINT_GROUPS[paint];
+  const props = { ...(local ? {} : { position: s.position, rotation: s.rotation }), ...(groups === undefined ? {} : { collisionGroups: groups }) };
   switch (s.shape) {
     case 'box':
       return <CuboidCollider args={[s.size[0] / 2, s.size[1] / 2, s.size[2] / 2]} {...props} />;
@@ -221,9 +242,17 @@ export function MapRenderer({ map }: { map: GameMap }) {
       }
     }
     return {
-      primitiveGroups: [...primitives.entries()].map(([key, solids]) => ({ key, solids, matrices: solids.map(solidMatrix) })),
+      primitiveGroups: [...primitives.entries()].map(([key, solids]) => ({
+        key,
+        solids,
+        matrices: solids.map(solidMatrix),
+        // Decor (no collider) still catches paint where it is drawn: roofs, spruce tiers, road strips.
+        paintIds: solids.flatMap((s, i) => (hasCollider(s) ? [] : [i])),
+      })),
       modelGroups: [...models.entries()],
-      staticColliders: map.solids.filter((s) => !s.dynamic && hasCollider(s)).map((s) => ({ id: s.id, shape: collisionShape(s) })),
+      staticColliders: map.solids
+        .filter((s) => !s.dynamic && hasCollider(s))
+        .map((s) => ({ id: s.id, shape: collisionShape(s), paint: paintMode(s) })),
       dynamic: map.solids.filter((s) => s.dynamic),
     };
   }, [map]);
@@ -248,13 +277,14 @@ export function MapRenderer({ map }: { map: GameMap }) {
 
   return (
     <group>
-      {primitiveGroups.map(({ key, solids, matrices }) => (
+      {primitiveGroups.map(({ key, solids, matrices, paintIds }) => (
         <Instances
           key={key}
           geometry={UNIT_GEOMETRY[solids[0].shape]}
           material={materials[solids[0].material]}
           matrices={matrices}
           shadow={castsShadow(solids[0])}
+          paintIds={paintIds}
         />
       ))}
       {modelGroups.map(([key, solids]) => (
@@ -264,8 +294,8 @@ export function MapRenderer({ map }: { map: GameMap }) {
       ))}
       {/* Every static collider lives on one fixed body: cheap for the physics engine. */}
       <RigidBody type="fixed" colliders={false} userData={{ role: 'world' }}>
-        {staticColliders.map(({ id, shape }) => (
-          <SolidCollider key={id} s={shape} />
+        {staticColliders.map(({ id, shape, paint }) => (
+          <SolidCollider key={id} s={shape} paint={paint} />
         ))}
       </RigidBody>
       {dynamic.map((s) =>

@@ -1,6 +1,10 @@
 # Shooter-H technical architecture
 
-A browser first-person shooter: Fortnite-style fluid movement, Counter-Strike-style tactical gunplay.
+**Splat Squad**: a family-friendly, non-violent first-person paintball game in the browser (the repository keeps
+its working name, Shooter-H). Fortnite-style fluid movement; you splat paint on things instead of hurting anyone.
+Art style: real 3D with real physics and lighting, but a hand-painted look in the spirit of the Arcane series
+(painterly brushwork, warm light against cool shadows, glowing rims, slightly exaggerated). Nothing looks like a
+real gun, and the game's words are "splat" and "painted out", never violent ones.
 The maps are primitive shapes plus CC0 Poly Haven textures and models stored in the repo (nothing is downloaded at runtime).
 
 ## 1. Stack and why
@@ -8,7 +12,7 @@ The maps are primitive shapes plus CC0 Poly Haven textures and models stored in 
 | Concern | Choice | Why |
 | --- | --- | --- |
 | Rendering | Three.js via React Three Fiber (R3F) | Declarative scene graph; each game object is a component. |
-| Physics | Rapier (`@react-three/rapier`) | Chosen over Cannon: actively maintained, WebAssembly-fast, and ships a **kinematic character controller** (slopes, steps, sliding along walls) which is exactly what momentum-based FPS movement needs. Its ray casts power hitscan weapons. |
+| Physics | Rapier (`@react-three/rapier`) | Chosen over Cannon: actively maintained, WebAssembly-fast, and ships a **kinematic character controller** (slopes, steps, sliding along walls) which is exactly what momentum-based FPS movement needs. Its ray casts move paintballs (one cast per physics step along the path travelled). |
 | State | Zustand | Tiny store readable both from React (HUD) and from the 60 fps game loop via `getState()` without re-renders. |
 | Build | Vite + TypeScript | Fast dev server, typed game code. |
 | Tests | Vitest | Same config as Vite; runs pure game logic in Node. |
@@ -20,10 +24,13 @@ All versions are pinned exactly; see `package.json` and `.nvmrc`.
 
 ```
 src/
-  config/constants.ts     tuning numbers (gravity, mouse sensitivity, player size, speeds, jump, bob; later damage)
-  state/gameStore.ts      Zustand store: pointer lock, selected map (health, ammo, score in P3; inventory, match state later)
+  config/constants.ts     tuning numbers (gravity, mouse sensitivity, player size, speeds, jump, bob; paint blaster,
+                          splats, droplets, targets, blaster view model)
+  state/gameStore.ts      Zustand store: pointer lock, selected map, HUD values (paint left, refilling, balloons
+                          popped, hit counter for the hit marker)
   hooks/                  input + camera hooks: usePointerLock, useMouseLook, lookMath (pure, tested),
-                          useMoveInput (keyboard into a ref), keyBindings (pure, tested)
+                          useMoveInput (keyboard into a ref), useFireInput (trigger + R into a ref),
+                          keyBindings (pure, tested)
   game/
     Game.tsx              <Canvas> + <Physics> root; composes everything below
     PerfStats.tsx         `?stats` overlay: FPS, draw calls, triangles, GPU resource counts
@@ -34,6 +41,8 @@ src/
       surface.ts          surfaceHeightAt: top of the walkable surface at (x, z) (pure)
       scatter.ts          seeded scatter placement, spatial cells, budget estimates (pure)
       mapValidation.ts    structural and budget checks every map must pass (run by the unit tests)
+      targetPlacement.ts  checks map targets: inside the map, clear of solids, spawns and each other, balloons at a
+                          reachable height over a walkable surface, buddies standing on one (pure, tested)
       MapRenderer.tsx     instanced meshes and models + one fixed physics body for all static colliders
       models.tsx          glTF loading/disposal, kit pieces, model error boundary
       materials.ts        material factory; world-space texture projection and the cover layer
@@ -47,15 +56,31 @@ src/
       lifetime.ts         ref-counted load/free of shared GPU resources such as glTF files (pure, tested)
       MapDecorations.tsx  scatter (Scatter.tsx) and effects (effects/: fire, hologram, light shaft, screens)
       MapEffects.tsx      post-processing chain
+      PainterlyEffect.ts  the hand-painted screen effect (postprocessing Effect subclass)
       maps/               one file per map + index.ts registry
     player/
       Player.tsx          kinematic capsule + Rapier character controller; owns the camera (eye height, bob, dip)
       movementMath.ts     wish direction, momentum, jump/coyote/buffer, crouch eye ease, bob (pure, tested)
-      testHooks.ts        `?testhooks` (dev server only): window.__player to drive the player from a headless browser
-    weapons/     (P3)     Weapon view-model, hitscan + grenade projectile
+      testHooks.ts        `?testhooks` (dev server only): window.__player and window.__paint to drive the player
+                          and the blaster from a headless browser
+    paint/                Splat Squad paint (Step 1, section 4)
+      PaintSystem.tsx     fire → paintballs in flight → ray-cast hits → splats, droplets, sounds; owns the pools
+      Blaster.tsx         first-person paint blaster view model (sway, bob, recoil, refill, paint level)
+      Targets.tsx         balloons (instanced, kinematic sensor bodies) and practice buddies (fixed bodies)
+      ballistics.ts       projectile pool and ballistic stepping with an injected hit test (pure, tested)
+      tank.ts             fire rate, paint tank, refill (pure, tested)
+      ringBuffer.ts       splat slot ring buffer (pure, tested)
+      targetState.ts      hit / painted out / respawn state machine for targets, later bots and players (pure, tested)
+      paintGroups.ts      collision-group bits: which colliders stop paint and which keep splats (pure, tested)
+      paintSurfaces.ts    drawn model and decor meshes paint lands on where no exact collider exists
+      paintRuntime.ts     per-map shared paint state (refs, not store)
+      stylize.ts          rim-light and view-model depth shader patches; procedural splat texture atlas
+      paintAudio.ts       WebAudio-synthesised pop, splat, balloon and painted-out sounds (no audio files)
+    weapons/     (P3)     superseded by paint/ (no guns in Splat Squad)
     enemies/     (P4)     NPC spawner, simple chase AI
     props/       (P4)     destructible props
-  ui/                     DOM overlay drawn over the canvas (start screen + map picker, HUD in P3)
+  ui/                     DOM overlay drawn over the canvas (start screen + map picker; HUD: crosshair with hit
+                          marker, paint tank meter, balloons popped)
   net/         (later)    useSocket, useNetworkSync, message types
 public/textures, public/models   downloaded CC0 assets (see section 6)
 assets/manifests, assets/lock     which assets each map uses; checksums and credits per asset
@@ -102,7 +127,67 @@ That keeps React re-renders out of the hot loop.
   stair steps are smoothed (the camera lags a climbed riser and glides up) while physics climbs them instantly.
 - Movement math written as pure functions so it is unit-tested like Phase 1's look math.
 
-### Phase 3: Weapons and HUD
+### Splat Squad Step 1: paint that works
+The game turns into a non-violent paintball game. This step adds paint, targets and the painterly look; no bots,
+teams or multiplayer yet.
+
+- **Blaster** (`paint/Blaster.tsx`): a chunky toy built from a rounded body (with grip), a see-through round
+  hopper on top whose paint ball shrinks as the tank empties, and a short barrel with an orange safety tip.
+  Stylized materials (fresnel rim glow from `stylize.ts`). It lives in the main scene so it gets the same light
+  and screen effects, follows the camera each frame (lag when turning, walking bob, recoil kick, tip-down while
+  refilling), and never clips into walls: its vertex shader squeezes its depth into the nearest 2% of the depth
+  range, so it always wins the depth test but still sorts against itself and writes depth for N8AO. (A separate
+  scene pass after the EffectComposer would skip tone mapping and the painterly look; clearing depth mid-frame
+  would break transparent world objects and AO.)
+- **Shooting** (`paint/PaintSystem.tsx`, `tank.ts`, `ballistics.ts`): left mouse (only while the mouse is
+  captured) fires 6 shots/s; the tank holds 30; R refills in 1.2 s (Ctrl+R still reloads the page), and an empty
+  tank refills itself. Each shot launches a real projectile from the player's eye as of the latest physics step
+  (`PlayerEye`, written by the Player) along the crosshair (±0.7° spread) at 45 m/s under 9.81 m/s² gravity.
+  Every 60 Hz physics step each ball moves along its exact ballistic arc and Rapier ray-casts the segment it
+  travelled (skipping the player's own capsule), so it can never pass through a thin wall. Balls are drawn from a
+  fixed instanced pool, blended between their last two step positions, starting at the blaster's muzzle and
+  gliding onto the true path over 0.12 s.
+- **Splats** (`PaintSystem.tsx`, `ringBuffer.ts`, `stylize.ts`): a hit leaves an instanced quad oriented to the
+  surface normal, randomly turned and sized, from a canvas-generated atlas of four splotchy shapes (alpha-tested,
+  bump-mapped, glossy), in `PAINT.color`. 600 splats are kept in a ring buffer; the oldest is recycled. No
+  z-fighting: lifted 2 cm along the normal, `polygonOffset`, and no depth writes (overlapping splats draw in
+  order); only the changed slot is uploaded (`addUpdateRange`). What a paintball does depends on what it meets
+  (collision groups in `paintGroups.ts`, no change to physics):
+  - visible primitives (walls, floors, crates): the Rapier ray stops there and a splat is left;
+  - model bounding boxes and invisible stand-in colliders: the paint ray ignores them, and the drawn meshes are
+    tested instead (`paintSurfaces.ts`: the map renderer registers static model instances and decor primitives;
+    each segment is checked against every instance's bounding sphere, then only nearby ones are ray-cast triangle
+    by triangle, about 0.04 ms a segment in swiftshader on Mountain Pass). Paint lands on the real tree, rock or
+    roof as a decal fitted to the mesh (three's `DecalGeometry`, a ring of `SPLATS.maxDecals`, since a flat quad
+    would sink into bumps or hang off curves), or flies through the gap. Cut-out and see-through
+    materials (foliage cards, window films) are skipped;
+  - boundary walls: the ball stops with no splat, droplets or sound;
+  - loose (dynamic) props: droplets and sound but no splat, since a splat would not move with them.
+  Each splat also bursts paint droplets (a fixed instanced pool) and plays a synthesised splat sound.
+- **Targets** (`map.targets`, `paint/Targets.tsx`, `targetState.ts`): Training Ground and Mountain Pass have
+  10 to 12 bobbing balloons and 3 practice buddies. A balloon is a kinematic sensor ball (paint hits it, players
+  walk through); one splat pops it (burst + sound, balloon counter) and it floats back after 4 s. A practice buddy
+  (cartoon dummy with goggles and a smile) takes 3 splats, which stay on it as paint blobs, then is painted out:
+  a dizzy spin, wobble and squish, back clean after 3 s. The hit / painted-out / respawn rules are a pure state
+  machine meant for step 2's bots and players. `validateMap` checks target placement (`targetPlacement.ts`).
+- **Sound** (`paint/paintAudio.ts`): WebAudio oscillators and filtered noise, created on the first click or key
+  press (browsers block sound before that).
+- **HUD** (`ui/Overlay.tsx`): crosshair with a hit marker on target hits, a paint tank meter (shots left or
+  "Refilling…") and a balloons-popped counter. The start screen says Splat Squad; Mountain Pass is the default map.
+- **Painterly look** (`world/PainterlyEffect.ts`): one `postprocessing` Effect, wrapped for R3F with `wrapEffect`:
+  a generalized Kuwahara filter (5×5 samples spanning about 3.5 px at 1080p, four overlapping quadrants weighted
+  by flatness, the grid stretched along a smooth stroke-direction field), a faint canvas and brush-stroke texture,
+  a cool-shadow / warm-highlight split tone and slight ink darkening on strong edges. It runs after tone mapping
+  (it compares and grades display-range colours, not HDR) in its own `EffectGroup` pass (it reads neighbouring
+  pixels, which inside the tone-mapping pass would be untone-mapped), then vignette, then SMAA. Strengths are
+  `paintStrength`, `paintRadius`, `paintTexture`, `paintSplitTone`, `paintInk` in `PostSettings` (defaults in
+  `POST_DEFAULTS`, per-map overrides in `theme.post`). `?lowfx` skips it with the other effects; `?nopaint` skips only it.
+  A cool back light opposite the sun (`theme.rimLight`, default `RIM_LIGHT_DEFAULT`) edges silhouettes.
+- **Test hooks**: with `?testhooks` on the dev server, `window.__paint.fire(n)` queues shots (fire rate and tank
+  still apply), `reload()`, `state()` (shots left, refilling, shots fired, splats placed and drawn, balls in
+  flight, target hits, balloons popped, buddies painted out) and `targets()`; aim with `window.__player.look(yaw, pitch)`.
+
+### Phase 3: Weapons and HUD (original plan, superseded by Splat Squad above)
 - Weapon view-model (boxes) parented to the camera; recoil kick and simple muzzle flash.
 - **Hitscan rifle:** on fire, Rapier `castRay` from the screen centre along the camera direction; first collider
   hit takes damage via its `userData`. CS-style first-shot accuracy with spread growing while moving.
@@ -144,8 +229,9 @@ light, up to 8 accent lights, optional stars and physical sky, effect settings) 
 - **Lighting:** each map's theme picks an HDR environment photo (CC0, bundled via `@pmndrs/assets`) for
   image-based light and reflections, a shadow-casting sun with 4K soft shadows sized to the map, optional
   physical sky dome and up to 8 accent lights.
-- **Screen effects** (`MapEffects.tsx`): ambient occlusion (N8AO), bloom, AgX tone mapping, saturation,
-  vignette and SMAA anti-aliasing, tunable per map. `?lowfx` turns them off for slow machines.
+- **Screen effects** (`MapEffects.tsx`): ambient occlusion (N8AO), bloom, saturation, AgX tone mapping, the
+  painterly look (section 4, Step 1), vignette and SMAA anti-aliasing, tunable per map. `?lowfx` turns them off
+  for slow machines; `?nopaint` turns off only the painterly look.
 - **Textures:** a material can name a photo texture set (colour, normal, roughness). Textures are
   box-mapped in world space, so a brick is the same size on a kerb and a tower however the solid is scaled.
 - **Models:** `shape: 'model'` places a detailed glTF model; static copies are instanced per mesh part.
@@ -201,4 +287,5 @@ light, up to 8 accent lights, optional stars and physical sky, effect settings) 
 npm ci
 npm run dev      # http://localhost:5173
 ```
-Pick a map and press Play to capture the mouse; Esc releases it. Add `?debug` to the URL to see physics colliders.
+Pick a map and press Play to capture the mouse; Esc releases it. Click to shoot paint, R to refill.
+Add `?debug` to the URL to see physics colliders.

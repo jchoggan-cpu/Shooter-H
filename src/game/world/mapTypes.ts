@@ -173,6 +173,12 @@ export interface MapTheme {
   hemisphere: { sky: string; ground: string; intensity: number };
   /** The single shadow-casting light (sun, moon, or station key light). */
   sun: { position: Vec3; color: string; intensity: number };
+  /**
+   * A soft back light opposite the sun (no shadows) that edges silhouettes in a cool glow, for the painterly
+   * warm-light / cool-shadow look. `intensity` is a fraction of the sun's. Default: RIM_LIGHT_DEFAULT in
+   * MapEnvironment.tsx. Intensity 0 turns it off.
+   */
+  rimLight?: { color: string; intensity: number };
   /** Non-shadow accent lights. Keep to 8 or fewer for performance. */
   pointLights?: PointLightDef[];
   /** Background star field (for space or night skies). */
@@ -212,6 +218,16 @@ export interface PostSettings {
   vignette: number;
   /** Colour saturation adjustment, -1..1. */
   saturation: number;
+  /** Painterly look (PainterlyEffect.ts): how much the brush smoothing replaces the image, 0..1. 0 disables the effect. */
+  paintStrength: number;
+  /** Brush size in pixels at 1080p (scaled with the screen height), 1..6. */
+  paintRadius: number;
+  /** Canvas and brush-stroke texture, 0..1. */
+  paintTexture: number;
+  /** Warm highlights / cool shadows colour split, 0..1. */
+  paintSplitTone: number;
+  /** Ink darkening along strong edges, 0..1. */
+  paintInk: number;
 }
 
 export interface SpawnPoint {
@@ -379,6 +395,20 @@ export interface ScreenEffect {
   intensity?: number;
 }
 
+/**
+ * A paint target. A balloon floats with its centre at `position` and bobs gently; a practice buddy stands with
+ * its feet at `position`, facing `yaw`. validateMap checks every target is inside the map, clear of solids, and
+ * (balloons) floats at a reachable height over a walkable surface or (buddies) stands on one.
+ */
+export interface TargetDef {
+  kind: 'balloon' | 'buddy';
+  position: Vec3;
+  /** Balloon colour; default picks from a bright palette by index. */
+  color?: string;
+  /** Buddies only: facing in radians (same convention as spawn yaw). */
+  yaw?: number;
+}
+
 export interface GameMap {
   id: string;
   name: string;
@@ -396,6 +426,8 @@ export interface GameMap {
   grass?: GrassFieldDef[];
   /** Fires, holograms, light shafts and screens. */
   effects?: EffectDef[];
+  /** Balloons and practice buddies to paint. */
+  targets?: TargetDef[];
 }
 
 export const hasCollider = (s: Solid) => s.role === 'boundary' || (s.collider ?? s.role !== 'decor');

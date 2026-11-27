@@ -51,6 +51,17 @@ export interface PlayerSim {
   stepRise: number;
 }
 
+/**
+ * The player's eye in the latest physics step (feet plus the current eye height, without the purely visual bob,
+ * dip and stair smoothing). The paint system launches paintballs from here, so a shot leaves from where the
+ * player is in the simulation, not from the camera's position blended for the previous frame.
+ */
+export interface PlayerEye {
+  position: Vector3;
+  /** False until the player's first physics step. */
+  ready: boolean;
+}
+
 /** Between the physics step (-1) and default frame callbacks (0): sky, grass and scatter culling read this frame's camera. */
 const CAMERA_PRIORITY = -0.5;
 
@@ -63,7 +74,7 @@ const CAMERA_PRIORITY = -0.5;
  * camera between the last two step positions, the same interpolation Rapier applies to meshes, so motion
  * stays smooth on 120/144 Hz screens. Eye height, bob and the landing dip are purely visual and run per frame.
  */
-export function Player({ spawn }: { spawn: SpawnPoint }) {
+export function Player({ spawn, eye }: { spawn: SpawnPoint; eye?: PlayerEye }) {
   const camera = useThree((s) => s.camera);
   const { world, rapier } = useRapier();
   const look = useMouseLook({ yaw: spawn.yaw, pitch: 0 }, CAMERA_PRIORITY);
@@ -199,6 +210,10 @@ export function Player({ spawn }: { spawn: SpawnPoint }) {
     }
     if (s.feet.y < PLAYER.killY) respawn();
     else p.body.setNextKinematicTranslation(s.feet);
+    if (eye) {
+      eye.position.set(s.feet.x, s.feet.y + view.current.eye, s.feet.z);
+      eye.ready = true;
+    }
   });
 
   useLayoutEffect(() => {

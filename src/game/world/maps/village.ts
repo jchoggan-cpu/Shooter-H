@@ -1,7 +1,7 @@
 import { boundary, boxAt, coneAt, cylinderAt, groundSlab, prefixIds, ramp, seededRandom } from '../mapBuilders';
 import { MODELS } from '../assetRegistry.generated';
 import { modelInfo } from '../mapGeometry';
-import type { FireEffect, GameMap, PointLightDef, ScatterDef, Solid, SpawnPoint, Vec3 } from '../mapTypes';
+import type { FireEffect, GameMap, PointLightDef, ScatterDef, Solid, SpawnPoint, TargetDef, Vec3 } from '../mapTypes';
 
 /**
  * Mountain Pass: a timber village on the floor of a wooded valley. Team A spawns in the south
@@ -945,6 +945,28 @@ const scatter: ScatterDef[] = [
   },
 ];
 
+/**
+ * Paint targets: balloons over the south meadow, road and square (in view from the south spawns, which face
+ * north up the road), two over the creek and two on the north bank; practice buddies on the meadow and road.
+ */
+const targets: TargetDef[] = [
+  { kind: 'balloon', position: [-3, 2.2, 44] },
+  { kind: 'balloon', position: [4, 2.6, 45] },
+  { kind: 'balloon', position: [-9, 2.4, 36] },
+  { kind: 'balloon', position: [8, 3.0, 36] },
+  { kind: 'balloon', position: [-2, 2.0, 30] },
+  { kind: 'balloon', position: [10, 2.8, 26] },
+  { kind: 'balloon', position: [-6, 2.3, 20] },
+  { kind: 'balloon', position: [5, 2.6, 18] },
+  { kind: 'balloon', position: [-12, 2.2, 14] },
+  { kind: 'balloon', position: [0, 1.4, 1] },
+  { kind: 'balloon', position: [-4, 2.4, -20] },
+  { kind: 'balloon', position: [6, 2.8, -30] },
+  { kind: 'buddy', position: [-8, 0, 43], yaw: Math.PI },
+  { kind: 'buddy', position: [7, 0, 40], yaw: Math.PI },
+  { kind: 'buddy', position: [2, 0, 28], yaw: Math.PI },
+];
+
 export const villageMap: GameMap = {
   id: 'village',
   name: 'Mountain Pass',
@@ -1010,4 +1032,5 @@ export const villageMap: GameMap = {
   effects: fires,
   solids,
   spawnPoints,
+  targets,
 };

@@ -1,6 +1,7 @@
-# Shooter-H
+# Shooter-H: Splat Squad
 
-1st-person shooter game in the style of Fortnite or Counter-Strike, running in the browser.
+A family-friendly first-person paintball game running in the browser: splat paint on balloons, practice buddies
+and walls, in a hand-painted art style.
 
 ## Run it
 
@@ -14,13 +15,15 @@ npm run dev
 ```
 
 Open http://localhost:5173, pick a map and press Play to capture the mouse. WASD moves, the mouse looks, Space jumps,
-holding Shift while moving forward sprints, and holding C crouches. Press Esc to release the mouse. (Crouch is not on
+holding Shift while moving forward sprints, and holding C crouches. Click to shoot paint (hold to keep shooting) and
+press R to refill the paint tank. Press Esc to release the mouse. (Crouch is not on
 Ctrl because Ctrl+W closes the browser tab and the game cannot stop it.)
 Add `?debug` to the URL to see physics collider outlines, or `?map=station` (also `downtown`, `village`,
 `training`) to jump straight to a map.
 
 `npm run check` runs the asset checks, typecheck, tests and production build (the same thing CI runs).
-If the game runs slowly, add `?lowfx` to the address to turn off the heavier visual effects.
+If the game runs slowly, add `?lowfx` to the address to turn off the heavier visual effects (`?nopaint` turns off
+only the hand-painted look, to compare).
 Add `?stats` for an FPS and draw-call overlay, or `?spawn=<n>` to start at the n-th spawn point (0-based).
 
 See `docs/ARCHITECTURE.md` for the design and phase plan.

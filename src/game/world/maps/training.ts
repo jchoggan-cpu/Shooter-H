@@ -1,5 +1,5 @@
 import { boundary, boxAt, groundSlab } from '../mapBuilders';
-import type { GameMap, Solid } from '../mapTypes';
+import type { GameMap, Solid, TargetDef } from '../mapTypes';
 
 /** The original Phase 1 arena: a plain, well-lit box for testing mechanics. */
 const SIZE = 40;
@@ -34,6 +34,23 @@ const solids: Solid[] = [
   { id: 'pad-north', role: 'decor', shape: 'cylinder', material: 'spawn', position: [0, 0.01, -16], radius: 0.8, height: 0.02 },
 ];
 
+/** Balloons around the yard (some over the cover and pillars) and three practice buddies facing the south spawn. */
+const targets: TargetDef[] = [
+  { kind: 'balloon', position: [-8, 2.4, 6] },
+  { kind: 'balloon', position: [8, 2.4, 6] },
+  { kind: 'balloon', position: [0, 4.3, 0] },
+  { kind: 'balloon', position: [-12, 5.4, -12] },
+  { kind: 'balloon', position: [12, 5.4, -12] },
+  { kind: 'balloon', position: [-5, 2.0, -6] },
+  { kind: 'balloon', position: [5, 2.6, -6] },
+  { kind: 'balloon', position: [0, 2.2, -10] },
+  { kind: 'balloon', position: [-15, 2.0, -3] },
+  { kind: 'balloon', position: [15, 2.4, -3] },
+  { kind: 'buddy', position: [-5, 0, -2], yaw: Math.PI },
+  { kind: 'buddy', position: [5, 0, -2], yaw: Math.PI },
+  { kind: 'buddy', position: [-8, 0, 10], yaw: Math.PI },
+];
+
 export const trainingMap: GameMap = {
   id: 'training',
   name: 'Training Ground',
@@ -58,4 +75,5 @@ export const trainingMap: GameMap = {
     { id: 'spawn-south', position: [0, 0, 16], yaw: 0 },
     { id: 'spawn-north', position: [0, 0, -16], yaw: Math.PI },
   ],
+  targets,
 };

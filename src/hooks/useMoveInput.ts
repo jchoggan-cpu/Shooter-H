@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { NO_KEYS, type MoveKeys } from '../game/player/movementMath';
 import { useGameStore } from '../state/gameStore';
-import { isGameKey, isJumpPress, JUMP_CODE, keysFromHeld } from './keyBindings';
+import { isGameKey, isJumpPress, isShortcut, JUMP_CODE, keysFromHeld } from './keyBindings';
 
 export interface MoveInput {
   keys: MoveKeys;
@@ -27,6 +27,9 @@ export function useMoveInput() {
     const onKey = (e: KeyboardEvent) => {
       const down = e.type === 'keydown';
       if (down && !useGameStore.getState().pointerLocked) return;
+      // Ctrl/Cmd/Alt combinations belong to the browser (Ctrl+R reloads, Ctrl+W closes the tab). Releases still
+      // count, so a key held before the modifier is let go normally.
+      if (down && isShortcut(e)) return;
       if (!isGameKey(e.code)) return;
       if (down) e.preventDefault(); // stops Space scrolling the page
       if (isJumpPress(e.code, down, e.repeat)) input.current.jumpPresses++;

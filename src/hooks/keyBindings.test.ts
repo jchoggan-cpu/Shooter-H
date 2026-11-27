@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NO_KEYS } from '../game/player/movementMath';
-import { isGameKey, isJumpPress, keysFromHeld } from './keyBindings';
+import { isGameKey, isJumpPress, isReloadPress, isShortcut, keysFromHeld } from './keyBindings';
 
 describe('keysFromHeld', () => {
   it('maps WASD by physical position', () => {
@@ -51,7 +51,27 @@ describe('isGameKey', () => {
   it('knows which keys belong to the game', () => {
     expect(isGameKey('Space')).toBe(true);
     expect(isGameKey('KeyC')).toBe(true);
+    expect(isGameKey('KeyR')).toBe(true);
     expect(isGameKey('ControlLeft')).toBe(false);
     expect(isGameKey('Escape')).toBe(false);
+  });
+});
+
+describe('isReloadPress', () => {
+  it('counts a fresh R press, not key repeat or release', () => {
+    expect(isReloadPress('KeyR', true, false)).toBe(true);
+    expect(isReloadPress('KeyR', true, true)).toBe(false);
+    expect(isReloadPress('KeyR', false, false)).toBe(false);
+    expect(isReloadPress('KeyT', true, false)).toBe(false);
+  });
+});
+
+describe('isShortcut', () => {
+  const none = { ctrlKey: false, metaKey: false, altKey: false };
+  it('treats Ctrl, Cmd and Alt combinations as browser shortcuts, but not plain keys or Shift', () => {
+    expect(isShortcut(none)).toBe(false);
+    expect(isShortcut({ ...none, ctrlKey: true })).toBe(true);
+    expect(isShortcut({ ...none, metaKey: true })).toBe(true);
+    expect(isShortcut({ ...none, altKey: true })).toBe(true);
   });
 });

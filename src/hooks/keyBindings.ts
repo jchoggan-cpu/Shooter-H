@@ -16,10 +16,25 @@ export const MOVE_BINDINGS: Record<string, keyof MoveKeys> = {
 };
 
 export const JUMP_CODE = 'Space';
+/** Refills the paint tank. */
+export const RELOAD_CODE = 'KeyR';
 
 /** Whether the game uses this key (so the browser's default action, such as scrolling, is suppressed). */
 export function isGameKey(code: string): boolean {
-  return code in MOVE_BINDINGS || code === JUMP_CODE;
+  return code in MOVE_BINDINGS || code === JUMP_CODE || code === RELOAD_CODE;
+}
+
+/**
+ * Whether a key press is a browser shortcut rather than a game key: Ctrl+R must reload the page, Ctrl+W close the
+ * tab, Alt+D focus the address bar and so on. Shift is not one of them (it is sprint).
+ */
+export function isShortcut(e: { ctrlKey: boolean; metaKey: boolean; altKey: boolean }): boolean {
+  return e.ctrlKey || e.metaKey || e.altKey;
+}
+
+/** Whether a key event is a new reload press (holding R does not keep re-triggering). */
+export function isReloadPress(code: string, down: boolean, repeat: boolean): boolean {
+  return code === RELOAD_CODE && down && !repeat;
 }
 
 /**

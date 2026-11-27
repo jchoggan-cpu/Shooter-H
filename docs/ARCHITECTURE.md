@@ -175,7 +175,7 @@ teams or multiplayer yet.
 - **HUD** (`ui/Overlay.tsx`): crosshair with a hit marker on target hits, a paint tank meter (shots left or
   "Refilling…") and a balloons-popped counter. The start screen says Splat Squad; Mountain Pass is the default map.
 - **Painterly look** (`world/PainterlyEffect.ts`): one `postprocessing` Effect, wrapped for R3F with `wrapEffect`:
-  a generalized Kuwahara filter (5×5 samples spanning about 3.5 px at 1080p, four overlapping quadrants weighted
+  a generalized Kuwahara filter (5×5 samples spanning about 2 px at 1080p, strength 0.6, kept light so near objects stay crisp, four overlapping quadrants weighted
   by flatness, the grid stretched along a smooth stroke-direction field), a faint canvas and brush-stroke texture,
   a cool-shadow / warm-highlight split tone and slight ink darkening on strong edges. It runs after tone mapping
   (it compares and grades display-range colours, not HDR) in its own `EffectGroup` pass (it reads neighbouring

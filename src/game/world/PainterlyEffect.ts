@@ -118,7 +118,7 @@ export interface PainterlyOptions {
 }
 
 export class PainterlyEffect extends Effect {
-  constructor({ strength = 0.85, radius = 3.5, brush = 0.5, splitTone = 0.35, ink = 0.5, warm = '#ffd3a1', cool = '#9fb8ff' }: PainterlyOptions = {}) {
+  constructor({ strength = 0.6, radius = 2, brush = 0.5, splitTone = 0.35, ink = 0.5, warm = '#ffd3a1', cool = '#9fb8ff' }: PainterlyOptions = {}) {
     super('PainterlyEffect', fragmentShader, {
       blendFunction: BlendFunction.NORMAL,
       attributes: EffectAttribute.CONVOLUTION,

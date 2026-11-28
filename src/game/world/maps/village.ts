@@ -904,8 +904,9 @@ const solids: Solid[] = [
 
 // Alternate teams so ?spawn=0 and ?spawn=1 show both sides.
 const spawnPoints: SpawnPoint[] = SPAWNS_SOUTH.flatMap(([x, z], i) => [
-  { id: `spawn-a${i + 1}`, position: [x, 0, z] as Vec3, yaw: 0 },
-  { id: `spawn-b${i + 1}`, position: [x, 0, -z] as Vec3, yaw: Math.PI },
+  // Team Splat: Pink starts in the south meadow, Teal in the north.
+  { id: `spawn-a${i + 1}`, position: [x, 0, z] as Vec3, yaw: 0, team: 'pink' as const },
+  { id: `spawn-b${i + 1}`, position: [x, 0, -z] as Vec3, yaw: Math.PI, team: 'teal' as const },
 ]);
 
 /** Both halves' rectangles for a south-half rect [x0, z0, x1, z1]. */

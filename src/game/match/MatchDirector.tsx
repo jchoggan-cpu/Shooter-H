@@ -1,0 +1,26 @@
+import { useEffect } from 'react';
+import { useBeforePhysicsStep } from '@react-three/rapier';
+import { PHYSICS } from '../../config/constants';
+import { useGameStore } from '../../state/gameStore';
+import type { MatchRuntime } from './matchRuntime';
+
+/**
+ * Runs a Team Splat match inside the physics world: every physics step while the match runs (playing, and the
+ * mouse captured), it advances respawns, spawn shields and the clock (MatchRuntime.step). Esc frees the mouse and so
+ * pauses it, bots and paintballs included.
+ */
+export function MatchDirector({ match }: { match: MatchRuntime }) {
+  useEffect(() => {
+    // Start from what this match shows: no score, the full clock, the player's handicap.
+    const s = useGameStore.getState();
+    s.setScores({ ...match.match.scores });
+    s.setFeed([]);
+    s.setMe({ splats: 0, hitsToOut: match.player.rules.hitsToOut, out: null, paintOuts: 0 });
+    match.syncHud();
+  }, [match]);
+
+  useBeforePhysicsStep(() => {
+    if (match.running) match.step(PHYSICS.timeStep);
+  });
+  return null;
+}

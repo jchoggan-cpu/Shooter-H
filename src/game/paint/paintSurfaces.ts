@@ -73,8 +73,20 @@ class PaintSurfaces {
     this.dirty = false;
   }
 
+  /**
+   * Whether any drawn surface crosses the segment (line of sight): stops at the first one found instead of looking
+   * for the nearest, and skips the hit details.
+   */
+  blocked(from: Vec3Like, dir: Vec3Like, length: number): boolean {
+    return this.cast(from, dir, length, true) !== null;
+  }
+
   /** The nearest drawn surface along the segment, or null. The returned object is reused by the next call. */
   raycast(from: Vec3Like, dir: Vec3Like, length: number): SurfaceHit | null {
+    return this.cast(from, dir, length, false);
+  }
+
+  private cast(from: Vec3Like, dir: Vec3Like, length: number, any: boolean): SurfaceHit | null {
     if (this.dirty) this.rebuild();
     let best: Intersection | null = null;
     let bestEntry: Entry | null = null;
@@ -95,8 +107,10 @@ class PaintSurfaces {
           best = h;
           bestEntry = e;
         }
+      if (any && best) break;
     }
     if (!best || !bestEntry) return null;
+    if (any) return this.result;
     const r = this.result;
     r.distance = best.distance;
     r.geometry = bestEntry.mesh.geometry;

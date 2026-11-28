@@ -1,7 +1,7 @@
 # Shooter-H: Splat Squad
 
-A family-friendly first-person paintball game running in the browser: splat paint on balloons, practice buddies
-and walls, in a hand-painted art style.
+A family-friendly first-person paintball game running in the browser, in a hand-painted art style: Team Splat
+(Pink against Teal with paint-bots) or Practice (balloons and practice buddies).
 
 ## Run it
 
@@ -14,9 +14,10 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:5173, pick a map and press Play to capture the mouse. WASD moves, the mouse looks, Space jumps,
+Open http://localhost:5173, pick a mode and a map (Team Splat also has team size, bot level and how many splats
+paint you out) and press Play to capture the mouse. WASD moves, the mouse looks, Space jumps,
 holding Shift while moving forward sprints, and holding C crouches. Click to shoot paint (hold to keep shooting) and
-press R to refill the paint tank. Press Esc to release the mouse. (Crouch is not on
+press R to refill the paint tank. Press Esc to release the mouse (in Team Splat this pauses the round). (Crouch is not on
 Ctrl because Ctrl+W closes the browser tab and the game cannot stop it.)
 Add `?debug` to the URL to see physics collider outlines, or `?map=station` (also `downtown`, `village`,
 `training`) to jump straight to a map.

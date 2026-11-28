@@ -42,8 +42,13 @@ never "kill", "damage", "die").
   - Maps: structure and validation, kit pieces, surface heights, scatter and grass placement and budgets, target placement.
   - Player: look math, movement math, key bindings (including ignoring Ctrl/Cmd/Alt shortcuts).
   - Paint: paintball flight, fire rate / paint tank / refill, the splat ring buffer, the target hit / painted-out /
-    respawn state machine with balloon timing, paint collision groups, the segment-near-sphere pre-test, and the
-    HUD store's map reset.
+    respawn state machine with balloon timing, paint collision groups, the segment-near-sphere pre-test, the
+    painted-out wobble, and the HUD store's map reset.
+  - Team Splat: teams, roster, names and spawn picking, the splat / painted-out / shield rules, scores, clock,
+    win and tie, awards, the store's match options and phases, and team spawn validation on every map.
+  - Bots: nav grid building (walls, rotated solids, stairs, ramps, floors, reachability), A* and smoothing,
+    path following, strafing, stuck detection, and the brain (goals, sight cone, aim lead, never aiming at
+    painted-out or shielded players, refills, level differences).
 - **Paint glue not covered:** nothing automatically proves the glue code in `PaintSystem.tsx`, `Targets.tsx`,
   `Blaster.tsx` and `paintSurfaces.ts` (Rapier ray casts, drawn-mesh ray casts, splat placement, target bodies).
   - Nor that shooting feels right, splats sit on the surface they hit without floating or flickering, the
@@ -52,18 +57,31 @@ never "kill", "damage", "die").
   smoothing, the stand-up check, landing and ceiling detection, or the keyboard and mouse wiring (pointer-lock
   gating, key release on blur or Esc).
   - Nor that the character controller climbs every map's stairs and ramps or feels right.
+- **Bot and match glue not covered:** nothing automatically proves `Bots.tsx` (character controllers, sight
+  rays, path queue, firing), `PaintBot.tsx`, `matchRuntime.ts`, `MatchDirector.tsx` or the Team Splat UI
+  (`TeamHud`, `EndScreen`, the get-ready and pause screens).
+  - Nor that bots get round every map without sticking (the smoke script reports it for one map per run), are fun
+    to play against, or that Rookie is beatable.
+  - `botGoals.ts` has no test file of its own; one brain test builds goals on a real map and uses them.
 - **Rendering not covered:** nothing proves the game renders, that maps look right or are fun to play, that the
   physics world runs, or that pointer lock works in a real browser.
   - Nor that any shader compiles and looks right: cover, sway, flames, holograms, grass, light shafts, screens,
     sky body, weather, painterly, splats, blaster.
 - **How these are checked:** by hand in a browser each phase.
-  - `?testhooks` exposes `window.__player` and `window.__paint` on the dev server, so a headless browser can fire
-    shots and read counts and the last hit.
+  - `?testhooks` exposes `window.__player`, `window.__paint` and `window.__match` on the dev server, so a
+    headless browser can fire shots, read counts and the last hit, start / pause a Team Splat round, read the
+    bots, land splats and fast-forward the clock.
   - `?nopaint` compares with and without the painterly effect.
 - **No end-to-end test:** nothing automatically proves the main journey (spawn, move, shoot paint, see the splat).
   - Step 1 was smoke-tested by hand in headless Chromium with `window.__paint`: wall, ground, tree, model and
     boundary shots, a balloon popped, a buddy painted out. That script is not in the repo or CI.
-  - Decision: accepted for now; an automated browser smoke test is still to come.
+  - Team Splat has a smoke script, run by hand and not in CI: `scripts/smoke/team-splat.mjs`. With `npm run dev`
+    running, `NODE_PATH=$(npm root -g) node scripts/smoke/team-splat.mjs --map village --seconds 60` (Playwright
+    and its Chromium installed globally; not a project dependency). It checks that the round starts, bots walk and
+    fire, Esc-pause freezes the clock, bots, player and paint tank, the player is painted out and comes back, and
+    the results screen shows, with a clean console; it prints stuck counts, plan failures, rescues and bot timings.
+    It checks the journey runs, not that it looks right or is fun. Last run: village 4v4 Buddy, all checks passed.
+  - Decision: accepted for now; a browser smoke test that runs automatically in CI is still to come.
 
 ## Manual steps ledger
 

@@ -1,5 +1,7 @@
 import { Vector3 } from 'three';
 import { PAINT } from '../../config/constants';
+import type { MatchRuntime } from '../match/matchRuntime';
+import type { Vec3Like } from './ballistics';
 import type { TargetDef } from '../world/mapTypes';
 import { fullTank, type TankState } from './tank';
 import type { HitResult, TargetState } from './targetState';
@@ -33,8 +35,12 @@ export class PaintRuntime {
   readonly muzzle = new Vector3();
   readonly muzzleOffset = new Vector3();
   /** The latest paintball hit, for the test hooks: what it hit and where. */
-  readonly lastHit = { kind: 'none' as 'none' | 'surface' | 'collider' | 'loose' | 'target' | 'boundary', point: new Vector3() };
+  readonly lastHit = { kind: 'none' as 'none' | 'surface' | 'collider' | 'loose' | 'target' | 'participant' | 'boundary', point: new Vector3() };
   readonly targets = new Map<number, TargetHandle>();
+  /** The Team Splat match this paint belongs to (null in Practice). */
+  match: MatchRuntime | null = null;
+  /** Launches a paintball for participant `owner` (a bot) from `origin` along unit `dir`; set by the paint system. */
+  launch: (origin: Vec3Like, dir: Vec3Like, owner: number) => void = () => {};
   /** Paint droplets burst; set by the paint system once its droplet pool exists. */
   burst: (point: Vector3, normal: Vector3, color: string, count: number, speed?: number) => void = () => {};
 }

@@ -5,13 +5,11 @@ import { freshTarget, hitTarget, outProgress, tickTarget, type TargetRules, type
 const BUDDY: TargetRules = { hitsToOut: TARGETS.buddyHits, respawnTime: TARGETS.buddyRespawn };
 const BALLOON: TargetRules = { hitsToOut: TARGETS.balloonHits, respawnTime: TARGETS.balloonRespawn };
 
-const tickFor = (s: TargetState, seconds: number, dt = 1 / 60) => {
+/** Ticks a copy (tickTarget updates in place), so one state can be ticked for different times. */
+const tickFor = (start: TargetState, seconds: number, dt = 1 / 60) => {
+  const s = { ...start };
   let respawned = 0;
-  for (let i = 0; i < Math.round(seconds / dt); i++) {
-    const r = tickTarget(s, dt);
-    s = r.state;
-    if (r.respawned) respawned++;
-  }
+  for (let i = 0; i < Math.round(seconds / dt); i++) if (tickTarget(s, dt)) respawned++;
   return { s, respawned };
 };
 
@@ -44,7 +42,9 @@ describe('target state machine (practice buddy: 3 splats, back after 3 s)', () =
 
   it('ticking a target in play changes nothing', () => {
     const s = hitTarget(freshTarget(), BUDDY).state;
-    expect(tickTarget(s, 10)).toEqual({ state: s, respawned: false });
+    const before = { ...s };
+    expect(tickTarget(s, 10)).toBe(false);
+    expect(s).toEqual(before);
   });
 });
 
@@ -60,6 +60,7 @@ describe('balloon timing (1 splat pops it, back after ~4 s)', () => {
 
   it('respawns with a big frame step too', () => {
     const popped = hitTarget(freshTarget(), BALLOON).state;
-    expect(tickTarget(popped, 5).respawned).toBe(true);
+    expect(tickTarget(popped, 5)).toBe(true);
+    expect(popped).toEqual(freshTarget());
   });
 });

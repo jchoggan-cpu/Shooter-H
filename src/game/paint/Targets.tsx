@@ -26,6 +26,7 @@ import { playBalloonPop, playPaintedOut } from './paintAudio';
 import type { PaintRuntime, TargetHandle } from './paintRuntime';
 import { makeSplatAtlas, SPLAT_VARIANTS, stylize } from './stylize';
 import { freshTarget, hitTarget, outProgress, tickTarget, type TargetRules, type TargetState } from './targetState';
+import { freshWobble, inPlayPose, outPose, startWobble, type WobblePose } from './wobble';
 
 export const BALLOON_RULES: TargetRules = { hitsToOut: TARGETS.balloonHits, respawnTime: TARGETS.balloonRespawn };
 export const BUDDY_RULES: TargetRules = { hitsToOut: TARGETS.buddyHits, respawnTime: TARGETS.buddyRespawn };
@@ -171,9 +172,7 @@ function Balloons({ items, runtime }: { items: { def: TargetDef; index: number }
     const dt = PHYSICS.timeStep;
     time.current += dt;
     for (const s of sims) {
-      const t = tickTarget(s.state, dt);
-      s.state = t.state;
-      if (t.respawned) {
+      if (tickTarget(s.state, dt)) {
         s.since = 0;
         s.collider?.setEnabled(true);
       }
@@ -288,8 +287,11 @@ function useBuddyKit() {
   return kit;
 }
 
-/** Moves a point near the buddy (in its local space) onto its visible head or body, and gives the surface normal there. */
-function buddySurface(local: Vector3, outNormal: Vector3): void {
+/**
+ * Moves a point near the buddy (in its local space) onto its visible head or body, and gives the surface normal there.
+ * The paint-bots share the buddy's proportions, so they use it too.
+ */
+export function buddySurface(local: Vector3, outNormal: Vector3): void {
   const headY = 1.38;
   if (local.y > 1.15) {
     // Head sphere.
@@ -312,7 +314,7 @@ function Buddy({ index, def, runtime }: { index: number; def: TargetDef; runtime
   const root = useRef<Group>(null);
   const wobble = useRef<Group>(null);
   const blobRefs = useRef<(Mesh | null)[]>([]);
-  const sim = useRef({ state: freshTarget(), since: 10, spin: 0, spinSpeed: 0, t: index * 2.3, pos: new Vector3(...def.position), nextBlob: 0 });
+  const sim = useRef({ state: freshTarget(), wobble: freshWobble(index * 2.3), pose: {} as WobblePose, pos: new Vector3(...def.position), nextBlob: 0 });
   const tmp = useMemo(() => ({ p: new Vector3(), n: new Vector3(), q: new Quaternion(), q2: new Quaternion() }), []);
   const yaw = def.yaw ?? 0;
 
@@ -349,7 +351,7 @@ function Buddy({ index, def, runtime }: { index: number; def: TargetDef; runtime
         }
         if (r.result === 'out') {
           runtime.buddiesPaintedOut++;
-          s.spinSpeed = 16;
+          startWobble(s.wobble);
           runtime.burst(tmp.p.copy(s.pos).setY(s.pos.y + 1.2), Y_AXIS, PAINT.color, DROPLETS.perPop, 1.2);
           playPaintedOut(point.distanceTo(camera.position));
         }
@@ -365,14 +367,11 @@ function Buddy({ index, def, runtime }: { index: number; def: TargetDef; runtime
 
   useBeforePhysicsStep(() => {
     const s = sim.current;
-    const t = tickTarget(s.state, PHYSICS.timeStep);
-    s.state = t.state;
-    if (t.respawned) {
-      s.since = 0;
+    if (tickTarget(s.state, PHYSICS.timeStep)) {
+      s.wobble.since = 0;
       s.nextBlob = 0;
       for (const b of blobRefs.current) if (b) b.visible = false;
     }
-    s.since += PHYSICS.timeStep;
   });
 
   useFrame((_, rawDt) => {
@@ -380,24 +379,11 @@ function Buddy({ index, def, runtime }: { index: number; def: TargetDef; runtime
     if (!w) return;
     const dt = Math.min(rawDt, 0.1);
     const s = sim.current;
-    s.t += dt;
-    if (s.state.status === 'out') {
-      // Painted out: a dizzy spin that winds down, a big wobble and a squish, then a pop back up.
-      const p = outProgress(s.state, BUDDY_RULES);
-      s.spinSpeed *= Math.exp(-1.2 * dt);
-      s.spin += s.spinSpeed * dt;
-      const wob = (1 - p) * 0.45;
-      w.rotation.set(Math.sin(s.t * 7) * wob, s.spin, Math.cos(s.t * 6) * wob);
-      const squish = 1 - 0.22 * Math.sin(Math.min(1, p * 3) * Math.PI * 0.5) * (1 - p);
-      w.scale.set(1 / Math.sqrt(squish), squish, 1 / Math.sqrt(squish));
-      return;
-    }
-    // In play: a gentle idle sway; a springy bounce right after coming back.
-    const spinBack = Math.atan2(Math.sin(s.spin), Math.cos(s.spin));
-    s.spin = spinBack * Math.exp(-10 * dt);
-    const bounce = s.since < 0.6 ? Math.sin((s.since / 0.6) * Math.PI * 2) * (1 - s.since / 0.6) * 0.18 : 0;
-    w.rotation.set(Math.sin(s.t * 1.3) * 0.03, s.spin, Math.sin(s.t * 1.1) * 0.04);
-    w.scale.set(1 - bounce * 0.5, 1 + bounce, 1 - bounce * 0.5);
+    // Painted out: a dizzy spin that winds down, a big wobble and a squish; in play a gentle sway, and a springy
+    // bounce right after coming back (wobble.ts, shared with the paint-bots).
+    const pose = s.state.status === 'out' ? outPose(s.wobble, outProgress(s.state, BUDDY_RULES), dt, s.pose) : inPlayPose(s.wobble, dt, s.pose);
+    w.rotation.set(pose.rx, pose.ry, pose.rz);
+    w.scale.set(pose.sx, pose.sy, pose.sz);
   });
 
   const { geo, mat } = kit;

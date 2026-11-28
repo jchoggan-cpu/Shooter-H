@@ -71,9 +71,16 @@ export const trainingMap: GameMap = {
     sun: { position: [15, 25, 10], color: '#ffffff', intensity: 1.6 },
   },
   solids,
+  // The first two keep ?spawn=0 / 1 as before; Team Splat puts Pink along the south wall and Teal along the north.
   spawnPoints: [
-    { id: 'spawn-south', position: [0, 0, 16], yaw: 0 },
-    { id: 'spawn-north', position: [0, 0, -16], yaw: Math.PI },
+    { id: 'spawn-south', position: [0, 0, 16], yaw: 0, team: 'pink' },
+    { id: 'spawn-north', position: [0, 0, -16], yaw: Math.PI, team: 'teal' },
+    { id: 'spawn-south-2', position: [-5, 0, 16.5], yaw: 0, team: 'pink' },
+    { id: 'spawn-north-2', position: [5, 0, -16.5], yaw: Math.PI, team: 'teal' },
+    { id: 'spawn-south-3', position: [5, 0, 16.5], yaw: 0, team: 'pink' },
+    { id: 'spawn-north-3', position: [-5, 0, -16.5], yaw: Math.PI, team: 'teal' },
+    { id: 'spawn-south-4', position: [9, 0, 16], yaw: 0, team: 'pink' },
+    { id: 'spawn-north-4', position: [-9, 0, -16], yaw: Math.PI, team: 'teal' },
   ],
   targets,
 };

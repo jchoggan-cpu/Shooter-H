@@ -20,15 +20,17 @@ interface Entry {
 /** A coarse grid over the map so each height query only tests the few solids near it. */
 interface SurfaceIndex {
   cell: number;
-  cells: Map<string, Entry[]>;
+  cells: Map<number, Entry[]>;
 }
 
 const CELL = 8;
 const indexes = new WeakMap<GameMap, SurfaceIndex>();
-const key = (ix: number, iz: number) => `${ix},${iz}`;
+/** Numeric cell key (no string building: the bots' nav grid asks for hundreds of thousands of heights). */
+const key = (ix: number, iz: number) => (ix + 32768) * 65536 + (iz + 32768);
+const NO_ENTRIES: Entry[] = [];
 
 function buildIndex(map: GameMap): SurfaceIndex {
-  const cells = new Map<string, Entry[]>();
+  const cells = new Map<number, Entry[]>();
   for (const s of map.solids.filter(isWalkable)) {
     const shape = collisionShape(s);
     const { min, max } = worldAabb(s);
@@ -48,11 +50,14 @@ function buildIndex(map: GameMap): SurfaceIndex {
   return { cell: CELL, cells };
 }
 
+const scratchO = new Vector3();
+const scratchD = new Vector3();
+
 /** Where a downward ray from (x, top, z) first enters a rotated box, as a height; undefined if it misses or starts inside. */
 function rotatedBoxTop(e: Entry, x: number, z: number, top: number): number | undefined {
   const h = halfExtents(e.shape);
-  const o = new Vector3(x, top, z).applyMatrix4(e.toLocal!);
-  const d = new Vector3(0, -1, 0).transformDirection(e.toLocal!);
+  const o = scratchO.set(x, top, z).applyMatrix4(e.toLocal!);
+  const d = scratchD.set(0, -1, 0).transformDirection(e.toLocal!);
   let t0 = -Infinity;
   let t1 = Infinity;
   for (let i = 0; i < 3; i++) {
@@ -103,7 +108,7 @@ function topAt(e: Entry, x: number, z: number, ceiling: number): number | undefi
 export function surfaceHeightAt(map: GameMap, x: number, z: number, ceiling = Infinity): number | undefined {
   let index = indexes.get(map);
   if (!index) indexes.set(map, (index = buildIndex(map)));
-  const entries = index.cells.get(key(Math.floor(x / index.cell), Math.floor(z / index.cell))) ?? [];
+  const entries = index.cells.get(key(Math.floor(x / index.cell), Math.floor(z / index.cell))) ?? NO_ENTRIES;
   let best: number | undefined;
   for (const e of entries) {
     const y = topAt(e, x, z, ceiling);

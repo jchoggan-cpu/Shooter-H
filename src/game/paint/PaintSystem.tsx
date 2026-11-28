@@ -19,13 +19,17 @@ import {
   Vector3,
 } from 'three';
 import { DecalGeometry } from 'three/examples/jsm/geometries/DecalGeometry.js';
-import { DROPLETS, PAINT, PHYSICS, PLAYER, SPLATS } from '../../config/constants';
+import { DROPLETS, PAINT, PHYSICS, PLAYER, SPLATS, TEAM_COLORS } from '../../config/constants';
 import { useFireInput } from '../../hooks/useFireInput';
-import { useGameStore } from '../../state/gameStore';
+import { matchRunning, useGameStore } from '../../state/gameStore';
+import type { MatchRuntime } from '../match/matchRuntime';
+import { isOut } from '../match/splatState';
+import type { TeamId } from '../match/teams';
 import type { GameMap } from '../world/mapTypes';
 import type { PlayerEye } from '../player/Player';
 import { exposePaintTestHooks } from '../player/testHooks';
 import { ProjectilePool, spreadDirection, type SegmentHit, type Vec3Like } from './ballistics';
+import { Bots } from '../bots/Bots';
 import { Blaster } from './Blaster';
 import { playFire, playRefill, playSplat } from './paintAudio';
 import { keepsPaint, PAINT_RAY_GROUPS } from './paintGroups';
@@ -83,28 +87,51 @@ function makeSplatMaterial() {
  * Per frame: balls are drawn blended between their last two step positions, starting at the blaster's muzzle
  * and gliding onto their true path; droplets fly and fade.
  */
-export function PaintSystem({ map, eye }: { map: GameMap; eye: PlayerEye }) {
+export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: PlayerEye; match?: MatchRuntime | null }) {
   const camera = useThree((s) => s.camera);
   const { world, rapier } = useRapier();
   const input = useFireInput();
-  const runtime = useMemo(() => new PaintRuntime(), []);
+  const runtime = useMemo(() => {
+    const r = new PaintRuntime();
+    r.match = match;
+    return r;
+  }, [match]);
   const reloadSeen = useRef(0);
+  const triggerSeen = useRef(0);
   const sinceStep = useRef(0);
 
   const paintColor = useMemo(() => new Color(PAINT.color), []);
+  /** Paint colour per team, and of whoever fired a ball (the player is Pink; in Practice everything is). */
+  const teamPaint = useMemo(() => ({ pink: new Color(TEAM_COLORS.pink), teal: new Color(TEAM_COLORS.teal) }), []);
+  const teamOf = (owner: number): TeamId => match?.roster[owner]?.team ?? 'pink';
   const pool = useMemo(() => new ProjectilePool(PAINT.maxInFlight), []);
   /** Per ball: world offset from its true (eye) position to the muzzle at launch, faded out over muzzleBlend. */
   const muzzleOffset = useMemo(() => new Float32Array(PAINT.maxInFlight * 3), []);
   const ring = useMemo(() => new RingSlots(SPLATS.max), []);
 
   const ballMesh = useMemo(() => {
-    const mat = stylize(new MeshStandardMaterial({ color: PAINT.color, roughness: 0.25, emissive: PAINT.color, emissiveIntensity: 0.25 }), {
+    // White, tinted per instance with the shooter's team paint; the instance colour tints the glow too.
+    const mat = stylize(new MeshStandardMaterial({ color: '#ffffff', roughness: 0.25, emissive: '#ffffff', emissiveIntensity: 0.25 }), {
       rimStrength: 0.4,
     });
+    const stylized = mat.onBeforeCompile;
+    mat.onBeforeCompile = (shader, renderer) => {
+      stylized.call(mat, shader, renderer);
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <emissivemap_fragment>',
+        '#include <emissivemap_fragment>\n#ifdef USE_INSTANCING_COLOR\ntotalEmissiveRadiance *= vColor;\n#endif',
+      );
+    };
+    const cacheKey = mat.customProgramCacheKey();
+    mat.customProgramCacheKey = () => `${cacheKey}:ball`;
     const mesh = new InstancedMesh(new SphereGeometry(PAINT.ballRadius, 12, 8), mat, PAINT.maxInFlight);
     mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     mesh.frustumCulled = false;
-    for (let i = 0; i < PAINT.maxInFlight; i++) mesh.setMatrixAt(i, ZERO);
+    const white = new Color('#ffffff');
+    for (let i = 0; i < PAINT.maxInFlight; i++) {
+      mesh.setMatrixAt(i, ZERO);
+      mesh.setColorAt(i, white); // tinted per ball with its shooter's team paint when launched
+    }
     return mesh;
   }, []);
 
@@ -137,8 +164,10 @@ export function PaintSystem({ map, eye }: { map: GameMap; eye: PlayerEye }) {
       polygonOffsetFactor: -4,
       polygonOffsetUnits: -8,
     });
+    const teal = material.clone();
+    teal.color.set(TEAM_COLORS.teal);
     const group = new Group();
-    return { material, group, meshes: [] as Mesh[], ring: new RingSlots(SPLATS.maxDecals) };
+    return { material, materials: { pink: material, teal } as Record<TeamId, MeshStandardMaterial>, group, meshes: [] as Mesh[], ring: new RingSlots(SPLATS.maxDecals) };
   }, [splatMesh]);
 
   // Droplets: a fixed pool of tiny spheres flung out of each splat or pop.
@@ -162,6 +191,7 @@ export function PaintSystem({ map, eye }: { map: GameMap; eye: PlayerEye }) {
     () => () => {
       for (const m of decals.meshes) m.geometry.dispose();
       decals.material.dispose();
+      decals.materials.teal.dispose();
       for (const m of [ballMesh, splatMesh, drops.mesh]) {
         m.geometry.dispose();
         const mat = m.material as MeshStandardMaterial;
@@ -240,8 +270,8 @@ export function PaintSystem({ map, eye }: { map: GameMap; eye: PlayerEye }) {
     };
   }, [runtime, drops, tmp]);
 
-  /** Leaves a splat at `point` on a surface facing `normal`. */
-  const placeSplat = (point: Vector3, normal: Vector3) => {
+  /** Leaves a splat in `team`'s paint at `point` on a surface facing `normal`. */
+  const placeSplat = (point: Vector3, normal: Vector3, team: TeamId) => {
     const slot = ring.next();
     runtime.splatsPlaced++;
     const size = SPLATS.minSize + Math.random() * (SPLATS.maxSize - SPLATS.minSize);
@@ -252,7 +282,7 @@ export function PaintSystem({ map, eye }: { map: GameMap; eye: PlayerEye }) {
     tmp.s.set(size * (0.85 + Math.random() * 0.3), size * (0.85 + Math.random() * 0.3), 1);
     tmp.m.compose(tmp.p, tmp.q, tmp.s);
     splatMesh.setMatrixAt(slot, tmp.m);
-    tmp.c.copy(paintColor).offsetHSL(0, 0, (Math.random() - 0.5) * 0.06);
+    tmp.c.copy(teamPaint[team]).offsetHSL(0, 0, (Math.random() - 0.5) * 0.06);
     splatMesh.setColorAt(slot, tmp.c);
     const variant = splatMesh.geometry.getAttribute('aVariant') as InstancedBufferAttribute;
     variant.setX(slot, Math.floor(Math.random() * SPLAT_VARIANTS));
@@ -269,7 +299,7 @@ export function PaintSystem({ map, eye }: { map: GameMap; eye: PlayerEye }) {
   };
 
   /** Fits a splat to a drawn mesh (geometry with world `matrix`) at `point`; falls back to a flat splat. */
-  const placeDecal = (point: Vector3, normal: Vector3, geometry: BufferGeometry, matrix: Matrix4) => {
+  const placeDecal = (point: Vector3, normal: Vector3, geometry: BufferGeometry, matrix: Matrix4, team: TeamId) => {
     const size = SPLATS.minSize + Math.random() * (SPLATS.maxSize - SPLATS.minSize);
     tmp.probe.geometry = geometry;
     tmp.probe.matrixWorld.copy(matrix);
@@ -282,7 +312,7 @@ export function PaintSystem({ map, eye }: { map: GameMap; eye: PlayerEye }) {
     const geo = new DecalGeometry(tmp.probe, point, tmp.euler, tmp.s.set(size, size, size * SPLATS.decalDepth));
     if (!geo.getAttribute('position')?.count) {
       geo.dispose();
-      placeSplat(point, normal);
+      placeSplat(point, normal, team);
       return;
     }
     // Map the decal's 0..1 UVs onto one shape of the 2 × 2 splat atlas.
@@ -300,21 +330,33 @@ export function PaintSystem({ map, eye }: { map: GameMap; eye: PlayerEye }) {
       decals.group.add(mesh);
     }
     mesh.geometry = geo;
+    mesh.material = decals.materials[team];
   };
 
   // Hit test for the segment a ball travelled: a Rapier ray that only sees colliders that stop paint (visible
   // primitives, targets, loose props, boundary walls; never the player's own capsule, model boxes or invisible
   // stand-ins), then the drawn model and decor meshes up to that distance (paintSurfaces.ts). One Ray, reused.
   const ray = useMemo(() => new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }), [rapier]);
-  const notPlayer = useMemo(() => (c: RapierCollider) => (c.parent()?.userData as { role?: string } | undefined)?.role !== 'player', []);
-  const hitTest = (from: Vec3Like, dir: Vec3Like, length: number): SegmentHit | null => {
+  // Who fired the ball being tested: its own body, team-mates and anyone painted out let it through (no friendly
+  // fire). In Practice only the player's own capsule is skipped.
+  const shooter = useRef(0);
+  const paintFilter = useMemo(
+    () => (c: RapierCollider) => {
+      const idx = match?.byCollider.get(c.handle);
+      if (idx !== undefined) return !match!.passesThrough(shooter.current, idx);
+      return (c.parent()?.userData as { role?: string } | undefined)?.role !== 'player';
+    },
+    [match],
+  );
+  const hitTest = (from: Vec3Like, dir: Vec3Like, length: number, index: number): SegmentHit | null => {
+    shooter.current = pool.owner[index];
     ray.origin.x = from.x;
     ray.origin.y = from.y;
     ray.origin.z = from.z;
     ray.dir.x = dir.x;
     ray.dir.y = dir.y;
     ray.dir.z = dir.z;
-    const hit = world.castRayAndGetNormal(ray, length, true, undefined, PAINT_RAY_GROUPS, undefined, undefined, notPlayer);
+    const hit = world.castRayAndGetNormal(ray, length, true, undefined, PAINT_RAY_GROUPS, undefined, undefined, paintFilter);
     const surface = paintSurfaces.raycast(from, dir, hit ? hit.timeOfImpact : length);
     if (surface) {
       tmp.collider = null;
@@ -345,15 +387,49 @@ export function PaintSystem({ map, eye }: { map: GameMap; eye: PlayerEye }) {
     return tmp.hit;
   };
 
-  const onHit = (_i: number, point: Vec3Like, normal: Vec3Like) => {
+  const onHit = (i: number, point: Vec3Like, normal: Vec3Like) => {
+    const owner = pool.owner[i];
+    const team = teamOf(owner);
+    const color = TEAM_COLORS[team];
     // Own scratch vectors: placeSplat and the targets use tmp.p / tmp.n themselves.
     const p = tmp.hp.set(point.x, point.y, point.z);
     const n = tmp.hn.set(normal.x, normal.y, normal.z).normalize();
     const collider = tmp.collider;
     const distance = p.distanceTo(camera.position);
     const target = collider ? runtime.targets.get(collider.handle) : undefined;
+    const person = collider && match ? match.byCollider.get(collider.handle) : undefined;
     runtime.lastHit.point.copy(p);
-    runtime.lastHit.kind = tmp.surface ? 'surface' : target ? 'target' : collider?.parent()?.isDynamic() ? 'loose' : keepsPaint(collider?.collisionGroups() ?? 0) ? 'collider' : 'boundary';
+    runtime.lastHit.kind = tmp.surface
+      ? 'surface'
+      : person !== undefined
+        ? 'participant'
+        : target
+          ? 'target'
+          : collider?.parent()?.isDynamic()
+            ? 'loose'
+            : keepsPaint(collider?.collisionGroups() ?? 0)
+              ? 'collider'
+              : 'boundary';
+    if (person !== undefined && match) {
+      // A player or bot: their paint state decides (the ray filter already let team-mates' paint through). A spawn
+      // shield bounces the paint off in a few droplets.
+      // Where it came from: the ball's horizontal travel (the velocity it had going into this step). Paint dropping
+      // straight down falls back to the side it hit, and failing that to no direction.
+      let dx = pool.vel[i * 3];
+      let dz = pool.vel[i * 3 + 2];
+      let len = Math.hypot(dx, dz);
+      if (len < 0.5) {
+        dx = -n.x;
+        dz = -n.z;
+        len = Math.hypot(dx, dz);
+      }
+      const ok = len > 1e-3;
+      const result = match.splat(person, owner, p, ok ? dx / len : 0, ok ? dz / len : 0);
+      if (result === 'ignored' || result === 'friendly') return;
+      runtime.burst(p, n, color, result === 'shielded' ? 5 : DROPLETS.perSplat, result === 'shielded' ? 1.6 : 1);
+      playSplat(distance);
+      return;
+    }
     if (target) {
       const result = target.hit(p, n);
       if (result !== 'ignored') {
@@ -361,34 +437,76 @@ export function PaintSystem({ map, eye }: { map: GameMap; eye: PlayerEye }) {
         useGameStore.getState().addHit();
       }
       if (target.def.kind === 'buddy') {
-        runtime.burst(p, n, PAINT.color, DROPLETS.perSplat);
+        runtime.burst(p, n, color, DROPLETS.perSplat);
         playSplat(distance);
       }
       return;
     }
     if (tmp.surface) {
       // A drawn model or decor surface: a decal fitted to its real shape.
-      if (tmp.surfaceGeometry) placeDecal(p, n, tmp.surfaceGeometry, tmp.surfaceMatrix);
-      else placeSplat(p, n);
+      if (tmp.surfaceGeometry) placeDecal(p, n, tmp.surfaceGeometry, tmp.surfaceMatrix, team);
+      else placeSplat(p, n, team);
+      match?.splatPlaced(owner);
     } else if (collider) {
       const groups = collider.collisionGroups();
       const dynamic = collider.parent()?.isDynamic() ?? false;
       // Boundary walls stop paint without a trace: there is nothing drawn there to splat.
       if (!keepsPaint(groups) && !dynamic) return;
       // Loose props get droplets but no splat (it would not move with them).
-      if (!dynamic) placeSplat(p, n);
+      if (!dynamic) {
+        placeSplat(p, n, team);
+        match?.splatPlaced(owner);
+      }
     }
-    runtime.burst(p, n, PAINT.color, DROPLETS.perSplat);
+    runtime.burst(p, n, color, DROPLETS.perSplat);
     playSplat(distance);
   };
+
+  /** Launches one ball for `owner` from `origin` along unit `dir`, tinted with the owner's team paint. */
+  const launch = (origin: Vec3Like, dir: Vec3Like, owner: number, offset: Vec3Like | null) => {
+    tmp.vel.x = dir.x * PAINT.muzzleSpeed;
+    tmp.vel.y = dir.y * PAINT.muzzleSpeed;
+    tmp.vel.z = dir.z * PAINT.muzzleSpeed;
+    const slot = pool.spawn(origin, tmp.vel, owner);
+    muzzleOffset[slot * 3] = offset ? offset.x : 0;
+    muzzleOffset[slot * 3 + 1] = offset ? offset.y : 0;
+    muzzleOffset[slot * 3 + 2] = offset ? offset.z : 0;
+    ballMesh.setColorAt(slot, teamPaint[teamOf(owner)]);
+    if (ballMesh.instanceColor) ballMesh.instanceColor.needsUpdate = true;
+    return slot;
+  };
+  // Bots fire through the same pool: real paintballs with the same flight, hits and splats as the player's.
+  useEffect(() => {
+    runtime.launch = (origin, dir, owner) => {
+      launch(origin, dir, owner, null);
+      playFire(Math.hypot(origin.x - camera.position.x, origin.y - camera.position.y, origin.z - camera.position.z));
+    };
+    return () => {
+      runtime.launch = () => {};
+    };
+  });
 
   useBeforePhysicsStep(() => {
     const dt = PHYSICS.timeStep;
     const inp = input.current;
     const reloadPressed = inp.reloadPresses !== reloadSeen.current;
     reloadSeen.current = inp.reloadPresses;
+    // A click shorter than one physics step still fires: a press since the last step counts as holding for this one.
+    const tapped = inp.triggerPresses !== triggerSeen.current;
+    triggerSeen.current = inp.triggerPresses;
+    // In Team Splat nothing moves while the match is paused (Esc) or over, and nobody fires while painted out.
+    const paused = !!match && !matchRunning();
+    const canFire = !match || (!paused && !isOut(match.player.state));
+    if (!canFire) inp.pulses = 0;
+    // Paused: the tank (and a refill in progress) waits too, and paint in flight hangs where it is.
+    if (paused) return;
     const before = runtime.tank;
-    const r = stepTank(before, { triggerHeld: inp.triggerHeld, reloadPressed, pulses: inp.pulses }, dt, PAINT);
+    const r = stepTank(
+      before,
+      { triggerHeld: canFire && (inp.triggerHeld || tapped), reloadPressed, pulses: inp.pulses },
+      dt,
+      PAINT,
+    );
     runtime.tank = r.state;
     inp.pulses -= r.pulsesUsed;
     if (r.refilled) playRefill();
@@ -397,15 +515,10 @@ export function PaintSystem({ map, eye }: { map: GameMap; eye: PlayerEye }) {
     for (let k = 0; k < r.fired; k++) {
       tmp.fwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
       spreadDirection(tmp.fwd, PAINT.spread, Math.random(), Math.random(), tmp.dir);
-      tmp.vel.x = tmp.dir.x * PAINT.muzzleSpeed;
-      tmp.vel.y = tmp.dir.y * PAINT.muzzleSpeed;
-      tmp.vel.z = tmp.dir.z * PAINT.muzzleSpeed;
-      const slot = pool.spawn(origin, tmp.vel);
       // Drawn starting at the blaster's muzzle: the muzzle's offset from the camera, measured in the same frame.
-      muzzleOffset[slot * 3] = runtime.muzzleOffset.x;
-      muzzleOffset[slot * 3 + 1] = runtime.muzzleOffset.y;
-      muzzleOffset[slot * 3 + 2] = runtime.muzzleOffset.z;
+      launch(origin, tmp.dir, 0, runtime.muzzleOffset);
       runtime.shotsFired++;
+      match?.fired(0);
       playFire();
     }
     const refilling = r.state.reloading > 0;
@@ -488,7 +601,10 @@ export function PaintSystem({ map, eye }: { map: GameMap; eye: PlayerEye }) {
       <primitive object={decals.group} />
       <primitive object={drops.mesh} />
       <Blaster runtime={runtime} />
-      {map.targets?.length ? <Targets targets={map.targets} runtime={runtime} /> : null}
+      {/* Balloons and practice buddies are for Practice; Team Splat keeps the field clear for the two teams. */}
+      {map.targets?.length && !match ? <Targets targets={map.targets} runtime={runtime} /> : null}
+      {/* Team Splat's paint-bots fire through this paint system's pool (runtime.launch). */}
+      {match && <Bots match={match} runtime={runtime} />}
     </>
   );
 }

@@ -63,7 +63,10 @@ npm run dev
 ```
 
 After a few seconds it prints a line like `Local: http://localhost:5173/`. Open that address in Chrome or
-Edge. Pick a map (Mountain Pass and Training Ground have balloons and practice buddies to paint) and click **Play**. The controls:
+Edge. Pick a mode: **Team Splat** (Pink against Teal with paint-bots; first team to 25 paint-outs, or the higher
+score after 5 minutes) or **Practice** (balloons and practice buddies on Mountain Pass and Training Ground). Pick a
+map, and for Team Splat the team size, how tricky the paint-bots are, and how many splats paint you out
+(2 "Dad mode", 3, or 4 "Kid mode"). Then click **Play**. The controls:
 
 - **W A S D**: move (forward, left, back, right)
 - **Mouse**: look around
@@ -72,7 +75,7 @@ Edge. Pick a map (Mountain Pass and Training Ground have balloons and practice b
 - **Space**: jump
 - **Shift**: sprint (hold it while moving forward)
 - **C**: crouch (hold it)
-- **Esc**: get your mouse back
+- **Esc**: get your mouse back (in Team Splat this pauses the round: click **Resume** to carry on)
 
 **Leave the Command Prompt open while you play**: closing it stops the game. To stop it on purpose, click the
 Command Prompt and press **Ctrl + C**.

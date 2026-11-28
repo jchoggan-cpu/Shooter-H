@@ -1460,7 +1460,7 @@ export const stationMap: GameMap = {
   effects: effects(solids),
   // Interleaved so ?spawn=0..3 shows both teams: even = south team (faces north), odd = north team.
   spawnPoints: SPAWN_XS.flatMap((x, i) => [
-    { id: `spawn-s${i}`, position: [x, 0, 48] as Vec3, yaw: 0 },
-    { id: `spawn-n${i}`, position: [x, 0, -48] as Vec3, yaw: Math.PI },
+    { id: `spawn-s${i}`, position: [x, 0, 48] as Vec3, yaw: 0, team: 'pink' as const },
+    { id: `spawn-n${i}`, position: [x, 0, -48] as Vec3, yaw: Math.PI, team: 'teal' as const },
   ]),
 };

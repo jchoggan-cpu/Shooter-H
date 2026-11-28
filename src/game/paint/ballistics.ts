@@ -17,8 +17,11 @@ export interface SegmentHit {
   normal: Vec3Like;
 }
 
-/** Casts the segment from `from` along unit `dir` for `length` metres; returns the first hit or null. */
-export type HitTest = (from: Vec3Like, dir: Vec3Like, length: number) => SegmentHit | null;
+/**
+ * Casts the segment from `from` along unit `dir` for `length` metres; returns the first hit or null. `index` is the
+ * ball's slot, so the test can look up who fired it (a shooter's own body and team-mates let paint through).
+ */
+export type HitTest = (from: Vec3Like, dir: Vec3Like, length: number, index: number) => SegmentHit | null;
 
 /** Called for every ball that hit something this step, with the hit point and normal. */
 export type OnHit = (index: number, point: Vec3Like, normal: Vec3Like, hit: SegmentHit) => void;
@@ -79,6 +82,8 @@ export class ProjectilePool {
   /** Seconds since fired. */
   readonly age: Float32Array;
   readonly alive: Uint8Array;
+  /** Who fired each ball (participant index: 0 is the player). */
+  readonly owner: Int16Array;
   /** Live balls (kept up to date by spawn/kill). */
   count = 0;
   private cursor = 0;
@@ -97,10 +102,11 @@ export class ProjectilePool {
     this.vel = new Float32Array(capacity * 3);
     this.age = new Float32Array(capacity);
     this.alive = new Uint8Array(capacity);
+    this.owner = new Int16Array(capacity);
   }
 
-  /** Launches a ball; when the pool is full the oldest-placed slot is reused. Returns the slot index. */
-  spawn(origin: Vec3Like, velocity: Vec3Like): number {
+  /** Launches a ball fired by `owner`; when the pool is full the oldest-placed slot is reused. Returns the slot index. */
+  spawn(origin: Vec3Like, velocity: Vec3Like, owner = 0): number {
     let i = -1;
     for (let k = 0; k < this.capacity; k++) {
       const c = (this.cursor + k) % this.capacity;
@@ -121,6 +127,7 @@ export class ProjectilePool {
     this.vel[o + 2] = velocity.z;
     this.age[i] = 0;
     this.alive[i] = 1;
+    this.owner[i] = owner;
     return i;
   }
 
@@ -160,7 +167,7 @@ export class ProjectilePool {
       const dy = np.y - p.y;
       const dz = np.z - p.z;
       const len = Math.hypot(dx, dy, dz);
-      const hit = len > 1e-9 ? hitTest(p, ((dir.x = dx / len), (dir.y = dy / len), (dir.z = dz / len), dir), len) : null;
+      const hit = len > 1e-9 ? hitTest(p, ((dir.x = dx / len), (dir.y = dy / len), (dir.z = dz / len), dir), len, i) : null;
       if (hit) {
         hitPoint.x = p.x + dir.x * hit.distance;
         hitPoint.y = p.y + dir.y * hit.distance;

@@ -131,8 +131,8 @@ export const PAINT = {
   ballRadius: 0.04,
   /** A paintball that has hit nothing after this long is dropped (s). */
   maxFlightTime: 3,
-  /** Paintballs in flight at once (fixed pool; 6/s × 3 s needs 18). */
-  maxInFlight: 48,
+  /** Paintballs in flight at once (fixed pool, shared by the player and up to 7 bots). */
+  maxInFlight: 128,
   /** Drawn paintballs glide from the blaster's muzzle onto the true path from the eye over this long (s). */
   muzzleBlend: 0.12,
 } as const;
@@ -203,4 +203,231 @@ export const BLASTER = {
   /** Walking bob (m at walk speed) and its cycle per metre (radians). */
   bob: 0.012,
   bobPerMetre: 2.1,
+} as const;
+
+/** Splat Squad Step 2: the two teams' paint colours (pink is the player's team). */
+export const TEAM_COLORS = {
+  pink: PAINT.color,
+  teal: '#14e0c8',
+} as const;
+
+/** Team Splat matches. */
+export const MATCH = {
+  /** First team to this many paint-outs wins. */
+  scoreToWin: 25,
+  /** Round length (s); the higher score wins when it runs out, equal scores are a tie. */
+  duration: 300,
+  /** Splats that paint out a bot (the player's number is the start-screen handicap). */
+  hitsToOut: 3,
+  /** Handicap choices for the player: 2 (Dad mode), 3, 4 (Kid mode). */
+  handicaps: [2, 3, 4] as readonly number[],
+  defaultHandicap: 3,
+  /** Seconds painted out before coming back at the team base. */
+  respawnTime: 3,
+  /** Spawn shield after coming back (s): cannot be splatted; ends early when firing. */
+  shieldTime: 2,
+  /** Team sizes offered on the start screen (the player counts as one of the Pink team). */
+  teamSizes: [2, 3, 4] as readonly number[],
+  defaultTeamSize: 4,
+  /** Lines kept in the splat feed, and how long each one stays on screen (s). */
+  feedSize: 5,
+  feedTime: 6,
+} as const;
+
+/** Paint-bots: body, movement and thinking. Per-level numbers are in BOT_LEVELS. */
+export const BOTS = {
+  /** Capsule radius and total height (m): a little slimmer than the player so doorways are easy. */
+  radius: 0.35,
+  height: 1.7,
+  /** Eye height (m): where line-of-sight rays start. */
+  eyeHeight: 1.45,
+  /** Where the toy blaster's paint leaves, in the bot's frame: right, up, forward (m); matches the drawn blaster. */
+  muzzle: [0.26, 1.17, 0.6] as [number, number, number],
+  /** Height above the feet a bot aims at (chest). */
+  aimHeight: 1.1,
+  /** Decisions per second (target choice, goals); movement and aim still run every physics step. */
+  thinkRate: 10,
+  /** Ground acceleration (m/s²): how quickly a bot reaches its speed or turns a corner. */
+  accel: 30,
+  /** A waypoint counts as reached within this horizontal distance (m). */
+  waypointReach: 0.55,
+  /** Stuck: less than `stuckDistance` (m) of progress in `stuckTime` (s) while trying to move. */
+  stuckTime: 3,
+  stuckDistance: 1,
+  /** Path requests served per physics step (the rest wait for the next step). */
+  pathsPerStep: 1,
+  /** Every goal (push, chase, approach, flank) stays at least this far from the enemy spawns (m), so nobody camps
+   *  a spawn. */
+  spawnKeepOut: 16,
+  /** Lanes: points across the map's middle that pushes run through. */
+  lanes: 5,
+  /** Paint left at which a bot refills when nobody is in sight. */
+  lowPaint: 8,
+  /** Keeps this far from an enemy while trading paint (m); closer and it backs off. */
+  minRange: 6,
+  /** Chases a lost target to where it was last seen for this long (s). */
+  chaseTime: 4,
+  /** How fast a bot turns to face where it aims, looks or walks (radians/s). */
+  turnRate: 7,
+  /** Most waypoints a smoothed path keeps, and the longest raw A* path (nodes) a plan can return. */
+  maxWaypoints: 96,
+  maxPathNodes: 4096,
+  /** How far (in grid cells) a bot's feet and its goal are snapped to the nearest walkable node when planning. */
+  planStartRing: 6,
+  planGoalRing: 8,
+  /** Share of its speed a bot strafes or backs off at while trading paint. */
+  strafeSpeed: 0.55,
+  /** After getting stuck (or failing to plan), it walks a random way for this long (s) before trying again. */
+  unstickTime: 0.6,
+  /** Plans failed in a row before that random walk, and before it is moved to the nearest walkable spot
+   *  (searched out to `rescueRing` cells; failing that, back to its team's base). */
+  unstickAfterFails: 2,
+  rescueAfterFails: 5,
+  rescueRing: 30,
+  /** Fires only when facing within this angle (radians) of where it wants to aim. */
+  fireAlign: 0.3,
+  /** Faces the way it walks above this speed (m/s), when it has nothing to aim at or look at. */
+  faceMoveSpeed: 0.6,
+  /** Line-of-sight rays (each can cost ~0.5 ms in a software renderer): at most this many per think and per physics
+   *  step (all bots). A pair checked less than `sightRefresh` s ago waits; the current target goes first, then the
+   *  stalest pairs take turns. Past the caps a bot reuses its last answer for that enemy while younger than
+   *  `sightReuse` s. With four enemies in view each pair is still checked about twice a second, the target five times. */
+  sightRaysPerThink: 1,
+  sightRaysPerStep: 2,
+  /** No more sight rays in a step once they have taken this long (ms): one ray past dense trees can cost ~2 ms. */
+  sightBudgetMs: 0.75,
+  sightRefresh: 0.15,
+  sightReuse: 0.7,
+} as const;
+
+/** How a bot's brain (botBrain.ts) decides; the per-level differences are in BOT_LEVELS. */
+export const BRAIN = {
+  /** Switch to another visible enemy only when it is closer than this share of the current target's distance. */
+  switchTargetRatio: 0.5,
+  /** Flank a target farther than `flankMinRange` (m): head `flankAlong` of the way there and `flankOffset` m aside. */
+  flankMinRange: 14,
+  flankAlong: 0.6,
+  flankOffset: 8,
+  /** A flank counts as walked within this distance (m) of its point. */
+  flankReach: 2,
+  /** A fresh aim error is drawn every `wobbleMin` + up to `wobbleRandom` seconds; pitch error is this share of yaw's. */
+  wobbleMin: 0.35,
+  wobbleRandom: 0.4,
+  pitchErrorShare: 0.6,
+  /** Refilling with someone in sight: back off this far (m) towards home. */
+  retreatDistance: 6,
+  /** Beyond this share of its view range a seen enemy is approached; within it the bot holds and trades paint. */
+  holdRangeShare: 0.6,
+  /** A new approach path only once the target has moved this far (m) from the last one. */
+  reapproachDistance: 4,
+  /** Chance (times the level's strafe chance) per decision of standing still again while trading paint. */
+  strafeStopShare: 0.5,
+  /** After a splat from out of view: aware all round, and turned towards it, for this long (s). */
+  awareTime: 1.5,
+  /** Goals count as reached within this distance (m); a chase ends within `chaseReach`. */
+  arriveRadius: 2,
+  chaseReach: 1.5,
+  /** Seconds held at a guard spot (min + random) and at a push point on the enemy half. */
+  guardHoldMin: 3,
+  guardHoldRandom: 4,
+  attackHoldMin: 1,
+  attackHoldRandom: 2,
+  /** Chance at a push point of roaming to another one on the enemy half instead of a new lane. */
+  roamChance: 0.55,
+} as const;
+
+/**
+ * Where a team's bots go (botGoals.ts), as fractions of the way from their base to the enemy's: lanes across the
+ * middle, push points on the enemy half, guard spots on their own half. Lanes spread `laneReach` of the map's size
+ * either side of the centre line.
+ */
+export const BOT_GOALS = {
+  laneReach: 0.38,
+  laneAt: 0.5,
+  /** Two push points per lane: [along, share of the lane's sideways offset]. */
+  attackAt: [
+    [0.68, 1],
+    [0.8, 0.7],
+  ] as const,
+  guardAt: [
+    [0.22, 0.8],
+    [0.33, 1],
+  ] as const,
+  /** Small maps shrink the spawn keep-out to this share of the base-to-base distance. */
+  keepOutShare: 0.3,
+  /** Grid cells searched when snapping a goal point to the nav grid. */
+  snapRing: 8,
+} as const;
+
+/**
+ * How each bot level plays. Rookie must be beatable by a 9-year-old: slow to react, misses a lot, slow on its feet,
+ * shoots at half the player's rate and never flanks.
+ */
+export const BOT_LEVELS = {
+  rookie: {
+    label: 'Rookie',
+    /** Seconds from first seeing someone to the first shot. */
+    reaction: 1.1,
+    /** Aim wobble: the largest angle off target per shot (radians). */
+    aimError: 0.11,
+    /** Share of the player's fire rate. */
+    fireFraction: 0.4,
+    /** Walking speed (m/s; the player walks 5.5). */
+    speed: 3.4,
+    /** Chance per decision of switching strafe direction while trading paint, and of flanking a far target. */
+    strafeChance: 0.06,
+    flankChance: 0,
+    /** How much of a moving target's motion it leads (0 = aims where you are, 1 = perfect lead). */
+    lead: 0.15,
+    /** Sight: range (m) and half-angle of the view cone (radians). */
+    viewRange: 26,
+    viewCone: 0.95,
+    /** Chance to play guard (hold a spot on its own half) instead of pushing. */
+    guardChance: 0.15,
+  },
+  buddy: {
+    label: 'Buddy',
+    reaction: 0.6,
+    aimError: 0.06,
+    fireFraction: 0.6,
+    speed: 4.4,
+    strafeChance: 0.15,
+    flankChance: 0.25,
+    lead: 0.5,
+    viewRange: 34,
+    viewCone: 1.1,
+    guardChance: 0.25,
+  },
+  tricky: {
+    label: 'Tricky',
+    reaction: 0.32,
+    aimError: 0.03,
+    fireFraction: 0.8,
+    speed: 5.2,
+    strafeChance: 0.3,
+    flankChance: 0.5,
+    lead: 0.85,
+    viewRange: 42,
+    viewCone: 1.25,
+    guardChance: 0.3,
+  },
+} as const;
+
+export type BotLevelId = keyof typeof BOT_LEVELS;
+export type BotLevel = (typeof BOT_LEVELS)[BotLevelId];
+
+/** Bot navigation grid, built from the map's solids when a Team Splat map loads. */
+export const NAV = {
+  /** Cell size (m). */
+  cell: 1,
+  /** A cell is walkable when a column this far around its centre is clear of colliders (m). */
+  clearance: 0.3,
+  /** Column checked for headroom: from this far above the floor (anything lower is stepped over)... */
+  stepClear: 0.45,
+  /** ...up to this height (m). */
+  headroom: 1.75,
+  /** Floors stacked in one cell (ground under a deck, the deck, a roof) at most. */
+  maxLayers: 4,
+  /** A* gives up after expanding this many nodes. */
+  maxExpansions: 30000,
 } as const;

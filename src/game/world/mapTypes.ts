@@ -230,8 +230,16 @@ export interface PostSettings {
   paintInk: number;
 }
 
+/** The two Team Splat teams: Pink (the player's) and Teal. */
+export type TeamId = 'pink' | 'teal';
+
 export interface SpawnPoint {
   id: string;
+  /**
+   * Team Splat base this spawn belongs to. Every spawn on a map has one or none does; with teams, each team needs
+   * at least four (the largest team), and the two bases must be far apart (validateMap). Practice ignores it.
+   */
+  team?: TeamId;
   /** Feet position; must stand on a ground or structure surface. */
   position: Vec3;
   /** Facing in radians; 0 looks down -Z, PI/2 looks down -X. */

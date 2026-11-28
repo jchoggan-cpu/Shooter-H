@@ -1,5 +1,5 @@
 import { Euler, Quaternion, Vector3 } from 'three';
-import { CHARACTER, PLAYER } from '../../config/constants';
+import { CHARACTER, MATCH, PLAYER } from '../../config/constants';
 import { BOUNDARY_HEIGHT } from './mapBuilders';
 import { isModelId, scatterVariants, worldAabb } from './mapGeometry';
 import { hasCollider, type EffectDef, type GameMap, type Vec3 } from './mapTypes';
@@ -32,6 +32,9 @@ export const MAP_LIMITS = {
 /** Point lights the map will create: theme lights plus one per fire effect that has a light. */
 export const pointLightCount = (map: GameMap) =>
   (map.theme.pointLights?.length ?? 0) + (map.effects ?? []).filter((e) => e.kind === 'fire' && e.light).length;
+
+/** The biggest Team Splat team: every team base needs a spawn point per member. */
+const MAX_TEAM_SIZE = Math.max(...MATCH.teamSizes);
 
 const isColor = (c: string | undefined) => c === undefined || /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(c);
 const finite = (...v: number[]) => v.every(Number.isFinite);
@@ -297,6 +300,21 @@ export function validateMap(map: GameMap): string[] {
       // Dynamic solids fall, so only their footprint matters, not their starting height.
       if (overlaps(body, b, s.dynamic ? [0, 2] : [0, 1, 2])) err(`spawn "${sp.id}" overlaps "${s.id}"`);
     }
+  }
+  // Team bases (Team Splat): all spawns or none carry a team; each team has enough spawns for the biggest team,
+  // and the bases are well apart so nobody respawns in the other team's face.
+  const teamed = map.spawnPoints.filter((sp) => sp.team);
+  if (teamed.length && teamed.length !== map.spawnPoints.length) err('either every spawn point has a team or none does');
+  if (teamed.length) {
+    const centre = (team: string) => {
+      const list = teamed.filter((sp) => sp.team === team);
+      return { n: list.length, x: list.reduce((a, sp) => a + sp.position[0], 0) / list.length, z: list.reduce((a, sp) => a + sp.position[2], 0) / list.length };
+    };
+    const pink = centre('pink');
+    const teal = centre('teal');
+    for (const [name, c] of [['pink', pink], ['teal', teal]] as const)
+      if (c.n < MAX_TEAM_SIZE) err(`team ${name} has ${c.n} spawn points, needs at least ${MAX_TEAM_SIZE}`);
+    if (pink.n && teal.n && Math.hypot(pink.x - teal.x, pink.z - teal.z) < map.size * 0.4) err('the pink and teal bases are too close together');
   }
   map.spawnPoints.forEach((a, i) =>
     map.spawnPoints.slice(i + 1).forEach((b) => {

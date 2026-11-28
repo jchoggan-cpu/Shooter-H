@@ -5,6 +5,8 @@ import { isReloadPress, isShortcut } from './keyBindings';
 export interface FireInput {
   /** Left mouse button held while the mouse is captured. */
   triggerHeld: boolean;
+  /** Counts trigger presses, so a click shorter than one physics step still fires once. */
+  triggerPresses: number;
   /** Counts R presses; the paint system compares it with the count it last saw. */
   reloadPresses: number;
   /** Single shots requested without the mouse (test hooks); the tank uses them up. */
@@ -16,12 +18,14 @@ export interface FireInput {
  * the pointer is locked, and the trigger is released on blur or unlock so nothing keeps firing after Esc.
  */
 export function useFireInput() {
-  const input = useRef<FireInput>({ triggerHeld: false, reloadPresses: 0, pulses: 0 });
+  const input = useRef<FireInput>({ triggerHeld: false, triggerPresses: 0, reloadPresses: 0, pulses: 0 });
 
   useEffect(() => {
     const locked = () => useGameStore.getState().pointerLocked;
     const onDown = (e: MouseEvent) => {
-      if (e.button === 0 && locked()) input.current.triggerHeld = true;
+      if (e.button !== 0 || !locked()) return;
+      input.current.triggerHeld = true;
+      input.current.triggerPresses++;
     };
     const onUp = (e: MouseEvent) => {
       if (e.button === 0) input.current.triggerHeld = false;

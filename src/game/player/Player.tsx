@@ -5,6 +5,8 @@ import { Vector3 } from 'three';
 import { BOB, CAMERA, CHARACTER, PHYSICS, PLAYER } from '../../config/constants';
 import { useMouseLook } from '../../hooks/useMouseLook';
 import { useMoveInput } from '../../hooks/useMoveInput';
+import type { MatchRuntime } from '../match/matchRuntime';
+import { isOut } from '../match/splatState';
 import type { SpawnPoint } from '../world/mapTypes';
 import { exposePlayerTestHooks } from './testHooks';
 import {
@@ -25,6 +27,7 @@ import {
   stepVertical,
   targetSpeed,
   wishDirection,
+  NO_KEYS,
   type Vec2,
 } from './movementMath';
 
@@ -74,7 +77,11 @@ const CAMERA_PRIORITY = -0.5;
  * camera between the last two step positions, the same interpolation Rapier applies to meshes, so motion
  * stays smooth on 120/144 Hz screens. Eye height, bob and the landing dip are purely visual and run per frame.
  */
-export function Player({ spawn, eye }: { spawn: SpawnPoint; eye?: PlayerEye }) {
+/**
+ * In Team Splat (`match` given) the player is participant 0 of the match: its capsule is registered so paint can hit
+ * it, it is frozen while painted out (the view tilts over), and the match puts it back at the team base.
+ */
+export function Player({ spawn, eye, match = null }: { spawn: SpawnPoint; eye?: PlayerEye; match?: MatchRuntime | null }) {
   const camera = useThree((s) => s.camera);
   const { world, rapier } = useRapier();
   const look = useMouseLook({ yaw: spawn.yaw, pitch: 0 }, CAMERA_PRIORITY);
@@ -94,13 +101,13 @@ export function Player({ spawn, eye }: { spawn: SpawnPoint; eye?: PlayerEye }) {
     stepRise: 0,
   });
   // Per-frame camera state: time since the last physics step and the blend it gives, eye height, bob, landing dip.
-  const view = useRef({ sinceStep: 0, alpha: 0, eye: PLAYER.eyeHeight as number, bob: REST_BOB, dip: 0, dipKick: 0, stepLag: 0 });
+  const view = useRef({ sinceStep: 0, alpha: 0, eye: PLAYER.eyeHeight as number, bob: REST_BOB, dip: 0, dipKick: 0, stepLag: 0, roll: 0, sink: 0 });
   const headroom = useMemo(() => new rapier.Capsule(STAND_HALF, PLAYER.radius - PLAYER.headroomShrink), [rapier]);
   const pos = useMemo(() => new Vector3(), []);
 
   useEffect(() => {
     const body = world.createRigidBody(rapier.RigidBodyDesc.kinematicPositionBased().setTranslation(spawnFeet.x, spawnFeet.y, spawnFeet.z));
-    body.userData = { role: 'player' };
+    body.userData = { role: 'player', participant: 0 };
     const collider = world.createCollider(
       rapier.ColliderDesc.capsule(STAND_HALF, PLAYER.radius).setTranslation(0, PLAYER.radius + STAND_HALF, 0),
       body,
@@ -113,13 +120,15 @@ export function Player({ spawn, eye }: { spawn: SpawnPoint; eye?: PlayerEye }) {
     controller.setApplyImpulsesToDynamicBodies(true);
     controller.setCharacterMass(CHARACTER.mass);
     parts.current = { body, collider, controller };
+    const unregister = match?.register(0, collider.handle);
     return () => {
+      unregister?.();
       parts.current = null;
       world.removeCharacterController(controller);
       // When the whole map unmounts the world may already be gone (same guard as @react-three/rapier's own bodies).
       if (world.getRigidBody(body.handle)) world.removeRigidBody(body);
     };
-  }, [world, rapier, spawnFeet]);
+  }, [world, rapier, spawnFeet, match]);
 
   /** Puts the player at rest with its feet at `feet`, facing `yaw`. */
   const placeAt = (feet: Vector3, yaw: number) => {
@@ -144,6 +153,15 @@ export function Player({ spawn, eye }: { spawn: SpawnPoint; eye?: PlayerEye }) {
     world.propagateModifiedBodyPositionsToColliders(); // so the next move starts from here, not the old spot
   };
   const respawn = () => placeAt(spawnFeet, spawn.yaw);
+  // The match brings the player back at a team spawn after being painted out.
+  const spawnAt = (sp: SpawnPoint) => placeAt(new Vector3(sp.position[0], sp.position[1] + PLAYER.spawnLift, sp.position[2]), sp.yaw);
+  useEffect(() => {
+    if (!match) return;
+    match.player.respawnAt = spawnAt;
+    return () => {
+      match.player.respawnAt = null;
+    };
+  });
 
   /** Whether a standing capsule fits at the current position (nothing above a crouched player's head). */
   const canStand = (collider: RapierCollider, feet: Vector3) => {
@@ -177,9 +195,18 @@ export function Player({ spawn, eye }: { spawn: SpawnPoint; eye?: PlayerEye }) {
     const p = parts.current;
     if (!p) return;
     const s = sim.current;
+    if (match && !match.running) {
+      // Team Splat paused (Esc) or over: stay exactly where you are, like the bots; presses made meanwhile are dropped.
+      s.prevFeet.copy(s.feet);
+      s.jumpSeen = input.current.jumpPresses;
+      return;
+    }
     const dt = PHYSICS.timeStep;
-    const { keys, jumpPresses } = input.current;
-    const jumpPressed = jumpPresses !== s.jumpSeen;
+    // Painted out: stand still (no walking, jumping or crouching) until the match brings you back.
+    const out = !!match && isOut(match.player.state);
+    const keys = out ? NO_KEYS : input.current.keys;
+    const jumpPresses = input.current.jumpPresses;
+    const jumpPressed = jumpPresses !== s.jumpSeen && !out;
     s.jumpSeen = jumpPresses;
 
     if (keys.crouch !== s.crouched && (keys.crouch || canStand(p.collider, s.feet))) {
@@ -208,8 +235,17 @@ export function Player({ spawn, eye }: { spawn: SpawnPoint; eye?: PlayerEye }) {
       s.stepRise += steep;
       s.prevFeet.y += steep;
     }
-    if (s.feet.y < PLAYER.killY) respawn();
-    else p.body.setNextKinematicTranslation(s.feet);
+    if (s.feet.y < PLAYER.killY) {
+      if (match) spawnAt(match.startSpawn(0));
+      else respawn();
+    } else p.body.setNextKinematicTranslation(s.feet);
+    if (match) {
+      const me = match.player;
+      me.feet.copy(s.feet);
+      me.vel.x = s.vel.x;
+      me.vel.z = s.vel.z;
+      me.yaw = look.current.yaw;
+    }
     if (eye) {
       eye.position.set(s.feet.x, s.feet.y + view.current.eye, s.feet.z);
       eye.ready = true;
@@ -245,10 +281,16 @@ export function Player({ spawn, eye }: { spawn: SpawnPoint; eye?: PlayerEye }) {
     v.stepLag = damp(addStepRise(v.stepLag, s.stepRise), 0, CAMERA.stepRecovery, dt);
     s.stepRise = 0;
 
+    // Painted out: the view slowly tips over and sinks a little; it rights itself on the way back in.
+    const out = !!match && isOut(match.player.state);
+    v.roll = damp(v.roll, out ? 0.38 : 0, out ? 3 : 8, dt);
+    v.sink = damp(v.sink, out ? 0.55 : 0, out ? 3 : 8, dt);
+
     const bob = bobOffset(v.bob);
     const yaw = look.current.yaw;
     // Sideways bob runs along the camera's right vector (cos yaw, 0, -sin yaw).
-    camera.position.set(pos.x + Math.cos(yaw) * bob.x, pos.y + v.eye + bob.y - v.dip + v.stepLag, pos.z - Math.sin(yaw) * bob.x);
+    camera.position.set(pos.x + Math.cos(yaw) * bob.x, pos.y + v.eye + bob.y - v.dip + v.stepLag - v.sink, pos.z - Math.sin(yaw) * bob.x);
+    if (Math.abs(v.roll) > 1e-4) camera.rotateZ(v.roll);
   }, CAMERA_PRIORITY);
 
   useEffect(() => {

@@ -26,8 +26,9 @@ All versions are pinned exactly; see `package.json` and `.nvmrc`.
 src/
   config/constants.ts     tuning numbers (gravity, mouse sensitivity, player size, speeds, jump, bob; paint blaster,
                           splats, droplets, targets, blaster view model)
-  state/gameStore.ts      Zustand store: pointer lock, selected map, HUD values (paint left, refilling, balloons
-                          popped, hit counter for the hit marker)
+  state/gameStore.ts      Zustand store: pointer lock, selected map and mode, Team Splat options (team size, bot
+                          level, handicap), match phase, HUD values (paint left, balloons popped, hit marker, scores,
+                          clock, splat feed, your splats / paint-outs, edge splotch, end-of-round result)
   hooks/                  input + camera hooks: usePointerLock, useMouseLook, lookMath (pure, tested),
                           useMoveInput (keyboard into a ref), useFireInput (trigger + R into a ref),
                           keyBindings (pure, tested)
@@ -61,8 +62,8 @@ src/
     player/
       Player.tsx          kinematic capsule + Rapier character controller; owns the camera (eye height, bob, dip)
       movementMath.ts     wish direction, momentum, jump/coyote/buffer, crouch eye ease, bob (pure, tested)
-      testHooks.ts        `?testhooks` (dev server only): window.__player and window.__paint to drive the player
-                          and the blaster from a headless browser
+      testHooks.ts        `?testhooks` (dev server only): window.__player, window.__paint and window.__match to
+                          drive the player, the blaster and a Team Splat round from a headless browser
     paint/                Splat Squad paint (Step 1, section 4)
       PaintSystem.tsx     fire → paintballs in flight → ray-cast hits → splats, droplets, sounds; owns the pools
       Blaster.tsx         first-person paint blaster view model (sway, bob, recoil, refill, paint level)
@@ -76,15 +77,33 @@ src/
       paintRuntime.ts     per-map shared paint state (refs, not store)
       stylize.ts          rim-light and view-model depth shader patches; procedural splat texture atlas
       paintAudio.ts       WebAudio-synthesised pop, splat, balloon and painted-out sounds (no audio files)
+      wobble.ts           painted-out spin / wobble / squish pose shared by buddies and bots (pure, tested)
+    match/                Team Splat rules (Step 2, section 4)
+      teams.ts            teams, colours, silly bot names, roster, team spawns, spawn picking (pure, tested)
+      splatState.ts       a participant's splats, painted out, respawn and spawn shield (pure, tested)
+      matchState.ts       scores, clock, feed, per-player stats, win / time-up, awards (pure, tested)
+      matchRuntime.ts     one round: participants (player + bots), splat routing, respawns, HUD sync (glue)
+      MatchDirector.tsx   steps the match each physics step while it is running
+    bots/                 paint-bots (Step 2)
+      navGrid.ts          multi-layer walkable grid built from the map data, flood fill from spawns (pure, tested)
+      navPath.ts          A* on the grid with a reusable heap, string-pulling path smoothing (pure, tested)
+      botGoals.ts         per-team lane, attack and guard points from the bases and the grid (pure)
+      botBrain.ts         decisions: goals, sight cone, chase / engage / strafe / flank / refill, aim with lead (pure, tested)
+      botMotion.ts        path following, strafing, acceleration, stuck detector (pure, tested)
+      botKit.ts           shared bot geometry and team materials, name-tag textures
+      PaintBot.tsx        one bot's look and procedural animation
+      Bots.tsx            per-bot Rapier kinematic body + character controller, sight rays, path queue, firing (glue)
     weapons/     (P3)     superseded by paint/ (no guns in Splat Squad)
-    enemies/     (P4)     NPC spawner, simple chase AI
     props/       (P4)     destructible props
-  ui/                     DOM overlay drawn over the canvas (start screen + map picker; HUD: crosshair with hit
-                          marker, paint tank meter, balloons popped)
+  ui/                     DOM overlay drawn over the canvas: Overlay.tsx picks the screen; StartScreen.tsx (mode,
+                          map, Team Splat options; also the pause screen), TeamHud.tsx (scores, clock, splat feed,
+                          your splats, edge splotch, painted-out splash), EndScreen.tsx (winner, awards), HudParts.tsx
+                          (crosshair with hit marker, paint tank meter); Practice shows balloons popped
   net/         (later)    useSocket, useNetworkSync, message types
 public/textures, public/models   downloaded CC0 assets (see section 6)
 assets/manifests, assets/lock     which assets each map uses; checksums and credits per asset
 scripts/assets/                   fetch and registry scripts
+scripts/smoke/team-splat.mjs      Team Splat smoke test in headless Chromium (by hand, dev server running; not in CI)
 ```
 
 ## 3. How a frame runs
@@ -186,6 +205,79 @@ teams or multiplayer yet.
 - **Test hooks**: with `?testhooks` on the dev server, `window.__paint.fire(n)` queues shots (fire rate and tank
   still apply), `reload()`, `state()` (shots left, refilling, shots fired, splats placed and drawn, balls in
   flight, target hits, balloons popped, buddies painted out) and `targets()`; aim with `window.__player.look(yaw, pitch)`.
+
+### Splat Squad Step 2: paint-bots and Team Splat
+Team Splat is the default mode: Pink (you plus bots) against Teal, in 2v2, 3v3 or 4v4, against Rookie, Buddy or
+Tricky paint-bots. Practice is Step 1 unchanged (balloons and buddies, no bots).
+
+- **Rules** (`match/`, numbers in `MATCH`): 3 splats paint someone out (your own count is the handicap: 2 "Dad
+  mode", 3, or 4 "Kid mode"); back in after 3 s at your team's base inside a 2 s soap-bubble shield, which ends
+  early if you fire. No friendly fire: the paint ray passes through team-mates, the shooter and anyone painted out.
+  First team to 25 paint-outs wins, otherwise the higher score after 5 minutes ("It's a tie!" when level).
+  Esc pauses everything in the round: the clock, the bots, the player, paint in flight and the paint tank (a refill
+  in progress waits too). `matchRunning()` = Team Splat, playing, mouse captured. Until the mouse is first
+  captured after Play the overlay says "Get ready!" with a Click to start button (not "Paused"), and the browser's
+  refusal message shows there too.
+- **Spawns**: map spawn points carry `team`; `validateMap` checks every spawn has a team or none does, each team
+  has at least 4, and the bases are far enough apart. `pickSpawn` takes the team spawn farthest from everyone else.
+- **Navigation** (`bots/navGrid.ts`, `navPath.ts`): a 1 m grid with up to 4 floors per cell, built once per map
+  from the map data (no physics): `surfaceHeightAt` for the floor, a headroom column check and a footprint check
+  against solids (rotated ones by separating axes) and model collision boxes, then step-height checks between
+  neighbours (diagonals need both side routes clear) and a flood fill from the spawns. Build time in Node:
+  village ~120 ms, downtown ~135 ms, station ~105 ms, training ~4 ms (85 ms for village in the browser, done
+  200 ms after the map loads, cached per map). A* uses a typed-array heap with a generation counter (no per-search
+  allocation, ~0.3-3 ms across a map); paths are string-pulled where a walk line stays on the grid.
+- **Brain** (`bots/botBrain.ts`, pure; numbers in `BRAIN`, goal layout in `BOT_GOALS`): thinks at 10 Hz,
+  staggered. Sight is a view cone and range per level (all-round for 1.5 s after being splatted) plus paint-ray
+  line-of-sight checks. Modes: push (lane / attack / guard goals from `botGoals.ts`), chase the last seen spot,
+  engage (keep range, strafe, sometimes flank), refill when low. No goal of any kind, push, chase, approach or
+  flank, lies within `keepOut` (16 m, less on small maps) of an enemy spawn: `keepOutOfBase` moves it to the edge, so
+  no level camps a spawn. Aim leads the target and allows for the
+  drop, plus a level-dependent error. Never aims at anyone painted out or shielded. `BOT_LEVELS` sets reaction,
+  aim error, fire rate fraction, speed, strafe / flank / guard chance and view range; Rookie never flanks.
+- **Bodies** (`bots/Bots.tsx`): each bot is a kinematic capsule moved by its own Rapier character controller
+  (same step and slope rules as the player) and fires real paintballs from the shared pool (owner index per ball).
+  Its muzzle sticks out past the capsule, so before each shot the stretch from the body to the muzzle is ray-cast
+  and the ball is launched just in front of any thin cover in the way (it splats there instead of starting behind it).
+- **Never idle for good**: the stuck detector (under 1 m of progress in 3 s while it means to move, including with
+  no path yet or a path that ran out short of the goal, where it walks straight at the goal) → a short random walk
+  and a new goal. Failed path plans count too: after 2 in a row (or at once when its feet are off the grid) the
+  random walk, after 5 it is put on the nearest walkable node (or back at its base). `bots()` reports stuck counts,
+  plan failures and rescues.
+- **Sight cost**: a line-of-sight check is a Rapier ray plus an any-hit test against the drawn models
+  (`paintSurfaces.blocked`, which stops at the first surface found). Rays are capped at 1 per think and 2 per
+  physics step across all bots, plus a 0.75 ms time budget per step; pairs take turns by age (the current target
+  first) and reuse an answer younger than 0.7 s. A single ray that passes inside the boxes of big detailed models
+  (Mountain Pass has ten 6,000-triangle cliffs with 21 m bounds) still tests every triangle, ~2-3 ms in
+  SwiftShader; a BVH would fix that and is not done.
+- **Look** (`PaintBot.tsx`, `botKit.ts`): team-coloured rounded body, goggles, smile, a yellow toy blaster with a
+  team-paint hopper and orange tip, waddle, arm wave, recoil, paint blobs where splatted, the shared painted-out
+  wobble, a bubble while shielded, and a name tag (team-mates' tags show through walls).
+- **HUD** (`ui/TeamHud.tsx`): scores and clock, splat feed, your splats and paint-outs, a splotch at the screen edge
+  the paint came from (worked out from the paintball's travel, not the surface it hit), and when painted out the view tilts and sinks under a team-colour splash with "Painted out
+  by X! Back in 3…2…1". `EndScreen.tsx`: winner, score, awards (Most Paint-Outs, Most Paint Spread, Best Teammate),
+  your numbers, Play again / Back to menu. An award nobody has earned (only a 0) reads "Nobody yet"; Best Teammate
+  counts only players who painted someone out.
+- **Cost** (village 4v4 Tricky, SwiftShader in a container, after a 4 s warm-up): bot logic averages 0.1-0.2 ms per
+  physics step for 7 bots; the worst step is 3-4.5 ms, set by one expensive sight ray (above) or a path plan
+  (0.4-2.6 ms). One path plan per step at most. Steady state, the earlier uncapped nearest-hit sight checks measured
+  about the same worst step (3.1-5.3 ms), since a single ray sets it either way; the caps bound how many rays a crowded
+  step can cast. No per-step allocation: `tickTarget` / `tickParticipant` update in place.
+- **Test hooks**: `window.__match` with `start({ teamSize, level, handicap })`, `pause()`, `resume()`, `state()`
+  (scores, clock, feed, player, shots and stats, nav build time and size, bot step timings: average, worst, worst
+  sight, worst plan), `resetPerf()`, `bots()`, `setTimeLeft(s)` and `splat(victim, by)`; `window.__paint.sightProfile()`
+  times random line-of-sight checks. `scripts/smoke/team-splat.mjs` drives a whole round with them (by hand, with
+  the dev server running; see CLAUDE.md).
+- **Firing input, a deliberate change from Step 1**: a click shorter than one physics step (1/60 s) used to be lost,
+  because the trigger was only sampled as held or not at each step. `useFireInput` now also counts presses
+  (`triggerPresses`), and a press since the last step fires as if held for that step, in both modes.
+- **The "2 popped / paint 23 with no input" report**: investigated, not reproduced. Loading the page and pressing
+  Play, then reading `__paint.state()` every 2 s for 24 s with no input, always showed 0 shots fired and 0 balloons
+  popped, including in headless Chromium, which really grants pointer lock. The only ways to fire are a mouse press
+  while the store says the mouse is captured (including after `__player.fakeLock()`, after which any automation
+  click fires) and the test hook `__paint.fire()`, and balloons pop only from paintball hits. So the likely cause was
+  an automation script: `fakeLock` plus clicks, or a `fire()` call. In Team Splat the balloons are hidden, so bot
+  paint cannot pop them.
 
 ### Phase 3: Weapons and HUD (original plan, superseded by Splat Squad above)
 - Weapon view-model (boxes) parented to the camera; recoil kick and simple muzzle flash.

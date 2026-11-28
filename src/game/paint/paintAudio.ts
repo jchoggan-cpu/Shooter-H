@@ -70,13 +70,15 @@ function noiseBurst(c: AudioContext, filterFreq: number, q: number, time: number
   src.stop(t + time + 0.05);
 }
 
-/** Soft air "pop" of the blaster. */
-export function playFire(): void {
+/** Soft air "pop" of the blaster; `distance` (m) makes a bot's shot further away quieter. */
+export function playFire(distance = 0): void {
   const c = ready();
   if (!c) return;
-  const g = envelope(c, 0.35, 0.09);
+  const level = 1 / (1 + distance / 5);
+  if (level < 0.06) return;
+  const g = envelope(c, 0.35 * level, 0.09);
   tone(c, 'sine', 420 + Math.random() * 40, 140, 0.08, g);
-  noiseBurst(c, 1800, 0.8, 0.05, envelope(c, 0.12, 0.05));
+  noiseBurst(c, 1800, 0.8, 0.05, envelope(c, 0.12 * level, 0.05));
 }
 
 /** Wet "splat"; `distance` (m) from the listener makes far splats quieter. */

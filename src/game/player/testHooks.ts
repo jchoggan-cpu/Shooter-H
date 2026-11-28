@@ -6,10 +6,12 @@ import { useGameStore } from '../../state/gameStore';
 import { NO_KEYS, type MoveKeys } from './movementMath';
 import type { PlayerSim } from './Player';
 import type { FireInput } from '../../hooks/useFireInput';
+import type { MatchRuntime } from '../match/matchRuntime';
 import type { PaintRuntime } from '../paint/paintRuntime';
+import { paintSurfaces } from '../paint/paintSurfaces';
 
 /**
- * `?testhooks` (dev server only) exposes `window.__player` and `window.__paint` so a headless browser, where
+ * `?testhooks` (dev server only) exposes `window.__player`, `window.__paint` and `window.__match` so a headless browser, where
  * pointer lock never works, can drive and inspect the player and the paint blaster. Production builds never
  * include it.
  *
@@ -96,9 +98,95 @@ export function exposePaintTestHooks({ runtime, input, splatsVisible, inFlight }
       [...runtime.targets.values()]
         .sort((a, b) => a.index - b.index)
         .map((t) => ({ index: t.index, kind: t.def.kind, position: t.position().toArray(), ...t.state() })),
+    /** Times `n` random line-of-sight checks against the drawn surfaces (eye height, 10-40 m, starting within
+     *  `half` m of the centre): ms p50 / p90 / max. */
+    sightProfile: (n = 300, half = 45) => {
+      let seed = 1;
+      const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      const times: number[] = [];
+      for (let k = 0; k < n; k++) {
+        const a = rnd() * Math.PI * 2;
+        const from = { x: (rnd() * 2 - 1) * half * 0.8, y: 1.5, z: (rnd() * 2 - 1) * half * 0.8 };
+        const t0 = performance.now();
+        paintSurfaces.blocked(from, { x: Math.sin(a), y: 0, z: Math.cos(a) }, 10 + rnd() * 30);
+        times.push(performance.now() - t0);
+      }
+      times.sort((x, y) => x - y);
+      const at = (q: number) => +times[Math.min(n - 1, Math.floor(q * n))].toFixed(3);
+      return { surfaces: paintSurfaces.size, p50: at(0.5), p90: at(0.9), max: at(1) };
+    },
   };
   (window as unknown as { __paint?: typeof hooks }).__paint = hooks;
   return () => {
     delete (window as unknown as { __paint?: typeof hooks }).__paint;
+  };
+}
+
+/**
+ * `__match` (Team Splat): `start()` starts a match with the start-screen options and fakes the mouse capture (so it
+ * runs in a headless browser); `pause()` / `resume()`; `state()` (phase, running, scores, clock, feed, the player,
+ * shots and stats per participant, nav build time); `bots()` (each bot's position, mode, goal, target, splats,
+ * status, shield, shots, paint, path left, stuck count); `setTimeLeft(s)` fast-forwards the clock; `splat(victim,
+ * by)` lands one splat as if `by` had hit `victim` (participant indices, 0 = the player).
+ */
+export function exposeMatchTestHooks(match: MatchRuntime | null): (() => void) | undefined {
+  if (!enabled) return;
+  const store = useGameStore.getState;
+  const hooks = {
+    start: (opts: { teamSize?: number; level?: 'rookie' | 'buddy' | 'tricky'; handicap?: number } = {}) => {
+      const s = store();
+      if (opts.teamSize) s.setTeamSize(opts.teamSize);
+      if (opts.level) s.setBotLevel(opts.level);
+      if (opts.handicap) s.setHandicap(opts.handicap);
+      store().startMatch();
+      store().setPointerLocked(true);
+    },
+    pause: () => store().setPointerLocked(false),
+    resume: () => store().setPointerLocked(true),
+    state: () => {
+      const s = store();
+      if (!match) return { phase: s.phase, mode: s.mode, running: false };
+      const m = match.match;
+      const me = match.player;
+      return {
+        phase: s.phase,
+        mode: s.mode,
+        running: match.running,
+        scores: { ...m.scores },
+        timeLeft: m.timeLeft,
+        elapsed: m.elapsed,
+        over: m.over,
+        winner: m.winner,
+        feed: m.feed.map((f) => `${match.roster[f.by].name} painted out ${match.roster[f.victim].name}`),
+        player: { feet: me.feet.toArray(), status: me.state.target.status, hits: me.state.target.hits, shield: me.state.shield, hitsToOut: me.rules.hitsToOut },
+        roster: match.roster.map((r) => ({ index: r.index, name: r.name, team: r.team })),
+        shots: [...match.shots],
+        stats: m.stats.map((x) => ({ ...x })),
+        navMs: +match.navMs.toFixed(1),
+        navNodes: match.nav.reachableCount,
+        botStepMs: +match.botStepMs.toFixed(3),
+        botStepMaxMs: +match.botStepMaxMs.toFixed(2),
+        sightMaxMs: +match.sightMaxMs.toFixed(2),
+        planMaxMs: +match.planMaxMs.toFixed(2),
+      };
+    },
+    bots: () => match?.inspectBots?.() ?? [],
+    /** Clears the worst-step timings (after warm-up: the first steps include JIT and one-off setup). */
+    resetPerf: () => {
+      if (!match) return;
+      match.botStepMaxMs = match.sightMaxMs = match.planMaxMs = 0;
+    },
+    setTimeLeft: (seconds: number) => {
+      if (match) match.match.timeLeft = seconds;
+    },
+    splat: (victim: number, by: number) => {
+      if (!match) return 'ignored';
+      const v = match.participants[victim];
+      return match.splat(victim, by, new Vector3(v.feet.x, v.feet.y + 1.1, v.feet.z), 0, -1);
+    },
+  };
+  (window as unknown as { __match?: typeof hooks }).__match = hooks;
+  return () => {
+    delete (window as unknown as { __match?: typeof hooks }).__match;
   };
 }

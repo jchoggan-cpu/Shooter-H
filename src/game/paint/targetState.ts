@@ -30,12 +30,18 @@ export function hitTarget(s: TargetState, rules: TargetRules): { state: TargetSt
   return { state: { ...s, hits }, result: 'splat' };
 }
 
-/** Advances the respawn timer; `respawned` is true on the tick the target comes back. */
-export function tickTarget(s: TargetState, dt: number): { state: TargetState; respawned: boolean } {
-  if (s.status !== 'out') return { state: s, respawned: false };
-  const respawnIn = s.respawnIn - dt;
-  if (respawnIn <= 1e-9) return { state: freshTarget(), respawned: true };
-  return { state: { ...s, respawnIn }, respawned: false };
+/**
+ * Advances the respawn timer in place (it runs every physics step for every target, so it allocates nothing);
+ * returns true on the tick the target comes back, clean.
+ */
+export function tickTarget(s: TargetState, dt: number): boolean {
+  if (s.status !== 'out') return false;
+  s.respawnIn -= dt;
+  if (s.respawnIn > 1e-9) return false;
+  s.status = 'ready';
+  s.hits = 0;
+  s.respawnIn = 0;
+  return true;
 }
 
 /** 0 right after going out, rising to 1 as the target comes back (for out/return animations). */

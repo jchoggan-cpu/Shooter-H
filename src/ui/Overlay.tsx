@@ -1,6 +1,6 @@
 import { useGameStore } from '../state/gameStore';
 import { EndScreen } from './EndScreen';
-import { Crosshair, SkillBadge, TankMeter } from './HudParts';
+import { Crosshair, GearCard, SkillBadge, TankMeter } from './HudParts';
 import { PauseScreen, ReadyScreen, StartScreen } from './StartScreen';
 import { TeamHud } from './TeamHud';
 
@@ -38,6 +38,7 @@ function PracticeHud() {
       </div>
       <TankMeter />
       <SkillBadge />
+      <GearCard />
     </div>
   );
 }

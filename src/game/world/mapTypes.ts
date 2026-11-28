@@ -417,6 +417,17 @@ export interface TargetDef {
   yaw?: number;
 }
 
+/**
+ * A Step 2.6 pickup spot: a little toy pedestal where gear appears (blasters, balloons, mines, shields). The arena
+ * keeps a fixed number of each item (GEAR.counts); a spot holds at most one, and used or dropped gear comes back at a
+ * random free spot. `gear` asks for that item to be here at the start. validateMap checks every spot stands on a
+ * walkable surface the bots can reach, clear of solids and spawns, spread across both halves and the lanes.
+ */
+export interface PickupSpot {
+  position: Vec3;
+  gear?: 'bloopPump' | 'rapidSplatter' | 'hoseSprayer' | 'longDrip' | 'waterBalloons' | 'splatMine' | 'popShield';
+}
+
 export interface GameMap {
   id: string;
   name: string;
@@ -436,6 +447,8 @@ export interface GameMap {
   effects?: EffectDef[];
   /** Balloons and practice buddies to paint. */
   targets?: TargetDef[];
+  /** Where gear appears (Step 2.6). */
+  pickups?: PickupSpot[];
 }
 
 export const hasCollider = (s: Solid) => s.role === 'boundary' || (s.collider ?? s.role !== 'decor');

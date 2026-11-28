@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NO_KEYS } from '../game/player/movementMath';
-import { isGameKey, isJumpPress, isPress, isReloadPress, isShortcut, keysFromHeld } from './keyBindings';
+import { CAMERA_CODE, GEAR_BINDINGS, gearKeyAction, isGameKey, isJumpPress, isPress, isReloadPress, isShortcut, JUMP_CODE, keysFromHeld, MOVE_BINDINGS, RELOAD_CODE, SKILL_CODE } from './keyBindings';
 
 describe('keysFromHeld', () => {
   it('maps WASD by physical position', () => {
@@ -84,5 +84,26 @@ describe('isPress (E skill, V camera)', () => {
     expect(isPress('KeyE', 'KeyE', true, true)).toBe(false);
     expect(isPress('KeyE', 'KeyE', false, false)).toBe(false);
     expect(isPress('KeyV', 'KeyE', true, false)).toBe(false);
+  });
+});
+
+describe('gear keys (Step 2.6)', () => {
+  it('maps 1, 2, Q, G and F to the gear actions on a fresh press only', () => {
+    expect(gearKeyAction('Digit1', true, false)).toBe('starter');
+    expect(gearKeyAction('Digit2', true, false)).toBe('main');
+    expect(gearKeyAction('KeyQ', true, false)).toBe('last');
+    expect(gearKeyAction('KeyG', true, false)).toBe('extra');
+    expect(gearKeyAction('KeyF', true, false)).toBe('swap');
+    expect(gearKeyAction('KeyG', true, true)).toBeNull();
+    expect(gearKeyAction('KeyG', false, false)).toBeNull();
+    expect(gearKeyAction('KeyW', true, false)).toBeNull();
+  });
+
+  it('counts the gear keys as game keys, and none of them clash with movement or the other keys', () => {
+    for (const code of Object.keys(GEAR_BINDINGS)) {
+      expect(isGameKey(code)).toBe(true);
+      expect(code in MOVE_BINDINGS).toBe(false);
+      expect([JUMP_CODE, RELOAD_CODE, SKILL_CODE, CAMERA_CODE]).not.toContain(code);
+    }
   });
 });

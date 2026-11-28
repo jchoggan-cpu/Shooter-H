@@ -1,7 +1,7 @@
 import { boundary, boxAt, coneAt, cylinderAt, groundSlab, prefixIds, ramp, seededRandom } from '../mapBuilders';
 import { MODELS } from '../assetRegistry.generated';
 import { modelInfo } from '../mapGeometry';
-import type { FireEffect, GameMap, PointLightDef, ScatterDef, Solid, SpawnPoint, TargetDef, Vec3 } from '../mapTypes';
+import type { FireEffect, GameMap, PointLightDef, ScatterDef, Solid, SpawnPoint, TargetDef, Vec3, PickupSpot } from '../mapTypes';
 
 /**
  * Mountain Pass: a timber village on the floor of a wooded valley. Team A spawns in the south
@@ -968,6 +968,26 @@ const targets: TargetDef[] = [
   { kind: 'buddy', position: [2, 0, 28], yaw: Math.PI },
 ];
 
+
+/**
+ * Step 2.6 pickup spots: mirrored pairs (one on each team's half) across the lanes, between the bases and the middle;
+ * the gear named here sits on its spot at the start, then everything comes back at random free spots.
+ */
+const pickups: PickupSpot[] = [
+  { position: [-48.5, 3, 9.5], gear: 'waterBalloons' },
+  { position: [-48.5, 3, -9.5], gear: 'waterBalloons' },
+  { position: [-16.5, 0, 9.5], gear: 'bloopPump' },
+  { position: [-16.5, 0, -9.5], gear: 'hoseSprayer' },
+  { position: [19.5, 0, 9.5], gear: 'rapidSplatter' },
+  { position: [19.5, 0, -9.5], gear: 'longDrip' },
+  { position: [47.5, 0, 32.5], gear: 'splatMine' },
+  { position: [47.5, 0, -32.5], gear: 'popShield' },
+  { position: [1.5, 0, 32.5] },
+  { position: [1.5, 0, -32.5] },
+  { position: [-32.5, 0, 31.5] },
+  { position: [-32.5, 0, -31.5] },
+];
+
 export const villageMap: GameMap = {
   id: 'village',
   name: 'Mountain Pass',
@@ -1034,4 +1054,5 @@ export const villageMap: GameMap = {
   solids,
   spawnPoints,
   targets,
+  pickups,
 };

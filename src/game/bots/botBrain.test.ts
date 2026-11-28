@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { BOT_LEVELS, BOTS, MOVE, PAINT } from '../../config/constants';
+import { BOT_LEVELS, BOTS, BRAIN, GEAR, MOVE, PAINT } from '../../config/constants';
 import { teamSpawns } from '../match/teams';
 import { MAPS } from '../world/maps';
-import { aimPoint, createMemory, inViewCone, nextGoal, onStuck, resetBrain, think, yawToward, type BrainConfig, type BrainInput, type SeenEnemy } from './botBrain';
+import { aimPoint, arriveRadiusFor, createMemory, goForItem, inViewCone, nextGoal, onStuck, resetBrain, think, yawToward, type BrainConfig, type BrainInput, type SeenEnemy } from './botBrain';
 import { buildTeamGoals, keepOutOfBase, type TeamGoals } from './botGoals';
 import { buildNavGrid } from './navGrid';
 
@@ -311,5 +311,38 @@ describe('team goals on the real maps', () => {
         expect(goals.keepOut).toBeGreaterThanOrEqual(9);
       }
     }
+  });
+});
+
+describe('bot brain: gear pickups (Step 2.6)', () => {
+  it('walks to an item, drops the errand for an enemy in sight, and moves on once there', () => {
+    const lvl = BOT_LEVELS.buddy;
+    const m = createMemory();
+    resetBrain(m, GOALS, lvl, 0, fixed(0.9));
+    goForItem(m, 6, 0, 4, 0);
+    expect(m.goalKind).toBe('pickup');
+    let d = think(m, input([], { time: 0.1 }), GOALS, lvl, CFG, fixed(0.5));
+    expect(m.goalKind).toBe('pickup');
+    expect(d.hold).toBe(false);
+    // Arrived: on to a normal goal straight away.
+    d = think(m, input([], { time: 0.2, x: 6, z: 4 }), GOALS, lvl, CFG, fixed(0.5));
+    expect(m.goalKind).not.toBe('pickup');
+    goForItem(m, 6, 0, 4, 1);
+    d = think(m, input([enemy(5, 0, 2)], { time: 1.1 }), GOALS, lvl, CFG, fixed(0.5));
+    expect(d.mode).toBe('engage');
+  });
+
+  it('only counts as at an item once inside the pickup radius (it must be walked over to be taken)', () => {
+    const lvl = BOT_LEVELS.buddy;
+    const m = createMemory();
+    resetBrain(m, GOALS, lvl, 0, fixed(0.9));
+    expect(arriveRadiusFor('pickup')).toBeLessThan(GEAR.pickupRadius);
+    expect(arriveRadiusFor('attack')).toBe(BRAIN.arriveRadius);
+    goForItem(m, 6, 0, 4, 0);
+    // 1.5 m short: inside the normal arrive radius but outside the pickup radius, so keep walking.
+    think(m, input([], { time: 0.1, x: 6, z: 5.5 }), GOALS, lvl, CFG, fixed(0.5));
+    expect(m.goalKind).toBe('pickup');
+    think(m, input([], { time: 0.2, x: 6, z: 4.2 }), GOALS, lvl, CFG, fixed(0.5));
+    expect(m.goalKind).not.toBe('pickup');
   });
 });

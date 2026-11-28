@@ -3,7 +3,7 @@ import { useGameStore } from '../state/gameStore';
 
 /**
  * Wraps the browser Pointer Lock API. The lock state is mirrored into the game store so
- * any component (overlay, mouse-look, later the weapon) can react to it without the
+ * any component (overlay, mouse-look, the blaster) can react to it without the
  * caller re-rendering. Browsers only allow `lock()` from a user gesture such as a click.
  */
 export function usePointerLock(targetRef: RefObject<HTMLElement | null>) {

@@ -78,3 +78,19 @@ export function stepTank(s: TankState, input: TankInput, dt: number, cfg: TankCo
 
   return { state: { shots, cooldown, reloading }, fired, pulsesUsed, refilled };
 }
+
+/**
+ * The empty-tank sputter: while the trigger is held and the tank is refilling, a cough every `every` s, the first
+ * at once. `timer` keeps the time to the next one (in place). Returns whether one is due this step.
+ */
+export function sputterDue(timer: { t: number }, wanting: boolean, dt: number, every: number): boolean {
+  if (!wanting) {
+    timer.t = 0;
+    return false;
+  }
+  timer.t -= dt;
+  if (timer.t > 0) return false;
+  timer.t += every;
+  if (timer.t <= 0) timer.t = every;
+  return true;
+}

@@ -135,3 +135,18 @@ describe('segmentNearSphere', () => {
     expect(segmentNearSphere(v3(), dir, 1, 0, 0, 0.15, 0.2)).toBe(true); // the start is inside it
   });
 });
+
+describe('gear shots in the pool (Step 2.6)', () => {
+  it('keeps kind, power, tag and origin per ball, and drops short-lived pellets after their own life', () => {
+    const pool = new ProjectilePool(4);
+    const i = pool.spawn({ x: 0, y: 1, z: 0 }, { x: 10, y: 0, z: 0 }, 2, 3, 0.5, 42, 0.2);
+    expect([pool.owner[i], pool.kind[i], pool.power[i], pool.tag[i]]).toEqual([2, 3, 0.5, 42]);
+    const j = pool.spawn({ x: 0, y: 1, z: 0 }, { x: 10, y: 0, z: 0 });
+    expect(pool.kind[j]).toBe(0);
+    const none = () => null;
+    for (let k = 0; k < 15; k++) pool.step(1 / 60, 0, none, () => {});
+    expect(pool.alive[i]).toBe(0);
+    expect(pool.alive[j]).toBe(1);
+    expect(pool.travelled(j)).toBeCloseTo(2.5, 3);
+  });
+});

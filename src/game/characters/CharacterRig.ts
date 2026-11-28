@@ -1,5 +1,6 @@
 import {
   AnimationMixer,
+  BufferGeometry,
   CylinderGeometry,
   Group,
   IcosahedronGeometry,
@@ -27,6 +28,7 @@ import { applyTwoBone, newTwoBoneResult, solveTwoBone } from './ik';
 import { advancePhase, clipSpeeds, crouchPlayRate, ease, hipTwist, locomotionWeights, playRate, stepBodyYaw, type LocoWeights } from './locomotion';
 import { faceMaterial, showFaceCell } from './faceDecals';
 import { applyLookPose, lookClips, type BuiltLook, type BuiltPart } from './looks';
+import { gearParts, HELD_OFFSET, worldGearGeometry, type ModelId } from '../gear/gearModels';
 import { idleTumble, tumblePoseWeight, type Tumble } from './ragdollState';
 import { kickSway, leanFromAcceleration, restSpring, stepSpring, stepSway, toCharacterFrame, type Spring2 } from './springs';
 
@@ -257,6 +259,8 @@ export class CharacterRig {
     newShin: new Quaternion(),
   };
   private raycaster = new Raycaster();
+  /** Step 2.6: pickup gear in the right hand (the starter blaster merged into the body is hidden meanwhile). */
+  private held: { pivot: Object3D; mesh: Mesh; geo: BufferGeometry | null; id: ModelId | null; paint: string; full: number };
 
   constructor(
     readonly kit: CharacterKit,
@@ -374,6 +378,16 @@ export class CharacterRig {
     this.muzzle.position.copy(look.muzzle.position);
     this.muzzle.quaternion.copy(look.muzzle.quaternion);
     this.bones.handR.add(this.muzzle);
+    const pivot = new Object3D();
+    pivot.matrixAutoUpdate = true;
+    look.blasterLocal.decompose(pivot.position, pivot.quaternion, pivot.scale);
+    const heldMesh = new Mesh(undefined, bodyMat);
+    heldMesh.visible = false;
+    heldMesh.castShadow = this.shadows;
+    heldMesh.position.set(...HELD_OFFSET);
+    pivot.add(heldMesh);
+    this.bones.handR.add(pivot);
+    this.held = { pivot, mesh: heldMesh, geo: null, id: null, paint: '', full: look.body.index?.count ?? 0 };
 
     // Dizzy stars and the shield bubble.
     starGeometry ??= new OctahedronGeometry(0.06, 0);
@@ -500,6 +514,39 @@ export class CharacterRig {
       b.removeFromParent();
     }
     this.nextBlob = 0;
+  }
+
+  /**
+   * Step 2.6: what the right hand holds. `null` (or 'splatShot') is the starter merged into the body; any pickup gear
+   * hides that (a per-rig view of the body geometry with a shorter draw range, sharing its buffers) and shows the
+   * toy's own merged model in `paint`, moving the muzzle to its barrel.
+   */
+  holdGear(id: ModelId | null, paint: string): void {
+    const h = this.held;
+    const want = id === 'splatShot' ? null : id;
+    if (want === h.id && (!want || paint === h.paint)) return;
+    h.id = want;
+    h.paint = paint;
+    if (!want) {
+      h.mesh.visible = false;
+      this.mesh.geometry = this.look.body;
+      this.muzzle.position.copy(this.look.muzzle.position);
+      return;
+    }
+    if (!h.geo) {
+      const g = new BufferGeometry();
+      g.setIndex(this.look.body.index);
+      for (const [name, attr] of Object.entries(this.look.body.attributes)) g.setAttribute(name, attr);
+      g.boundingSphere = this.look.body.boundingSphere;
+      g.boundingBox = this.look.body.boundingBox;
+      g.setDrawRange(0, h.full - this.look.blasterIndexCount);
+      h.geo = g;
+    }
+    this.mesh.geometry = h.geo;
+    h.mesh.geometry = worldGearGeometry(want, paint);
+    h.mesh.visible = true;
+    const m = gearParts(want).muzzle;
+    this.muzzle.position.set(m[0] + HELD_OFFSET[0], m[1] + HELD_OFFSET[1], m[2] + HELD_OFFSET[2]).applyMatrix4(this.look.blasterLocal);
   }
 
   /** The muzzle in world space (where paint leaves the blaster). */

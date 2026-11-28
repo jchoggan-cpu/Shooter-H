@@ -100,9 +100,14 @@ export interface PlayerEye {
   shots: number;
   /** The player's capsule collider handle (the third-person aim ray looks past it). */
   collider: number;
+  /** Step 2.6: feet after the latest step; walking speed share from heavy gear while firing (set by the paint
+   *  system); the Long Drip's charge (0..1: the camera zooms in). */
+  feet: Vector3;
+  moveScale: number;
+  charge: number;
 }
 
-export const newPlayerEye = (): PlayerEye => ({ position: new Vector3(), ready: false, fireBoost: 1, rig: null, shots: 0, collider: -1 });
+export const newPlayerEye = (): PlayerEye => ({ position: new Vector3(), ready: false, fireBoost: 1, rig: null, shots: 0, collider: -1, feet: new Vector3(), moveScale: 1, charge: 0 });
 
 /** Between the physics step (-1) and default frame callbacks (0): sky, grass and scatter culling read this frame's camera. */
 const CAMERA_PRIORITY = -0.5;
@@ -457,7 +462,7 @@ export function Player({ spawn, eye, match = null, map }: { spawn: SpawnPoint; e
       s.slideT += dt;
       const v = slideSpeed(s.slideT, skillDef.duration);
       s.vel = { x: -Math.sin(s.slideYaw) * v, z: -Math.cos(s.slideYaw) * v };
-    } else s.vel = stepHorizontal(s.vel, wish, targetSpeed(s.crouched, isSprinting(keys, s.crouched), move), s.grounded, dt, move);
+    } else s.vel = stepHorizontal(s.vel, wish, targetSpeed(s.crouched, isSprinting(keys, s.crouched), move) * (eye?.moveScale ?? 1), s.grounded, dt, move);
     const gravity = PHYSICS.gravity[1] * hoverGravityScale(def.skill === 'superJump' && sk.active > 0, s.vertical.vy);
     s.vertical = stepVertical(s.vertical, { grounded: s.grounded, jumpPressed, hitCeiling: s.hitCeiling }, dt, gravity, move);
     // A stomp from the other team throws you back.
@@ -510,6 +515,7 @@ export function Player({ spawn, eye, match = null, map }: { spawn: SpawnPoint; e
     }
     if (eye) {
       eye.position.set(s.feet.x, s.feet.y + view.current.eye, s.feet.z);
+      eye.feet.copy(s.feet);
       eye.ready = true;
     }
     // The HUD's skill badge, only when what it shows changes.

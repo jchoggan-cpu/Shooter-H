@@ -25,6 +25,11 @@
  * camera shows the player's character; E uses the skill (cooldown starts, the HUD badge shows it; Big Bonk's stomp
  * knocks nearby bots); a splat makes a bot flinch (hit weight, sway, paint blob); painting a bot out starts a
  * ragdoll that stays above the floor, tumbles, gets up and is cleaned up (no ragdoll slots left in use).
+ * Step 2.6 checks (gear): the map has its pickup spots with every item resting on one; walking over an item picks it
+ * up (toast); the Paint Popper counts its balls for the Lucky Glob; each pickup blaster fires and uses its own paint, and runs dry back to the Paint Popper (the item comes
+ * back later); a water balloon flies and splashes; a mine arms and pops on someone of the other team; a pop-up
+ * shield stops paint and wears down; gear drops when its holder is painted out, lies there and goes back to a spot;
+ * bots pick up and use gear during the round. With --shots it also saves the gear lineup (?lineup=gear).
  * Screenshots of those moments are taken with the match held still (`__match.freeze` / `advance`). It prints the score, paint-outs, each bot's stuck
  * count, path-plan failures and rescues, the nav grid build time and the bot step timings.
  */
@@ -85,6 +90,20 @@ const advance = async (sec) => {
   await page.waitForFunction(() => !window.__match.advancing(), null, { timeout: 240000 * slow, polling: 30 });
   await page.waitForTimeout(600);
 };
+/** While frozen: queues n shots in the same moment the match starts running again (queued shots are dropped while it
+ * holds still), then advances `sec`. */
+const fireAdvance = async (n, sec) => {
+  await page.evaluate(([n, s]) => {
+    window.__match.advance(s);
+    window.__paint.fire(n);
+  }, [n, sec]);
+  await page.waitForFunction(() => !window.__match.advancing(), null, { timeout: 240000 * slow, polling: 30 });
+  await page.waitForTimeout(600);
+};
+/** While the match is held still: steps it on until the player is back in play (painted out or not yet in). */
+const backInPlay = async () => {
+  for (let k = 0; k < 40 && (await page.evaluate(() => window.__match.state().player.status)) !== 'ready'; k++) await advance(1);
+};
 const bot = async (i) => (await bots()).find((x) => x.index === i);
 
 /** Step 2.5: characters, bot bodies, animation, skills, hit reactions and ragdolls. */
@@ -143,21 +162,38 @@ async function stepTwoFive() {
   const slots = await page.evaluate(() => window.__match.ragdolls());
   await shot('07-ragdoll');
   check(r1.status === 'out' && r1.ragdoll && slots.active >= 1, `painting a bot out starts a ragdoll (${slots.active} of ${slots.cap} slots in use)`);
-  await advance(1.0);
-  const r2 = await bot(target.index);
-  await shot('08-ragdoll-tumble');
-  check(r2.ragdollHipsY === null || r2.ragdollHipsY > y - 0.3, `the ragdoll stays above the floor (hips at ${r2.ragdollHipsY} m, floor ${y.toFixed(2)} m)`);
-  await advance(0.9);
-  const r3 = await bot(target.index);
-  await shot('09-get-up');
-  check(!r3.ragdoll && r3.anim.tumble.phase !== 'tumble', `the tumble turns into the get-up (${r3.anim.tumble.phase})`);
+  // Follow the tumble in small steps while it happens: the hips stay above the floor every time they are sampled, and
+  // the tumble turns into the get-up (both must actually be seen, or the checks fail).
+  let hipsSeen = 0;
+  let lowest = Infinity;
+  let sawGetUp = false;
+  let tumbleShot = false;
+  for (let k = 0; k < 40 && !sawGetUp; k++) {
+    await advance(0.1);
+    const r = await bot(target.index);
+    if (r.ragdoll && r.ragdollHipsY !== null) {
+      hipsSeen++;
+      lowest = Math.min(lowest, r.ragdollHipsY);
+      if (!tumbleShot && hipsSeen >= 4) {
+        await shot('08-ragdoll-tumble');
+        tumbleShot = true;
+      }
+    }
+    if (r.anim.tumble.phase === 'getUp') {
+      sawGetUp = true;
+      await shot('09-get-up');
+    }
+  }
+  check(hipsSeen >= 3 && lowest > y - 0.3, `the ragdoll stays above the floor while it tumbles (${hipsSeen} samples, lowest hips ${Number.isFinite(lowest) ? lowest.toFixed(2) : 'none'} m, floor ${y.toFixed(2)} m)`);
+  check(sawGetUp, `the tumble turns into the get-up (${sawGetUp ? 'getUp seen' : 'never seen'})`);
   await advance(1.5);
   const slotsAfter = await page.evaluate(() => window.__match.ragdolls());
   // Others may be tumbling right now (the bots paint each other out too): only those may hold a slot.
   const outNow = (await bots()).filter((b) => b.ragdoll).length + ((await state()).player.status === 'out' ? 1 : 0);
   check(!(await bot(target.index)).ragdoll && slotsAfter.active <= outNow, `ragdolls are cleaned up (${slotsAfter.active} in use by ${outNow} tumbling, ${slotsAfter.started} started, ${slotsAfter.refused} fell back to the flop)`);
 
-  // The skill (E), next to another bot of the other team.
+  // The skill (E), next to another bot of the other team; first back in play if the bots painted the player out.
+  for (let k = 0; k < 12 && (await state()).player.status === 'out'; k++) await advance(1);
   const near = (await bots()).filter((x) => x.team === 'teal' && x.status !== 'out' && x.index !== target.index)[0] ?? (await bot(target.index));
   await page.evaluate(([x, y, z]) => {
     window.__player.teleport(x + 1.4, y + 0.02, z + 1.8);
@@ -186,9 +222,213 @@ async function stepTwoFive() {
   });
 }
 
+/** Step 2.6: pickups, every blaster, balloons, mines, shields, drops and respawns. */
+async function stepTwoSix() {
+  const g = (f, a) => page.evaluate(f, a);
+  const gs = () => g(() => window.__gear.state());
+  const spots = await g(() => window.__gear.spots());
+  const s0 = await gs();
+  check(spots.length >= 10 && s0.items.length >= 7, `the map has ${spots.length} pickup spots and ${s0.items.length} items`);
+  // The bots' paint bounces off the player until the mine check: switched on first, so nobody can paint the player
+  // out between seeing them back in play and holding the match still.
+  await g(() => window.__match.protect(true));
+  await page.waitForFunction(() => window.__match.state().player.status === 'ready', null, { timeout: 120000 * slow });
+  await g(() => window.__match.freeze(true));
+  check((await state()).player.status === 'ready', 'the player is in play for the gear checks');
+
+  // Walk over an item: picked up, with a toast.
+  const drip = s0.items.find((it) => it.gear === 'longDrip' && it.status === 'resting') ?? s0.items.find((it) => it.status === 'resting' && it.gear !== 'waterBalloons');
+  await g(([x, y, z]) => {
+    window.__player.teleport(x + 2.6, y + 0.02, z);
+    window.__player.look(Math.PI / 2, -0.22);
+  }, drip.at);
+  await advance(0.4);
+  await shot('20-pickup-spot');
+  await g(([x, y, z]) => window.__player.teleport(x, y + 0.02, z), drip.at);
+  await advance(0.4);
+  const got = (await gs()).people[0];
+  const toast = await g(() => document.querySelector('.gear-toast')?.textContent ?? '');
+  check(got.main?.id === drip.gear || got.extra?.id === drip.gear, `walking over the ${drip.gear} picks it up (toast: "${toast}")`);
+
+  // Every pickup blaster fires and uses its own paint; the starter view for comparison.
+  await g(() => window.__gear.select('starter'));
+  await advance(0.3);
+  await g(() => window.__player.look(0.3, 0.02));
+  await advance(0.3);
+  await shot('21-starter-first-person');
+  // The Paint Popper: every 8th ball is a Lucky Glob (the charm shows the next one).
+  const pop0 = (await gs()).people[0].starterShots;
+  await fireAdvance(10, 2.2);
+  const pop1 = (await gs()).people[0];
+  check(pop1.starterShots - pop0 >= 8, `the Paint Popper fires and counts its balls for the Lucky Glob (${pop1.starterShots - pop0} fired, lucky next: ${pop1.luckyNext})`);
+  for (const id of ['bloopPump', 'rapidSplatter', 'hoseSprayer', 'longDrip']) {
+    await g((id) => window.__gear.give(id), id);
+    await advance(0.2);
+    const before = (await gs()).people[0];
+    const fired0 = (await g(() => window.__paint.state())).shotsFired;
+    await fireAdvance(3, id === 'longDrip' ? 3.5 : 1.2);
+    const after = (await gs()).people[0];
+    const fired = (await g(() => window.__paint.state())).shotsFired - fired0;
+    check(before.main?.id === id && fired > 0 && after.main?.paint < before.main?.paint, `${id} fires (${fired} shots, paint ${before.main?.paint} → ${after.main?.paint})`);
+    if (id === 'hoseSprayer') {
+      await fireAdvance(6, 0.12);
+      await shot('22-hose-stream');
+      await advance(0.6);
+    }
+  }
+  // Running dry: back to the Paint Popper, and the item waits to come back. First away from the blasters the swaps
+  // dropped at the player's feet (with an empty main slot they would be picked straight up again, rightly).
+  const here = (await g(() => window.__player.state())).feet;
+  const resting = (await gs()).items.filter((it) => it.status === 'resting');
+  const free = (sp) => !resting.some((it) => Math.hypot(it.at[0] - sp.position[0], it.at[2] - sp.position[2]) < 0.5);
+  const away = spots.find((sp) => Math.hypot(sp.position[0] - here[0], sp.position[2] - here[2]) > 6 && free(sp)) ?? spots[0];
+  await g(([x, y, z]) => window.__player.teleport(x, y + 0.02, z), away.position);
+  await advance(0.3);
+  const dripId = (await gs()).people[0].main?.id;
+  for (let k = 0; k < 12 && (await gs()).people[0].main?.id === dripId; k++) await fireAdvance(4, 2.5);
+  const dry = await gs();
+  const dryItem = dry.items.find((it) => it.gear === dripId);
+  check(!dry.people[0].main && dry.people[0].active === 'starter' && dryItem?.status === 'waiting', `a blaster run dry goes back to the Paint Popper and its item waits to respawn (${dryItem?.status})`);
+
+  // HUD and third person with gear.
+  await g(() => {
+    window.__gear.give('rapidSplatter');
+    window.__gear.give('waterBalloons');
+  });
+  await advance(0.3);
+  await shot('23-hud-with-gear');
+  const card = await g(() => document.querySelector('.gear-card')?.textContent ?? '');
+  check(/Buzz Blaster/.test(card) && /Water Balloons/.test(card), `the HUD gear card shows the gear (${card.replace(/\s+/g, ' ').trim()})`);
+  await g(() => {
+    window.__player.thirdPerson(true);
+    window.__player.look(2.6, -0.12);
+  });
+  await advance(0.4);
+  await shot('24-third-person-gear');
+  await g(() => window.__player.thirdPerson(false));
+
+  // A water balloon at the nearest enemy: in flight, then a splash.
+  const me = await g(() => window.__player.state());
+  const enemies = (await bots()).filter((x) => x.team === 'teal' && x.status !== 'out' && x.shield <= 0);
+  enemies.sort((u, v) => Math.hypot(u.feet[0] - me.feet[0], u.feet[2] - me.feet[2]) - Math.hypot(v.feet[0] - me.feet[0], v.feet[2] - me.feet[2]));
+  const foe = enemies[0];
+  await g(([x, y, z]) => {
+    window.__player.teleport(x + 6, y + 0.02, z + 0.5);
+    window.__player.look(Math.atan2(6, 0.5), 0.05);
+  }, foe.feet);
+  await advance(0.3);
+  const hits0 = (await bot(foe.index)).hits;
+  const placed0 = (await g(() => window.__paint.state())).splatsPlaced;
+  await g(() => window.__gear.use());
+  await advance(0.25);
+  await shot('25-balloon-in-flight');
+  await advance(1.4);
+  await shot('26-balloon-splash');
+  const hits1 = (await bot(foe.index)).hits;
+  const placed1 = (await g(() => window.__paint.state())).splatsPlaced;
+  check(placed1 > placed0 || hits1 !== hits0, `a water balloon flies and splashes (splats ${placed0} → ${placed1}, ${foe.name} splats ${hits0} → ${hits1})`);
+
+  // The other team's mine: arms, then pops on the player walking up to it.
+  await backInPlay();
+  const foe2 = (await bots()).find((x) => x.team === 'teal' && x.status !== 'out');
+  await g((i) => window.__gear.give('splatMine', i), foe2.index);
+  await g((i) => window.__gear.useFor(i, 0), foe2.index);
+  const mine = (await gs()).mines.find((m) => m.team === 'teal');
+  check(!!mine, `a bot drops a mine (${mine ? mine.status : 'none'})`);
+  if (mine) {
+    await g(([x, y, z]) => {
+      window.__player.teleport(x + 4.2, y + 0.02, z + 0.3);
+      window.__player.look(Math.atan2(4.2, 0.3), -0.35);
+    }, mine.at);
+    await advance(1.3);
+    await shot('27-mine-armed');
+    const armed = (await gs()).mines.find((m) => m.id === mine.id);
+    await g(() => window.__match.protect(false));
+    const hitsBefore = (await state()).player.hits;
+    const outsBefore = (await state()).player.status;
+    await g(([x, y, z]) => window.__player.teleport(x + 0.8, y + 0.02, z), mine.at);
+    await advance(0.6);
+    const after = await state();
+    const gone = !(await gs()).mines.find((m) => m.id === mine.id);
+    await g(() => window.__match.protect(true));
+    check(armed?.status === 'armed' && gone && (after.player.hits > hitsBefore || after.player.status !== outsBefore || after.player.shield > 0), `the mine arms and pops on the player (splats ${hitsBefore} → ${after.player.hits}, ${after.player.status})`);
+  }
+
+  // A shield: an enemy opens one facing the player, paint stops on it and wears it down (the mine may have painted
+  // the player out: the match is held still, so step it on until they are back).
+  await backInPlay();
+  const foe3 = (await bots()).find((x) => x.team === 'teal' && x.status !== 'out');
+  // Try each side of the bot (something on the map may stand in the way on one side); the first side where paint
+  // reaches the shield counts.
+  let opened = false;
+  let shieldNote = 'no side tried';
+  let shieldWorn = false;
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const at = (await bots()).find((x) => x.index === foe3.index).feet;
+    await g(([x, y, z]) => window.__player.teleport(x, y + 0.02, z), [at[0] + dx * 4, at[1], at[2] + dz * 4]);
+    await g((i) => window.__gear.give('popShield', i), foe3.index);
+    // The bot faces the player: forward is (-sin yaw, -cos yaw) in the camera convention.
+    await g(([i, yaw]) => window.__gear.useFor(i, yaw), [foe3.index, Math.atan2(-dx, -dz)]);
+    const sh = (await gs()).shields.filter((x) => x.team === 'teal').at(-1);
+    if (!sh) continue;
+    opened = true;
+    await g(([x, y, z]) => {
+      window.__player.look(Math.atan2(window.__player.state().feet[0] - x, window.__player.state().feet[2] - z), 0.05);
+    }, sh.at);
+    await g(() => window.__gear.select('starter'));
+    await advance(0.2);
+    await fireAdvance(6, 1.0);
+    const sh2 = (await gs()).shields.find((x) => x.id === sh.id);
+    const last = (await g(() => window.__paint.state())).lastHit.kind;
+    shieldNote = `health ${sh.health} → ${sh2 ? sh2.health : 'popped'}, last hit ${last}, side ${dx},${dz}`;
+    if (!sh2 || sh2.health < sh.health) {
+      shieldWorn = true;
+      await shot('28-shield-painted');
+      break;
+    }
+  }
+  check(opened, 'a bot opens a pop-up shield');
+  if (opened) check(shieldWorn, `paint stops on the shield and wears it down (${shieldNote})`);
+
+  // Drops: a bot holding gear is painted out; it lies there, then goes back to a spot.
+  const foe4 = (await bots()).find((x) => x.team === 'teal' && x.status !== 'out' && x.shield <= 0) ?? (await bots()).find((x) => x.team === 'teal');
+  await g((i) => window.__gear.give('hoseSprayer', i), foe4.index);
+  await g(([x, y, z]) => {
+    window.__player.teleport(x + 3.2, y + 0.02, z + 1.5);
+    window.__player.look(Math.atan2(3.2, 1.5), -0.3);
+  }, foe4.feet);
+  await advance(0.2);
+  await g((i) => {
+    for (let k = 0; k < 6; k++) window.__match.splat(i, 0);
+  }, foe4.index);
+  await advance(0.6);
+  const dropped = (await gs()).items.find((it) => it.gear === 'hoseSprayer');
+  await shot('29-dropped-item');
+  check(dropped?.status === 'dropped' && Math.hypot(dropped.at[0] - foe4.feet[0], dropped.at[2] - foe4.feet[2]) < 3, `gear drops where its holder was painted out (${dropped?.status} at ${dropped?.at})`);
+  // Move away so nobody grabs it, then wait for it to go back.
+  await g(([x, y, z]) => window.__player.teleport(x, y + 0.02, z), me.feet);
+  const t0 = (await state()).elapsed;
+  await advance(21);
+  const back = (await gs()).items.find((it) => it.id === dropped.id);
+  check(back.status === 'resting' || back.status === 'held', `dropped gear goes back to a pickup spot after it lies there (${back.status} after ${((await state()).elapsed - t0).toFixed(0)} s)`);
+  const waited = (await gs()).items.find((it) => it.gear === dripId);
+  check(waited.status !== 'waiting', `the used-up ${dripId} has come back (${waited.status})`);
+  await g(() => {
+    window.__match.protect(false);
+    window.__match.freeze(false);
+  });
+}
+
 const waitGame = (t) => page.waitForFunction((t) => window.__match.state().elapsed >= t, t, { timeout: Math.max(120000, t * 4000) * slow, polling: 250 });
 
 try {
+  if (shots) {
+    // The gear lineup on its bright backdrop.
+    await page.goto(`${base}/?lineup=gear`, { waitUntil: 'load' });
+    await page.waitForTimeout(4000);
+    const stage = await page.$('.lineup-stage');
+    if (stage) await stage.screenshot({ path: join(shots, '00-gear-lineup.png'), timeout: 180000 });
+  }
   await page.goto(`${base}/?testhooks&map=${map}`, { waitUntil: 'load' });
   await page.waitForFunction(() => window.__match && window.__player && window.__paint, null, { timeout: 60000 });
   await page.waitForTimeout(3000);
@@ -202,7 +442,7 @@ try {
   await shot('01b-picker');
 
   await page.evaluate((o) => window.__match.start(o), { teamSize: size, level, handicap: 3 });
-  await page.waitForFunction(() => window.__match.state().running, null, { timeout: 60000 });
+  await page.waitForFunction(() => window.__match.state().running, null, { timeout: 120000 * slow });
   const s0 = await state();
   check(s0.phase === 'playing' && s0.roster.length === size * 2, `round started on ${map}: ${size} vs ${size}, ${level}`);
   const start = await bots();
@@ -245,6 +485,7 @@ try {
   check(c.running && c.timeLeft < b.s.timeLeft, 'resume carries on');
 
   await stepTwoFive();
+  await stepTwoSix();
 
   // Painted out (once the spawn shield is gone), then back in.
   await page.waitForFunction(() => {
@@ -270,6 +511,9 @@ try {
   check(s1.shots.slice(1).reduce((x, y) => x + y, 0) > 0, `bots fire paint (shots: ${s1.shots.slice(1).join(', ')})`);
   console.log(`      score pink ${s1.scores.pink} - teal ${s1.scores.teal} after ${s1.elapsed.toFixed(0)} s of game time`);
   console.log(`      stuck per bot: ${end.map((x) => x.stuck).join(', ')}; plan failures: ${end.map((x) => x.planFails).join(', ')}; rescues: ${end.map((x) => x.rescues).join(', ')}`);
+  const gearUse = end.map((x) => x.gear);
+  const takers = gearUse.filter((x) => x.taken > 0).length;
+  check(takers >= 1, `bots walk over and take gear themselves (${gearUse.map((x) => `${x.active}${x.extra ? '+' + x.extra : ''} wanted ${x.pickupsWanted} took ${x.taken} used ${x.extrasUsed}`).join('; ')})`);
   console.log(`      nav grid: ${s1.navNodes} reachable nodes in ${s1.navMs} ms; bot step ${s1.botStepMs} ms average, ${s1.botStepMaxMs} ms worst (sight ${s1.sightMaxMs}, plan ${s1.planMaxMs})`);
 
   // End of the round.

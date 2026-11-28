@@ -84,6 +84,13 @@ export class ProjectilePool {
   readonly alive: Uint8Array;
   /** Who fired each ball (participant index: 0 is the player). */
   readonly owner: Int16Array;
+  /** Step 2.6 gear: what each ball is (gearDefs SHOT_KIND), its power (a Long Drip's charge), a tag (the Bloop Pump
+   *  blast it belongs to), its own longest flight (s; short for pellets and droplets) and where it was fired from. */
+  readonly kind: Uint8Array;
+  readonly power: Float32Array;
+  readonly tag: Int32Array;
+  readonly life: Float32Array;
+  readonly origin: Float32Array;
   /** Live balls (kept up to date by spawn/kill). */
   count = 0;
   private cursor = 0;
@@ -103,10 +110,18 @@ export class ProjectilePool {
     this.age = new Float32Array(capacity);
     this.alive = new Uint8Array(capacity);
     this.owner = new Int16Array(capacity);
+    this.kind = new Uint8Array(capacity);
+    this.power = new Float32Array(capacity);
+    this.tag = new Int32Array(capacity);
+    this.life = new Float32Array(capacity);
+    this.origin = new Float32Array(capacity * 3);
   }
 
-  /** Launches a ball fired by `owner`; when the pool is full the oldest-placed slot is reused. Returns the slot index. */
-  spawn(origin: Vec3Like, velocity: Vec3Like, owner = 0): number {
+  /**
+   * Launches a ball fired by `owner`; when the pool is full the oldest-placed slot is reused. Returns the slot index.
+   * `kind`, `power`, `tag` and `life` (its own longest flight, s) describe gear shots; the defaults are a plain ball.
+   */
+  spawn(origin: Vec3Like, velocity: Vec3Like, owner = 0, kind = 0, power = 1, tag = 0, life = Infinity): number {
     let i = -1;
     for (let k = 0; k < this.capacity; k++) {
       const c = (this.cursor + k) % this.capacity;
@@ -128,7 +143,20 @@ export class ProjectilePool {
     this.age[i] = 0;
     this.alive[i] = 1;
     this.owner[i] = owner;
+    this.kind[i] = kind;
+    this.power[i] = power;
+    this.tag[i] = tag;
+    this.life[i] = life;
+    this.origin[o] = origin.x;
+    this.origin[o + 1] = origin.y;
+    this.origin[o + 2] = origin.z;
     return i;
+  }
+
+  /** How far (m, straight line) ball `i` is from where it was fired. */
+  travelled(i: number): number {
+    const o = i * 3;
+    return Math.hypot(this.pos[o] - this.origin[o], this.pos[o + 1] - this.origin[o + 1], this.pos[o + 2] - this.origin[o + 2]);
   }
 
   kill(i: number): void {
@@ -187,7 +215,7 @@ export class ProjectilePool {
       this.vel[o + 1] = nv.y;
       this.vel[o + 2] = nv.z;
       this.age[i] += dt;
-      if (this.age[i] > maxAge || np.y < minY) this.kill(i);
+      if (this.age[i] > Math.min(maxAge, this.life[i]) || np.y < minY) this.kill(i);
     }
     return hits;
   }

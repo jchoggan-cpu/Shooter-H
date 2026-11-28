@@ -4,6 +4,7 @@ import type { BotVariant } from './botVariants';
 import type { CharacterId } from './characters';
 import type { LookContext, LookSpec, Proportions } from './looks';
 import type { Shapes } from './shapes';
+import { HELD_OFFSET, worldGearGeometry } from '../gear/gearModels';
 
 /**
  * The looks: original chunky toy characters on the shared rig (big heads, mitten hands, big boots, short thick limbs,
@@ -66,11 +67,9 @@ function boots(c: LookContext, color: string, opts: { sole?: string; toe?: strin
 
 /** The chunky toy blaster every character holds (barrel along +z): yellow body, team-paint hopper, orange tip. */
 export function blasterShapes(s: Shapes, paint: string) {
-  s.box(0.11, 0.12, 0.32, 0.04, '#ffcc33', { at: [0, 0.02, 0.07] });
-  s.box(0.065, 0.14, 0.075, 0.025, '#ffcc33', { at: [0, -0.07, -0.01], rot: [0.3, 0, 0] });
-  s.sphere(0.075, paint, { at: [0, 0.12, 0.05] }, [14, 10]);
-  s.cylinder(0.03, 0.034, 0.13, '#2ec4b6', { at: [0, 0.035, 0.27], rot: [PI / 2, 0, 0] });
-  s.cylinder(0.04, 0.04, 0.04, '#ff7a1a', { at: [0, 0.035, 0.345], rot: [PI / 2, 0, 0] });
+  // Step 2.6: the Paint Popper toy (gearModels.ts), its hopper in the team's paint, shifted so its muzzle sits at
+  // BLASTER_MUZZLE like the Step 2 blaster's did.
+  s.addColored(worldGearGeometry('splatShot', paint), { at: HELD_OFFSET });
 }
 
 export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {

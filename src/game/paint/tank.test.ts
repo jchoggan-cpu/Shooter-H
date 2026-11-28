@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PAINT } from '../../config/constants';
-import { fullTank, refillProgress, stepTank, type TankInput, type TankState } from './tank';
+import { fullTank, refillProgress, sputterDue, stepTank, type TankInput, type TankState } from './tank';
 
 const cfg = { tankSize: 30, fireRate: 6, reloadTime: 1.2 };
 const dt = 1 / 60;
@@ -91,5 +91,17 @@ describe('paint tank', () => {
     }
     expect(fired).toBe(3);
     expect(steps).toBe(21); // shots at steps 1, 11 and 21
+  });
+});
+
+describe('empty-tank sputter', () => {
+  it('coughs at once when the trigger is held while refilling, then every `every` s, and stops when let go', () => {
+    const timer = { t: 0 };
+    const dt = 1 / 60;
+    let n = 0;
+    for (let k = 0; k < 60; k++) if (sputterDue(timer, true, dt, 0.25)) n++;
+    expect(n).toBe(4); // at 0, 0.25, 0.5, 0.75 s
+    expect(sputterDue(timer, false, dt, 0.25)).toBe(false);
+    expect(sputterDue(timer, true, dt, 0.25)).toBe(true); // a new press coughs at once
   });
 });

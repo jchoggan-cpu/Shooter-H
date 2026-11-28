@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { validateMap } from '../mapValidation';
+import { spotsNeeded } from '../pickupPlacement';
 import { DEFAULT_MAP_ID, getMap, MAPS } from './index';
 
 describe('map registry', () => {
@@ -17,5 +18,9 @@ describe('map registry', () => {
 describe.each(MAPS.map((m) => [m.id, m] as const))('map "%s"', (_id, map) => {
   it('passes every structural check', () => {
     expect(validateMap(map)).toEqual([]);
+  });
+
+  it('has pickup spots for the arena\'s gear (Step 2.6), checked by validateMap', () => {
+    expect(map.pickups?.length ?? 0).toBeGreaterThanOrEqual(spotsNeeded());
   });
 });

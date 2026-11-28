@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CAPSULE_GROUPS,
+  GEAR_SENSOR_GROUPS,
   interacts,
   keepsPaint,
   MOVE_QUERY_GROUPS,
@@ -60,5 +61,11 @@ describe('ragdoll and capsule groups', () => {
   it('exports the same rule as the tests use', () => {
     for (const a of [DEFAULT, RAGDOLL_GROUPS, CAPSULE_GROUPS, PAINT_RAY_GROUPS])
       for (const b of [DEFAULT, RAGDOLL_GROUPS, CAPSULE_GROUPS, PAINT_PASS_GROUPS]) expect(interacts(a, b)).toBe(interact(a, b));
+  });
+
+  it('gear sensors (mines, shields) stop paint but keep no splats and are not solid for ragdolls', () => {
+    expect(interact(PAINT_RAY_GROUPS, GEAR_SENSOR_GROUPS)).toBe(true);
+    expect(keepsPaint(GEAR_SENSOR_GROUPS)).toBe(false);
+    expect(interact(RAGDOLL_GROUPS, GEAR_SENSOR_GROUPS)).toBe(false);
   });
 });

@@ -1,5 +1,5 @@
 import { boundary, boxAt, groundSlab } from '../mapBuilders';
-import type { GameMap, Solid, TargetDef } from '../mapTypes';
+import type { GameMap, Solid, TargetDef, PickupSpot } from '../mapTypes';
 
 /** The original Phase 1 arena: a plain, well-lit box for testing mechanics. */
 const SIZE = 40;
@@ -51,10 +51,28 @@ const targets: TargetDef[] = [
   { kind: 'buddy', position: [-8, 0, 10], yaw: Math.PI },
 ];
 
+
+/**
+ * Step 2.6 pickup spots: mirrored pairs (one on each team's half) across the lanes, between the bases and the middle;
+ * the gear named here sits on its spot at the start, then everything comes back at random free spots.
+ */
+const pickups: PickupSpot[] = [
+  { position: [-10.5, 0, 3.5], gear: 'waterBalloons' },
+  { position: [-10.5, 0, -3.5], gear: 'waterBalloons' },
+  { position: [1.5, 0, 3.5], gear: 'bloopPump' },
+  { position: [1.5, 0, -3.5], gear: 'hoseSprayer' },
+  { position: [13.5, 0, 3.5], gear: 'rapidSplatter' },
+  { position: [13.5, 0, -3.5], gear: 'longDrip' },
+  { position: [-15.5, 0, 9.5], gear: 'splatMine' },
+  { position: [-15.5, 0, -9.5], gear: 'popShield' },
+  { position: [-3.5, 0, 7.5] },
+  { position: [-3.5, 0, -7.5] },
+];
+
 export const trainingMap: GameMap = {
   id: 'training',
   name: 'Training Ground',
-  description: 'A plain walled yard for testing movement and weapons.',
+  description: 'A plain walled yard for trying out moving, the blasters and the gear.',
   size: SIZE,
   materials: {
     boundary: { color: '#000000' },
@@ -83,4 +101,5 @@ export const trainingMap: GameMap = {
     { id: 'spawn-north-4', position: [-9, 0, -16], yaw: Math.PI, team: 'teal' },
   ],
   targets,
+  pickups,
 };

@@ -48,3 +48,10 @@ export const CAPSULE_GROUPS = groups(0xffff & ~BODY_BIT & ~RAGDOLL_BIT);
 export const MOVE_QUERY_GROUPS = groups(0xffff, 0xffff & ~RAGDOLL_BIT);
 /** Whether two colliders with these groups interact (Rapier's rule: each one's membership meets the other's filter). */
 export const interacts = (a: number, b: number) => ((a >>> 16) & b & 0xffff) !== 0 && ((b >>> 16) & a & 0xffff) !== 0;
+
+/**
+ * Step 2.6 mines and pop-up shields: sensor colliders in the paint group only, so paint rays stop on them (a shield
+ * blocks paint, a painted mine pops harmlessly) while character controllers, bot sight rays and the aim ray, which
+ * all skip sensors, never notice them, and they collide with nothing.
+ */
+export const GEAR_SENSOR_GROUPS = groups(STOP_BIT, STOP_BIT);

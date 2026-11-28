@@ -126,3 +126,18 @@ describe('game store: characters', () => {
     expect(useGameStore.getState().thirdPerson).toBe(before);
   });
 });
+
+describe('game store: gear (Step 2.6)', () => {
+  it('updates the gear card and clears it for a new match or map', () => {
+    const s = useGameStore.getState();
+    s.setGear({ active: 'main', main: 'bloopPump', mainPaint: 5, mainMax: 8, toast: { n: 1, text: 'Got the Bloop Pump!' } });
+    expect(useGameStore.getState().gear).toMatchObject({ active: 'main', main: 'bloopPump', mainPaint: 5, extra: null });
+    s.startMatch();
+    expect(useGameStore.getState().gear.main).toBeNull();
+    s.setGear({ extra: 'splatMine', extraCount: 2 });
+    const other = useGameStore.getState().mapId === 'training' ? 'village' : 'training';
+    useGameStore.getState().setMapId(other);
+    expect(useGameStore.getState().gear.extra).toBeNull();
+    useGameStore.getState().backToMenu();
+  });
+});

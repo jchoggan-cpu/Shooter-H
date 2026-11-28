@@ -159,6 +159,18 @@ export class MatchRuntime {
    */
   frozen = false;
   advance = 0;
+  /**
+   * Test hooks only: paint on the player bounces off like a spawn shield. Kept for the smoke script, which checks
+   * the gear (pickups, each blaster, drops) in a live round among bots that would otherwise paint the player out
+   * mid-check. Only `setTestProtection` sets it, which testHooks.ts calls behind `?testhooks`; a production build
+   * (import.meta.env.DEV false) never sets or reads it.
+   */
+  private protectPlayer = false;
+
+  /** See `protectPlayer`: called only from the `?testhooks` hooks on the dev server. */
+  setTestProtection(on: boolean): void {
+    if (import.meta.env.DEV) this.protectPlayer = on;
+  }
 
   get running(): boolean {
     return (!this.frozen || this.advance > 0) && matchRunning();
@@ -204,6 +216,7 @@ export class MatchRuntime {
     const v = this.participants[victim];
     const s = this.participants[shooter];
     if (!v || !s || this.match.over || !this.running) return 'ignored';
+    if (import.meta.env.DEV && victim === 0 && this.protectPlayer) return 'shielded';
     const r = splatParticipant(v.state, s.entry.team, v.entry.team, v.rules);
     v.state = r.state;
     if (r.result !== 'splat' && r.result !== 'out') return r.result;

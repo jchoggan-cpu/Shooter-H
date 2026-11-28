@@ -2,7 +2,10 @@ import { useEffect, useLayoutEffect, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useBeforePhysicsStep, useRapier, type RapierCollider, type RapierRigidBody } from '@react-three/rapier';
 import { Vector3, type Sprite } from 'three';
-import { ANIM, BOT_LEVELS, BOTS, BRAIN, CHARACTER, PAINT, PHYSICS, PLAYER, RAGDOLL, TEAM_COLORS, type BotLevel } from '../../config/constants';
+import { ANIM, BOT_LEVELS, BOTS, BRAIN, CHARACTER, GEAR, PAINT, PHYSICS, PLAYER, RAGDOLL, TEAM_COLORS, type BotLevel } from '../../config/constants';
+import { balloonDef, blasterDef, mineDef } from '../gear/gearDefs';
+import { activeGear } from '../gear/inventory';
+import { choosePickup, extraUse, preferredSlot, steerAroundMines, wantsItem, type ExtraContext, type ItemSeen } from './botGear';
 import { botFace, botVariant, type BotVariant } from '../characters/botVariants';
 import { restInput, type CharacterRig, type RigInput } from '../characters/CharacterRig';
 import { makeBotRig } from '../characters/characterRigs';
@@ -24,6 +27,8 @@ import { clipToMovement } from '../player/movementMath';
 import type { SpawnPoint } from '../world/mapTypes';
 import {
   createMemory,
+  arriveRadiusFor,
+  goForItem,
   inViewCone,
   onStuck,
   resetBrain,
@@ -101,6 +106,14 @@ interface BotSim {
   /** Hit reactions and knocks, for the test hooks. */
   hitReactions: number;
   knocks: number;
+  /** Step 2.6 gear: when it next thinks about gear (match time), enemy mines it has noticed, what it last used. */
+  gearAt: number;
+  mines: { x: number; z: number }[];
+  mineCount: number;
+  /** Aiming at an enemy shield or mine (Buddy and Tricky paint them down) instead of a person. */
+  gearTarget: boolean;
+  extrasUsed: number;
+  pickupsWanted: number;
   // Counters for the test hooks.
   shots: number;
   stuckCount: number;
@@ -122,6 +135,14 @@ interface BotSim {
  */
 export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRuntime }) {
   const { world, rapier } = useRapier();
+  const gear = runtime.gear!;
+  /** Items lying in the arena, as bots see them (refreshed when a bot thinks about gear). */
+  const itemsSeen = useMemo<ItemSeen[]>(() => gear.items.map((it, index) => ({ index, gear: it.gear, amount: 0, x: 0, y: 0, z: 0 })), [gear]);
+  // Bots decide swaps themselves when they walk over something better than a nearly dry blaster.
+  useEffect(() => {
+    for (const p of gear.people) if (p.index !== 0) p.swapRule = (inv, g, a) => wantsItem(inv, g, a) === 'swap';
+  }, [gear]);
+  const extraCtx = useMemo<ExtraContext>(() => ({ x: 0, y: 0, z: 0, hand: 0, seeing: false, tx: 0, ty: 0, tz: 0, lostFor: Infinity, holding: false, sinceSplat: Infinity }), []);
   const charKit = useCharacterKit();
   const search = useMemo(() => new NavSearch(match.nav), [match]);
 
@@ -185,6 +206,12 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
             splatAt: -Infinity,
             hitReactions: 0,
             knocks: 0,
+            gearAt: k * 0.07,
+            mines: Array.from({ length: GEAR.botMineMemory }, () => ({ x: 0, z: 0 })),
+            mineCount: 0,
+            gearTarget: false,
+            extrasUsed: 0,
+            pickupsWanted: 0,
             shots: 0,
             stuckCount: 0,
             planFails: 0,
@@ -460,8 +487,17 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
     inp.x = sim.feet.x;
     inp.y = sim.feet.y;
     inp.z = sim.feet.z;
-    inp.shots = sim.tank.shots;
-    inp.reloading = sim.tank.reloading > 0;
+    const main = gear.people[sim.index].inv;
+    if (main.active === 'main' && main.main) {
+      // A pickup blaster: its own paint, nothing to refill.
+      inp.shots = main.main.paint;
+      inp.tankSize = main.main.paint;
+      inp.reloading = false;
+    } else {
+      inp.shots = sim.tank.shots;
+      inp.tankSize = sim.tankCfg.tankSize;
+      inp.reloading = sim.tank.reloading > 0;
+    }
     inp.hitX = sim.p.hitX;
     inp.hitZ = sim.p.hitZ;
     inp.hitTime = sim.p.hitTime;
@@ -494,6 +530,134 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
     inp.seenCount = n;
     const d = think(sim.mem, inp, match.goals[sim.p.entry.team], lvl, brainCfg, sim.rand);
     if (d.reload) sim.reloadQueued = true;
+    if (time >= sim.gearAt) {
+      sim.gearAt = time + GEAR.botGearEvery;
+      thinkGear(sim);
+    }
+    if (sim.gearTarget && !d.hasAim) aimAtGear(sim);
+  };
+
+  /**
+   * Gear decisions (Step 2.6, botGear.ts), a couple of times a second: the blaster for the range, walking over to an
+   * item worth having when nobody is around, throwing a balloon (or lobbing one over cover), dropping a mine,
+   * opening a shield, noticing enemy mines (to walk round them) and, for Buddy and Tricky, enemy shields and mines
+   * worth painting down.
+   */
+  const thinkGear = (sim: BotSim) => {
+    const lvl = sim.level;
+    const me = gear.people[sim.index];
+    const d = sim.mem.out;
+    const time = match.match.elapsed;
+    const team = sim.p.entry.team;
+    // Blaster for the range.
+    const dist = d.hasAim ? Math.hypot(d.aimX - sim.feet.x, d.aimZ - sim.feet.z) : Infinity;
+    gear.choose(sim.index, preferredSlot(me.inv.main?.id ?? null, dist));
+    // Mines noticed: enemy ones within sight distance.
+    sim.mineCount = 0;
+    for (const mine of gear.mines) {
+      if (mine.status === 'gone' || mine.team === team || sim.mineCount >= sim.mines.length) continue;
+      if (Math.hypot(mine.x - sim.feet.x, mine.z - sim.feet.z) > lvl.mineSight) continue;
+      const m = sim.mines[sim.mineCount++];
+      m.x = mine.x;
+      m.z = mine.z;
+    }
+    // Items: only when not fighting and not already on the way to one.
+    if (!d.hasAim && sim.mem.goalKind !== 'pickup') {
+      let n = 0;
+      for (const it of gear.items) {
+        if (it.status !== 'resting' && it.status !== 'dropped') continue;
+        if (it.lockBy === sim.index && it.lockTimer > 0) continue;
+        const e = itemsSeen[n++];
+        e.index = it.id;
+        e.gear = it.gear;
+        e.amount = it.amount;
+        e.x = it.x;
+        e.y = it.y;
+        e.z = it.z;
+      }
+      const k = choosePickup(lvl, me.inv, sim.feet.x, sim.feet.z, itemsSeen, n, sim.rand());
+      if (k >= 0) {
+        const e = itemsSeen[k];
+        goForItem(sim.mem, e.x, e.y, e.z, time);
+        sim.pickupsWanted++;
+      }
+    }
+    // The extra item.
+    const extra = me.inv.extra?.id ?? null;
+    if (extra) {
+      const c = extraCtx;
+      const tgt = sim.mem.target >= 0 ? match.participants[sim.mem.target] : undefined;
+      c.x = sim.feet.x;
+      c.y = sim.feet.y;
+      c.z = sim.feet.z;
+      c.hand = BOTS.muzzle[1] * sim.variant.scale;
+      c.seeing = d.hasAim && !!tgt;
+      const tx = tgt ? tgt.feet.x : sim.mem.lastSeenX;
+      const ty = tgt ? tgt.feet.y : sim.mem.lastSeenY;
+      const tz = tgt ? tgt.feet.z : sim.mem.lastSeenZ;
+      c.tx = c.seeing ? tx : sim.mem.lastSeenX;
+      c.ty = c.seeing ? ty : sim.mem.lastSeenY;
+      c.tz = c.seeing ? tz : sim.mem.lastSeenZ;
+      c.lostFor = time - sim.mem.lastSeenTime;
+      c.holding = d.hold;
+      c.sinceSplat = time - sim.p.hitTime;
+      const u = extraUse(lvl, extra, c, balloonDef().throwSpeed, PAINT.gravity, sim.rand());
+      if (u.use) {
+        const yaw = yawToward(u.x - sim.feet.x, u.z - sim.feet.z);
+        tmp.dir.x = -Math.sin(yaw);
+        tmp.dir.y = 0;
+        tmp.dir.z = -Math.cos(yaw);
+        tmp.muzzle.x = sim.feet.x;
+        tmp.muzzle.y = sim.feet.y + c.hand;
+        tmp.muzzle.z = sim.feet.z;
+        const throws = extra === 'waterBalloons';
+        if (gear.useExtra(sim.index, tmp.muzzle, tmp.dir, throws || extra === 'popShield' ? yaw : sim.yaw, throws ? u.pitch : -1)) {
+          sim.extrasUsed++;
+          match.fired(sim.index);
+        }
+      }
+    }
+    // Enemy shields and mines in the way: paint them down when nobody else is to be fought.
+    sim.gearTarget = false;
+    if (lvl.shootsGear && !d.hasAim) {
+      let best = 14;
+      for (const sh of gear.shields) {
+        if (sh.gone || sh.team === team) continue;
+        const dd = Math.hypot(sh.x - sim.feet.x, sh.z - sim.feet.z);
+        if (dd < best) {
+          best = dd;
+          sim.gearTarget = true;
+          gearAim.x = sh.x;
+          gearAim.y = sh.y + 1.2;
+          gearAim.z = sh.z;
+        }
+      }
+      for (let k = 0; k < sim.mineCount; k++) {
+        const m = sim.mines[k];
+        const dd = Math.hypot(m.x - sim.feet.x, m.z - sim.feet.z);
+        if (dd < best && dd > 3) {
+          best = dd;
+          sim.gearTarget = true;
+          gearAim.x = m.x;
+          gearAim.y = sim.feet.y + 0.15;
+          gearAim.z = m.z;
+        }
+      }
+    }
+  };
+  const gearAim = useMemo(() => ({ x: 0, y: 0, z: 0 }), []);
+  /** Aims (and fires) at the enemy shield or mine chosen in thinkGear. */
+  const aimAtGear = (sim: BotSim) => {
+    const d = sim.mem.out;
+    d.hasAim = true;
+    d.aimX = gearAim.x;
+    d.aimY = gearAim.y;
+    d.aimZ = gearAim.z;
+    d.errYaw = d.errPitch = 0;
+    d.fire = sim.tank.shots > 0 && sim.tank.reloading <= 0;
+    d.hold = true;
+    d.strafe = 0;
+    d.backOff = false;
   };
 
   useBeforePhysicsStep(() => {
@@ -556,8 +720,11 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
         p.knock.pending = false;
         sim.vel.x += p.knock.x;
         sim.vel.z += p.knock.z;
-        sim.vy = p.knock.y;
-        sim.grounded = false;
+        // A stomp throws up as well; a hose's push (y <= 0) only shoves.
+        if (p.knock.y > 0) {
+          sim.vy = p.knock.y;
+          sim.grounded = false;
+        }
       }
       sim.wish.x = sim.wish.z = 0;
       // Whether it means to get somewhere (for the stuck watch): any time it is not holding a spot or shaking loose,
@@ -578,13 +745,16 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
         const gx = m.goalX - sim.feet.x;
         const gz = m.goalZ - sim.feet.z;
         const far = Math.hypot(gx, gz);
-        wantsToMove = far > BRAIN.arriveRadius;
+        wantsToMove = far > arriveRadiusFor(m.goalKind);
         if (sim.pathSerial === m.goalSerial && !followPath(sim.path, sim.feet.x, sim.feet.z, BOTS.waypointReach, sim.wish) && wantsToMove) {
           // Path walked (or empty) but not there yet: head straight for the goal; the stuck watch catches a wall.
           sim.wish.x = gx / far;
           sim.wish.z = gz / far;
         }
       }
+      // Walk round enemy mines it has noticed; heavy gear slows it while firing.
+      if (sim.mineCount > 0 && (sim.wish.x !== 0 || sim.wish.z !== 0)) steerAroundMines(sim.feet.x, sim.feet.z, sim.wish, sim.mines, sim.mineCount, mineDef().triggerRadius + 0.8);
+      speed *= gear.people[sim.index].moveScale;
       accelerate(sim.vel, sim.wish.x, sim.wish.z, speed, stunned ? BOTS.accel * 0.15 : BOTS.accel, dt);
       sim.vy = sim.grounded && sim.vy <= 0 ? -1 : Math.max(sim.vy + PHYSICS.gravity[1] * dt, -40);
       const desired = tmp.desired;
@@ -620,10 +790,26 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
 
       // Paint: same tank rules as the player, at the level's share of the fire rate, only when facing the target.
       const aligned = Math.abs(wrapAngle(want - sim.yaw)) < BOTS.fireAlign;
-      const r = stepTank(sim.tank, { triggerHeld: d.fire && d.hasAim && aligned && !stunned, reloadPressed: sim.reloadQueued, pulses: 0 }, dt, sim.tankCfg);
+      const gp = gear.people[sim.index];
+      const usingMain = gp.inv.active === 'main' && !!gp.inv.main;
+      const wantFire = d.fire && d.hasAim && aligned && !stunned;
+      const r = stepTank(sim.tank, { triggerHeld: wantFire && !usingMain, reloadPressed: sim.reloadQueued, pulses: 0 }, dt, sim.tankCfg);
       sim.reloadQueued = false;
       sim.tank = r.state;
       for (let k = 0; k < r.fired; k++) fire(sim);
+      if (usingMain && stunned) gear.cancel(sim.index); // knocked off balance: a charge or spin-up is lost, nothing fires
+      else if (usingMain) {
+        // A pickup blaster: hold the trigger (a Long Drip is let go at full charge, so the drop flies), at the
+        // level's share of the fire rate like the Paint Popper's tank.
+        const def = blasterDef(gp.inv.main!.id);
+        const held = wantFire && !(def.mode === 'charge' && gp.trig.charge >= 0.98);
+        if (held || gp.trig.charge > 0) aimFrom(sim);
+        const t = gear.trigger(sim.index, held, 0, dt, tmp.muzzle, tmp.dir, null, sim.level.fireFraction);
+        if (t.fired > 0) {
+          match.fired(sim.index);
+          sim.shots += t.fired;
+        }
+      } else gp.moveScale = 1;
 
       p.feet.copy(sim.feet);
       p.vel.x = sim.vel.x;
@@ -639,6 +825,15 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
 
   /** Launches one paintball from the bot's blaster towards its aim point, with its level's aim error. */
   const fire = (sim: BotSim) => {
+    aimFrom(sim);
+    spreadDirection(tmp.dir, PAINT.spread, sim.rand(), sim.rand(), tmp.shot);
+    runtime.launch(tmp.muzzle, tmp.shot, sim.index);
+    match.fired(sim.index);
+    sim.shots++;
+  };
+
+  /** Where paint leaves the bot's blaster (tmp.muzzle) and the way to its aim point with its aim error (tmp.dir). */
+  const aimFrom = (sim: BotSim) => {
     const d = sim.mem.out;
     const k = sim.variant.scale;
     const mr = BOTS.muzzle[0] * k;
@@ -671,10 +866,6 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
     tmp.dir.x = -Math.sin(yaw) * Math.cos(pitch);
     tmp.dir.y = Math.sin(pitch);
     tmp.dir.z = -Math.cos(yaw) * Math.cos(pitch);
-    spreadDirection(tmp.dir, PAINT.spread, sim.rand(), sim.rand(), tmp.shot);
-    runtime.launch(m, tmp.shot, sim.index);
-    match.fired(sim.index);
-    sim.shots++;
   };
 
   // Drawing: blend between physics steps like the player's camera, then animate each rig (locomotion, aim, flinches,
@@ -724,6 +915,7 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
       else if (d.hasLook) inp.lookAt = sim.lookAt.set(d.lookX, sim.feet.y + sim.variant.eyeHeight, d.lookZ);
       else inp.lookAt = null;
       inp.groundAt = groundAt;
+      sim.rig.holdGear(activeGear(gear.people[sim.index].inv), TEAM_COLORS[sim.p.entry.team]);
       sim.rig.update(inp);
       if (sim.tag) {
         sim.tag.position.set(inp.feet.x, inp.feet.y + sim.variant.height + 0.35, inp.feet.z);
@@ -769,11 +961,20 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
         ragdoll: !!s.ragdoll,
         ragdollHipsY: s.ragdoll ? +s.ragdoll.hipsPosition(new Vector3()).y.toFixed(2) : null,
         anim: s.rig.inspect(),
+        gear: {
+          active: activeGear(gear.people[s.index].inv),
+          extra: gear.people[s.index].inv.extra?.id ?? null,
+          extrasUsed: s.extrasUsed,
+          pickupsWanted: s.pickupsWanted,
+          taken: gear.people[s.index].walkedTakes,
+          minesNoticed: s.mineCount,
+          shootingGear: s.gearTarget,
+        },
       }));
     return () => {
       match.inspectBots = null;
     };
-  }, [match, sims]);
+  }, [match, sims, gear]);
 
   return (
     <>

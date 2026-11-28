@@ -97,6 +97,18 @@ export class Shapes {
     return this.add(new OctahedronGeometry(r, 0), color, place);
   }
 
+  /** Adds a copy of a geometry that already has vertex colours (another merged model), placed. */
+  addColored(geo: BufferGeometry, place: Place = {}): this {
+    const g = geo.clone();
+    const sc = place.scale ?? 1;
+    s.set(...((typeof sc === 'number' ? [sc, sc, sc] : sc) as [number, number, number]));
+    q.setFromEuler(e.set(...((place.rot ?? [0, 0, 0]) as [number, number, number])));
+    p.set(...((place.at ?? [0, 0, 0]) as [number, number, number]));
+    g.applyMatrix4(m.compose(p, q, s));
+    this.parts.push(g);
+    return this;
+  }
+
   /**
    * A cartoon eye looking along +z: white ball, coloured iris, dark pupil (stretched for a cat), a highlight.
    * `r` is the eyeball radius.

@@ -1,6 +1,6 @@
 import { Euler, Quaternion, Vector3 } from 'three';
 import { boundary, boxAt, cylinderAt, groundSlab, ramp, seededRandom } from '../mapBuilders';
-import type { EffectDef, GameMap, GrassFieldDef, ModelSolid, PointLightDef, Rect, ScatterDef, Solid, SolidRole, Vec3 } from '../mapTypes';
+import type { EffectDef, GameMap, GrassFieldDef, ModelSolid, PointLightDef, Rect, ScatterDef, Solid, SolidRole, Vec3, PickupSpot } from '../mapTypes';
 
 /**
  * Downtown Ruins: a wrecked city centre, years abandoned and going green, on a hazy afternoon. Teams spawn in the south and north
@@ -1104,6 +1104,26 @@ const effects: EffectDef[] = [
   shaft([41.5, 0.3, -1], 13, [1.6, 2.6], 0.2),
 ];
 
+
+/**
+ * Step 2.6 pickup spots: mirrored pairs (one on each team's half) across the lanes, between the bases and the middle;
+ * the gear named here sits on its spot at the start, then everything comes back at random free spots.
+ */
+const pickups: PickupSpot[] = [
+  { position: [-36.5, 0.18, 9.5], gear: 'waterBalloons' },
+  { position: [-36.5, 0.18, -9.5], gear: 'waterBalloons' },
+  { position: [-13.5, 0.18, 9.5], gear: 'bloopPump' },
+  { position: [-13.5, 0.18, -9.5], gear: 'hoseSprayer' },
+  { position: [36.5, 0.18, 9.5], gear: 'rapidSplatter' },
+  { position: [36.5, 0.18, -9.5], gear: 'longDrip' },
+  { position: [7.5, 0, 32.5], gear: 'splatMine' },
+  { position: [7.5, 0, -32.5], gear: 'popShield' },
+  { position: [43.5, 0, 32.5] },
+  { position: [43.5, 0, -32.5] },
+  { position: [-41.5, 0, 32.5] },
+  { position: [-41.5, 0, -32.5] },
+];
+
 export const downtownMap: GameMap = {
   id: 'downtown',
   name: 'Downtown Ruins',
@@ -1175,4 +1195,5 @@ export const downtownMap: GameMap = {
     { id: 'north-3', position: [-12, 0, -50], yaw: Math.PI, team: 'teal' },
     { id: 'north-4', position: [-34, 0, -49], yaw: Math.PI, team: 'teal' },
   ],
+  pickups,
 };

@@ -114,3 +114,115 @@ export function playRefill(): void {
   if (!c) return;
   tone(c, 'sine', 300, 900, 0.14, envelope(c, 0.25, 0.16));
 }
+
+// ---------------------------------------------------------------------------------------------
+// Step 2.6 gear sounds (all synthesised; `distance` in m from the listener makes far ones quieter)
+// ---------------------------------------------------------------------------------------------
+
+const near = (distance: number, peak: number, falloff = 6) => peak / (1 + distance / falloff);
+
+/** A shot of each pickup blaster: the pump's chunky "bloomp", the spinner's quick "tik", the hose's hiss, the drip's
+ *  "ploink" (higher with more charge). The hose is thinned out so 24 droplets a second stay a soft hiss. */
+let hoseNext = 0;
+export function playGearShot(gear: string, distance = 0, charge = 1): void {
+  const c = ready();
+  if (!c) return;
+  if (gear === 'bloopPump') {
+    const l = near(distance, 0.5, 6);
+    if (l < 0.04) return;
+    tone(c, 'sine', 160, 70, 0.14, envelope(c, l, 0.16));
+    noiseBurst(c, 700, 0.9, 0.12, envelope(c, l * 0.5, 0.12), 300);
+  } else if (gear === 'rapidSplatter') {
+    const l = near(distance, 0.2, 5);
+    if (l < 0.03) return;
+    tone(c, 'square', 900 + Math.random() * 120, 500, 0.03, envelope(c, l * 0.5, 0.035));
+  } else if (gear === 'hoseSprayer') {
+    if (c.currentTime < hoseNext) return;
+    hoseNext = c.currentTime + 0.11;
+    const l = near(distance, 0.16, 5);
+    if (l < 0.03) return;
+    noiseBurst(c, 3200, 0.6, 0.13, envelope(c, l, 0.13, 0.01), 2400);
+  } else if (gear === 'longDrip') {
+    const l = near(distance, 0.45, 8);
+    if (l < 0.04) return;
+    tone(c, 'sine', 500 + charge * 600, 180, 0.2, envelope(c, l, 0.22));
+  } else playFire(distance);
+}
+
+/** The Long Drip charging (called now and then while held): a rising whine. */
+export function playCharge(charge: number): void {
+  const c = ready();
+  if (!c) return;
+  tone(c, 'triangle', 300 + charge * 700, 340 + charge * 760, 0.08, envelope(c, 0.06 + charge * 0.06, 0.08));
+}
+
+/** Gear moments: pickups, throws, splashes, mines and shields. */
+export function playGearFx(kind: string, distance = 0): void {
+  const c = ready();
+  if (!c) return;
+  switch (kind) {
+    case 'pickup': {
+      // A bright two-note chime.
+      const l = near(distance, 0.35, 4);
+      tone(c, 'sine', 660, 680, 0.08, envelope(c, l, 0.1));
+      setTimeout(() => {
+        const c2 = ready();
+        if (c2) tone(c2, 'sine', 990, 1010, 0.12, envelope(c2, l, 0.16));
+      }, 80);
+      break;
+    }
+    case 'appear':
+      tone(c, 'sine', 400, 1200, 0.25, envelope(c, near(distance, 0.18, 6), 0.25));
+      break;
+    case 'drop':
+      tone(c, 'triangle', 500, 200, 0.18, envelope(c, near(distance, 0.25, 6), 0.2));
+      break;
+    case 'throw':
+      noiseBurst(c, 1200, 0.7, 0.14, envelope(c, near(distance, 0.25, 5), 0.14), 500);
+      break;
+    case 'splash':
+    case 'minePop': {
+      const l = near(distance, 0.8, 10);
+      noiseBurst(c, 1400, 0.6, 0.3, envelope(c, l, 0.3, 0.002), 220);
+      tone(c, 'sine', 240, 80, 0.25, envelope(c, l * 0.5, 0.25));
+      break;
+    }
+    case 'mineArmed':
+    case 'mineTriggered':
+      tone(c, 'square', kind === 'mineArmed' ? 1100 : 1500, kind === 'mineArmed' ? 1100 : 1500, 0.05, envelope(c, near(distance, 0.12, 5), 0.06));
+      break;
+    case 'mineFizzle':
+      tone(c, 'sine', 700, 200, 0.3, envelope(c, near(distance, 0.2, 6), 0.3));
+      break;
+    case 'shieldOpen':
+      tone(c, 'sine', 200, 700, 0.2, envelope(c, near(distance, 0.35, 6), 0.22));
+      noiseBurst(c, 2200, 0.8, 0.12, envelope(c, near(distance, 0.15, 6), 0.12));
+      break;
+    case 'shieldHit':
+      tone(c, 'triangle', 520 + Math.random() * 80, 380, 0.06, envelope(c, near(distance, 0.12, 6), 0.07));
+      break;
+    case 'shieldPop':
+      tone(c, 'sine', 900, 250, 0.3, envelope(c, near(distance, 0.4, 8), 0.3));
+      break;
+    case 'empty':
+      tone(c, 'triangle', 300, 150, 0.12, envelope(c, 0.2, 0.12));
+      break;
+    case 'lucky': {
+      // A Lucky Glob: a sparkly rising twinkle over the usual pop.
+      const l = near(distance, 0.3, 6);
+      tone(c, 'sine', 1300, 2100, 0.09, envelope(c, l, 0.1));
+      setTimeout(() => {
+        const c2 = ready();
+        if (c2) tone(c2, 'sine', 1760, 2640, 0.1, envelope(c2, l * 0.8, 0.12));
+      }, 60);
+      break;
+    }
+    case 'sputter':
+      // The Paint Popper coughing while it refills: a wet little blurt.
+      noiseBurst(c, 500 + Math.random() * 250, 1.4, 0.07, envelope(c, 0.16, 0.07, 0.002), 180);
+      tone(c, 'triangle', 180, 110, 0.06, envelope(c, 0.08, 0.06));
+      break;
+    default:
+      break;
+  }
+}

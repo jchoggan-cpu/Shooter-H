@@ -131,8 +131,9 @@ export const PAINT = {
   ballRadius: 0.04,
   /** A paintball that has hit nothing after this long is dropped (s). */
   maxFlightTime: 3,
-  /** Paintballs in flight at once (fixed pool, shared by the player and up to 7 bots). */
-  maxInFlight: 128,
+  /** Paintballs in flight at once (fixed pool, shared by the player and up to 7 bots; Step 2.6 gear fires pellets
+   *  and droplets through it too). */
+  maxInFlight: 192,
   /** Drawn paintballs glide from the blaster's muzzle onto the true path from the eye over this long (s). */
   muzzleBlend: 0.12,
 } as const;
@@ -190,8 +191,6 @@ export const BLASTER = {
   offset: [0.25, -0.25, -0.52] as [number, number, number],
   /** Overall size of the blaster model (1 = as modelled, about 40 cm long). */
   scale: 0.8,
-  /** Where the paint leaves the barrel, relative to the blaster's origin (unscaled model units). */
-  muzzle: [0, 0.02, -0.36] as [number, number, number],
   /** Recoil per shot: how far it slides back (m) and tips up (radians); recovery rate (1/s). */
   recoilBack: 0.05,
   recoilTip: 0.12,
@@ -387,6 +386,19 @@ export const BOT_LEVELS = {
     viewCone: 0.95,
     /** Chance to play guard (hold a spot on its own half) instead of pushing. */
     guardChance: 0.15,
+    /** Step 2.6 gear: goes for gear lying within `gearRadius` m when nothing is in sight, deciding on each item with
+     *  chance `gearChance` (Rookie rarely bothers); per decision, chance to throw a balloon at someone in view, and
+     *  whether it lobs them over cover at someone just lost from view; chance to drop a mine while holding a spot or
+     *  to open a shield right after being splatted; how near (m) it notices a mine; whether it paints down enemy
+     *  shields and mines. */
+    gearRadius: 9,
+    gearChance: 0.12,
+    throwChance: 0.04,
+    lobs: false,
+    mineChance: 0.03,
+    shieldChance: 0.2,
+    mineSight: 5,
+    shootsGear: false,
   },
   buddy: {
     label: 'Buddy',
@@ -400,6 +412,14 @@ export const BOT_LEVELS = {
     viewRange: 34,
     viewCone: 1.1,
     guardChance: 0.25,
+    gearRadius: 16,
+    gearChance: 0.6,
+    throwChance: 0.08,
+    lobs: true,
+    mineChance: 0.06,
+    shieldChance: 0.5,
+    mineSight: 9,
+    shootsGear: true,
   },
   tricky: {
     label: 'Tricky',
@@ -413,6 +433,14 @@ export const BOT_LEVELS = {
     viewRange: 42,
     viewCone: 1.25,
     guardChance: 0.3,
+    gearRadius: 24,
+    gearChance: 0.9,
+    throwChance: 0.12,
+    lobs: true,
+    mineChance: 0.1,
+    shieldChance: 0.8,
+    mineSight: 12,
+    shootsGear: true,
   },
 } as const;
 
@@ -560,4 +588,93 @@ export const BOT_SIZES = {
   small: { scale: 0.86, speed: 1.06 },
   medium: { scale: 1, speed: 1 },
   large: { scale: 1.09, speed: 0.93 },
+} as const;
+
+/**
+ * Step 2.6 gear: pickups, drops and respawns, the gear people carry, and the effects of the extra-slot items. Each
+ * item's own numbers (fire rate, paint, spread, splash...) are in the balance-tested table in gear/gearDefs.ts.
+ */
+export const GEAR = {
+  /** Walk within this distance (m, horizontally; and within `pickupHeight` up or down) of an item to take it. */
+  pickupRadius: 1.15,
+  pickupHeight: 1.6,
+  /** Bots on the way to an item count as there only this close (m), well inside `pickupRadius`. */
+  botPickupArrive: 0.5,
+  /** After dropping or swapping an item away, the same person can't take that item back for this long (s). */
+  regrabLock: 1.5,
+  /** Dropped gear (painted out, or swapped with F) lies there this long (s), then goes back to a random free spot. */
+  dropLife: 20,
+  /** Used-up items (an empty blaster, the last balloon or mine, a used shield) come back at a random free spot after this long (s). */
+  respawnDelay: 12,
+  /** A new item never appears at a spot with someone within this distance (m), unless every spot has someone near. */
+  spotClearance: 6,
+  /** How many of each pickup item are in the arena at once (resting, held, dropped or waiting to come back). */
+  counts: { bloopPump: 1, rapidSplatter: 1, hoseSprayer: 1, longDrip: 1, waterBalloons: 2, splatMine: 1, popShield: 1 } as Record<string, number>,
+  /** Pickup spots needed beyond the item count, so there is always a free one to come back to. */
+  spareSpots: 2,
+  /** Spots stay this far (m) from every spawn point and from each other. */
+  spotFromSpawn: 9,
+  spotSpacing: 6,
+  /** Drawn pickups: hover height above the pad (m), bob height (m) and speed (rad/s), spin (rad/s). */
+  hover: 0.75,
+  bob: 0.12,
+  bobSpeed: 2.2,
+  spin: 1.4,
+  /** The Long Drip's zoom while charging: field of view at full charge (degrees; normally 75) and the sway (radians). */
+  zoomFov: 50,
+  zoomSway: 0.012,
+  /** How hard a Hose Sprayer droplet pushes whoever it hits (m/s), and the most push one step can add up to. */
+  hosePush: 0.35,
+  hosePushMax: 2.2,
+  /** Hose Sprayer soak fades by this much per second (a splat's worth), so a light misting wears off. */
+  soakDry: 0.35,
+  /** Drawn sizes in flight: pellet, rapid, droplet, drip (times the paintball) and a balloon's radius (m). */
+  pelletScale: 0.8,
+  rapidScale: 0.85,
+  dropletScale: 0.7,
+  dripScale: 1.4,
+  balloonRadius: 0.14,
+  /** Mines and shields as paint sees them: a ball (m) round a mine, a slab thickness (m) for a shield. */
+  mineRadius: 0.28,
+  shieldThickness: 0.16,
+  /** A balloon's splash leaves this many splats on the ground round where it lands, sized this much (times normal). */
+  splashSplats: 5,
+  splashSplatSize: 1.6,
+  /** Bots: how often they look for gear and extras (s), and the most mines they remember seeing. */
+  botGearEvery: 0.5,
+  botMineMemory: 6,
+  /** Bots hold a pickup blaster out to this share of its reach (the Long Drip only from `botDripFrom` × its
+   *  `bigRange` out, where a full charge counts double). */
+  botReachShare: 0.9,
+  botDripFrom: 1.5,
+  /** Bots throw balloons at someone `botThrowMin`–`botThrowMax` m away, aiming this high (m) above their feet; they
+   *  lob one over cover at someone who ducked out of sight between `botLobAfter` and `botLobWithin` s ago. */
+  botThrowMin: 6,
+  botThrowMax: 16,
+  botThrowAimLift: 0.3,
+  botLobAfter: 0.3,
+  botLobWithin: 3,
+  /** Bots top up an item below this share of full, and swap their main blaster for another below this share. */
+  botTopUpBelow: 0.5,
+  botSwapBelow: 0.25,
+  /** A splash's sight line to each person starts this far (m) off the surface it landed on, along its normal. */
+  splashLift: 0.15,
+  /** A person's body as a splash sees it: radius (m) of the upright capsule. */
+  bodyRadius: 0.4,
+  /** Gone mines and shields are forgotten once more than this many are listed. */
+  pruneAt: 8,
+  /** Drawn at once (pooled meshes): mines and shields. Every player and bot may have `maxActive` mines out. */
+  drawnMines: 10,
+  drawnShields: 6,
+  /** Drawn pickups are this many times the size of the held toy. */
+  itemScale: 2.2,
+  /** A dropped item blinks for its last this-many seconds, and fast for the last `dropBlinkFast`. */
+  dropBlink: 5,
+  dropBlinkFast: 2,
+  /** Droplets per hit by shot kind (ball, pellet, rapid, droplet, drip, balloon, Lucky Glob): small paint splashes less. */
+  kindDrops: [DROPLETS.perSplat, 4, 6, 2, DROPLETS.perSplat + 4, DROPLETS.perPop, DROPLETS.perPop - 2] as readonly number[],
+  /** A Lucky Glob in flight is drawn this many times a paintball's size. */
+  luckyScale: 1.35,
+  /** The Paint Popper sputters (a sound and a dribble at the muzzle) this often (s) while the trigger is held as it refills. */
+  sputterEvery: 0.22,
 } as const;

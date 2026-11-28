@@ -1,5 +1,5 @@
 import { boundary, boxAt, coneAt, cylinderAt, groundSlab, prefixIds, ramp, seededRandom } from '../mapBuilders';
-import type { EffectDef, GameMap, MaterialDef, ModelSolid, ScreenEffect, Solid, Vec3 } from '../mapTypes';
+import type { EffectDef, GameMap, MaterialDef, ModelSolid, ScreenEffect, Solid, Vec3, PickupSpot } from '../mapTypes';
 
 /**
  * Lunar Station: an enclosed base on the Moon, mirrored north/south between two team spawns. The
@@ -1407,6 +1407,26 @@ const MATERIALS: Record<string, MaterialDef> = {
 const indoorsUncovered = (m: Record<string, MaterialDef>) =>
   Object.fromEntries(Object.entries(m).map(([k, v]) => [k, k.startsWith('moon') ? v : { ...v, cover: false as const }]));
 
+
+/**
+ * Step 2.6 pickup spots: mirrored pairs (one on each team's half) across the lanes, between the bases and the middle;
+ * the gear named here sits on its spot at the start, then everything comes back at random free spots.
+ */
+const pickups: PickupSpot[] = [
+  { position: [-49.5, 0, 9.5], gear: 'waterBalloons' },
+  { position: [-49.5, 0, -9.5], gear: 'waterBalloons' },
+  { position: [-16.5, 0, 9.5], gear: 'bloopPump' },
+  { position: [-16.5, 0, -9.5], gear: 'hoseSprayer' },
+  { position: [19.5, 0, 9.5], gear: 'rapidSplatter' },
+  { position: [19.5, 0, -9.5], gear: 'longDrip' },
+  { position: [50.5, 0, 32.5], gear: 'splatMine' },
+  { position: [50.5, 0, -32.5], gear: 'popShield' },
+  { position: [1.5, 0, 32.5] },
+  { position: [1.5, 0, -32.5] },
+  { position: [-33.5, 0, 32.5] },
+  { position: [-33.5, 0, -32.5] },
+];
+
 export const stationMap: GameMap = {
   id: 'station',
   name: 'Lunar Station',
@@ -1463,4 +1483,5 @@ export const stationMap: GameMap = {
     { id: `spawn-s${i}`, position: [x, 0, 48] as Vec3, yaw: 0, team: 'pink' as const },
     { id: `spawn-n${i}`, position: [x, 0, -48] as Vec3, yaw: Math.PI, team: 'teal' as const },
   ]),
+  pickups,
 };

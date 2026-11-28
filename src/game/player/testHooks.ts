@@ -11,6 +11,9 @@ import type { MatchRuntime } from '../match/matchRuntime';
 import type { PaintRuntime } from '../paint/paintRuntime';
 import { paintSurfaces } from '../paint/paintSurfaces';
 import { isCharacterId } from '../characters/characters';
+import type { GearRuntime } from '../gear/gearRuntime';
+import { isPickupGear } from '../gear/gearDefs';
+import { dropItem } from '../gear/pickups';
 
 /**
  * `?testhooks` (dev server only) exposes `window.__player`, `window.__paint` and `window.__match` so a headless browser, where
@@ -140,6 +143,42 @@ export function exposePaintTestHooks({ runtime, input, splatsVisible, inFlight }
 }
 
 /**
+ * `__gear` (Step 2.6): `give(gear, who = 0)` hands someone an item as if they had walked over it; `select(slot)`
+ * presses 1 / 2 ('starter' | 'main'), Q ('last') or turns the wheel ('toggle'); `use()` presses G (the extra item);
+ * `swap()` presses F; `useFor(who, yaw)` makes a bot use its extra item facing `yaw`; `state()` lists everyone's
+ * gear, the items (status, where, holder, timers), mines, shields and soak; `drop(gear, x, y, z)` lays an item on the
+ * floor there (as if dropped); `spots()` the map's pickup spots. Shots go through `__paint.fire(n)` (a pulse is a
+ * full charge for the Long Drip).
+ */
+export function exposeGearTestHooks(gear: GearRuntime, input: RefObject<FireInput>): (() => void) | undefined {
+  if (!enabled) return;
+  const hooks = {
+    give: (id: string, who = 0) => (isPickupGear(id) ? gear.give(who, id) : false),
+    select: (slot: 'starter' | 'main' | 'last' | 'toggle') => input.current.gear.push(slot),
+    use: () => input.current.gear.push('extra'),
+    swap: () => input.current.gear.push('swap'),
+    useFor: (who: number, yaw: number, pitch = 0.3) => {
+      const b = gear.bodies[who];
+      if (!b) return false;
+      const fwd = { x: -Math.sin(yaw) * Math.cos(pitch), y: Math.sin(pitch), z: -Math.cos(yaw) * Math.cos(pitch) };
+      return gear.useExtra(who, { x: b.x, y: b.y + 1.3, z: b.z }, fwd, yaw);
+    },
+    drop: (id: string, x: number, y: number, z: number) => {
+      const it = gear.items.find((i) => i.gear === id && i.status !== 'held');
+      if (!it) return false;
+      dropItem(it, x, y, z, it.amount, -1, { dropLife: 20, respawnDelay: 12, regrabLock: 0, spotClearance: 6 });
+      return true;
+    },
+    spots: () => gear.spots.map((s) => ({ position: [...s.position], gear: s.gear ?? null })),
+    state: () => gear.inspect(),
+  };
+  (window as unknown as { __gear?: typeof hooks }).__gear = hooks;
+  return () => {
+    delete (window as unknown as { __gear?: typeof hooks }).__gear;
+  };
+}
+
+/**
  * `__match` (Team Splat): `start()` starts a match with the start-screen options and fakes the mouse capture (so it
  * runs in a headless browser); `pause()` / `resume()`; `state()` (phase, running, scores, clock, feed, the player,
  * shots and stats per participant, nav build time); `bots()` (each bot's position, mode, goal, target, splats,
@@ -170,6 +209,10 @@ export function exposeMatchTestHooks(match: MatchRuntime | null): (() => void) |
       if (match) match.advance = Math.max(0, Math.round(seconds / PHYSICS.timeStep));
     },
     advancing: () => (match ? match.advance > 0 : false),
+    /** Paint on the player bounces off (true) or counts again (false). */
+    protect: (on = true) => {
+      match?.setTestProtection(on);
+    },
     resume: () => store().setPointerLocked(true),
     state: () => {
       const s = store();

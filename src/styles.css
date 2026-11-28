@@ -808,3 +808,175 @@ body,
 .skill-badge.active {
   border-color: #14e0c8;
 }
+
+/* Step 2.6 gear card (src/ui/HudParts.tsx GearCard): the two blaster slots and the extra slot, bottom middle. */
+.hud-card.gear-card {
+  left: 50%;
+  transform: translateX(-50%);
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 22px;
+}
+
+.gear-slot {
+  --gear: #25b5a8;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 4px;
+  border-radius: 16px;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  opacity: 0.6;
+  border: 2px solid transparent;
+}
+
+.gear-slot.on {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.16);
+  border-color: var(--gear);
+}
+
+.gear-slot.extra {
+  opacity: 1;
+  margin-left: 6px;
+}
+
+.gear-slot.empty {
+  opacity: 0.4;
+}
+
+.gear-slot img,
+.gear-none {
+  width: 34px;
+  height: 34px;
+}
+
+.gear-none {
+  border-radius: 50%;
+  border: 2px dashed rgba(255, 255, 255, 0.6);
+  box-sizing: border-box;
+}
+
+.gear-slot kbd {
+  font: inherit;
+  font-size: 0.8rem;
+  padding: 0 0.35em;
+  color: #0b1a10;
+  background: #ffd84d;
+  border-radius: 5px;
+}
+
+.hud-card .gear-count {
+  font-size: 1.05rem;
+}
+
+.gear-swap {
+  position: absolute;
+  left: 50%;
+  top: 60%;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  font-weight: 800;
+  background: rgba(30, 20, 60, 0.6);
+  border: 2px solid #ffd84d;
+  border-radius: 999px;
+}
+
+.gear-swap kbd {
+  font: inherit;
+  padding: 0 0.35em;
+  color: #0b1a10;
+  background: #ffd84d;
+  border-radius: 5px;
+}
+
+.gear-toast {
+  position: absolute;
+  left: 50%;
+  top: 22%;
+  transform: translateX(-50%);
+  padding: 10px 22px;
+  font-size: 1.5rem;
+  font-weight: 900;
+  color: #fff;
+  background: linear-gradient(135deg, #ff4fa0, #ffb02e);
+  border: 3px solid #fff;
+  border-radius: 999px;
+  box-shadow: 0 5px 0 rgba(0, 0, 0, 0.25);
+  white-space: nowrap;
+  animation: gear-toast 2.2s ease-out forwards;
+  pointer-events: none;
+}
+
+@keyframes gear-toast {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 12px) scale(0.7);
+  }
+  12% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1.08);
+  }
+  20% {
+    transform: translate(-50%, 0) scale(1);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -10px) scale(1);
+  }
+}
+
+@media (max-width: 1100px) {
+  .gear-slot:not(.on):not(.extra) span {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .hud-card.gear-card {
+    bottom: 150px;
+  }
+  .gear-slot span {
+    display: none;
+  }
+}
+
+/* ?lineup=gear: every gear toy with its name (src/ui/GearLineup.tsx). */
+.gear-lineup {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.gear-lineup canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.gear-lineup-labels {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  grid-template-rows: 1fr 1fr;
+  align-items: end;
+  justify-items: center;
+  pointer-events: none;
+}
+
+.gear-lineup-labels span {
+  font-weight: 900;
+  font-size: 1rem;
+  padding: 2px 10px;
+  margin-bottom: 4px;
+  background: rgba(255, 255, 255, 0.85);
+  border-radius: 999px;
+}
+
+.lineup-stage:has(.gear-lineup) {
+  height: 480px;
+}

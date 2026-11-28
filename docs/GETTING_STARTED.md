@@ -82,6 +82,18 @@ map, and for Team Splat the team size, how tricky the paint-bots are, and how ma
 - **V**: switch between first person (through the eyes) and third person (camera behind your character)
 - **Esc**: get your mouse back (in Team Splat this pauses the round: click **Resume** to carry on)
 
+Gear: everyone starts with the **Paint Popper**, which never runs out; every 8th ball is a sparkly **Lucky Glob** that
+splashes a little (watch the star charm grow when the next one is lucky). Glowing pads around the arena hold toy gear:
+walk over one to pick it up. When someone is painted out, the gear they found falls to the floor for anyone to
+grab.
+
+- **1** / **2** or the **mouse wheel**: switch between the Paint Popper and the blaster you picked up
+- **Q**: back to the blaster you used last
+- **G** or **right click**: throw a water balloon, drop a sneaky splat mine or open a pop-up paint shield
+- **F**: swap what you carry for the item you are standing on
+
+The gear card at the bottom of the screen shows what you have and how much paint or how many uses are left.
+
 **Leave the Command Prompt open while you play**: closing it stops the game. To stop it on purpose, click the
 Command Prompt and press **Ctrl + C**.
 

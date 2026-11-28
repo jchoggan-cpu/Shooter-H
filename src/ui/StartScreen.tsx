@@ -1,3 +1,4 @@
+import { GearLineup } from './GearLineup';
 import { lazy, Suspense } from 'react';
 import { BOT_LEVELS, MATCH, type BotLevelId } from '../config/constants';
 import { formatClock } from '../game/match/matchState';
@@ -7,7 +8,7 @@ import { CharacterPicker } from './CharacterPicker';
 
 const CharacterLineup = lazy(() => import('./CharacterPreview').then((m) => ({ default: m.CharacterLineup })));
 /** `?lineup` shows the whole roster side by side on the start screen (screenshots, comparing sizes);
- *  `?lineup=bots` shows a row of paint-bots instead. */
+ *  `?lineup=bots` shows a row of paint-bots instead, `?lineup=gear` every Step 2.6 gear toy. */
 const lineupParam = new URLSearchParams(globalThis.location?.search ?? '').get('lineup');
 const showLineup = lineupParam !== null;
 
@@ -72,7 +73,7 @@ export function StartScreen({ onStart }: { onStart: () => void }) {
       {showLineup && (
         <div className="lineup-stage">
           <Suspense fallback={null}>
-            <CharacterLineup bots={lineupParam === 'bots'} />
+            {lineupParam === 'gear' ? <GearLineup /> : <CharacterLineup bots={lineupParam === 'bots'} />}
           </Suspense>
         </div>
       )}
@@ -116,6 +117,10 @@ export function StartScreen({ onStart }: { onStart: () => void }) {
       <p className="hint">
         WASD to move · Mouse to look · Click to shoot paint · R to refill · Space to jump · Shift while moving forward
         to sprint · C to crouch · E for your skill · V to switch camera · Esc to pause
+      </p>
+      <p className="hint gear-hint">
+        Gear: walk over the glowing pads to pick up toys · 1 / 2 or the mouse wheel to switch blaster · Q for the last
+        one · G or right-click to throw a balloon, drop a mine or open a shield · F to swap for what you're standing on
       </p>
     </div>
   );

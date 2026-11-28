@@ -11,7 +11,7 @@ import { useCharacterKit } from '../game/characters/useCharacterKit';
 import { useDeferredDispose } from '../game/characters/useRigDisposal';
 
 /** Soft studio reflections for the glossy toy plastic (the game's maps bring their own). */
-function StudioLight() {
+export function StudioLight() {
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
   useEffect(() => {

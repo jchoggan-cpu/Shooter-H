@@ -154,6 +154,10 @@ export interface BuiltLook {
   muzzle: { position: Vector3; quaternion: Quaternion };
   /** The muzzle in rig space while holding the aim pose (m, model scale 1: right is -x, forward +z). */
   muzzleAim: Vector3;
+  /** Step 2.6: where a held toy sits relative to the right hand bone (its grip at the origin, barrel along +z),
+   *  and how many indices at the end of `body` are the starter blaster (hidden while holding pickup gear). */
+  blasterLocal: Matrix4;
+  blasterIndexCount: number;
 }
 
 /** Where paint leaves the blaster in its own frame (barrel along +z). */
@@ -541,6 +545,7 @@ export function buildLook(kit: CharacterKit, spec: LookSpec, blaster?: { paint: 
   const handS = scales.get(BONES.handR)?.x ?? 1;
   const want = new Matrix4().makeTranslation(handPos.x, handPos.y + 0.02 * handS, handPos.z + 0.04 * handS);
   const blasterLocal = new Matrix4().copy(hand).invert().multiply(want);
+  let blasterIndexCount = 0;
   if (blaster) {
     const s = new Shapes();
     blaster.shapes(s, blaster.paint);
@@ -549,6 +554,8 @@ export function buildLook(kit: CharacterKit, spec: LookSpec, blaster?: { paint: 
       // Into the rest pose: the hand's rest matrix times the blaster's pose relative to the hand.
       g.applyMatrix4(new Matrix4().copy(rest.get(BONES.handR) ?? new Matrix4()).multiply(blasterLocal));
       addStatic(BONES.handR, g, 'toy');
+      // Added last, so it is the end of the merged body's index buffer.
+      blasterIndexCount = g.index ? g.index.count : g.getAttribute('position').count;
     }
   }
   const muzzleLocal = new Matrix4().copy(blasterLocal).multiply(new Matrix4().makeTranslation(...BLASTER_MUZZLE));
@@ -590,6 +597,8 @@ export function buildLook(kit: CharacterKit, spec: LookSpec, blaster?: { paint: 
     parts,
     muzzle: { position: mz.position, quaternion: mz.quaternion },
     muzzleAim: new Vector3().setFromMatrixPosition(new Matrix4().copy(hand).multiply(muzzleLocal)),
+    blasterLocal,
+    blasterIndexCount,
   };
   cache.set(key, look);
   return look;

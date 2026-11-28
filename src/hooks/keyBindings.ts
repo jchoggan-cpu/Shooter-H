@@ -23,9 +23,31 @@ export const SKILL_CODE = 'KeyE';
 /** Toggles the third-person camera. */
 export const CAMERA_CODE = 'KeyV';
 
+/**
+ * Step 2.6 gear keys: 1 the Paint Popper, 2 the pickup blaster, Q back to the last one used, G uses the extra item
+ * (water balloon, mine, shield; the right mouse button does too), F swaps for the item underfoot. The mouse wheel
+ * flips between the two blasters.
+ */
+export type GearAction = 'starter' | 'main' | 'last' | 'extra' | 'swap';
+export const GEAR_BINDINGS: Record<string, GearAction> = {
+  Digit1: 'starter',
+  Numpad1: 'starter',
+  Digit2: 'main',
+  Numpad2: 'main',
+  KeyQ: 'last',
+  KeyG: 'extra',
+  KeyF: 'swap',
+};
+
+/** The gear action of a fresh key press (key repeat and releases never count), or null. */
+export function gearKeyAction(code: string, down: boolean, repeat: boolean): GearAction | null {
+  if (!down || repeat) return null;
+  return GEAR_BINDINGS[code] ?? null;
+}
+
 /** Whether the game uses this key (so the browser's default action, such as scrolling, is suppressed). */
 export function isGameKey(code: string): boolean {
-  return code in MOVE_BINDINGS || code === JUMP_CODE || code === RELOAD_CODE || code === SKILL_CODE || code === CAMERA_CODE;
+  return code in MOVE_BINDINGS || code in GEAR_BINDINGS || code === JUMP_CODE || code === RELOAD_CODE || code === SKILL_CODE || code === CAMERA_CODE;
 }
 
 /**

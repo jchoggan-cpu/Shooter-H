@@ -60,6 +60,21 @@ export interface SkillHud {
   uses: number;
 }
 
+/** Step 2.6: the player's gear as the HUD shows it (gearRuntime.ts GearHud), and the latest pickup toast. */
+export interface GearHudState {
+  active: 'starter' | 'main';
+  main: string | null;
+  mainPaint: number;
+  mainMax: number;
+  extra: string | null;
+  extraCount: number;
+  /** An item underfoot that F would swap in. */
+  swap: string | null;
+  toast: { n: number; text: string };
+}
+
+export const freshGearHud = (): GearHudState => ({ active: 'starter', main: null, mainPaint: 0, mainMax: 0, extra: null, extraCount: 0, swap: null, toast: { n: 0, text: '' } });
+
 /** The player's own Team Splat status, as the HUD shows it. */
 export interface MyStatus {
   /** Splats taken since the last respawn, and how many paint you out. */
@@ -118,6 +133,7 @@ export interface GameState {
   balloonsPopped: number;
   /** Counts hits on targets and enemies; the crosshair flashes a hit marker each time it changes. */
   hitCount: number;
+  gear: GearHudState;
 
   setPointerLocked: (locked: boolean) => void;
   setLockRefused: (refused: boolean) => void;
@@ -143,6 +159,8 @@ export interface GameState {
   syncPaintHud: (paintShots: number, refilling: boolean, balloonsPopped: number) => void;
   addBalloonPop: () => void;
   addHit: () => void;
+  /** The gear card: what changed (the toast keeps its own counter). */
+  setGear: (gear: Partial<GearHudState>) => void;
 }
 
 const freshMe = (hitsToOut: number): MyStatus => ({ splats: 0, hitsToOut, out: null, shielded: false, paintOuts: 0 });
@@ -174,6 +192,7 @@ export const useGameStore = create<GameState>()((set) => ({
   refilling: false,
   balloonsPopped: 0,
   hitCount: 0,
+  gear: freshGearHud(),
   setPointerLocked: (pointerLocked) => set(pointerLocked ? { pointerLocked, lockRefused: false, matchLocked: true } : { pointerLocked }),
   setLockRefused: (lockRefused) => set({ lockRefused }),
   // A new map starts with a full tank and a fresh balloon count; picking the map already loaded changes nothing
@@ -181,7 +200,7 @@ export const useGameStore = create<GameState>()((set) => ({
   setMapId: (id) =>
     set((s) => {
       const mapId = getMap(id).id;
-      return mapId === s.mapId ? s : { mapId, paintShots: getCharacter(s.characterId).tankSize, refilling: false, balloonsPopped: 0 };
+      return mapId === s.mapId ? s : { mapId, paintShots: getCharacter(s.characterId).tankSize, refilling: false, balloonsPopped: 0, gear: freshGearHud() };
     }),
   setMode: (mode) => set((s) => (mode === s.mode ? s : { mode, phase: 'setup', result: null })),
   setTeamSize: (n) => set({ teamSize: pick(MATCH.teamSizes, n, MATCH.defaultTeamSize) }),
@@ -212,6 +231,7 @@ export const useGameStore = create<GameState>()((set) => ({
       paintShots: getCharacter(s.characterId).tankSize,
       refilling: false,
       skill: { cooldown: 0, active: false, uses: s.skill.uses },
+      gear: freshGearHud(),
     })),
   endMatch: (result) => set({ phase: 'over', result }),
   backToMenu: () => set({ phase: 'setup', result: null }),
@@ -224,6 +244,7 @@ export const useGameStore = create<GameState>()((set) => ({
   setTank: (paintShots, refilling) => set({ paintShots, refilling }),
   addBalloonPop: () => set((s) => ({ balloonsPopped: s.balloonsPopped + 1 })),
   addHit: () => set((s) => ({ hitCount: s.hitCount + 1 })),
+  setGear: (gear) => set((s) => ({ gear: { ...s.gear, ...gear } })),
 }));
 
 /** Whether a Team Splat match should be running right now: playing, and the mouse is captured (Esc pauses it). */

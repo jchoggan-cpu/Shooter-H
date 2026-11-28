@@ -32,6 +32,9 @@ never "kill", "damage", "die").
   data in `src/game/characters/lookSpecs.ts`, roster numbers in `characters.ts` (balance-tested).
   Mark kits and multi-variant foliage `"split": true` in their manifest entry so maps can place single pieces
   (`'model#node'`); scatter then uses a split model's pieces as variants.
+- Step 2.6 gear is procedural (`src/game/gear/gearModels.ts`): no downloaded models, sounds or icons. Gear numbers
+  live in the `GEAR_DEFS` table (`gearDefs.ts`, balance-tested) and `GEAR` in constants; pickup spots are map data
+  (`map.pickups`, checked by `validateMap`).
 - Map looks are data too: `theme.cover` / `particles` / `skyBody` / `fog.density`, `map.scatter`, `map.grass`,
   `map.effects` (fire, hologram, lightShaft, screen); all documented in `mapTypes.ts` and checked by
   `validateMap`, including budgets (fire lights count toward the 8 point lights). Check performance with `?stats`.
@@ -59,7 +62,17 @@ never "kill", "damage", "die").
     keys and the store's character, camera and skill state.
   - Bots: nav grid building (walls, rotated solids, stairs, ramps, floors, reachability), A* and smoothing,
     path following, strafing, stuck detection, and the brain (goals, sight cone, aim lead, never aiming at
-    painted-out or shielded players, refills, level differences).
+    painted-out or shielded players, refills, level differences, the pickup goal, reached only once inside the pickup radius).
+  - Gear (Step 2.6): the gear table and balance (every pickup blaster the best of all five, starter included, in
+    one range; none at least as good as the starter or another pickup everywhere; the Long Drip's far and near
+    limits; the budget in the score; the extras' worth worked out from their own numbers, pros and cons hold in the
+    numbers), the Paint Popper's Lucky Glob (every 8th ball, its splash) and refill sputter, every trigger mode plus
+    cancel and the bots' rate share, pellet rings, spray and throw maths, splash / pump tally / hose soak, mines,
+    one-sided shields, inventory slots, swaps and top-ups that leave the rest, the pickup / drop / despawn / respawn
+    life cycle (respawning away from where it was taken), pickup spot validation on every map, the gear keys, the
+    store's gear card, bot gear choices and bot ranges (taken from the gear table, each within its blaster's reach),
+    and `gearRuntime.ts` end to end with a fake host, including a randomised check that every item stays in exactly
+    one place and splash sight lines starting just off the hit surface (`GEAR.splashLift` along its normal).
 - **Paint glue not covered:** nothing automatically proves the glue code in `PaintSystem.tsx`, `Targets.tsx`,
   `Blaster.tsx` and `paintSurfaces.ts` (Rapier ray casts, drawn-mesh ray casts, splat placement, target bodies).
   - Nor that shooting feels right, splats sit on the surface they hit without floating or flickering, the
@@ -79,15 +92,30 @@ never "kill", "damage", "die").
   render (face decals, merged accessories), the skills as applied in `Player.tsx`, the third-person camera, or the picker preview.
   - Nor that the characters look good, animations blend without popping, feet don't slide, ragdolls never explode
     or sink, or the skills are fun and fair. The smoke script checks the journey (flinch, ragdoll above the floor
-    and cleaned up, skill cooldown, stomp knocks) and takes screenshots; looks are judged by eye.
+    and cleaned up, skill cooldown, stomp knocks) and takes screenshots; looks are judged by eye. The ragdoll checks
+    sample the hips every 0.1 s during the tumble and fail if they never see it (or never see the get-up); they
+    check one bot on one map, not that ragdolls never sink anywhere.
   - Big Bonk's 2.0 m capsule is taller than the nav grid's headroom: he can't fit everywhere bots can (no low
     ceilings on the current maps).
+- **Gear glue not covered:** nothing automatically proves `GearWorld.tsx` (drawn pickups, drops, mines, shields and
+  their Rapier sensor colliders), the gear parts of `PaintSystem.tsx` (hits by shot kind, splashes on the ground, the
+  hose push, the Long Drip zoom, Lucky Glob launch and the sputter, cancelling on pause / paint-out / stun), the view
+  models in `Blaster.tsx` (the Lucky Glob charm), `CharacterRig.holdGear`, the bots' gear glue in
+  `Bots.tsx`, the gear card, toast and icons, or the gear sounds.
+  - Nor that the gear is fun or fair in play (the balance test uses a model, not playtests), that bots use it well,
+    or that the toys look good. The smoke script checks the journey (pickups, each blaster, a balloon, a mine, a
+    shield, drops and respawns, bots using gear) and takes screenshots; looks are judged by eye.
+  - Pickup items have no collider of their own: they are taken by walking within `GEAR.pickupRadius`.
+  - Nothing but the smoke script proves that `Bots.tsx` and `PaintSystem.tsx` share one `GearRuntime` (a React
+    component test would need a renderer the project doesn't have).
+  - The balance model samples 4, 5, 6, 8, 10, 20 and 35 m only; nothing checks the ranges in between, and the
+    real game (aim, cover, movement) differs from the model.
 - **Rendering not covered:** nothing proves the game renders, that maps look right or are fun to play, that the
   physics world runs, or that pointer lock works in a real browser.
   - Nor that any shader compiles and looks right: cover, sway, flames, holograms, grass, light shafts, screens,
     sky body, weather, painterly, splats, blaster.
 - **How these are checked:** by hand in a browser each phase.
-  - `?testhooks` exposes `window.__player`, `window.__paint` and `window.__match` on the dev server, so a
+  - `?testhooks` exposes `window.__player`, `window.__paint`, `window.__match` and `window.__gear` on the dev server, so a
     headless browser can fire shots, read counts and the last hit, start / pause a Team Splat round, read the
     bots, land splats and fast-forward the clock.
   - `?nopaint` compares with and without the painterly effect.
@@ -99,10 +127,14 @@ never "kill", "damage", "die").
     and its Chromium installed globally; not a project dependency). It checks that the round starts, bots walk and
     fire, Esc-pause freezes the clock, bots, player and paint tank, the player is painted out and comes back, and
     the results screen shows, with a clean console; it prints stuck counts, plan failures, rescues and bot timings.
-    It checks the journey runs, not that it looks right or is fun. Step 2.5 added `--character <id>` (picked on the
+    It checks the journey runs, not that it looks right or is fun. Step 2.6 added `__gear` and the gear checks
+    (and the `?lineup=gear` screenshot with `--shots`). Step 2.5 added `--character <id>` (picked on the
     start screen) and `--scale 2` (sharper screenshots), and checks bot looks and animation, pause freezing
     animation, third person, a hit reaction, a ragdoll tumble / get-up / cleanup and the skill (screenshots of each
-    with `--shots`). Last run: village 4v4 Buddy as Big Bonk at --scale 2, all checks passed.
+    with `--shots`). Last run (Step 2.6 fixes): village 4v4 Buddy as Whiskers at --scale 2, all checks passed
+    (about 70 minutes in SwiftShader; run nothing else meanwhile, or Chromium can run out of memory). It checks that
+    bots walk over and take gear themselves, counted by `GearRuntime` (that check found bots and the paint system
+    using two different gear runtimes on the dev server, now fixed).
   - Decision: accepted for now; a browser smoke test that runs automatically in CI is still to come.
 
 ## Manual steps ledger

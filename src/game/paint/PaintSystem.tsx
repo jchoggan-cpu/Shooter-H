@@ -12,6 +12,7 @@ import {
   Matrix4,
   Mesh,
   MeshStandardMaterial,
+  type PerspectiveCamera,
   PlaneGeometry,
   type BufferGeometry,
   Quaternion,
@@ -19,7 +20,7 @@ import {
   Vector3,
 } from 'three';
 import { DecalGeometry } from 'three/examples/jsm/geometries/DecalGeometry.js';
-import { DROPLETS, PAINT, PHYSICS, PLAYER, SPLATS, TEAM_COLORS } from '../../config/constants';
+import { DROPLETS, GEAR, PAINT, PHYSICS, PLAYER, SPLATS, TEAM_COLORS } from '../../config/constants';
 import { useFireInput } from '../../hooks/useFireInput';
 import { useGameStore } from '../../state/gameStore';
 import type { MatchRuntime } from '../match/matchRuntime';
@@ -27,22 +28,33 @@ import { isOut } from '../match/splatState';
 import type { TeamId } from '../match/teams';
 import type { GameMap } from '../world/mapTypes';
 import type { PlayerEye } from '../player/Player';
-import { exposePaintTestHooks } from '../player/testHooks';
+import { exposeGearTestHooks, exposePaintTestHooks } from '../player/testHooks';
+import { GearRuntime, type GearHost } from '../gear/gearRuntime';
+import { GearWorld } from '../gear/GearWorld';
+import { SHOT_GEAR, SHOT_KIND, type ShotKind } from '../gear/gearDefs';
+import { activeGear } from '../gear/inventory';
+import { shieldStops } from '../gear/shields';
+import { surfaceHeightAt } from '../world/surface';
 import { ProjectilePool, spreadDirection, type SegmentHit, type Vec3Like } from './ballistics';
 import { Bots } from '../bots/Bots';
 import { Blaster } from './Blaster';
-import { playFire, playRefill, playSplat } from './paintAudio';
+import { playBalloonPop, playCharge, playFire, playGearFx, playGearShot, playRefill, playSplat } from './paintAudio';
 import { keepsPaint, PAINT_RAY_GROUPS } from './paintGroups';
 import { paintSurfaces } from './paintSurfaces';
 import { PaintRuntime } from './paintRuntime';
 import { RingSlots } from './ringBuffer';
 import { makeSplatAtlas, SPLAT_VARIANTS, stylize } from './stylize';
-import { fullTank, stepTank } from './tank';
+import { fullTank, sputterDue, stepTank } from './tank';
 import { getCharacter, tankConfig } from '../characters/characters';
 import { Targets } from './Targets';
 
 const ZERO = new Matrix4().makeScale(0, 0, 0);
 const Z_AXIS = new Vector3(0, 0, 1);
+/** Drawn size in flight per shot kind (times a paintball): ball, pellet, rapid, droplet, drip, balloon. */
+const KIND_SCALE = [1, GEAR.pelletScale, GEAR.rapidScale, GEAR.dropletScale, GEAR.dripScale, GEAR.balloonRadius / PAINT.ballRadius, GEAR.luckyScale];
+/** Droplets per splat by shot kind (small paint splashes less). */
+const KIND_DROPS = GEAR.kindDrops;
+const NO_HOST: GearHost = { spawn: () => {}, splat: () => {}, clear: () => true, paint: () => {}, push: () => {}, fx: () => {} };
 
 /** Splat material: the canvas atlas as colour, alpha shape and bump; glossy; never fights the wall for depth. */
 function makeSplatMaterial() {
@@ -94,12 +106,17 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
   const input = useFireInput();
   // The picked character's tank and fire rate (the PaintSystem is keyed by character, so this is fixed here).
   const character = useMemo(() => getCharacter(useGameStore.getState().characterId), []);
+  // Step 2.6: the arena's gear for this map and match (everyone in the roster; in Practice just the player). Built
+  // in the same memo as the runtime so the bots (which read `runtime.gear`) and this system share one GearRuntime:
+  // a memo that set `runtime.gear` as a side effect could leave the two apart when React calls it twice.
   const runtime = useMemo(() => {
     const r = new PaintRuntime();
     r.match = match;
     r.tank = fullTank(tankConfig(character));
+    r.gear = new GearRuntime(map.pickups ?? [], match ? match.roster.map((t) => t.team) : ['pink'], NO_HOST);
     return r;
-  }, [match, character]);
+  }, [map, match, character]);
+  const gear = runtime.gear!;
   // Tank tuning per fire-rate boost, made once per boost value (not every physics step).
   const tanks = useMemo(() => {
     const cache = new Map<number, ReturnType<typeof tankConfig>>();
@@ -115,10 +132,15 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
   const reloadSeen = useRef(0);
   const triggerSeen = useRef(0);
   const sinceStep = useRef(0);
+  const hudSeen = useRef(-1);
+  const chargeNotch = useRef(0);
+  const sputter = useMemo(() => ({ t: 0 }), []);
 
   const paintColor = useMemo(() => new Color(PAINT.color), []);
   /** Paint colour per team, and of whoever fired a ball (the player is Pink; in Practice everything is). */
   const teamPaint = useMemo(() => ({ pink: new Color(TEAM_COLORS.pink), teal: new Color(TEAM_COLORS.teal) }), []);
+  // A Lucky Glob glows: its team's paint, much lighter.
+  const luckyPaint = useMemo(() => ({ pink: new Color(TEAM_COLORS.pink).lerp(new Color('#fff6c8'), 0.55), teal: new Color(TEAM_COLORS.teal).lerp(new Color('#fff6c8'), 0.55) }), []);
   const teamOf = (owner: number): TeamId => match?.roster[owner]?.team ?? 'pink';
   const pool = useMemo(() => new ProjectilePool(PAINT.maxInFlight), []);
   /** Per ball: world offset from its true (eye) position to the muzzle at launch, faded out over muzzleBlend. */
@@ -287,10 +309,10 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
   }, [runtime, drops, tmp]);
 
   /** Leaves a splat in `team`'s paint at `point` on a surface facing `normal`. */
-  const placeSplat = (point: Vector3, normal: Vector3, team: TeamId) => {
+  const placeSplat = (point: Vector3, normal: Vector3, team: TeamId, scale = 1) => {
     const slot = ring.next();
     runtime.splatsPlaced++;
-    const size = SPLATS.minSize + Math.random() * (SPLATS.maxSize - SPLATS.minSize);
+    const size = (SPLATS.minSize + Math.random() * (SPLATS.maxSize - SPLATS.minSize)) * scale;
     tmp.q.setFromUnitVectors(Z_AXIS, normal);
     tmp.q2.setFromAxisAngle(Z_AXIS, Math.random() * Math.PI * 2);
     tmp.q.multiply(tmp.q2);
@@ -315,8 +337,8 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
   };
 
   /** Fits a splat to a drawn mesh (geometry with world `matrix`) at `point`; falls back to a flat splat. */
-  const placeDecal = (point: Vector3, normal: Vector3, geometry: BufferGeometry, matrix: Matrix4, team: TeamId) => {
-    const size = SPLATS.minSize + Math.random() * (SPLATS.maxSize - SPLATS.minSize);
+  const placeDecal = (point: Vector3, normal: Vector3, geometry: BufferGeometry, matrix: Matrix4, team: TeamId, scale = 1) => {
+    const size = (SPLATS.minSize + Math.random() * (SPLATS.maxSize - SPLATS.minSize)) * scale;
     tmp.probe.geometry = geometry;
     tmp.probe.matrixWorld.copy(matrix);
     // Projector looking down the normal (its +z along the normal), turned randomly about it.
@@ -328,7 +350,7 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
     const geo = new DecalGeometry(tmp.probe, point, tmp.euler, tmp.s.set(size, size, size * SPLATS.decalDepth));
     if (!geo.getAttribute('position')?.count) {
       geo.dispose();
-      placeSplat(point, normal, team);
+      placeSplat(point, normal, team, scale);
       return;
     }
     // Map the decal's 0..1 UVs onto one shape of the 2 × 2 splat atlas.
@@ -360,9 +382,16 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
     () => (c: RapierCollider) => {
       const idx = match?.byCollider.get(c.handle);
       if (idx !== undefined) return !match!.passesThrough(shooter.current, idx);
+      // Mines and shields: only the other team's paint stops on them.
+      const sensor = runtime.sensors.get(c.handle);
+      if (sensor) {
+        const team = runtime.gear?.teamOf(shooter.current) ?? 'pink';
+        if (sensor.shield) return shieldStops(sensor.shield, team);
+        return !!sensor.mine && sensor.mine.status !== 'gone' && sensor.mine.team !== team;
+      }
       return (c.parent()?.userData as { role?: string } | undefined)?.role !== 'player';
     },
-    [match],
+    [match, runtime],
   );
   const hitTest = (from: Vec3Like, dir: Vec3Like, length: number, index: number): SegmentHit | null => {
     shooter.current = pool.owner[index];
@@ -403,8 +432,18 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
     return tmp.hit;
   };
 
+  /** A splat that counts on participant `person` (a player or bot): the match decides, droplets and a sound show it. */
+  const splatPerson = (person: number, owner: number, p: Vector3, n: Vector3, dx: number, dz: number, drops: number) => {
+    if (!match) return;
+    const result = match.splat(person, owner, p, dx, dz);
+    if (result === 'ignored' || result === 'friendly') return;
+    runtime.burst(p, n, TEAM_COLORS[teamOf(owner)], result === 'shielded' ? 5 : drops, result === 'shielded' ? 1.6 : 1);
+    playSplat(p.distanceTo(camera.position));
+  };
+
   const onHit = (i: number, point: Vec3Like, normal: Vec3Like) => {
     const owner = pool.owner[i];
+    const kind = pool.kind[i] as ShotKind;
     const team = teamOf(owner);
     const color = TEAM_COLORS[team];
     // Own scratch vectors: placeSplat and the targets use tmp.p / tmp.n themselves.
@@ -414,6 +453,16 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
     const distance = p.distanceTo(camera.position);
     const target = collider ? runtime.targets.get(collider.handle) : undefined;
     const person = collider && match ? match.byCollider.get(collider.handle) : undefined;
+    const sensor = collider ? runtime.sensors.get(collider.handle) : undefined;
+    if (sensor) {
+      // Paint on a shield (it wears down and ripples) or a mine (other-team paint pops it harmlessly).
+      runtime.lastHit.point.copy(p);
+      runtime.lastHit.kind = sensor.shield ? 'shield' : 'mine';
+      if (sensor.shield) gear.hitShield(sensor.shield, kind, owner, p.x, p.y, p.z, n);
+      else if (sensor.mine) gear.hitMine(sensor.mine, kind, owner, p.x, p.y, p.z, n);
+      if (kind !== SHOT_KIND.balloon) runtime.burst(p, n, color, Math.min(6, KIND_DROPS[kind]));
+      return;
+    }
     runtime.lastHit.point.copy(p);
     runtime.lastHit.kind = tmp.surface
       ? 'surface'
@@ -440,10 +489,13 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
         len = Math.hypot(dx, dz);
       }
       const ok = len > 1e-3;
-      const result = match.splat(person, owner, p, ok ? dx / len : 0, ok ? dz / len : 0);
-      if (result === 'ignored' || result === 'friendly') return;
-      runtime.burst(p, n, color, result === 'shielded' ? 5 : DROPLETS.perSplat, result === 'shielded' ? 1.6 : 1);
-      playSplat(distance);
+      if (kind === SHOT_KIND.ball) splatPerson(person, owner, p, n, ok ? dx / len : 0, ok ? dz / len : 0, DROPLETS.perSplat);
+      else gear.hitPerson(kind, owner, pool.power[i], pool.tag[i], pool.travelled(i), person, p.x, p.y, p.z, ok ? dx / len : 0, ok ? dz / len : 0, n);
+      return;
+    }
+    if (target && kind === SHOT_KIND.balloon) {
+      // Practice: a balloon splashes every target within reach (gear.splash → paint below).
+      gear.hitSurface(kind, owner, 1, 0, p.x, p.y, p.z, 0, n);
       return;
     }
     if (target) {
@@ -458,24 +510,30 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
       }
       return;
     }
+    // Gear paint: a balloon splashes (and paints the ground itself), droplets leave a splat only now and then, the
+    // pump's pellets small ones, a charged drip a big one.
+    const size = kind === SHOT_KIND.ball ? 1 : gear.hitSurface(kind, owner, pool.power[i], pool.tag[i], p.x, p.y, p.z, pool.travelled(i), n);
+    if (kind === SHOT_KIND.balloon) return;
     if (tmp.surface) {
       // A drawn model or decor surface: a decal fitted to its real shape.
-      if (tmp.surfaceGeometry) placeDecal(p, n, tmp.surfaceGeometry, tmp.surfaceMatrix, team);
-      else placeSplat(p, n, team);
-      match?.splatPlaced(owner);
+      if (size > 0) {
+        if (tmp.surfaceGeometry) placeDecal(p, n, tmp.surfaceGeometry, tmp.surfaceMatrix, team, size);
+        else placeSplat(p, n, team, size);
+        match?.splatPlaced(owner);
+      }
     } else if (collider) {
       const groups = collider.collisionGroups();
       const dynamic = collider.parent()?.isDynamic() ?? false;
       // Boundary walls stop paint without a trace: there is nothing drawn there to splat.
       if (!keepsPaint(groups) && !dynamic) return;
       // Loose props get droplets but no splat (it would not move with them).
-      if (!dynamic) {
-        placeSplat(p, n, team);
+      if (!dynamic && size > 0) {
+        placeSplat(p, n, team, size);
         match?.splatPlaced(owner);
       }
     }
-    runtime.burst(p, n, color, DROPLETS.perSplat);
-    playSplat(distance);
+    runtime.burst(p, n, color, KIND_DROPS[kind]);
+    if (kind !== SHOT_KIND.droplet || size > 0) playSplat(distance);
   };
 
   /** Launches one ball for `owner` from `origin` along unit `dir`, tinted with the owner's team paint. */
@@ -496,18 +554,113 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
     fwd.set(camera.position.x + fwd.x * d - origin.x, camera.position.y + fwd.y * d - origin.y, camera.position.z + fwd.z * d - origin.z).normalize();
   };
 
+  /** One Paint Popper ball (player or bot); every `luckyEvery`-th is a sparkly Lucky Glob. Returns whether it was. */
   const launch = (origin: Vec3Like, dir: Vec3Like, owner: number, offset: Vec3Like | null) => {
     tmp.vel.x = dir.x * PAINT.muzzleSpeed;
     tmp.vel.y = dir.y * PAINT.muzzleSpeed;
     tmp.vel.z = dir.z * PAINT.muzzleSpeed;
-    const slot = pool.spawn(origin, tmp.vel, owner);
+    const lucky = gear.starterShot(owner);
+    spawnShot(origin, tmp.vel, owner, lucky ? SHOT_KIND.lucky : SHOT_KIND.ball, 1, 0, Infinity, offset);
+    if (lucky) playGearFx('lucky', owner === 0 ? 0 : Math.hypot(origin.x - camera.position.x, origin.y - camera.position.y, origin.z - camera.position.z));
+    return lucky;
+  };
+  /** Any projectile (a paintball, a pellet, a droplet, a drip, a balloon) for `owner` with velocity `vel`. */
+  const spawnShot = (origin: Vec3Like, vel: Vec3Like, owner: number, kind: ShotKind, power: number, tag: number, life: number, offset: Vec3Like | null) => {
+    const slot = pool.spawn(origin, vel, owner, kind, power, tag, life);
     muzzleOffset[slot * 3] = offset ? offset.x : 0;
     muzzleOffset[slot * 3 + 1] = offset ? offset.y : 0;
     muzzleOffset[slot * 3 + 2] = offset ? offset.z : 0;
-    ballMesh.setColorAt(slot, teamPaint[teamOf(owner)]);
+    ballMesh.setColorAt(slot, kind === SHOT_KIND.lucky ? luckyPaint[teamOf(owner)] : teamPaint[teamOf(owner)]);
     if (ballMesh.instanceColor) ballMesh.instanceColor.needsUpdate = true;
     return slot;
   };
+  // The gear's view of the world: projectiles, splats on people, walls in the way, ground paint, pushes, effects.
+  const losRay = useMemo(() => new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }), [rapier]);
+  const peopleFilter = useMemo(() => (c: RapierCollider) => !match?.byCollider.has(c.handle) && (c.parent()?.userData as { role?: string } | undefined)?.role !== 'player', [match]);
+  useEffect(() => {
+    gear.host = {
+      spawn: (o, v, owner, kind, power, tag, life, offset) => {
+        spawnShot(o, v, owner, kind, power, tag, life, offset);
+        if (kind !== SHOT_KIND.balloon && kind !== SHOT_KIND.pellet) playGearShot(SHOT_GEAR[kind], owner === 0 ? 0 : Math.hypot(o.x - camera.position.x, o.y - camera.position.y, o.z - camera.position.z), power);
+      },
+      splat: (victim, shooter, x, y, z, dx, dz) => {
+        const pt = tmp.p.set(x, y, z);
+        splatPerson(victim, shooter, pt, tmp.n.set(-dx, 0.4, -dz).normalize(), dx, dz, DROPLETS.perSplat);
+      },
+      clear: (ax, ay, az, bx, by, bz) => {
+        const dx = bx - ax;
+        const dy = by - ay;
+        const dz = bz - az;
+        const len = Math.hypot(dx, dy, dz);
+        if (len < 1e-3) return true;
+        losRay.origin.x = ax;
+        losRay.origin.y = ay;
+        losRay.origin.z = az;
+        losRay.dir.x = dx / len;
+        losRay.dir.y = dy / len;
+        losRay.dir.z = dz / len;
+        const hit = world.castRay(losRay, len, true, rapier.QueryFilterFlags.EXCLUDE_SENSORS, PAINT_RAY_GROUPS, undefined, undefined, peopleFilter);
+        return !hit || hit.timeOfImpact >= len - 0.05;
+      },
+      paint: (x, y, z, owner, radius) => {
+        // A splash: a few big splats on the ground round it, and a big burst of droplets.
+        const team = teamOf(owner);
+        tmp.hp.set(x, y, z);
+        tmp.hn.set(0, 1, 0);
+        runtime.burst(tmp.hp, tmp.hn, TEAM_COLORS[team], DROPLETS.perPop, 1.8);
+        for (let k = 0; k < GEAR.splashSplats; k++) {
+          const a = (k / GEAR.splashSplats) * Math.PI * 2 + Math.random();
+          const r = k === 0 ? 0 : radius * (0.3 + Math.random() * 0.35);
+          const px = x + Math.cos(a) * r;
+          const pz = z + Math.sin(a) * r;
+          const gy = surfaceHeightAt(map, px, pz, y + 0.6);
+          if (gy === undefined || Math.abs(gy - y) > 1.2) continue;
+          placeSplat(tmp.p.set(px, gy, pz), tmp.n.set(0, 1, 0), team, k === 0 ? GEAR.splashSplatSize * 1.3 : GEAR.splashSplatSize);
+        }
+        match?.splatPlaced(owner);
+        // Practice targets in reach count a hit each.
+        if (!match)
+          for (const t of runtime.targets.values()) {
+            if (t.position().distanceTo(tmp.hp.set(x, y, z)) > radius + 0.4) continue;
+            if (t.hit(t.position().clone(), tmp.hn.set(0, 1, 0)) !== 'ignored') {
+              runtime.targetHits++;
+              useGameStore.getState().addHit();
+            }
+          }
+      },
+      push: (victim, vx, vz) => {
+        const k = match?.participants[victim]?.knock;
+        if (!k) return;
+        if (!k.pending) {
+          k.x = k.z = 0;
+          k.y = -1;
+        }
+        k.x += vx;
+        k.z += vz;
+        const l = Math.hypot(k.x, k.z);
+        if (l > GEAR.hosePushMax) {
+          k.x *= GEAR.hosePushMax / l;
+          k.z *= GEAR.hosePushMax / l;
+        }
+        k.pending = true;
+      },
+      fx: (kind, x, y, z, owner) => {
+        const dist = owner === 0 ? 0 : Math.hypot(x - camera.position.x, y - camera.position.y, z - camera.position.z);
+        if (kind === 'splash') playBalloonPop(dist);
+        if (kind === 'pump') playGearShot('bloopPump', dist);
+        else playGearFx(kind, dist);
+        if (kind === 'shieldPop' || kind === 'mineFizzle' || kind === 'appear') {
+          tmp.hp.set(x, y, z);
+          tmp.hn.set(0, 1, 0);
+          runtime.burst(tmp.hp, tmp.hn, kind === 'appear' ? '#ffffff' : TEAM_COLORS[teamOf(owner >= 0 ? owner : 0)], kind === 'appear' ? 10 : 14, 1.4);
+        }
+      },
+    };
+    return () => {
+      gear.host = NO_HOST;
+    };
+  });
+
   // Bots fire through the same pool: real paintballs with the same flight, hits and splats as the player's.
   useEffect(() => {
     runtime.launch = (origin, dir, owner) => {
@@ -532,21 +685,79 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
     // Knocked off balance by a stomp: no firing for a moment either.
     const canFire = !match || (!paused && !isOut(match.player.state) && !match.stunned(0));
     if (!canFire) inp.pulses = 0;
-    // Paused: the tank (and a refill in progress) waits too, and paint in flight hangs where it is.
-    if (paused) return;
+    // Paused: the tank (and a refill in progress) waits too, and paint in flight hangs where it is. Paused (Esc),
+    // getting ready or over: a charge or spin-up is lost and gear keys pressed meanwhile are dropped, so nothing goes
+    // off on resume. (A test script holding the match still keeps its presses for when it lets it run, like Player.)
+    if (paused) {
+      if (!match.frozen) {
+        inp.gear.length = 0;
+        gear.cancel(0);
+      }
+      return;
+    }
+    // Gear keys: 1 / 2 / wheel / Q pick the blaster, G (or right mouse) uses the extra item, F swaps for the item
+    // underfoot. Not while painted out or knocked off balance.
+    const me = gear.people[0];
+    const origin = eye.ready ? eye.position : tmp.origin.copy(camera.position);
+    for (const a of inp.gear) {
+      if (a === 'swap') me.wantSwap = true;
+      else if (a === 'extra') {
+        if (!canFire) continue;
+        tmp.fwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
+        if (gear.useExtra(0, origin, tmp.fwd, Math.atan2(-tmp.fwd.x, -tmp.fwd.z))) match?.fired(0);
+      } else gear.choose(0, a);
+    }
+    inp.gear.length = 0;
+    const third = useGameStore.getState().thirdPerson && !!eye.rig;
+    const usingMain = me.inv.active === 'main' && !!me.inv.main;
     const before = runtime.tank;
+    // The Paint Popper's tank keeps refilling while a pickup blaster is in hand (but only fires when it is held).
     const r = stepTank(
       before,
-      { triggerHeld: canFire && (inp.triggerHeld || tapped), reloadPressed, pulses: inp.pulses },
+      { triggerHeld: !usingMain && canFire && (inp.triggerHeld || tapped), reloadPressed, pulses: usingMain ? 0 : inp.pulses },
       dt,
       tanks.get(eye.fireBoost),
     );
     runtime.tank = r.state;
     inp.pulses -= r.pulsesUsed;
     if (r.refilled) playRefill();
-    // Launch from the player's eye in the simulation (falls back to the camera until the player has stepped).
-    const origin = eye.ready ? eye.position : tmp.origin.copy(camera.position);
-    const third = useGameStore.getState().thirdPerson && !!eye.rig;
+    // Holding the trigger while the Paint Popper refills: it sputters (a cough and a dribble at the muzzle).
+    if (sputterDue(sputter, !usingMain && canFire && (inp.triggerHeld || tapped) && r.state.reloading > 0, dt, GEAR.sputterEvery)) {
+      playGearFx('sputter');
+      tmp.hp.set(origin.x + runtime.muzzleOffset.x, origin.y + runtime.muzzleOffset.y, origin.z + runtime.muzzleOffset.z);
+      tmp.hn.set(0, -1, 0);
+      runtime.burst(tmp.hp, tmp.hn, TEAM_COLORS[teamOf(0)], 3, 0.6);
+    }
+    if (usingMain) {
+      // A pickup blaster: its own trigger (pump, spin-up, stream, charge) and limited paint (gearRuntime.ts).
+      tmp.fwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
+      let offset: Vec3Like = runtime.muzzleOffset;
+      if (third) {
+        aimFromEye(origin, tmp.fwd);
+        eye.rig!.muzzleWorld(tmp.s);
+        offset = tmp.hp.subVectors(tmp.s, origin);
+      }
+      // Painted out or knocked off balance: the charge or spin-up is lost and nothing fires (not even a release).
+      if (!canFire) gear.cancel(0);
+      else {
+        const t = gear.trigger(0, inp.triggerHeld || tapped, inp.pulses, dt, origin, tmp.fwd, offset);
+        inp.pulses -= t.pulsesUsed;
+        if (t.fired > 0) {
+          runtime.shotsFired += t.fired;
+          eye.shots += t.fired;
+          match?.fired(0);
+        }
+      }
+      // A rising whine while the Long Drip charges (a blip every eighth of the charge).
+      const notch = Math.floor(me.charge * 8);
+      if (me.charge > 0 && notch !== chargeNotch.current) playCharge(me.charge);
+      chargeNotch.current = notch;
+    } else {
+      me.moveScale = 1;
+      me.charge = 0;
+    }
+    eye.moveScale = me.moveScale;
+    eye.charge = me.charge;
     for (let k = 0; k < r.fired; k++) {
       tmp.fwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
       if (third) {
@@ -567,6 +778,24 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
     const refilling = r.state.reloading > 0;
     if (r.state.shots !== before.shots || refilling !== before.reloading > 0) useGameStore.getState().setTank(r.state.shots, refilling);
 
+    // The gear world: everyone's body, drops when painted out, pickups, mines, shields.
+    if (match) {
+      const ps = match.participants;
+      for (let k = 0; k < ps.length; k++) {
+        const q = ps[k];
+        const out = isOut(q.state);
+        const wasOut = gear.bodies[k].out;
+        gear.setBody(k, q.feet.x, q.feet.y, q.feet.z, q.height, out);
+        if (out && !wasOut && q.collider >= 0) gear.paintedOut(k);
+      }
+    } else if (eye.ready) gear.setBody(0, eye.feet.x, eye.feet.y, eye.feet.z, 1.7, false);
+    gear.step(dt);
+    if (gear.hudSerial !== hudSeen.current) {
+      hudSeen.current = gear.hudSerial;
+      const h = gear.playerHud();
+      useGameStore.getState().setGear({ ...h, toast: { n: gear.toast.serial, text: gear.toast.text } });
+    }
+
     if (pool.count > 0) pool.step(dt, PAINT.gravity, hitTest, onHit, PAINT.maxFlightTime, PLAYER.killY);
   });
 
@@ -575,6 +804,20 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
     sinceStep.current = (sinceStep.current + Math.min(Math.max(rawDt, 0), 0.5)) % PHYSICS.timeStep;
     const alpha = sinceStep.current / PHYSICS.timeStep;
     const dt = Math.min(rawDt, 0.1);
+
+    // The player's character holds the blaster in hand (third person); the Long Drip's charge zooms the view in.
+    const held = activeGear(gear.people[0].inv);
+    eye.rig?.holdGear(held, TEAM_COLORS[teamOf(0)]);
+    const cam = camera as PerspectiveCamera;
+    if (cam.isPerspectiveCamera) {
+      const base = (cam.userData.baseFov as number | undefined) ?? (cam.userData.baseFov = cam.fov);
+      const want = held === 'longDrip' && !thirdPerson ? base + (GEAR.zoomFov - base) * eye.charge : base;
+      if (Math.abs(cam.fov - want) > 0.01) {
+        cam.fov += (want - cam.fov) * Math.min(1, dt * 12);
+        if (Math.abs(cam.fov - want) < 0.05) cam.fov = want;
+        cam.updateProjectionMatrix();
+      }
+    }
 
     if (pool.count > 0 || ballMesh.userData.wasLive) {
       for (let i = 0; i < pool.capacity; i++) {
@@ -590,7 +833,17 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
           pool.prev[o + 1] + (pool.pos[o + 1] - pool.prev[o + 1]) * alpha + muzzleOffset[o + 1] * blend,
           pool.prev[o + 2] + (pool.pos[o + 2] - pool.prev[o + 2]) * alpha + muzzleOffset[o + 2] * blend,
         );
-        tmp.m.makeTranslation(tmp.p.x, tmp.p.y, tmp.p.z);
+        const kind = pool.kind[i];
+        const sc = KIND_SCALE[kind] ?? 1;
+        if (kind === SHOT_KIND.balloon) {
+          // A wobbly water balloon.
+          const w = Math.sin(age * 16 + i) * 0.12;
+          tmp.m.makeScale(sc * (1 + w), sc * (1.12 - w), sc * (1 + w));
+        } else if (kind === SHOT_KIND.drip) {
+          const k2 = sc * (0.6 + 0.6 * pool.power[i]);
+          tmp.m.makeScale(k2, k2 * 1.25, k2);
+        } else tmp.m.makeScale(sc, sc, sc);
+        tmp.m.setPosition(tmp.p.x, tmp.p.y, tmp.p.z);
         ballMesh.setMatrixAt(i, tmp.m);
       }
       ballMesh.instanceMatrix.needsUpdate = true;
@@ -636,6 +889,9 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
         inFlight: () => pool.count,
       });
   }, [runtime, input, splatMesh, pool]);
+  useEffect(() => {
+    if (import.meta.env.DEV) return exposeGearTestHooks(gear, input);
+  }, [gear, input]);
 
   return (
     <>
@@ -644,7 +900,9 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
       <primitive object={decals.group} />
       <primitive object={drops.mesh} />
       {/* The first-person blaster; in third person the character holds its own. */}
-      {!thirdPerson && <Blaster runtime={runtime} />}
+      {!thirdPerson && <Blaster runtime={runtime} gear={gear} />}
+      {/* Step 2.6: pickups, dropped gear, mines and shields. */}
+      <GearWorld gear={gear} runtime={runtime} />
       {/* Balloons and practice buddies are for Practice; Team Splat keeps the field clear for the two teams. */}
       {map.targets?.length && !match ? <Targets targets={map.targets} runtime={runtime} /> : null}
       {/* Team Splat's paint-bots fire through this paint system's pool (runtime.launch). */}

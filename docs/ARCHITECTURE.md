@@ -42,6 +42,8 @@ src/
       surface.ts          surfaceHeightAt: top of the walkable surface at (x, z) (pure)
       scatterMath.ts      seeded scatter placement, spatial cells, budget estimates (pure)
       mapValidation.ts    structural and budget checks every map must pass (run by the unit tests)
+      pickupPlacement.ts  checks map pickup spots: count, bounds, surface, solids, spawns, spacing, reachable, spread
+                          over halves and lanes (pure, tested)
       targetPlacement.ts  checks map targets: inside the map, clear of solids, spawns and each other, balloons at a
                           reachable height over a walkable surface, buddies standing on one (pure, tested)
       MapRenderer.tsx     instanced meshes and models + one fixed physics body for all static colliders
@@ -69,7 +71,8 @@ src/
                           drive the player, the blaster and a Team Splat round from a headless browser
     paint/                Splat Squad paint (Step 1, section 4)
       PaintSystem.tsx     fire → paintballs in flight → ray-cast hits → splats, droplets, sounds; owns the pools
-      Blaster.tsx         first-person paint blaster view model (sway, bob, recoil, refill, paint level)
+      Blaster.tsx         first-person view model of the blaster in hand, with its moving parts (sway, bob, recoil,
+                          refill, paint level, gauge, pinwheel, charm, pump, spinning barrels, charge bulb)
       Targets.tsx         balloons (instanced, kinematic sensor bodies) and practice buddies (fixed bodies)
       ballistics.ts       projectile pool and ballistic stepping with an injected hit test (pure, tested)
       tank.ts             fire rate, paint tank, refill (pure, tested)
@@ -93,10 +96,24 @@ src/
       botGoals.ts         per-team lane, attack and guard points from the bases and the grid (pure)
       botBrain.ts         decisions: goals, sight cone, chase / engage / strafe / flank / refill, aim with lead (pure, tested)
       botMotion.ts        path following, strafing, acceleration, stuck detector (pure, tested)
+      botGear.ts          gear choices: blaster by range, items worth walking to, balloons, mines, shields, mine
+                          avoidance (pure, tested)
       nameTag.ts          name-tag textures
       BotBody.tsx         one bot as drawn: its CharacterRig and name tag
       Bots.tsx            per-bot Rapier kinematic body + character controller, sight rays, path queue, firing,
                           hit reactions, knocks, ragdolls and the per-frame rig update with distance detail (glue)
+    gear/                 Step 2.6 gear (section 4)
+      gearDefs.ts         the gear table (fire modes, paint, spread, speed, range, pros / cons) and the balance model (pure, tested)
+      trigger.ts          trigger per fire mode: auto, pump, spin-up, stream, charge (pure, tested)
+      patterns.ts         pump pellet ring, spray spread, throw pitch (pure, tested)
+      splash.ts, mines.ts, shields.ts  splash victims, pump tally, hose soak; mine arm / trigger / pop; shield wear
+                          and blocking (pure, tested)
+      inventory.ts, pickups.ts  slots, take / top up / swap / spend / drop; the items' resting / held / dropped /
+                          waiting life cycle and respawn spots (pure, tested)
+      gearRuntime.ts      everyone's gear, items, mines and shields during a round; hits by shot kind (tested with a fake host)
+      gearModels.ts       procedural toy models (parts for the view model, merged for the world)
+      gearIcons.ts        canvas-drawn icons (HUD and pickup badges)
+      GearWorld.tsx       pedestals, items, drops, mines, shields and their sensor colliders (glue)
     characters/           Step 2.5 characters (section 4)
       characters.ts       the roster: size, speed, jump, splats, tank, fire rate, skill; balance score (pure, tested)
       skills.ts           skill cooldown / duration and each skill's maths (pure, tested)
@@ -123,7 +140,8 @@ src/
                           CharacterPreview.tsx (names, 3D turntable in its own small canvas, stat bars, skill;
                           `?lineup` shows everyone side by side, `?lineup=bots` the bots), TeamHud.tsx (scores, clock, splat feed,
                           your splats, edge splotch, painted-out splash), EndScreen.tsx (winner, awards), HudParts.tsx
-                          (crosshair with hit marker, paint tank meter, skill badge); Practice shows balloons popped
+                          (crosshair with hit marker, paint tank meter, skill badge, gear card and pickup toast); GearLineup.tsx
+                          (`?lineup=gear`); Practice shows balloons popped
   net/         (later)    useSocket, useNetworkSync, message types
 public/textures, public/models   downloaded CC0 assets (see section 6); public/models/ual_mannequin.glb is the character rig
 assets/manifests, assets/lock     which assets each map uses; checksums and credits per asset
@@ -135,7 +153,7 @@ scripts/smoke/team-splat.mjs      Team Splat smoke test in headless Chromium (by
 
 1. Browser input events (mouse, keyboard) write into refs or the store; they never touch Three.js objects directly.
 2. Rapier steps the physics world at a fixed 60 Hz (`timeStep` in constants), independent of monitor refresh rate.
-3. R3F `useFrame` callbacks read input + physics results and move the camera, weapon and enemies.
+3. R3F `useFrame` callbacks read input + physics results and move the camera, the blaster and the bots.
 4. Three.js renders. The DOM HUD re-renders only when a store value it subscribes to changes.
 
 Rule of thumb: **anything that changes every frame lives in refs; anything the HUD shows lives in the store.**
@@ -387,6 +405,121 @@ libraries.
   `thirdPerson(on)`; `__match.bots()` adds size, look, stun, hit reactions, knocks, ragdoll and animation state;
   `__match.ragdolls()`; `__match.freeze(on)` / `advance(s)` / `advancing()` hold the match still and step it by
   exact game time for screenshots; `splat(victim, by, dirX?, dirZ?)`.
+
+### Splat Squad Step 2.6: gear
+The owner asked for more paint toys: a richer starter, and gear found in the arena (spread, automatic, sprayer,
+throwables, traps, shields), dropped when painted out and coming back when used up, each with upsides and downsides
+so none dominates.
+
+- **No downloaded assets**: every toy is an original procedural model built from the characters' shape kit
+  (`gear/gearModels.ts`: rounded boxes, spheres, tori, cones; vertex colours), so the payload grows by 0 bytes and
+  there is nothing to license. Nothing looks like a real gun: trumpet bells, pinwheels, rainbow barrels, sunflower
+  heads, rubber ducks, umbrellas. A model comes in parts (plastic, see-through glass, team paint, glowing bits and
+  named moving pieces on pivots) so the first-person view can animate them; in the world (pickups, drops, mines, in a
+  character's hand) all parts are merged into one cached geometry per item and paint colour: one draw each.
+- **The gear** (`gear/gearDefs.ts`, one typed table): the **Paint Popper** (starter, never dropped: the Step 2 tank
+  and fire rate; a see-through hopper of sloshing paint, a gauge needle that follows the tank, a pinwheel that spins
+  faster while firing, a dangling star charm, a pump that slides on refill). Its own tricks: every 8th ball is a
+  sparkly **Lucky Glob** (drawn bigger and lighter, a twinkle sound, a 1.8× splat, and a 0.6 m splash that counts one
+  splat on anyone else of the other team right there, stopped by walls and their own team's shields; the charm grows
+  and twirls and the glow parts sparkle when the next ball is one), and holding the trigger while it refills makes it
+  sputter (a cough and a dribble every 0.22 s). Bots fire Lucky Globs too. Seven pickups: **Bloop Pump** (8 pellets
+  in an even ring, 2.1 blasts/s, 9 m reach; first pellet on someone counts a splat, 4 pellets a second), **Buzz
+  Blaster** (10 shots/s after a 0.5 s spin-up, spread 0.035, 20 m reach, slows you to 62% while spinning), **Hose
+  Sprayer** (a 24/s stream of slow droplets, 7 m reach; each soaks 50% of a splat, the soak dries off, and pushes a
+  little), **Long Drip** (hold to charge 1 s: faster, straighter, the view zooms to 50°; a full charge that travelled
+  8 m counts two splats, and past 8 m splashes anyone within 0.6 m of where it lands, not through walls or their own
+  team's shield; slow and only 7 drips), **Water Balloons** (3 throws, lobbed, splash 2.6 m), **Sneaky Splat Mine**
+  (2, arms in 1 s, blinks, pops 0.15 s after someone of the other team comes within 2 m; other-team paint pops it
+  harmlessly), **Pop-up Paint Shield** (one 6 s rainbow umbrella in front of you that stops the other team's paint,
+  from either side, while your own team paints straight through, until 10 hits of paint wear it down). Area paint
+  counts at most one splat per person per hit, friendly fire stays off, and every splat goes through the same match
+  rules as the starter's. The extra items' kinds are typed (`ThrowDef`, `MineDef`, `ShieldDef`), so every number is
+  in the table with no fallbacks in code.
+- **Balance** (`gearBalance`, tested): a small model turns each blaster's numbers into expected splats per second
+  at 4 / 5 / 6 / 8 / 10 / 20 / 35 m (spread vs. a dodging, strafing target with hand wobble, drop guesswork, the pump's
+  pattern, the drip's double value and near-miss splash past 8 m, the Lucky Glob's near-miss splash) plus reach, a
+  risk penalty (wind-up, slow walking, short range) and the budget (paint × splats per shot at its best range). The
+  score is 0.3 × niche (best ratio to the starter, no cap) + 0.4 × relative mean + 0.2 × relative reach + 0.1 ×
+  relative budget + 0.15 per extra splat a hit can count − 0.25 × risk, so the Paint Popper scores exactly 1. Splats
+  per second:
+
+  | Blaster | 4 m | 5 m | 6 m | 8 m | 10 m | 20 m | 35 m | Score |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | Paint Popper | 1.92 | 1.74 | 1.57 | 1.29 | 1.07 | 0.45 | 0.15 | 1.00 |
+  | Bloop Pump | 2.54 | **2.52** | **2.49** | **1.95** | 0 | 0 | 0 | 1.14 |
+  | Buzz Blaster | 2.87 | 2.44 | 2.09 | 1.55 | **1.18** | 0.37 | 0 | 1.05 |
+  | Hose Sprayer | **3.20** | 2.37 | 1.78 | 0 | 0 | 0 | 0 | 0.90 |
+  | Long Drip | 0.33 | 0.32 | 0.30 | 0.80 | 0.75 | **0.54** | **0.32** | 1.04 |
+
+  The tests check that every pickup blaster is the best of all five (starter included) somewhere (bold; the Bloop
+  Pump across the whole 5–8 m band, not at one sample), that none
+  is at least as good as the starter or another pickup at every range, that the Long Drip stays between 1.6× and
+  2.4× the starter at 35 m (2.1×) and under 0.8× at 10 m and closer (0.70× at 10 m), scores stay in 0.85–1.2, peaks
+  under 1.9× the starter's, budgets within 0.5–1.5 starter tanks, and that each item's stated pros and cons hold.
+  The extras' worth (splats swung per pickup) is worked out from their own numbers (`extraValue`: a lob's hit
+  chance at 12 m from its speed, people caught by its splash radius, uses a fight leaves time for by cooldown; a
+  mine's chance to be spotted by arm time, and whether its splash still reaches someone who runs from the trigger
+  radius during the pop delay; a shield's blocked paint by duration and health): balloons 2.35, mine 1.33, shield
+  1.83, all kept within 1–2.5 (a 10 m splash fails the test).
+- **Arena pickups** (`map.pickups`, `world/pickupPlacement.ts`, checked by `validateMap`): at least item count + 2
+  spots per map, inside the bounds, on a walkable surface, clear of solids, 9 m from every spawn and 6 m from each
+  other, reachable on the nav grid, balanced across the two halves and every lane. Each spot is a toy pedestal; a
+  resting item bobs and spins over it with a glowing ring in its colour and a floating icon badge (canvas-drawn
+  icons, `gear/gearIcons.ts`; pedestals, rings and badges are one instanced draw each). Walk over an item to take it
+  (`GEAR.pickupRadius`); a second main blaster is only swapped in with F.
+- **Inventory** (`gear/inventory.ts`): the Paint Popper, one main pickup blaster (1 / 2, the wheel, Q for the last one
+  used) and one extra item (G or the right mouse button). Pickup blasters have limited paint (no refill); running dry
+  switches back to the Paint Popper.
+- **Drops and respawns** (`gear/pickups.ts`): a fixed number of each item exists (`GEAR.counts`: 8 items). Painted
+  out, your gear falls where you were, with what was left in it, for 20 s (blinking at the end), then goes back to a
+  random free spot (away from people) full again; used up (ran dry, last balloon, mine or shield used) it comes
+  back after 12 s, never at the spot it was last taken from while another free spot exists. Someone who dropped an
+  item can't take it straight back. A top-up takes only what fits; the rest stays in the item where it lies.
+- **Runtime glue** (`gear/gearRuntime.ts`, unit-tested with a fake host, including a randomised check that every
+  item stays in exactly one place through thousands of pickups, swaps, paint-outs, gives and uses): per participant inventory, trigger,
+  cooldowns, soak and pump tally; items, mines and shields; hits by shot kind (the projectile pool now carries a kind,
+  power, tag, life and origin per projectile). `PaintSystem.tsx` is its host (spawning projectiles, splats on
+  people, wall checks for splashes, ground splats, pushes, sounds) and steps it every physics step;
+  `gear/GearWorld.tsx` draws pedestals, items, drops, mines and shields and keeps a Rapier sensor collider for each
+  mine and shield (`GEAR_SENSOR_GROUPS`: paint rays stop on them, everything that moves characters or looks for
+  them ignores them). Paint of a mine's or shield's own team passes through (`shieldStops`). A splash's sight line
+  to each person starts `GEAR.splashLift` off the surface it hit, along that surface's normal, so the wall a balloon,
+  Lucky Glob or Long Drip landed on never blocks its own splash. While painted out,
+  knocked off balance, paused or getting ready, a pickup blaster's charge or spin-up is cancelled (`cancelTrigger`,
+  so a Long Drip never fires on release) and gear keys pressed meanwhile are dropped; people on the same item take
+  turns getting first go.
+- **Bots** (`bots/botGear.ts`, tested; `BOT_LEVELS` gear fields and the `GEAR.bot*` numbers): hold the blaster
+  that suits the range (worked out from the gear table: up to 90% of its reach, the Long Drip from 1.5 × its
+  `bigRange` out), walk to
+  items worth having within their level's reach when nobody is in sight (`goForItem`, goal kind `pickup`, reached
+  only within `GEAR.botPickupArrive`, inside the pickup radius, so they really walk over the item), throw
+  balloons now and then (Buddy and Tricky also lob one over cover at someone who just ducked out of sight), drop mines
+  while holding a spot, open a shield just after being splatted, steer round enemy mines they notice, and (Buddy,
+  Tricky) paint down enemy shields and mines. Rookie rarely bothers with gear. A level's `fireFraction` scales pickup
+  blasters' fire rate and charge speed as it does the starter's tank (`stepTrigger`'s rate). The bots and the paint
+  system share one `GearRuntime` (`runtime.gear`, built in the same memo as the `PaintRuntime`, so React's dev
+  double render cannot split them).
+- **Looks and sound**: first-person view models per blaster with moving parts (`paint/Blaster.tsx`); in third person
+  and on bots the starter merged into the body is hidden (a per-rig copy of the body geometry with a shorter draw
+  range, sharing its buffers) and the held toy is drawn in the right hand with the muzzle moved to its tip
+  (`CharacterRig.holdGear`). Pellets, droplets and drips are drawn smaller or stretched from the same instanced
+  paintball mesh, and water balloons as big wobbly balls (no extra draws); splashes leave several big splats on the
+  ground and a burst of droplets. All sounds are synthesised (`paintAudio.ts`: pump, whirr, hiss, charge whine,
+  balloon throw and splash, mine beeps and pop, shield open / hit / pop, pickup chime).
+- **HUD**: a gear card at the bottom (1 / 2 slots and the G slot with icons, paint and uses left), the paint meter
+  shows the pickup blaster's paint while it is in hand, an "F swap" hint over an item you could swap for, and a toast
+  on each pickup ("Got the Bloop Pump!"). The start screen lists the gear keys; `?lineup=gear` shows every toy.
+- **Test hooks**: `__gear` (`give`, `select`, `use`, `swap`, `useFor` (a bot), `drop`, `spots`, `state`);
+  `__paint.fire(n)` fires the blaster in hand (a pulse is a full charge for the Long Drip); `__match.bots()` adds each
+  bot's gear.
+- **Cost**: 0 bytes of assets; the app bundle grows from 419.6 kB to 443.5 kB gzipped (+24 kB). `?stats` on village
+  4v4 Buddy, held still (`__match.freeze`), before → after: spawn view 270 → 303 draw calls and 802k → 938k
+  triangles, towards the middle 166 → 190 / 578k → 667k, the other way 226 → 252 / 713k → 828k, third person 242 →
+  260 / 778k → 893k. About 25–35 more draws (the pedestals, rings and badges are one instanced draw each; each item,
+  mine and shield is its own mesh, and bots and the player draw their held toy) and about 90–135k more triangles
+  (the toys' rounded parts), still well under the 1.5M budget. Bots' positions differ between the two runs, so the
+  numbers are a guide, not exact.
 
 ### Phase 3: Weapons and HUD (original plan, superseded by Splat Squad above)
 - Weapon view-model (boxes) parented to the camera; recoil kick and simple muzzle flash.

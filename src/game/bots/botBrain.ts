@@ -1,4 +1,4 @@
-import { BRAIN, type BotLevel } from '../../config/constants';
+import { BRAIN, GEAR, type BotLevel } from '../../config/constants';
 import { keepOutOfBase, type TeamGoals } from './botGoals';
 
 /**
@@ -22,7 +22,7 @@ import { keepOutOfBase, type TeamGoals } from './botGoals';
  */
 
 export type BotMode = 'push' | 'guard' | 'engage' | 'chase' | 'refill';
-export type GoalKind = 'none' | 'lane' | 'attack' | 'guard' | 'chase' | 'approach' | 'retreat' | 'flank';
+export type GoalKind = 'none' | 'lane' | 'attack' | 'guard' | 'chase' | 'approach' | 'retreat' | 'flank' | 'pickup';
 
 /** An enemy the bot can see this decision (in its view cone, in range, nothing in between). */
 export interface SeenEnemy {
@@ -243,6 +243,20 @@ function setGoal(m: BotMemory, kind: GoalKind, p: readonly number[] | { x: numbe
   m.goalSerial++;
 }
 
+/**
+ * Step 2.6: walk over to an item lying in the arena (botGear.ts decides which). Like any goal it is dropped as soon as
+ * an enemy shows up, and once there (item taken or not) the bot moves straight on to its next goal.
+ */
+/** How close counts as reaching a goal of this kind: an item must be walked right over to be taken. */
+export function arriveRadiusFor(kind: GoalKind): number {
+  return kind === 'pickup' ? Math.min(GEAR.botPickupArrive, GEAR.pickupRadius) : BRAIN.arriveRadius;
+}
+
+export function goForItem(m: BotMemory, x: number, y: number, z: number, time: number): void {
+  setGoal(m, 'pickup', { x, y, z });
+  m.holdUntil = time;
+}
+
 /** Picks the next place to go when the current goal is done (or on respawn / when stuck). */
 export function nextGoal(m: BotMemory, goals: TeamGoals, time: number, rand: () => number): void {
   if (m.role === 'guard' && goals.guard.length) {
@@ -442,7 +456,7 @@ export function think(m: BotMemory, inp: BrainInput, goals: TeamGoals, level: Bo
   }
 
   // Goal reached (and held long enough): on to the next.
-  const arrived = Math.hypot(m.goalX - inp.x, m.goalZ - inp.z) < BRAIN.arriveRadius;
+  const arrived = Math.hypot(m.goalX - inp.x, m.goalZ - inp.z) < arriveRadiusFor(m.goalKind);
   if (m.goalKind === 'none') nextGoal(m, goals, t, rand);
   else if (arrived && m.mode !== 'chase') {
     if (t >= m.holdUntil) nextGoal(m, goals, t, rand);

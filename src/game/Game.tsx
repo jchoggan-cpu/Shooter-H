@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useMemo } from 'react';
 import { Canvas } from '@react-three/fiber';
-import { ACESFilmicToneMapping, NoToneMapping, Vector3 } from 'three';
+import { ACESFilmicToneMapping, NoToneMapping } from 'three';
 import { Physics } from '@react-three/rapier';
 import { PHYSICS } from '../config/constants';
 import { useGameStore } from '../state/gameStore';
@@ -10,11 +10,12 @@ import { MapDecorations } from './world/MapDecorations';
 import { MapEnvironment } from './world/MapEnvironment';
 import { MapRenderer } from './world/MapRenderer';
 import { PerfStats } from './PerfStats';
-import { Player, SpawnView, type PlayerEye } from './player/Player';
+import { newPlayerEye, Player, SpawnView, type PlayerEye } from './player/Player';
 import { PaintSystem } from './paint/PaintSystem';
 import { MatchDirector } from './match/MatchDirector';
 import { MatchRuntime, navGridFor } from './match/matchRuntime';
 import { exposeMatchTestHooks } from './player/testHooks';
+import { getCharacter, playerHitsToOut } from './characters/characters';
 
 const params = new URLSearchParams(window.location.search);
 /** `?debug` draws physics collider outlines. */
@@ -37,14 +38,15 @@ export function Game() {
   const sceneKey = teamScene ? `match-${matchId}` : `${mode}-menu`;
   const match = useMemo(() => {
     if (!teamScene) return null;
-    const { teamSize, botLevel, handicap } = useGameStore.getState();
-    return new MatchRuntime(map, { teamSize, level: botLevel, handicap });
+    const { teamSize, botLevel, handicap, characterId } = useGameStore.getState();
+    return new MatchRuntime(map, { teamSize, level: botLevel, playerHits: playerHitsToOut(getCharacter(characterId), handicap) });
     // A new match only when the scene key (match id) or the map changes, not when options change mid-round.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, sceneKey]);
   const spawn = match ? match.startSpawn(0) : map.spawnPoints[spawnIndex % map.spawnPoints.length];
   // The player's simulated eye, written each physics step; paintballs launch from it. Fresh per map, spawn and match.
-  const eye = useMemo<PlayerEye>(() => ({ position: new Vector3(), ready: false }), [map.id, spawn.id, sceneKey]);
+  const characterId = useGameStore((s) => s.characterId);
+  const eye = useMemo<PlayerEye>(() => newPlayerEye(), [map.id, spawn.id, sceneKey, characterId]);
 
   // Build the bots' nav grid while the start screen shows, so pressing Play does not wait for it.
   useEffect(() => {
@@ -72,9 +74,9 @@ export function Game() {
           <Physics gravity={PHYSICS.gravity} timeStep={PHYSICS.timeStep} updatePriority={-1} debug={debugPhysics}>
             <MapRenderer map={map} />
             {/* Keyed by spawn and match so each builds a fresh player there (body, velocity, look). */}
-            <Player key={`${sceneKey}-${spawn.id}`} spawn={spawn} eye={eye} match={match} />
+            <Player key={`${sceneKey}-${spawn.id}-${characterId}`} spawn={spawn} eye={eye} match={match} map={map} />
             {/* The blaster, paintballs, splats, targets and bots: paintballs ray-cast this physics world. */}
-            <PaintSystem key={sceneKey} map={map} eye={eye} match={match} />
+            <PaintSystem key={`${sceneKey}-${characterId}`} map={map} eye={eye} match={match} />
             {match && <MatchDirector key={`${sceneKey}-director`} match={match} />}
           </Physics>
         </Suspense>

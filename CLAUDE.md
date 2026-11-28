@@ -25,7 +25,11 @@ never "kill", "damage", "die").
 - Game logic that can be expressed as pure functions (look math, map building and validation, movement) lives
   in plain `.ts` files with `*.test.ts` next to them, so it is testable without WebGL.
 
-- Only CC0 assets (Poly Haven) go in `public/`; every one is recorded with its authors in `assets/lock/`.
+- Only CC0 assets go in `public/`; every one is recorded with its authors in `assets/lock/`. Sources: Poly Haven
+  (map textures and models) and Quaternius' Universal Animation Library (the character rig and its animations),
+  fetched from a GitHub mirror pinned by commit with the source files' SHA-256 and the CC0 licence text checked
+  (`assets/manifests/characters.json`; `github` entries). Every character and bot shares that one rig; looks are
+  data in `src/game/characters/lookSpecs.ts`, roster numbers in `characters.ts` (balance-tested).
   Mark kits and multi-variant foliage `"split": true` in their manifest entry so maps can place single pieces
   (`'model#node'`); scatter then uses a split model's pieces as variants.
 - Map looks are data too: `theme.cover` / `particles` / `skyBody` / `fog.density`, `map.scatter`, `map.grass`,
@@ -46,6 +50,13 @@ never "kill", "damage", "die").
     painted-out wobble, and the HUD store's map reset.
   - Team Splat: teams, roster, names and spawn picking, the splat / painted-out / shield rules, scores, clock,
     win and tie, awards, the store's match options and phases, and team spawn validation on every map.
+  - Characters (Step 2.5): roster ranges and balance (size against sturdiness and speed, the balance band,
+    handicap clamping, friendly wording), skills (cooldowns, each skill's maths, timers stopping at dt 0),
+    locomotion blend weights, play rate and stride phase, hip twist and turn in place, springs and hit sway, two-bone
+    IK, the ragdoll tumble lifecycle, cap and fall-through flop, bot body variants and faces, the looks built on
+    the real rig (drawn height and eye height match the roster, bot muzzle and eye match `BOTS`, mesh budgets), stomp
+    height, crouched play rate, bot aim at the target's own height, ragdoll / capsule collision groups, E / V
+    keys and the store's character, camera and skill state.
   - Bots: nav grid building (walls, rotated solids, stairs, ramps, floors, reachability), A* and smoothing,
     path following, strafing, stuck detection, and the brain (goals, sight cone, aim lead, never aiming at
     painted-out or shielded players, refills, level differences).
@@ -58,11 +69,19 @@ never "kill", "damage", "die").
   gating, key release on blur or Esc).
   - Nor that the character controller climbs every map's stairs and ramps or feels right.
 - **Bot and match glue not covered:** nothing automatically proves `Bots.tsx` (character controllers, sight
-  rays, path queue, firing), `PaintBot.tsx`, `matchRuntime.ts`, `MatchDirector.tsx` or the Team Splat UI
+  rays, path queue, firing, hit reactions, ragdolls), `BotBody.tsx`, `matchRuntime.ts`, `MatchDirector.tsx` or the Team Splat UI
   (`TeamHud`, `EndScreen`, the get-ready and pause screens).
   - Nor that bots get round every map without sticking (the smoke script reports it for one map per run), are fun
     to play against, or that Rookie is beatable.
   - `botGoals.ts` has no test file of its own; one brain test builds goals on a real map and uses them.
+- **Character glue not covered:** nothing automatically proves `CharacterRig.ts` (clip blending on the real rig,
+  procedural layers, foot planting, springs, faces, blobs), `ragdoll.ts` (Rapier bodies and joints), how the looks
+  render (face decals, merged accessories), the skills as applied in `Player.tsx`, the third-person camera, or the picker preview.
+  - Nor that the characters look good, animations blend without popping, feet don't slide, ragdolls never explode
+    or sink, or the skills are fun and fair. The smoke script checks the journey (flinch, ragdoll above the floor
+    and cleaned up, skill cooldown, stomp knocks) and takes screenshots; looks are judged by eye.
+  - Big Bonk's 2.0 m capsule is taller than the nav grid's headroom: he can't fit everywhere bots can (no low
+    ceilings on the current maps).
 - **Rendering not covered:** nothing proves the game renders, that maps look right or are fun to play, that the
   physics world runs, or that pointer lock works in a real browser.
   - Nor that any shader compiles and looks right: cover, sway, flames, holograms, grass, light shafts, screens,
@@ -80,11 +99,14 @@ never "kill", "damage", "die").
     and its Chromium installed globally; not a project dependency). It checks that the round starts, bots walk and
     fire, Esc-pause freezes the clock, bots, player and paint tank, the player is painted out and comes back, and
     the results screen shows, with a clean console; it prints stuck counts, plan failures, rescues and bot timings.
-    It checks the journey runs, not that it looks right or is fun. Last run: village 4v4 Buddy, all checks passed.
+    It checks the journey runs, not that it looks right or is fun. Step 2.5 added `--character <id>` (picked on the
+    start screen) and `--scale 2` (sharper screenshots), and checks bot looks and animation, pause freezing
+    animation, third person, a hit reaction, a ragdoll tumble / get-up / cleanup and the skill (screenshots of each
+    with `--shots`). Last run: village 4v4 Buddy as Big Bonk at --scale 2, all checks passed.
   - Decision: accepted for now; a browser smoke test that runs automatically in CI is still to come.
 
 ## Manual steps ledger
 
 | Step | Where | How to verify |
 | --- | --- | --- |
-| Allow the cloud environment to reach CC0 asset hosts: `api.polyhaven.com`, `dl.polyhaven.org` (only needed when fetching new assets; committed assets need nothing). `polyhaven.com`, `ambientcg.com` and `kenney.nl` were also allowed for browsing but no script uses them | claude.ai project settings → Cloud environment → Network access → Allowed domains | `curl -sI https://api.polyhaven.com/assets` returns 200 from a cloud session |
+| Allow the cloud environment to reach CC0 asset hosts: `api.polyhaven.com`, `dl.polyhaven.org` and `raw.githubusercontent.com` (the character rig's pinned GitHub mirror) (only needed when fetching new assets; committed assets need nothing). `polyhaven.com`, `ambientcg.com` and `kenney.nl` were also allowed for browsing but no script uses them | claude.ai project settings → Cloud environment → Network access → Allowed domains | `curl -sI https://api.polyhaven.com/assets` returns 200 from a cloud session |

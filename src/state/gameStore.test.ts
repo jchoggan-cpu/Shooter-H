@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PAINT } from '../config/constants';
+import { getCharacter, playerHitsToOut } from '../game/characters/characters';
 import { matchRunning, useGameStore } from './gameStore';
 
 describe('game store', () => {
@@ -17,7 +17,7 @@ describe('game store', () => {
     useGameStore.getState().setMapId(other);
     const s = useGameStore.getState();
     expect(s.mapId).toBe(other);
-    expect(s.paintShots).toBe(PAINT.tankSize);
+    expect(s.paintShots).toBe(getCharacter(s.characterId).tankSize);
     expect(s.balloonsPopped).toBe(0);
   });
 
@@ -88,5 +88,41 @@ describe('game store: Team Splat', () => {
     expect(useGameStore.getState()).toMatchObject({ mode: 'practice', phase: 'setup' });
     expect(matchRunning({ ...useGameStore.getState(), pointerLocked: true })).toBe(false);
     useGameStore.getState().setMode('team');
+  });
+});
+
+describe('game store: characters', () => {
+  it('picking a character fills that character\'s tank and resets the skill', () => {
+    const s = useGameStore.getState();
+    s.setSkill({ cooldown: 4, active: true, uses: 2 });
+    s.setCharacter('bigBonk');
+    let now = useGameStore.getState();
+    expect(now.characterId).toBe('bigBonk');
+    expect(now.paintShots).toBe(getCharacter('bigBonk').tankSize);
+    expect(now.skill).toEqual({ cooldown: 0, active: false, uses: 0 });
+    now.setCharacter('pip');
+    now = useGameStore.getState();
+    expect(now.paintShots).toBe(getCharacter('pip').tankSize);
+  });
+
+  it('a match uses the character\'s splats plus the handicap', () => {
+    const s = useGameStore.getState();
+    s.setHandicap(3);
+    s.setCharacter('bigBonk');
+    useGameStore.getState().startMatch();
+    expect(useGameStore.getState().me.hitsToOut).toBe(playerHitsToOut(getCharacter('bigBonk'), 3));
+    useGameStore.getState().setCharacter('pip');
+    useGameStore.getState().startMatch();
+    expect(useGameStore.getState().me.hitsToOut).toBe(2);
+    useGameStore.getState().backToMenu();
+    useGameStore.getState().setCharacter('whiskers');
+  });
+
+  it('V toggles the third-person camera', () => {
+    const before = useGameStore.getState().thirdPerson;
+    useGameStore.getState().toggleThirdPerson();
+    expect(useGameStore.getState().thirdPerson).toBe(!before);
+    useGameStore.getState().toggleThirdPerson();
+    expect(useGameStore.getState().thirdPerson).toBe(before);
   });
 });

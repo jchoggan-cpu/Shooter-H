@@ -236,15 +236,18 @@ export const MATCH = {
 
 /** Paint-bots: body, movement and thinking. Per-level numbers are in BOT_LEVELS. */
 export const BOTS = {
-  /** Capsule radius and total height (m): a little slimmer than the player so doorways are easy. */
+  /** Capsule radius and total height (m) of a medium bot: a little slimmer and shorter than the player (a chunky
+   *  big-headed toy). The drawn bot, hat included, is scaled to fill exactly this height (characterRigs.ts). */
   radius: 0.35,
-  height: 1.7,
-  /** Eye height (m): where line-of-sight rays start. */
-  eyeHeight: 1.45,
-  /** Where the toy blaster's paint leaves, in the bot's frame: right, up, forward (m); matches the drawn blaster. */
-  muzzle: [0.26, 1.17, 0.6] as [number, number, number],
-  /** Height above the feet a bot aims at (chest). */
-  aimHeight: 1.1,
+  height: 1.6,
+  /** Eye height (m): the middle of the visor, where line-of-sight rays start. */
+  eyeHeight: 1.26,
+  /** Where the toy blaster's paint leaves, in the bot's frame: right, up, forward (m); matches the drawn blaster
+   *  in the aim pose (looks.test.ts checks it). */
+  muzzle: [0.2, 1.03, 0.57] as [number, number, number],
+  /** Share of the target's current body height (feet to top; crouching and sliding lower it) a bot aims at and
+   *  checks line of sight to: about the chest. */
+  aimShare: 0.6,
   /** Decisions per second (target choice, goals); movement and aim still run every physics step. */
   thinkRate: 10,
   /** Ground acceleration (m/s²): how quickly a bot reaches its speed or turns a corner. */
@@ -430,4 +433,131 @@ export const NAV = {
   maxLayers: 4,
   /** A* gives up after expanding this many nodes. */
   maxExpansions: 30000,
+} as const;
+
+/** Step 2.5 character skills (E): effect strengths. Cooldowns and durations are in characters.ts (SKILLS). */
+export const SKILL_TUNING = {
+  /** Pounce: forward and upward launch speed (m/s). */
+  pounceForward: 11,
+  pounceUp: 6,
+  /** Ground Stomp: reach (m), push speed at the centre (m/s, falling off to nothing at the edge), upward pop (m/s)
+   *  and how long the people it reaches stay off balance (s, can't fire, at the centre). */
+  stompRadius: 7,
+  stompPush: 9,
+  stompPop: 4,
+  stompStun: 1.2,
+  /** Ground Stomp only reaches people standing within this height of the stomper (m): not up on a roof or below. */
+  stompHeight: 1.5,
+  /** Super Jump: take-off speed (m/s) and gravity share while the propeller hovers on the way down. */
+  superJumpSpeed: 13,
+  hoverGravity: 0.25,
+  /** Bubble Shield: seconds of shield (paint bounces off; firing pops it). */
+  shieldTime: 3,
+  /** Overclock: fire-rate multiplier while it lasts. */
+  overclockBoost: 1.8,
+  /** Bounce Pad: pad radius (m), launch speed (m/s) and seconds it stays. */
+  padRadius: 0.9,
+  padLaunch: 15,
+  /** Belly Slide: speed (m/s) at the start, easing to `slideEnd` by the end. */
+  slideSpeed: 12,
+  slideEnd: 6,
+} as const;
+
+/**
+ * Step 2.5 character animation (characters/CharacterRig.ts). Clip speeds were measured from the clips' planted feet
+ * (ground speed at model scale 1), and the phases are where each loop has its left foot furthest forward, so blended
+ * clips step together. A character's speeds scale with its model scale.
+ */
+export const ANIM = {
+  walkSpeed: 1.0,
+  jogSpeed: 5.0,
+  sprintSpeed: 6.5,
+  crouchWalkSpeed: 0.6,
+  walkPhase: 0,
+  jogPhase: 0.975,
+  sprintPhase: 0.875,
+  crouchPhase: 0,
+  /** Locomotion clips never play faster than this (beyond it the feet would blur; a little slide is kinder). */
+  maxTimeScale: 2.2,
+  /** How fast state weights (crouch, air, aim, landing) ease (1/s). */
+  fade: 12,
+  /** Below this speed (m/s) a character stands; the body then turns in place to follow the aim once it is more than
+   *  `turnStart` off (radians), at `turnRate` rad/s, shuffling its feet, until within `turnStop`. */
+  standSpeed: 0.25,
+  turnStart: 0.9,
+  turnStop: 0.08,
+  turnRate: 7,
+  /** Moving sideways the hips turn towards the walk direction by up to this much (radians) while the chest keeps
+   *  facing the aim; walking backwards plays the loop in reverse. */
+  maxHipTwist: 1.0,
+  /** Head look-at limits (radians) and how much of the turn the neck takes (the head takes the rest). */
+  lookYaw: 1.1,
+  lookPitch: 0.6,
+  lookNeckShare: 0.4,
+  /** Recoil kick per shot (upper-body lean back, radians) and its recovery (1/s). */
+  recoilKick: 0.12,
+  recoilRecovery: 16,
+  /** Hit reaction: spine/head sway spring (stiffness 1/s², damping 1/s), the kick per splat (rad/s) and the stagger
+   *  push (m/s) a splat gives a bot. */
+  swayStiffness: 90,
+  swayDamping: 9,
+  hitKick: 5.5,
+  staggerPush: 1.6,
+  /** Beyond these distances from the camera (m) characters skip foot planting, look-at and spring bones, and update
+   *  their animation every 2nd / 4th frame. */
+  detailDistance: 28,
+  halfRateDistance: 40,
+  quarterRateDistance: 70,
+} as const;
+
+/** Spring bones: ears, tails, antennas, hats, propellers (characters/springs.ts). */
+export const SPRING = {
+  /** Default stiffness (1/s²) and damping (1/s); each attachment may override them. */
+  stiffness: 120,
+  damping: 8,
+  /** Radians of lean per m/s² of the parent's acceleration, and the most it may lean. */
+  gain: 0.018,
+  maxAngle: 0.9,
+} as const;
+
+/** Painted out: floppy Rapier ragdolls (characters/ragdoll.ts, ragdollState.ts). */
+export const RAGDOLL = {
+  /** At most this many ragdolls at once; anyone painted out beyond that plays the animated flop instead. */
+  cap: 4,
+  /** Seconds of tumbling before the get-up blend, and how long the blend takes (together under MATCH.respawnTime). */
+  tumbleTime: 2.1,
+  getUpTime: 0.7,
+  /** Push from the paintball that did it (m/s at the chest) and the upward pop (m/s). */
+  hitPush: 5,
+  hitPop: 2.5,
+  /** Body damping so limbs flop rather than flail. */
+  linearDamping: 0.6,
+  angularDamping: 2.5,
+  /** Bend limits of knees and elbows (radians). */
+  kneeMax: 2.3,
+  elbowMax: 2.4,
+  /** A ragdoll that falls this far (m) below the feet it started from is ended at once (a safety net). */
+  maxDrop: 3,
+  /** Fastest any part may move (m/s): clamps a solver hiccup instead of letting a limb fly off. */
+  maxSpeed: 12,
+} as const;
+
+/** Third-person camera (V): behind and above the character, pulled in when a wall is in the way. */
+export const THIRD_PERSON = {
+  distance: 2.9,
+  /** Height above the character's eye and sideways shift to the right (over the shoulder), in metres. */
+  height: 0.35,
+  shoulder: 0.55,
+  /** Keeps this far in front of anything the camera ray hits (m), and never closer than `minDistance`. */
+  margin: 0.25,
+  minDistance: 0.8,
+  /** How fast the distance eases back out after a wall (1/s). */
+  recover: 6,
+} as const;
+
+/** Bot body family (Step 2.5): three sizes, applied to the capsule (hit area), the drawn body and the speed. */
+export const BOT_SIZES = {
+  small: { scale: 0.86, speed: 1.06 },
+  medium: { scale: 1, speed: 1 },
+  large: { scale: 1.09, speed: 0.93 },
 } as const;

@@ -1,7 +1,15 @@
+import { lazy, Suspense } from 'react';
 import { BOT_LEVELS, MATCH, type BotLevelId } from '../config/constants';
 import { formatClock } from '../game/match/matchState';
 import { MAPS } from '../game/world/maps';
 import { useGameStore, type GameMode } from '../state/gameStore';
+import { CharacterPicker } from './CharacterPicker';
+
+const CharacterLineup = lazy(() => import('./CharacterPreview').then((m) => ({ default: m.CharacterLineup })));
+/** `?lineup` shows the whole roster side by side on the start screen (screenshots, comparing sizes);
+ *  `?lineup=bots` shows a row of paint-bots instead. */
+const lineupParam = new URLSearchParams(globalThis.location?.search ?? '').get('lineup');
+const showLineup = lineupParam !== null;
 
 const MODES: { id: GameMode; name: string; blurb: string }[] = [
   { id: 'team', name: 'Team Splat', blurb: 'Pink vs Teal with paint-bots. First team to 25 paint-outs wins!' },
@@ -61,6 +69,14 @@ export function StartScreen({ onStart }: { onStart: () => void }) {
           </button>
         ))}
       </div>
+      {showLineup && (
+        <div className="lineup-stage">
+          <Suspense fallback={null}>
+            <CharacterLineup bots={lineupParam === 'bots'} />
+          </Suspense>
+        </div>
+      )}
+      <CharacterPicker />
       <div className="map-picker" role="radiogroup" aria-label="Map">
         {MAPS.map((m) => (
           <button
@@ -99,7 +115,7 @@ export function StartScreen({ onStart }: { onStart: () => void }) {
       {refused && <p className="warn">The browser didn't capture the mouse. Wait a second and click again.</p>}
       <p className="hint">
         WASD to move · Mouse to look · Click to shoot paint · R to refill · Space to jump · Shift while moving forward
-        to sprint · C to crouch · Esc to pause
+        to sprint · C to crouch · E for your skill · V to switch camera · Esc to pause
       </p>
     </div>
   );

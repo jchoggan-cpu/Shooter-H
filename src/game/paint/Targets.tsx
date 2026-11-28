@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useBeforePhysicsStep, useRapier, type RapierCollider, type RapierRigidBody } from '@react-three/rapier';
 import {
@@ -126,7 +126,7 @@ function Balloons({ items, runtime }: { items: { def: TargetDef; index: number }
 
   const bobAt = (s: BalloonSim, t: number) => Math.sin(t * TARGETS.bobSpeed + s.phase) * TARGETS.bobHeight;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const registered: number[] = [];
     for (const s of sims) {
       const [x, y, z] = s.def.position;
@@ -318,7 +318,7 @@ function Buddy({ index, def, runtime }: { index: number; def: TargetDef; runtime
   const tmp = useMemo(() => ({ p: new Vector3(), n: new Vector3(), q: new Quaternion(), q2: new Quaternion() }), []);
   const yaw = def.yaw ?? 0;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const [x, y, z] = def.position;
     const h = TARGETS.buddyHeight / 2;
     const body = world.createRigidBody(rapier.RigidBodyDesc.fixed().setTranslation(x, y, z).setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }));

@@ -1,0 +1,130 @@
+import {
+  BufferAttribute,
+  BufferGeometry,
+  CapsuleGeometry,
+  Color,
+  ConeGeometry,
+  CylinderGeometry,
+  Euler,
+  Matrix4,
+  OctahedronGeometry,
+  Quaternion,
+  SphereGeometry,
+  TorusGeometry,
+  Vector3,
+} from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+
+/**
+ * A tiny modelling kit for the characters' accessories: simple shapes (spheres, capsules, cones, rounded boxes,
+ * tori), each in one flat colour, placed, turned and stretched, then merged into one geometry with vertex colours so
+ * a whole head or hat is a single draw call. Big heads from simple shapes, like the reference sketches.
+ */
+type V3 = readonly [number, number, number];
+
+export interface Place {
+  /** Position (m) relative to whatever the shapes are built around. */
+  at?: V3;
+  /** Euler angles (radians, XYZ). */
+  rot?: V3;
+  /** Stretch per axis. */
+  scale?: V3 | number;
+}
+
+const m = new Matrix4();
+const q = new Quaternion();
+const e = new Euler();
+const s = new Vector3();
+const p = new Vector3();
+const c = new Color();
+
+export class Shapes {
+  private parts: BufferGeometry[] = [];
+
+  /** Adds any geometry in one colour, placed. */
+  add(geo: BufferGeometry, color: string, place: Place = {}): this {
+    const g = geo.index ? geo : geo.setIndex([...Array(geo.getAttribute('position').count).keys()]);
+    g.deleteAttribute('uv');
+    g.deleteAttribute('uv1');
+    g.deleteAttribute('tangent');
+    const sc = place.scale ?? 1;
+    s.set(...((typeof sc === 'number' ? [sc, sc, sc] : sc) as [number, number, number]));
+    q.setFromEuler(e.set(...((place.rot ?? [0, 0, 0]) as [number, number, number])));
+    p.set(...((place.at ?? [0, 0, 0]) as [number, number, number]));
+    g.applyMatrix4(m.compose(p, q, s));
+    c.set(color);
+    // Shapes are authored in sRGB; vertex colours are linear.
+    c.convertSRGBToLinear();
+    const n = g.getAttribute('position').count;
+    const col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b], i * 3);
+    g.setAttribute('color', new BufferAttribute(col, 3));
+    this.parts.push(g);
+    return this;
+  }
+
+  sphere(r: number, color: string, place: Place = {}, seg: [number, number] = [20, 14]): this {
+    return this.add(new SphereGeometry(r, seg[0], seg[1]), color, place);
+  }
+
+  /** Part of a sphere (shells, caps, hoods): angles as three.js's SphereGeometry takes them. */
+  shell(r: number, color: string, phi: [number, number], theta: [number, number], place: Place = {}, seg: [number, number] = [20, 12]): this {
+    return this.add(new SphereGeometry(r, seg[0], seg[1], phi[0], phi[1], theta[0], theta[1]), color, place);
+  }
+
+  capsule(r: number, length: number, color: string, place: Place = {}): this {
+    return this.add(new CapsuleGeometry(r, length, 6, 12), color, place);
+  }
+
+  cone(r: number, h: number, color: string, place: Place = {}, seg = 14): this {
+    return this.add(new ConeGeometry(r, h, seg, 1), color, place);
+  }
+
+  cylinder(rTop: number, rBottom: number, h: number, color: string, place: Place = {}, seg = 18, open = false): this {
+    return this.add(new CylinderGeometry(rTop, rBottom, h, seg, 1, open), color, place);
+  }
+
+  torus(radius: number, tube: number, color: string, place: Place = {}, arc = Math.PI * 2, seg: [number, number] = [8, 24]): this {
+    return this.add(new TorusGeometry(radius, tube, seg[0], seg[1], arc), color, place);
+  }
+
+  box(w: number, h: number, d: number, round: number, color: string, place: Place = {}): this {
+    return this.add(new RoundedBoxGeometry(w, h, d, 2, round), color, place);
+  }
+
+  star(r: number, color: string, place: Place = {}): this {
+    return this.add(new OctahedronGeometry(r, 0), color, place);
+  }
+
+  /**
+   * A cartoon eye looking along +z: white ball, coloured iris, dark pupil (stretched for a cat), a highlight.
+   * `r` is the eyeball radius.
+   */
+  eye(r: number, at: V3, iris: string, opts: { pupil?: [number, number]; lid?: string; look?: V3 } = {}): this {
+    const [x, y, z] = at;
+    const [lx, ly] = opts.look ?? [0, 0, 0];
+    this.sphere(r, '#ffffff', { at, scale: [1, 1, 0.75] }, [16, 12]);
+    this.sphere(r * 0.66, iris, { at: [x + lx * r, y + ly * r, z + r * 0.52], scale: [1, 1, 0.4] }, [14, 10]);
+    const [px, py] = opts.pupil ?? [1, 1];
+    this.sphere(r * 0.38, '#14121c', { at: [x + lx * r, y + ly * r, z + r * 0.66], scale: [px, py, 0.35] }, [12, 8]);
+    this.sphere(r * 0.16, '#ffffff', { at: [x + lx * r + r * 0.22, y + ly * r + r * 0.25, z + r * 0.74] }, [8, 6]);
+    if (opts.lid) this.shell(r * 1.04, opts.lid, [0, Math.PI * 2], [0, 0.9], { at, scale: [1, 1, 0.78] }, [16, 6]);
+    return this;
+  }
+
+  get empty(): boolean {
+    return this.parts.length === 0;
+  }
+
+  /** One merged geometry (position, normal, colour, index), or null when nothing was added. */
+  build(): BufferGeometry | null {
+    if (!this.parts.length) return null;
+    const g = mergeGeometries(this.parts, false);
+    this.parts.forEach((x) => x.dispose());
+    this.parts = [];
+    if (!g) throw new Error('shapes did not merge');
+    g.computeBoundingSphere();
+    return g;
+  }
+}

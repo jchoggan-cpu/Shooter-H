@@ -1,6 +1,8 @@
-// Downloads the CC0 assets listed in assets/manifests/*.json from Poly Haven into public/,
-// processes models into single optimised .glb files, and records each one in assets/lock/<kind>/<id>.json.
-// Run with `npm run assets:fetch` (needs network access to api.polyhaven.com and dl.polyhaven.org).
+// Downloads the CC0 assets listed in assets/manifests/*.json into public/: textures and models from Poly Haven,
+// and `github` entries (CC0 characters and animations) from a GitHub repository pinned to a commit, checked against
+// the SHA-256 the manifest records. Models become single optimised .glb files; each asset is recorded in
+// assets/lock/<kind>/<id>.json. Run with `npm run assets:fetch` (needs network access to api.polyhaven.com and
+// dl.polyhaven.org, and to raw.githubusercontent.com for `github` entries).
 // The npm script passes --use-env-proxy so Node's fetch honours HTTPS_PROXY (needed in proxied cloud
 // sandboxes; a no-op elsewhere). That flag needs Node 22.21+ or 24.
 // Already-downloaded assets are skipped, so re-running only fetches what's new, and assets no manifest
@@ -11,10 +13,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { NodeIO } from '@gltf-transform/core';
 import { KHRONOS_EXTENSIONS } from '@gltf-transform/extensions';
-import { dedup, prune, simplify, weld } from '@gltf-transform/functions';
+import { dedup, prune, quantize, resample, simplify, weld } from '@gltf-transform/functions';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import sharp from 'sharp';
-import { DEFAULT_MAX_TRIANGLES, LOCK_DIR, MODEL_DIR, ROOT, TEXTURE_DIR, loadManifests, md5, md5File, readLock, writeLockEntry } from './common.mjs';
+import { DEFAULT_MAX_TRIANGLES, LOCK_DIR, MODEL_DIR, ROOT, TEXTURE_DIR, loadManifests, md5, md5File, readLock, sha256, writeLockEntry } from './common.mjs';
 
 const API = 'https://api.polyhaven.com';
 /** Refuse sources so heavy that downloading and simplifying them is impractical. */
@@ -210,11 +212,110 @@ async function fetchModel(id, maxTriangles, textureSize, lock) {
   }
 }
 
+/**
+ * A CC0 rigged model with animations from a GitHub repository, pinned to a commit: every listed file is fetched from
+ * raw.githubusercontent.com at that commit and must match the SHA-256 in the manifest (so a changed upstream file
+ * can never slip in). Then only the listed animations are kept, renamed; their scale tracks and the translation
+ * tracks of every bone but `keepTranslation` are dropped (constant in the source, and the game sets body proportions
+ * through bone scale); keys are resampled (redundant keys removed); the mesh is simplified to `maxTriangles`; and
+ * vertex data is quantized (KHR_mesh_quantization, which three.js reads natively). The repository's licence file
+ * is one of the checked files, and the lock records repo, commit, licence and every source hash.
+ */
+async function fetchGithubModel(entry, lock) {
+  const { id } = entry;
+  const out = join(MODEL_DIR, `${id}.glb`);
+  const sourceHashes = Object.fromEntries(Object.entries(entry.files).map(([path, hash]) => [path, hash]));
+  const prev = lock.models[id];
+  const same = prev && prev.commit === entry.commit && prev.maxTriangles === entry.maxTriangles && JSON.stringify(prev.sourceSha256) === JSON.stringify(sourceHashes)
+    && JSON.stringify(prev.animations) === JSON.stringify(entry.animations)
+    && JSON.stringify(prev.keepTranslation ?? []) === JSON.stringify(entry.keepTranslation ?? []);
+  if (same && existsSync(out) && !REFETCH.has(id)) return;
+  if (!entry.files[entry.entry]) throw new Error(`github model ${id}: entry file ${entry.entry} is not in files`);
+  if (!entry.files[entry.licenseFile]) throw new Error(`github model ${id}: licence file ${entry.licenseFile} is not in files`);
+  const tmp = mkdtempSync(join(tmpdir(), `gh-${id}-`));
+  try {
+    for (const [rel, hash] of Object.entries(entry.files)) {
+      const url = `https://raw.githubusercontent.com/${entry.repo}/${entry.commit}/${rel.split('/').map(encodeURIComponent).join('/')}`;
+      const buf = await download({ url });
+      const got = sha256(buf);
+      if (got !== hash) throw new Error(`github model ${id}: ${rel} has SHA-256 ${got}, manifest says ${hash}`);
+      if (rel === entry.licenseFile && !/CC0 1\.0 Universal/.test(buf.toString('utf8'))) throw new Error(`github model ${id}: ${rel} is not the CC0 1.0 licence`);
+      const path = resolve(tmp, rel);
+      if (!path.startsWith(resolve(tmp) + sep)) throw new Error(`github model ${id}: refusing path ${rel}`);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, buf);
+    }
+    await MeshoptSimplifier.ready;
+    const io = new NodeIO().registerExtensions(KHRONOS_EXTENSIONS);
+    const doc = await io.read(join(tmp, entry.entry));
+    const keep = entry.animations ?? {};
+    const keepTranslation = new Set(entry.keepTranslation ?? []);
+    for (const anim of doc.getRoot().listAnimations()) {
+      const name = keep[anim.getName()];
+      if (!name) {
+        anim.dispose();
+        continue;
+      }
+      anim.setName(name);
+      for (const ch of anim.listChannels()) {
+        const path = ch.getTargetPath();
+        if (path === 'scale' || (path === 'translation' && !keepTranslation.has(ch.getTargetNode()?.getName()))) {
+          ch.getSampler()?.dispose();
+          ch.dispose();
+        }
+      }
+    }
+    const missing = Object.values(keep).filter((n) => !doc.getRoot().listAnimations().some((a) => a.getName() === n));
+    if (missing.length) throw new Error(`github model ${id}: animations not found: ${missing.join(', ')}`);
+    await doc.transform(prune(), resample({ tolerance: 1e-4 }), prune());
+    const triangles = () =>
+      doc.getRoot().listMeshes().flatMap((m) => m.listPrimitives())
+        .reduce((n, p) => n + (p.getIndices()?.getCount() ?? p.getAttribute('POSITION').getCount()) / 3, 0);
+    const before = triangles();
+    await doc.transform(dedup(), weld());
+    if (before > entry.maxTriangles) {
+      await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio: entry.maxTriangles / before, error: 0.01, lockBorder: true }));
+    }
+    await doc.transform(prune(), quantize({ quantizePosition: 14, quantizeNormal: 10, quantizeWeight: 8 }), dedup());
+    // Resampling and quantizing leave the replaced accessors attached only to the document root, which prune keeps;
+    // they are dead weight (about 60% of the file), so drop them.
+    const used = new Set();
+    for (const mesh of doc.getRoot().listMeshes())
+      for (const prim of mesh.listPrimitives()) [prim.getIndices(), ...prim.listAttributes()].forEach((a) => used.add(a));
+    for (const skin of doc.getRoot().listSkins()) used.add(skin.getInverseBindMatrices());
+    for (const anim of doc.getRoot().listAnimations()) for (const smp of anim.listSamplers()) used.add(smp.getInput()).add(smp.getOutput());
+    for (const a of doc.getRoot().listAccessors()) if (!used.has(a)) a.dispose();
+    mkdirSync(MODEL_DIR, { recursive: true });
+    await io.write(out, doc);
+    lock.models[id] = {
+      id,
+      name: entry.name,
+      authors: entry.authors,
+      source: entry.source,
+      license: entry.license,
+      origin: 'github',
+      repo: `https://github.com/${entry.repo}`,
+      commit: entry.commit,
+      licenseEvidence: `https://github.com/${entry.repo}/blob/${entry.commit}/${entry.licenseFile}`,
+      sourceSha256: sourceHashes,
+      animations: entry.animations,
+      keepTranslation: entry.keepTranslation ?? [],
+      maxTriangles: entry.maxTriangles,
+      sourceTriangles: Math.round(before),
+      files: { [`models/${id}.glb`]: md5File(out) },
+    };
+    writeLockEntry('models', id, lock.models[id]);
+    console.log(`model ${id} (github ${entry.repo}@${entry.commit.slice(0, 7)}): ${Math.round(before)} -> ${Math.round(triangles())} triangles`);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
 const lock = readLock();
-const { textures, models } = loadManifests();
+const { textures, models, github } = loadManifests();
 
 // Delete assets no manifest asks for any more, so unused files never linger in the repo.
-const wanted = { textures: new Set(textures), models: new Set(models.map(([id]) => id)) };
+const wanted = { textures: new Set(textures), models: new Set([...models.map(([id]) => id), ...github.map((g) => g.id)]) };
 for (const kind of ['textures', 'models']) {
   for (const [id, entry] of Object.entries(lock[kind])) {
     if (wanted[kind].has(id)) continue;
@@ -233,6 +334,7 @@ for (const kind of ['textures', 'models']) {
 const failures = [];
 for (const id of textures) await fetchTexture(id, lock).catch((e) => failures.push(e.message));
 for (const [id, max, size] of models) await fetchModel(id, max, size, lock).catch((e) => failures.push(e.message));
+for (const entry of github) await fetchGithubModel(entry, lock).catch((e) => failures.push(e.message));
 if (failures.length) {
   console.error(`\n${failures.length} asset(s) failed:\n- ${failures.join('\n- ')}`);
   process.exit(1);

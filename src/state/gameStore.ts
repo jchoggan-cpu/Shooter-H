@@ -1,11 +1,25 @@
 import { create } from 'zustand';
 import { MATCH, PAINT, type BotLevelId } from '../config/constants';
+import { DEFAULT_CHARACTER, getCharacter, isCharacterId, playerHitsToOut, type CharacterId } from '../game/characters/characters';
 import type { MatchWinner } from '../game/match/matchState';
 import type { TeamId } from '../game/world/mapTypes';
 import { DEFAULT_MAP_ID, getMap } from '../game/world/maps';
 
 /** `?map=<id>` in the URL picks the starting map (handy for sharing and screenshots). */
-const initialMapId = getMap(new URLSearchParams(globalThis.location?.search ?? '').get('map') ?? DEFAULT_MAP_ID).id;
+const urlParams = new URLSearchParams(globalThis.location?.search ?? '');
+const initialMapId = getMap(urlParams.get('map') ?? DEFAULT_MAP_ID).id;
+/** `?character=<id>` picks the starting character (screenshots); otherwise the last one picked on this device. */
+function initialCharacter(): CharacterId {
+  const fromUrl = urlParams.get('character');
+  if (fromUrl && isCharacterId(fromUrl)) return fromUrl;
+  try {
+    const saved = globalThis.localStorage?.getItem('splat-squad:character');
+    if (saved && isCharacterId(saved)) return saved;
+  } catch {
+    // Storage blocked (private mode): fall back to the default.
+  }
+  return DEFAULT_CHARACTER;
+}
 
 export type GameMode = 'team' | 'practice';
 /** Team Splat flow: the start screen, a match in progress (paused whenever the mouse is free), the results screen. */
@@ -38,6 +52,14 @@ export interface MatchResult {
   mine: { paintOuts: number; timesOut: number; splatsPlaced: number };
 }
 
+/** The player's skill (E), as the HUD shows it: ready, or the whole seconds of cooldown left; and whether it is on. */
+export interface SkillHud {
+  cooldown: number;
+  active: boolean;
+  /** Bumped on every use, so the HUD restarts its cooldown sweep. */
+  uses: number;
+}
+
 /** The player's own Team Splat status, as the HUD shows it. */
 export interface MyStatus {
   /** Splats taken since the last respawn, and how many paint you out. */
@@ -65,8 +87,13 @@ export interface GameState {
   mode: GameMode;
   teamSize: number;
   botLevel: BotLevelId;
-  /** Splats that paint the player out (2 = Dad mode, 4 = Kid mode). */
+  /** Splats that paint the player out (2 = Dad mode, 4 = Kid mode), applied on top of the character's own number. */
   handicap: number;
+  /** The playable character (start-screen picker). */
+  characterId: CharacterId;
+  /** Third-person camera (V); first person is the default. */
+  thirdPerson: boolean;
+  skill: SkillHud;
 
   // Team Splat match.
   phase: MatchPhase;
@@ -99,6 +126,9 @@ export interface GameState {
   setTeamSize: (n: number) => void;
   setBotLevel: (level: BotLevelId) => void;
   setHandicap: (n: number) => void;
+  setCharacter: (id: CharacterId) => void;
+  toggleThirdPerson: () => void;
+  setSkill: (skill: Partial<SkillHud>) => void;
   /** Starts a fresh Team Splat match with the chosen options. */
   startMatch: () => void;
   endMatch: (result: MatchResult) => void;
@@ -115,7 +145,8 @@ export interface GameState {
   addHit: () => void;
 }
 
-const freshMe = (handicap: number): MyStatus => ({ splats: 0, hitsToOut: handicap, out: null, shielded: false, paintOuts: 0 });
+const freshMe = (hitsToOut: number): MyStatus => ({ splats: 0, hitsToOut, out: null, shielded: false, paintOuts: 0 });
+const startCharacter = initialCharacter();
 
 const pick = <T>(options: readonly T[], value: T, fallback: T) => (options.includes(value) ? value : fallback);
 
@@ -133,10 +164,13 @@ export const useGameStore = create<GameState>()((set) => ({
   scores: { pink: 0, teal: 0 },
   clock: MATCH.duration,
   feed: [],
-  me: freshMe(MATCH.defaultHandicap),
+  characterId: startCharacter,
+  thirdPerson: false,
+  skill: { cooldown: 0, active: false, uses: 0 },
+  me: freshMe(playerHitsToOut(getCharacter(startCharacter), MATCH.defaultHandicap)),
   splatFlash: { n: 0, angle: 0, color: PAINT.color },
   result: null,
-  paintShots: PAINT.tankSize,
+  paintShots: getCharacter(startCharacter).tankSize,
   refilling: false,
   balloonsPopped: 0,
   hitCount: 0,
@@ -147,12 +181,23 @@ export const useGameStore = create<GameState>()((set) => ({
   setMapId: (id) =>
     set((s) => {
       const mapId = getMap(id).id;
-      return mapId === s.mapId ? s : { mapId, paintShots: PAINT.tankSize, refilling: false, balloonsPopped: 0 };
+      return mapId === s.mapId ? s : { mapId, paintShots: getCharacter(s.characterId).tankSize, refilling: false, balloonsPopped: 0 };
     }),
   setMode: (mode) => set((s) => (mode === s.mode ? s : { mode, phase: 'setup', result: null })),
   setTeamSize: (n) => set({ teamSize: pick(MATCH.teamSizes, n, MATCH.defaultTeamSize) }),
   setBotLevel: (botLevel) => set({ botLevel }),
   setHandicap: (n) => set({ handicap: pick(MATCH.handicaps, n, MATCH.defaultHandicap) }),
+  setCharacter: (id) => {
+    if (!isCharacterId(id)) return;
+    try {
+      globalThis.localStorage?.setItem('splat-squad:character', id);
+    } catch {
+      // Not saved; the pick still holds for this visit.
+    }
+    set((s) => (s.characterId === id ? s : { characterId: id, paintShots: getCharacter(id).tankSize, refilling: false, skill: { cooldown: 0, active: false, uses: 0 } }));
+  },
+  toggleThirdPerson: () => set((s) => ({ thirdPerson: !s.thirdPerson })),
+  setSkill: (skill) => set((s) => ({ skill: { ...s.skill, ...skill } })),
   startMatch: () =>
     set((s) => ({
       mode: 'team',
@@ -162,10 +207,11 @@ export const useGameStore = create<GameState>()((set) => ({
       scores: { pink: 0, teal: 0 },
       clock: MATCH.duration,
       feed: [],
-      me: freshMe(s.handicap),
+      me: freshMe(playerHitsToOut(getCharacter(s.characterId), s.handicap)),
       result: null,
-      paintShots: PAINT.tankSize,
+      paintShots: getCharacter(s.characterId).tankSize,
       refilling: false,
+      skill: { cooldown: 0, active: false, uses: s.skill.uses },
     })),
   endMatch: (result) => set({ phase: 'over', result }),
   backToMenu: () => set({ phase: 'setup', result: null }),

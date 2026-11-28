@@ -5,6 +5,7 @@ import { buildTeamGoals, type TeamGoals } from '../bots/botGoals';
 import { yawToward, wrapAngle } from '../bots/botBrain';
 import { buildNavGrid, type NavGrid } from '../bots/navGrid';
 import { playPaintedOut } from '../paint/paintAudio';
+import { RagdollBudget } from '../characters/ragdollState';
 import type { GameMap, SpawnPoint } from '../world/mapTypes';
 import { awards, createMatch, recordHit, recordPaintOut, recordSplat, tickMatch, type MatchRules, type MatchState } from './matchState';
 import {
@@ -29,12 +30,20 @@ export interface Participant {
   feet: Vector3;
   vel: { x: number; z: number };
   yaw: number;
+  /** Current body height (m, feet to top of its hit capsule): lower while crouched or sliding. Bots aim at a share of it. */
+  height: number;
   /** Rapier collider handle of its body (-1 until registered). */
   collider: number;
   /** Puts it at a spawn point, facing the spawn's way (set by the Player / Bots component). */
   respawnAt: ((sp: SpawnPoint) => void) | null;
-  /** Reaction to a splat that counted (bots show a paint blob). */
-  onSplat: ((point: Vector3, shooter: number, result: SplatResult) => void) | null;
+  /** Reaction to a splat that counted (a flinch and a paint blob); (dirX, dirZ) is the way the paint travelled. */
+  onSplat: ((point: Vector3, shooter: number, result: SplatResult, dirX: number, dirZ: number) => void) | null;
+  /** Knocked off balance (a Ground Stomp): a push (m/s) the Player / Bots apply on their next step, then cleared. */
+  knock: { x: number; y: number; z: number; pending: boolean };
+  /** Match time until which it is knocked off balance (no firing, wobbly). */
+  stunUntil: number;
+  /** Reaction to a knock (the rig staggers). */
+  onKnock: ((dirX: number, dirZ: number) => void) | null;
   /** Who painted it out last. */
   outBy: number;
   /** Where the latest splat came from (x, z) and when (match seconds), for bots to turn round. */
@@ -74,11 +83,16 @@ export class MatchRuntime {
   readonly byCollider = new Map<number, number>();
   /** Paintballs fired per participant. */
   readonly shots: number[];
+  /** Physics ragdoll slots for painted-out tumbles (the rest use the animated flop). */
+  readonly ragdolls = new RagdollBudget();
   /** Set by the bots while mounted: what each bot is doing (for the test hooks). */
   inspectBots: (() => unknown[]) | null = null;
   /** Bot logic time per physics step in ms (moving average, and the worst step), for the test hooks. */
   botStepMs = 0;
   botStepMaxMs = 0;
+  /** Time the bots' rigs take to animate per frame in ms (moving average, and the worst frame while running). */
+  botAnimMs = 0;
+  botAnimMaxMs = 0;
   /** The most time one step spent on sight rays, and on one path plan (ms). */
   sightMaxMs = 0;
   planMaxMs = 0;
@@ -87,10 +101,11 @@ export class MatchRuntime {
 
   constructor(
     readonly map: GameMap,
-    opts: { teamSize: number; level: BotLevelId; handicap: number },
+    /** `playerHits`: splats that paint the player out (the character's number with the handicap). */
+    opts: { teamSize: number; level: BotLevelId; playerHits: number },
     rand: () => number = Math.random,
   ) {
-    this.roster = buildRoster(opts.teamSize, { level: opts.level, playerHits: opts.handicap, botHits: MATCH.hitsToOut }, rand);
+    this.roster = buildRoster(opts.teamSize, { level: opts.level, playerHits: opts.playerHits, botHits: MATCH.hitsToOut }, rand);
     this.spawns = { pink: teamSpawns(map, 'pink'), teal: teamSpawns(map, 'teal') };
     const nav = navGridFor(map);
     this.nav = nav.grid;
@@ -115,9 +130,13 @@ export class MatchRuntime {
         feet: new Vector3(...sp.position),
         vel: { x: 0, z: 0 },
         yaw: sp.yaw,
+        height: BOTS.height,
         collider: -1,
         respawnAt: null,
         onSplat: null,
+        knock: { x: 0, y: 0, z: 0, pending: false },
+        stunUntil: -Infinity,
+        onKnock: null,
         outBy: -1,
         hitX: 0,
         hitZ: 0,
@@ -134,8 +153,15 @@ export class MatchRuntime {
     return list[nth % list.length];
   }
 
+  /**
+   * Test hooks only: holds the whole match still (like a pause, without the pause screen) for screenshots, except
+   * for `advance` more physics steps (counted down by the match director), so a script can stop at an exact moment.
+   */
+  frozen = false;
+  advance = 0;
+
   get running(): boolean {
-    return matchRunning();
+    return (!this.frozen || this.advance > 0) && matchRunning();
   }
 
   get player(): Participant {
@@ -186,7 +212,7 @@ export class MatchRuntime {
     v.hitX = point.x - dirX * 10;
     v.hitZ = point.z - dirZ * 10;
     v.hitTime = this.match.elapsed;
-    v.onSplat?.(point, shooter, r.result);
+    v.onSplat?.(point, shooter, r.result, dirX, dirZ);
     const store = useGameStore.getState();
     if (shooter === 0) store.addHit();
     if (victim === 0) {
@@ -206,6 +232,43 @@ export class MatchRuntime {
       if (won) this.finish();
     }
     return r.result;
+  }
+
+  /** Whether a participant is knocked off balance right now. */
+  stunned(index: number): boolean {
+    const p = this.participants[index];
+    return !!p && this.match.elapsed < p.stunUntil;
+  }
+
+  /**
+   * A Ground Stomp from `by` at (x, z): every other-team player or bot in play within reach is pushed away and
+   * knocked off balance for a moment (friendly fire is off, so team-mates are left alone). Anyone painted out or behind
+   * a spawn shield is left alone too, and so is anyone `clear` says a wall hides. Returns how many it reached.
+   */
+  stomp(
+    by: number,
+    x: number,
+    y: number,
+    z: number,
+    knockFn: (dx: number, dz: number, dy: number) => { vx: number; vz: number; vy: number; stun: number } | null,
+    clear: (p: Participant) => boolean = () => true,
+  ): number {
+    if (!this.running) return 0;
+    let n = 0;
+    const team = this.participants[by]?.entry.team;
+    for (const p of this.participants) {
+      if (p.entry.team === team || isOut(p.state) || isShielded(p.state)) continue;
+      const k = knockFn(p.feet.x - x, p.feet.z - z, p.feet.y - y);
+      if (!k || !clear(p)) continue;
+      p.knock.x = k.vx;
+      p.knock.y = k.vy;
+      p.knock.z = k.vz;
+      p.knock.pending = true;
+      p.stunUntil = this.match.elapsed + k.stun;
+      p.onKnock?.(k.vx, k.vz);
+      n++;
+    }
+    return n;
   }
 
   private feedLine(id: number, by: number, victim: number): FeedLine {

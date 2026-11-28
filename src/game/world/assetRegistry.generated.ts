@@ -2261,6 +2261,12 @@ export const MODELS = {
     "max": [0.641, 0.378, 0.829],
     "triangles": 1499
   },
+  "ual_mannequin": {
+    "name": "Universal Animation Library (Standard): mannequin and animations",
+    "min": [-1, -0.942, -0.19],
+    "max": [1, 0.942, 0.19],
+    "triangles": 6999
+  },
   "utility_box_01": {
     "name": "Utility Box 01",
     "min": [-0.26, 0, -0.21],

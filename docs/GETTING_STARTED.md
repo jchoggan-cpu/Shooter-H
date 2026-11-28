@@ -65,6 +65,8 @@ npm run dev
 After a few seconds it prints a line like `Local: http://localhost:5173/`. Open that address in Chrome or
 Edge. Pick a mode: **Team Splat** (Pink against Teal with paint-bots; first team to 25 paint-outs, or the higher
 score after 5 minutes) or **Practice** (balloons and practice buddies on Mountain Pass and Training Ground). Pick a
+character: click the names to see each one turn round in the preview, with bars for size, speed, jump, how sturdy
+they are, how much paint they carry and how fast they fire, and their special skill. Then pick a
 map, and for Team Splat the team size, how tricky the paint-bots are, and how many splats paint you out
 (2 "Dad mode", 3, or 4 "Kid mode"). Then click **Play**. The controls:
 
@@ -75,6 +77,9 @@ map, and for Team Splat the team size, how tricky the paint-bots are, and how ma
 - **Space**: jump
 - **Shift**: sprint (hold it while moving forward)
 - **C**: crouch (hold it)
+- **E**: use your character's skill (for example Whiskers' pounce or Big Bonk's ground stomp); the badge above the
+  paint meter counts down until you can use it again
+- **V**: switch between first person (through the eyes) and third person (camera behind your character)
 - **Esc**: get your mouse back (in Team Splat this pauses the round: click **Resume** to carry on)
 
 **Leave the Command Prompt open while you play**: closing it stops the game. To stop it on purpose, click the

@@ -33,6 +33,8 @@ export interface SeenEnemy {
   /** Ground velocity (m/s), for leading. */
   vx: number;
   vz: number;
+  /** Its current body height (m, feet to top: lower while crouched or sliding). */
+  h: number;
   /** False while painted out or shielded: never aimed at. */
   targetable: boolean;
 }
@@ -61,8 +63,8 @@ export interface BrainConfig {
   chaseTime: number;
   muzzleSpeed: number;
   gravity: number;
-  /** Height above the feet a bot aims at (chest) and fires from. */
-  aimHeight: number;
+  /** Share of the target's current height a bot aims at (chest), and the height above its feet it fires from. */
+  aimShare: number;
   fireHeight: number;
 }
 
@@ -372,7 +374,7 @@ export function think(m: BotMemory, inp: BrainInput, goals: TeamGoals, level: Bo
     scratchFrom.y = inp.y + cfg.fireHeight;
     scratchFrom.z = inp.z;
     scratchTo.x = e.x;
-    scratchTo.y = e.y + cfg.aimHeight;
+    scratchTo.y = e.y + e.h * cfg.aimShare;
     scratchTo.z = e.z;
     aimPoint(scratchFrom, scratchTo, e.vx, e.vz, cfg.muzzleSpeed, cfg.gravity, level.lead, scratchAim);
     o.hasAim = true;

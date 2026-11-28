@@ -1,8 +1,18 @@
 import { useEffect, useLayoutEffect, useMemo } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import { useBeforePhysicsStep, useRapier, type RapierCollider, type RapierRigidBody } from '@react-three/rapier';
-import { Quaternion, Vector3 } from 'three';
-import { BOT_LEVELS, BOTS, BRAIN, CHARACTER, PAINT, PHYSICS, PLAYER, type BotLevel } from '../../config/constants';
+import { Vector3, type Sprite } from 'three';
+import { ANIM, BOT_LEVELS, BOTS, BRAIN, CHARACTER, PAINT, PHYSICS, PLAYER, RAGDOLL, TEAM_COLORS, type BotLevel } from '../../config/constants';
+import { botFace, botVariant, type BotVariant } from '../characters/botVariants';
+import { restInput, type CharacterRig, type RigInput } from '../characters/CharacterRig';
+import { makeBotRig } from '../characters/characterRigs';
+import { Ragdoll } from '../characters/ragdoll';
+import { endTumble, fallBackToFlop, startTumble, stepTumble } from '../characters/ragdollState';
+import { useCharacterKit } from '../characters/useCharacterKit';
+import { useDeferredDispose } from '../characters/useRigDisposal';
+import { capsuleHalfHeight } from '../player/movementMath';
+import { CAPSULE_GROUPS, MOVE_QUERY_GROUPS } from '../paint/paintGroups';
+import { surfaceHeightAt } from '../world/surface';
 import type { MatchRuntime, Participant } from '../match/matchRuntime';
 import { isOut, isShielded, isTargetable } from '../match/splatState';
 import { spreadDirection, type Vec3Like } from '../paint/ballistics';
@@ -10,10 +20,7 @@ import { PAINT_RAY_GROUPS } from '../paint/paintGroups';
 import type { PaintRuntime } from '../paint/paintRuntime';
 import { paintSurfaces } from '../paint/paintSurfaces';
 import { fullTank, stepTank, type TankConfig, type TankState } from '../paint/tank';
-import { outProgress } from '../paint/targetState';
-import { buddySurface } from '../paint/Targets';
 import { clipToMovement } from '../player/movementMath';
-import { freshWobble, inPlayPose, outPose, startWobble, type Wobble, type WobblePose } from '../paint/wobble';
 import type { SpawnPoint } from '../world/mapTypes';
 import {
   createMemory,
@@ -29,17 +36,21 @@ import {
   type BrainInput,
   type SeenEnemy,
 } from './botBrain';
-import { makeBotKit } from './botKit';
 import { accelerate, followPath, StuckWatch, strafeDirection, type PathCursor } from './botMotion';
 import { nearestNode } from './navGrid';
 import { NavSearch, smoothPath } from './navPath';
-import { BOT_BLOBS, emptyBotView, PaintBot, type BotView } from './PaintBot';
+import { BotBody } from './BotBody';
 
 type CharacterController = ReturnType<ReturnType<typeof useRapier>['world']['createCharacterController']>;
 
-const HALF = (BOTS.height - 2 * BOTS.radius) / 2;
 const THINK_EVERY = Math.max(1, Math.round(1 / PHYSICS.timeStep / BOTS.thinkRate));
-const Z_AXIS = new Vector3(0, 0, 1);
+
+/** A name's own number, so a bot called "Wobbles" always gets the same body. */
+const nameSeed = (name: string) => {
+  let h = 2166136261;
+  for (let i = 0; i < name.length; i++) h = Math.imul(h ^ name.charCodeAt(i), 16777619);
+  return h >>> 0;
+};
 
 /** One bot's simulation (refs only; nothing here goes through React). */
 interface BotSim {
@@ -75,20 +86,26 @@ interface BotSim {
   unstickUntil: number;
   unstick: { x: number; z: number };
   rand: () => number;
+  /** Its body: size, hats and the rest (botVariants.ts), and the animated rig. */
+  variant: BotVariant;
+  rig: CharacterRig;
+  rigInput: RigInput;
+  lookAt: Vector3;
+  tag: Sprite | null;
+  /** The painted-out physics ragdoll while it tumbles (null for the animated flop or when not out). */
+  ragdoll: Ragdoll | null;
+  /** The latest splat: which way the paint travelled and when (match time). */
+  hitDirX: number;
+  hitDirZ: number;
+  splatAt: number;
+  /** Hit reactions and knocks, for the test hooks. */
+  hitReactions: number;
+  knocks: number;
   // Counters for the test hooks.
   shots: number;
   stuckCount: number;
   planFails: number;
   rescues: number;
-  // Drawing.
-  view: BotView;
-  wobble: Wobble;
-  pose: WobblePose;
-  walkPhase: number;
-  walkAmp: number;
-  recoil: number;
-  seenShots: number;
-  nextBlob: number;
 }
 
 /**
@@ -105,8 +122,7 @@ interface BotSim {
  */
 export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRuntime }) {
   const { world, rapier } = useRapier();
-  const kit = useMemo(() => makeBotKit(), []);
-  useLayoutEffect(() => () => kit.dispose(), [kit]);
+  const charKit = useCharacterKit();
   const search = useMemo(() => new NavSearch(match.nav), [match]);
 
   const sims = useMemo<BotSim[]>(
@@ -125,8 +141,10 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
             t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
             return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
           };
+          const variant = botVariant(nameSeed(p.entry.name));
+          const rig = makeBotRig(charKit, variant, p.entry.team);
           const tankCfg = { tankSize: PAINT.tankSize, fireRate: PAINT.fireRate * level.fireFraction, reloadTime: PAINT.reloadTime };
-          const seen = Array.from({ length: enemies }, () => ({ index: -1, x: 0, y: 0, z: 0, vx: 0, vz: 0, targetable: false }));
+          const seen = Array.from({ length: enemies }, () => ({ index: -1, x: 0, y: 0, z: 0, vx: 0, vz: 0, h: BOTS.height, targetable: false }));
           const sim: BotSim = {
             index: p.entry.index,
             p,
@@ -156,24 +174,29 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
             unstickUntil: -1,
             unstick: { x: 0, z: 0 },
             rand,
+            variant,
+            rig,
+            rigInput: { ...restInput(), feet: feet.clone() },
+            lookAt: new Vector3(),
+            tag: null,
+            ragdoll: null,
+            hitDirX: 0,
+            hitDirZ: 0,
+            splatAt: -Infinity,
+            hitReactions: 0,
+            knocks: 0,
             shots: 0,
             stuckCount: 0,
             planFails: 0,
             rescues: 0,
-            view: emptyBotView(),
-            wobble: freshWobble(k * 1.7),
-            pose: { rx: 0, ry: 0, rz: 0, sx: 1, sy: 1, sz: 1 },
-            walkPhase: k,
-            walkAmp: 0,
-            recoil: 0,
-            seenShots: 0,
-            nextBlob: 0,
           };
           resetBrain(sim.mem, match.goals[p.entry.team], level, 0, rand);
           return sim;
         }),
-    [match],
+    [match, charKit],
   );
+  // The rigs go when the match does (deferred a tick: StrictMode mounts effects twice in development).
+  useDeferredDispose(useMemo(() => ({ dispose: () => sims.forEach((sim) => sim.rig.dispose()) }), [sims]));
 
   const brainCfg = useMemo<BrainConfig>(
     () => ({
@@ -182,7 +205,7 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
       chaseTime: BOTS.chaseTime,
       muzzleSpeed: PAINT.muzzleSpeed,
       gravity: PAINT.gravity,
-      aimHeight: BOTS.aimHeight,
+      aimShare: BOTS.aimShare,
       fireHeight: BOTS.muzzle[1],
     }),
     [],
@@ -198,12 +221,10 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
       muzzle: { x: 0, y: 0, z: 0 } as Vec3Like,
       desired: { x: 0, y: 0, z: 0 },
       v: new Vector3(),
-      n: new Vector3(),
-      q: new Quaternion(),
-      q2: new Quaternion(),
       step: 0,
       pathCursor: 0,
       sinceStep: 0,
+      lastElapsed: 0,
       /** Line-of-sight rays left this physics step, and in the current think. */
       sightRays: 0,
       thinkRays: 0,
@@ -268,7 +289,7 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
     tmp.sightRays--;
     tmp.raysCast++;
     const t0 = performance.now();
-    const clear = blockedAt(sim.feet.x, sim.feet.y + BOTS.eyeHeight, sim.feet.z, o.feet.x, o.feet.y + BOTS.aimHeight, o.feet.z, false) < 0;
+    const clear = blockedAt(sim.feet.x, sim.feet.y + sim.variant.eyeHeight, sim.feet.z, o.feet.x, o.feet.y + o.height * BOTS.aimShare, o.feet.z, false) < 0;
     tmp.sightMs += performance.now() - t0;
     sim.sightClear[i] = clear ? 1 : 0;
     sim.sightAt[i] = time;
@@ -288,9 +309,11 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
     sim.unstickUntil = -1;
     sim.stuck.reset(sim.feet.x, sim.feet.z);
     resetBrain(sim.mem, match.goals[sim.p.entry.team], sim.level, match.match.elapsed, sim.rand);
-    sim.wobble.since = 0;
-    sim.nextBlob = 0;
-    for (const b of sim.view.blobs) if (b) b.visible = false;
+    endRagdoll(sim);
+    endTumble(sim.rig.tumble, match.ragdolls);
+    sim.rig.resetTumble();
+    sim.p.stunUntil = -Infinity;
+    sim.p.knock.pending = false;
     const parts = sim.parts;
     if (parts) {
       parts.body.setTranslation(sim.feet, true);
@@ -299,14 +322,38 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
     }
   };
 
-  // Bodies, colliders and character controllers.
-  useEffect(() => {
+  /** Removes a bot's ragdoll bodies (the get-up, a respawn or unmounting). */
+  const endRagdoll = (sim: BotSim) => {
+    if (!sim.ragdoll) return;
+    sim.ragdoll.destroy();
+    sim.ragdoll = null;
+    sim.rig.ragdollSource = null;
+  };
+
+  /** Painted out: go floppy. A physics ragdoll if a slot is free (thrown the way the paint flew), else the animated flop. */
+  const startFlop = (sim: BotSim) => {
+    if (!startTumble(sim.rig.tumble, match.ragdolls, true)) return;
+    const k = RAGDOLL.hitPush;
+    sim.ragdoll = new Ragdoll(world, rapier, sim.rig, { x: sim.hitDirX * k, y: RAGDOLL.hitPop, z: sim.hitDirZ * k }, { x: sim.vel.x, y: Math.max(0, sim.vy), z: sim.vel.z });
+    sim.rig.ragdollSource = sim.ragdoll.pose;
+  };
+
+  // Bodies, colliders and character controllers. A layout effect, so its clean-up runs before <Physics> frees the world
+  // on a map switch (see Player.tsx).
+  useLayoutEffect(() => {
     const cleanups: (() => void)[] = [];
     for (const sim of sims) {
       const { x, y, z } = sim.feet;
       const body = world.createRigidBody(rapier.RigidBodyDesc.kinematicPositionBased().setTranslation(x, y, z));
       body.userData = { role: 'bot', participant: sim.index };
-      const collider = world.createCollider(rapier.ColliderDesc.capsule(HALF, BOTS.radius).setTranslation(0, BOTS.radius + HALF, 0), body);
+      const { radius, height } = sim.variant;
+      const half = capsuleHalfHeight(height, radius);
+      const collider = world.createCollider(
+        rapier.ColliderDesc.capsule(half, radius)
+          .setTranslation(0, radius + half, 0)
+          .setCollisionGroups(CAPSULE_GROUPS),
+        body,
+      );
       const controller = world.createCharacterController(CHARACTER.offset);
       controller.enableAutostep(CHARACTER.stepHeight, CHARACTER.stepMinWidth, false);
       controller.enableSnapToGround(CHARACTER.snapToGround);
@@ -317,34 +364,36 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
       sim.parts = { body, collider, controller };
       const unregister = match.register(sim.index, collider.handle);
       sim.p.respawnAt = (sp) => placeAt(sim, sp);
-      sim.p.onSplat = (point, shooter) => {
-        // A paint blob where it hit, in the shooter's colour, carried along by the wobble and spin.
-        const w = sim.view.body;
-        const blob = sim.view.blobs[sim.nextBlob % BOT_BLOBS];
-        sim.nextBlob++;
-        if (!w || !blob) return;
-        w.updateWorldMatrix(true, false);
-        const local = w.worldToLocal(tmp.v.copy(point));
-        buddySurface(local, tmp.n);
-        blob.position.copy(local).addScaledVector(tmp.n, 0.008);
-        tmp.q.setFromUnitVectors(Z_AXIS, tmp.n);
-        tmp.q2.setFromAxisAngle(Z_AXIS, sim.rand() * Math.PI * 2);
-        blob.quaternion.copy(tmp.q).multiply(tmp.q2);
-        blob.scale.setScalar(0.3 + sim.rand() * 0.14);
-        blob.material = kit.team[match.roster[shooter].team].paint;
-        blob.visible = true;
+      sim.p.onSplat = (point, shooter, _result, dirX, dirZ) => {
+        // Flinch away from the paint (a spring-damper sway of the spine and head), stumble a little the way it flew,
+        // and wear a blob of the shooter's paint where it hit.
+        const len = Math.hypot(dirX, dirZ) || 1;
+        sim.hitDirX = dirX / len;
+        sim.hitDirZ = dirZ / len;
+        sim.splatAt = match.match.elapsed;
+        sim.vel.x += sim.hitDirX * ANIM.staggerPush;
+        sim.vel.z += sim.hitDirZ * ANIM.staggerPush;
+        sim.rig.hit(point, sim.hitDirX, 0, sim.hitDirZ, TEAM_COLORS[match.roster[shooter].team], sim.yaw);
+        sim.hitReactions++;
+      };
+      sim.p.onKnock = (dx, dz) => {
+        sim.rig.stagger(dx, dz, sim.yaw);
+        sim.knocks++;
       };
       cleanups.push(() => {
         unregister();
         sim.p.respawnAt = null;
         sim.p.onSplat = null;
+        sim.p.onKnock = null;
+        endRagdoll(sim);
+        endTumble(sim.rig.tumble, match.ragdolls);
         sim.parts = null;
         world.removeCharacterController(controller);
         if (world.getRigidBody(body.handle)) world.removeRigidBody(body);
       });
     }
     return () => cleanups.forEach((c) => c());
-  }, [world, rapier, sims, match, kit]);
+  }, [world, rapier, sims, match]);
 
   /** Plans a path to the bot's current goal (snapping the goal to the nearest walkable spot). */
   const plan = (sim: BotSim) => {
@@ -439,6 +488,7 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
       e.z = o.feet.z;
       e.vx = o.vel.x;
       e.vz = o.vel.z;
+      e.h = o.height;
       e.targetable = targetable;
     }
     inp.seenCount = n;
@@ -481,7 +531,12 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
         sim.wasOut = out;
         // Painted out: paint and people pass through while it spins; back on when it respawns.
         parts.collider.setEnabled(!out);
-        if (out) startWobble(sim.wobble);
+        if (out) startFlop(sim);
+      }
+      // The tumble: ragdoll (or flop) for a moment, then the get-up blend where it landed, before the respawn.
+      if (sim.rig.tumble.phase !== 'off' && stepTumble(sim.rig.tumble, dt, match.ragdolls) === 'getUp') {
+        if (sim.ragdoll) sim.rig.beginGetUp(sim.ragdoll.hipsPosition(tmp.v), sim.feet);
+        endRagdoll(sim);
       }
       sim.prevFeet.copy(sim.feet);
       if (out) {
@@ -494,7 +549,16 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
       const d = sim.mem.out;
 
       // Where to go: along the path, or strafing / backing off around the target while trading paint.
-      let speed = sim.level.speed;
+      let speed = sim.level.speed * sim.variant.speed;
+      const stunned = match.match.elapsed < p.stunUntil;
+      if (p.knock.pending) {
+        // A Ground Stomp: thrown back and up, then a wobbly moment with no firing.
+        p.knock.pending = false;
+        sim.vel.x += p.knock.x;
+        sim.vel.z += p.knock.z;
+        sim.vy = p.knock.y;
+        sim.grounded = false;
+      }
       sim.wish.x = sim.wish.z = 0;
       // Whether it means to get somewhere (for the stuck watch): any time it is not holding a spot or shaking loose,
       // including while it has no path yet or its path ran out short of the goal.
@@ -502,6 +566,8 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
       if (match.match.elapsed < sim.unstickUntil) {
         sim.wish.x = sim.unstick.x;
         sim.wish.z = sim.unstick.z;
+      } else if (stunned) {
+        // Knocked off balance: no steering until it finds its feet.
       } else if (d.hold) {
         if (d.hasAim && (d.strafe !== 0 || d.backOff)) {
           strafeDirection(sim.feet.x, sim.feet.z, d.aimX, d.aimZ, d.strafe, d.backOff, sim.wish);
@@ -519,13 +585,13 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
           sim.wish.z = gz / far;
         }
       }
-      accelerate(sim.vel, sim.wish.x, sim.wish.z, speed, BOTS.accel, dt);
-      sim.vy = sim.grounded ? -1 : Math.max(sim.vy + PHYSICS.gravity[1] * dt, -40);
+      accelerate(sim.vel, sim.wish.x, sim.wish.z, speed, stunned ? BOTS.accel * 0.15 : BOTS.accel, dt);
+      sim.vy = sim.grounded && sim.vy <= 0 ? -1 : Math.max(sim.vy + PHYSICS.gravity[1] * dt, -40);
       const desired = tmp.desired;
       desired.x = sim.vel.x * dt;
       desired.y = sim.vy * dt;
       desired.z = sim.vel.z * dt;
-      parts.controller.computeColliderMovement(parts.collider, desired, rapier.QueryFilterFlags.EXCLUDE_SENSORS);
+      parts.controller.computeColliderMovement(parts.collider, desired, rapier.QueryFilterFlags.EXCLUDE_SENSORS, MOVE_QUERY_GROUPS);
       const moved = parts.controller.computedMovement();
       sim.grounded = parts.controller.computedGrounded();
       // Like the player: running into a wall drops the into-wall speed, but climbing a step or ramp keeps it.
@@ -554,7 +620,7 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
 
       // Paint: same tank rules as the player, at the level's share of the fire rate, only when facing the target.
       const aligned = Math.abs(wrapAngle(want - sim.yaw)) < BOTS.fireAlign;
-      const r = stepTank(sim.tank, { triggerHeld: d.fire && d.hasAim && aligned, reloadPressed: sim.reloadQueued, pulses: 0 }, dt, sim.tankCfg);
+      const r = stepTank(sim.tank, { triggerHeld: d.fire && d.hasAim && aligned && !stunned, reloadPressed: sim.reloadQueued, pulses: 0 }, dt, sim.tankCfg);
       sim.reloadQueued = false;
       sim.tank = r.state;
       for (let k = 0; k < r.fired; k++) fire(sim);
@@ -563,6 +629,7 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
       p.vel.x = sim.vel.x;
       p.vel.z = sim.vel.z;
       p.yaw = sim.yaw;
+      p.height = sim.variant.height;
     }
     const ms = performance.now() - t0;
     match.botStepMs = match.botStepMs * 0.98 + ms * 0.02;
@@ -573,7 +640,10 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
   /** Launches one paintball from the bot's blaster towards its aim point, with its level's aim error. */
   const fire = (sim: BotSim) => {
     const d = sim.mem.out;
-    const [mr, mu, mf] = BOTS.muzzle;
+    const k = sim.variant.scale;
+    const mr = BOTS.muzzle[0] * k;
+    const mu = BOTS.muzzle[1] * k;
+    const mf = BOTS.muzzle[2] * k;
     const s = Math.sin(sim.yaw);
     const c = Math.cos(sim.yaw);
     // Forward (-sin, -cos) and right (cos, -sin) in the camera yaw convention.
@@ -607,54 +677,62 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
     sim.shots++;
   };
 
-  // Drawing: blend between physics steps like the player's camera, then walk, recoil, wobble and the shield bubble.
+  // Drawing: blend between physics steps like the player's camera, then animate each rig (locomotion, aim, flinches,
+  // the tumble) with detail by distance: far bots skip look-at, foot planting and springs, and animate every 2nd or
+  // 4th frame.
+  const camera = useThree((st) => st.camera);
+  const groundAt = useMemo(() => (x: number, z: number, ceiling: number) => surfaceHeightAt(match.map, x, z, ceiling), [match]);
   useFrame((_, rawDt) => {
     tmp.sinceStep = (tmp.sinceStep + Math.min(Math.max(rawDt, 0), 0.5)) % PHYSICS.timeStep;
     const alpha = tmp.sinceStep / PHYSICS.timeStep;
     const running = match.running;
-    const dt = running ? Math.min(rawDt, 0.1) : 0;
+    // Animation time is the game time that passed since the last frame (none while paused).
+    const now = match.match.elapsed;
+    const dt = Math.min(0.1, Math.max(0, now - tmp.lastElapsed));
+    tmp.lastElapsed = now;
+    const ta = performance.now();
     for (const sim of sims) {
-      const v = sim.view;
-      if (!v.root || !v.body) continue;
-      v.root.position.lerpVectors(sim.prevFeet, sim.feet, alpha);
-      v.root.rotation.set(0, sim.yaw, 0);
+      sim.ragdoll?.setPaused(!running);
+      if (sim.ragdoll && running && !sim.ragdoll.sync()) {
+        // Fell out of the world (should not happen): finish the tumble with the animated flop instead, freeing the
+        // slot and forgetting the sunk pose.
+        endRagdoll(sim);
+        fallBackToFlop(sim.rig.tumble, match.ragdolls);
+        sim.rig.dropRagdollPose();
+      }
       const st = sim.p.state;
       const out = isOut(st);
-      const speed = Math.hypot(sim.vel.x, sim.vel.z);
-      sim.walkAmp += (Math.min(1, speed / 3) - sim.walkAmp) * Math.min(1, dt * 10);
-      sim.walkPhase += speed * dt * 3.4;
-      if (sim.shots !== sim.seenShots) {
-        sim.recoil = 1;
-        sim.seenShots = sim.shots;
-      }
-      sim.recoil *= Math.exp(-14 * dt);
-      const pose = out ? outPose(sim.wobble, outProgress(st.target, sim.p.rules), dt, sim.pose) : inPlayPose(sim.wobble, dt, sim.pose, 0.6);
-      const a = sim.walkAmp;
-      const ph = sim.walkPhase;
-      // Waddle: a side-to-side roll and a bob with each step.
-      v.body.rotation.set(pose.rx, pose.ry, pose.rz + Math.sin(ph) * 0.09 * a);
-      v.body.scale.set(pose.sx, pose.sy, pose.sz);
-      v.body.position.y = Math.abs(Math.sin(ph)) * 0.06 * a;
-      if (v.footL && v.footR) {
-        v.footL.position.z = -0.04 + Math.sin(ph) * 0.16 * a;
-        v.footR.position.z = -0.04 - Math.sin(ph) * 0.16 * a;
-        v.footL.position.y = 0.07 + Math.max(0, Math.cos(ph)) * 0.06 * a;
-        v.footR.position.y = 0.07 + Math.max(0, -Math.cos(ph)) * 0.06 * a;
-      }
-      if (v.waveArm) v.waveArm.rotation.z = -0.6 - Math.sin(ph * 0.5 + sim.wobble.t * 3) * 0.25;
-      if (v.blaster) {
-        v.blaster.position.z = -0.28 + sim.recoil * 0.08;
-        v.blaster.rotation.x = sim.recoil * 0.25;
-      }
-      if (v.bubble) {
-        const shielded = isShielded(st);
-        v.bubble.visible = shielded;
-        if (shielded) {
-          const pulse = 1 + Math.sin(sim.wobble.t * 6) * 0.03;
-          v.bubble.scale.set(0.78 * pulse, 1.08 * pulse, 0.78 * pulse);
-        }
+      const d = sim.mem.out;
+      const inp = sim.rigInput;
+      inp.dt = dt;
+      inp.feet.lerpVectors(sim.prevFeet, sim.feet, alpha);
+      inp.yaw = sim.yaw;
+      inp.vx = sim.vel.x;
+      inp.vz = sim.vel.z;
+      inp.vy = sim.vy;
+      inp.grounded = sim.grounded;
+      inp.shots = sim.shots;
+      inp.aiming = d.hasAim && !out;
+      inp.pitch = d.hasAim ? Math.atan2(d.aimY - (sim.feet.y + BOTS.muzzle[1] * sim.variant.scale), Math.hypot(d.aimX - sim.feet.x, d.aimZ - sim.feet.z)) : 0;
+      inp.out = out;
+      inp.shielded = isShielded(st);
+      inp.stunned = match.match.elapsed < sim.p.stunUntil;
+      inp.face = botFace({ out, stunned: inp.stunned, sinceSplat: match.match.elapsed - sim.splatAt, aiming: d.hasAim });
+      const dist = camera.position.distanceTo(inp.feet);
+      inp.detail = dist < ANIM.detailDistance ? 0 : dist < ANIM.halfRateDistance ? 1 : dist < ANIM.quarterRateDistance ? 2 : 3;
+      if (d.hasAim) inp.lookAt = sim.lookAt.set(d.aimX, d.aimY, d.aimZ);
+      else if (d.hasLook) inp.lookAt = sim.lookAt.set(d.lookX, sim.feet.y + sim.variant.eyeHeight, d.lookZ);
+      else inp.lookAt = null;
+      inp.groundAt = groundAt;
+      sim.rig.update(inp);
+      if (sim.tag) {
+        sim.tag.position.set(inp.feet.x, inp.feet.y + sim.variant.height + 0.35, inp.feet.z);
+        sim.tag.visible = !out;
       }
     }
+    const ms = performance.now() - ta;
+    match.botAnimMs = match.botAnimMs * 0.95 + ms * 0.05;
+    if (running && ms > match.botAnimMaxMs) match.botAnimMaxMs = ms;
   });
 
   // Test hooks: what each bot is doing (dev server with ?testhooks only).
@@ -683,6 +761,14 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
         stuck: s.stuckCount,
         planFails: s.planFails,
         rescues: s.rescues,
+        size: s.variant.size,
+        look: { hat: s.variant.hat, antenna: s.variant.antenna, backpack: s.variant.backpack, goggles: s.variant.goggles },
+        stunned: match.stunned(s.index),
+        hitReactions: s.hitReactions,
+        knocks: s.knocks,
+        ragdoll: !!s.ragdoll,
+        ragdollHipsY: s.ragdoll ? +s.ragdoll.hipsPosition(new Vector3()).y.toFixed(2) : null,
+        anim: s.rig.inspect(),
       }));
     return () => {
       match.inspectBots = null;
@@ -692,7 +778,7 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
   return (
     <>
       {sims.map((s) => (
-        <PaintBot key={s.index} view={s.view} kit={kit} team={s.p.entry.team} name={s.p.entry.name} friendly={s.p.entry.team === match.roster[0].team} seed={s.index} />
+        <BotBody key={s.index} rig={s.rig} team={s.p.entry.team} name={s.p.entry.name} friendly={s.p.entry.team === match.roster[0].team} tagRef={(t) => void (s.tag = t)} />
       ))}
     </>
   );

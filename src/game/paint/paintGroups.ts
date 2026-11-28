@@ -25,3 +25,26 @@ export const PAINT_RAY_GROUPS = groups(0xffff, STOP_BIT);
 
 /** Whether a collider with these collision groups shows splats. */
 export const keepsPaint = (collisionGroups: number) => ((collisionGroups >>> 16) & PAINT_BIT) !== 0;
+
+/**
+ * Step 2.5 ragdolls. A painted-out ragdoll's limbs only collide with the world (floors, walls, cover, loose props),
+ * never with the player's or bots' capsules (a ragdoll spawned inside its own capsule would
+ * explode out of it), and nothing that moves characters or casts paint ever sees them:
+ * - BODY_BIT: "solid for ragdolls". Every collider has it by default; character capsules drop it.
+ * - RAGDOLL_BIT: ragdoll limbs are in this group only (so paint rays, sight rays and character controllers, which
+ *   filter on other bits, pass straight through them).
+ */
+export const BODY_BIT = 1 << 12;
+export const RAGDOLL_BIT = 1 << 13;
+/**
+ * Ragdoll limbs: in the ragdoll group, colliding with world solids only. Not with each other: a ragdoll's own limbs
+ * overlap where they meet (both thighs at the hips, hands against the belly), and pushing those apart launches it
+ * into the sky; two tumbling ragdolls passing through each other for a second is never noticed.
+ */
+export const RAGDOLL_GROUPS = groups(RAGDOLL_BIT, BODY_BIT);
+/** Player and bot capsules: everything as before (paint stops on them) except being solid for ragdolls. */
+export const CAPSULE_GROUPS = groups(0xffff & ~BODY_BIT & ~RAGDOLL_BIT);
+/** Groups for character-controller moves and other body queries: they ignore ragdoll limbs. */
+export const MOVE_QUERY_GROUPS = groups(0xffff, 0xffff & ~RAGDOLL_BIT);
+/** Whether two colliders with these groups interact (Rapier's rule: each one's membership meets the other's filter). */
+export const interacts = (a: number, b: number) => ((a >>> 16) & b & 0xffff) !== 0 && ((b >>> 16) & a & 0xffff) !== 0;

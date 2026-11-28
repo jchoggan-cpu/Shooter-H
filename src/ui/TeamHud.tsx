@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { MATCH, TEAM_COLORS } from '../config/constants';
 import { formatClock } from '../game/match/matchState';
 import { useGameStore } from '../state/gameStore';
-import { Crosshair, TankMeter } from './HudParts';
+import { Crosshair, SkillBadge, TankMeter } from './HudParts';
 
 /**
  * Team Splat HUD: team scores and the clock at the top centre, the splat feed in the top right, your splats and
@@ -42,6 +42,7 @@ export function TeamHud() {
         <strong>{me.paintOuts}</strong>
       </div>
       <TankMeter />
+      <SkillBadge />
       <EdgeSplotch />
       {me.shielded && <div className="shield-glow" aria-hidden />}
       {me.out && <PaintedOut by={me.out.by} color={TEAM_COLORS[me.out.byTeam]} respawnIn={me.out.respawnIn} />}

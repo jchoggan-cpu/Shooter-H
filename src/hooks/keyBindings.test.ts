@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NO_KEYS } from '../game/player/movementMath';
-import { isGameKey, isJumpPress, isReloadPress, isShortcut, keysFromHeld } from './keyBindings';
+import { isGameKey, isJumpPress, isPress, isReloadPress, isShortcut, keysFromHeld } from './keyBindings';
 
 describe('keysFromHeld', () => {
   it('maps WASD by physical position', () => {
@@ -52,6 +52,8 @@ describe('isGameKey', () => {
     expect(isGameKey('Space')).toBe(true);
     expect(isGameKey('KeyC')).toBe(true);
     expect(isGameKey('KeyR')).toBe(true);
+    expect(isGameKey('KeyE')).toBe(true);
+    expect(isGameKey('KeyV')).toBe(true);
     expect(isGameKey('ControlLeft')).toBe(false);
     expect(isGameKey('Escape')).toBe(false);
   });
@@ -73,5 +75,14 @@ describe('isShortcut', () => {
     expect(isShortcut({ ...none, ctrlKey: true })).toBe(true);
     expect(isShortcut({ ...none, metaKey: true })).toBe(true);
     expect(isShortcut({ ...none, altKey: true })).toBe(true);
+  });
+});
+
+describe('isPress (E skill, V camera)', () => {
+  it('counts a fresh press of that key only', () => {
+    expect(isPress('KeyE', 'KeyE', true, false)).toBe(true);
+    expect(isPress('KeyE', 'KeyE', true, true)).toBe(false);
+    expect(isPress('KeyE', 'KeyE', false, false)).toBe(false);
+    expect(isPress('KeyV', 'KeyE', true, false)).toBe(false);
   });
 });

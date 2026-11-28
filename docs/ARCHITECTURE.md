@@ -26,12 +26,12 @@ All versions are pinned exactly; see `package.json` and `.nvmrc`.
 src/
   config/constants.ts     tuning numbers (gravity, mouse sensitivity, player size, speeds, jump, bob; paint blaster,
                           splats, droplets, targets, blaster view model)
-  state/gameStore.ts      Zustand store: pointer lock, selected map and mode, Team Splat options (team size, bot
-                          level, handicap), match phase, HUD values (paint left, balloons popped, hit marker, scores,
+  state/gameStore.ts      Zustand store: pointer lock, selected map and mode, picked character, third-person camera,
+                          Team Splat options (team size, bot level, handicap), match phase, the skill badge, HUD values (paint left, balloons popped, hit marker, scores,
                           clock, splat feed, your splats / paint-outs, edge splotch, end-of-round result)
   hooks/                  input + camera hooks: usePointerLock, useMouseLook, lookMath (pure, tested),
-                          useMoveInput (keyboard into a ref), useFireInput (trigger + R into a ref),
-                          keyBindings (pure, tested)
+                          useMoveInput (keyboard into a ref, E skill presses, V camera toggle), useFireInput
+                          (trigger + R into a ref), keyBindings (pure, tested)
   game/
     Game.tsx              <Canvas> + <Physics> root; composes everything below
     PerfStats.tsx         `?stats` overlay: FPS, draw calls, triangles, GPU resource counts
@@ -60,7 +60,10 @@ src/
       PainterlyEffect.ts  the hand-painted screen effect (postprocessing Effect subclass)
       maps/               one file per map + index.ts registry
     player/
-      Player.tsx          kinematic capsule + Rapier character controller; owns the camera (eye height, bob, dip)
+      Player.tsx          kinematic capsule + Rapier character controller sized by the picked character; its skill
+                          (E), its animated character and ragdoll; owns the camera (first person: eye height, bob,
+                          dip; third person: over the shoulder, pulled in by walls)
+      SkillEffects.tsx    the stomp shockwave ring and the bounce pad
       movementMath.ts     wish direction, momentum, jump/coyote/buffer, crouch eye ease, bob (pure, tested)
       testHooks.ts        `?testhooks` (dev server only): window.__player, window.__paint and window.__match to
                           drive the player, the blaster and a Team Splat round from a headless browser
@@ -90,17 +93,39 @@ src/
       botGoals.ts         per-team lane, attack and guard points from the bases and the grid (pure)
       botBrain.ts         decisions: goals, sight cone, chase / engage / strafe / flank / refill, aim with lead (pure, tested)
       botMotion.ts        path following, strafing, acceleration, stuck detector (pure, tested)
-      botKit.ts           shared bot geometry and team materials, name-tag textures
-      PaintBot.tsx        one bot's look and procedural animation
-      Bots.tsx            per-bot Rapier kinematic body + character controller, sight rays, path queue, firing (glue)
+      nameTag.ts          name-tag textures
+      BotBody.tsx         one bot as drawn: its CharacterRig and name tag
+      Bots.tsx            per-bot Rapier kinematic body + character controller, sight rays, path queue, firing,
+                          hit reactions, knocks, ragdolls and the per-frame rig update with distance detail (glue)
+    characters/           Step 2.5 characters (section 4)
+      characters.ts       the roster: size, speed, jump, splats, tank, fire rate, skill; balance score (pure, tested)
+      skills.ts           skill cooldown / duration and each skill's maths (pure, tested)
+      characterKit.ts     prepares the shared CC0 rig once: merged body geometry with regions, split clips, bones
+      useCharacterKit.ts  loads it (suspends); the start screen's preview starts the download
+      looks.ts, lookSpecs.ts, shapes.ts  a look = palette, proportions, inflation and accessories (springy ears,
+                          tails, hats, propellers, screens) built from simple shapes; the seven characters and the
+                          bot body family
+      characterMaterials.ts  toy-plastic materials, flat-shaded body, screen faces atlas, bubble and paint blobs
+      CharacterRig.ts     one animated character: two-layer clip blending, procedural layers (hip twist, aim,
+                          look-at, recoil, flinch sway, foot planting), springs, faces, blobs, ragdoll pose (glue)
+      characterRigs.ts    makeCharacterRig / makeBotRig
+      locomotion.ts       speed-matched blend weights, play rate, stride phase, hip twist, turn in place (pure, tested)
+      springs.ts          spring-dampers for secondary motion and hit sway (pure, tested)
+      ik.ts               two-bone IK for foot planting (pure, tested)
+      ragdoll.ts          the Rapier ragdoll: 11 capsule bodies, ball joints and limited hinges (glue)
+      ragdollState.ts     tumble → get-up lifecycle and the ragdoll cap (pure, tested)
+      botVariants.ts      the bot body family: sizes, hats, antennas, backpacks, visors, faces (pure, tested)
+      useRigDisposal.ts   disposes rigs on real unmount (StrictMode-safe)
     weapons/     (P3)     superseded by paint/ (no guns in Splat Squad)
     props/       (P4)     destructible props
   ui/                     DOM overlay drawn over the canvas: Overlay.tsx picks the screen; StartScreen.tsx (mode,
-                          map, Team Splat options; also the pause screen), TeamHud.tsx (scores, clock, splat feed,
+                          character, map, Team Splat options; also the pause screen), CharacterPicker.tsx and
+                          CharacterPreview.tsx (names, 3D turntable in its own small canvas, stat bars, skill;
+                          `?lineup` shows everyone side by side, `?lineup=bots` the bots), TeamHud.tsx (scores, clock, splat feed,
                           your splats, edge splotch, painted-out splash), EndScreen.tsx (winner, awards), HudParts.tsx
-                          (crosshair with hit marker, paint tank meter); Practice shows balloons popped
+                          (crosshair with hit marker, paint tank meter, skill badge); Practice shows balloons popped
   net/         (later)    useSocket, useNetworkSync, message types
-public/textures, public/models   downloaded CC0 assets (see section 6)
+public/textures, public/models   downloaded CC0 assets (see section 6); public/models/ual_mannequin.glb is the character rig
 assets/manifests, assets/lock     which assets each map uses; checksums and credits per asset
 scripts/assets/                   fetch and registry scripts
 scripts/smoke/team-splat.mjs      Team Splat smoke test in headless Chromium (by hand, dev server running; not in CI)
@@ -250,7 +275,7 @@ Tricky paint-bots. Practice is Step 1 unchanged (balloons and buddies, no bots).
   first) and reuse an answer younger than 0.7 s. A single ray that passes inside the boxes of big detailed models
   (Mountain Pass has ten 6,000-triangle cliffs with 21 m bounds) still tests every triangle, ~2-3 ms in
   SwiftShader; a BVH would fix that and is not done.
-- **Look** (`PaintBot.tsx`, `botKit.ts`): team-coloured rounded body, goggles, smile, a yellow toy blaster with a
+- **Look** (Step 2; replaced in Step 2.5 by the bot body family below): team-coloured rounded body, goggles, smile, a yellow toy blaster with a
   team-paint hopper and orange tip, waddle, arm wave, recoil, paint blobs where splatted, the shared painted-out
   wobble, a bubble while shielded, and a name tag (team-mates' tags show through walls).
 - **HUD** (`ui/TeamHud.tsx`): scores and clock, splat feed, your splats and paint-outs, a splotch at the screen edge
@@ -258,11 +283,14 @@ Tricky paint-bots. Practice is Step 1 unchanged (balloons and buddies, no bots).
   by X! Back in 3…2…1". `EndScreen.tsx`: winner, score, awards (Most Paint-Outs, Most Paint Spread, Best Teammate),
   your numbers, Play again / Back to menu. An award nobody has earned (only a 0) reads "Nobody yet"; Best Teammate
   counts only players who painted someone out.
-- **Cost** (village 4v4 Tricky, SwiftShader in a container, after a 4 s warm-up): bot logic averages 0.1-0.2 ms per
-  physics step for 7 bots; the worst step is 3-4.5 ms, set by one expensive sight ray (above) or a path plan
-  (0.4-2.6 ms). One path plan per step at most. Steady state, the earlier uncapped nearest-hit sight checks measured
-  about the same worst step (3.1-5.3 ms), since a single ray sets it either way; the caps bound how many rays a crowded
-  step can cast. No per-step allocation: `tickTarget` / `tickParticipant` update in place.
+- **Cost** (village 4v4, 7 bots, SwiftShader in a container, so frame times say nothing about a real GPU: ~900 ms
+  per frame throughout): Step 2 drew 155 calls / 451k triangles in first person. Step 2.5's first version drew
+  200 / 578k (618k in third person); merging each character's accessories and blaster into a few skinned meshes,
+  a fixed bounding sphere so far characters are frustum culled, and casting shadows only from near characters
+  brought it to 134 / 441–459k (third person 141 / 513–550k). Animating all bots takes 0.4 ms per frame on average
+  (worst 1.2–1.6 ms) with no per-frame allocations; bot logic per physics step is unchanged (0.1–0.2 ms).
+  Bots farther than 28 m skip look-at, foot planting and springs; past 40 m they animate every 2nd frame and past
+  70 m every 4th.
 - **Test hooks**: `window.__match` with `start({ teamSize, level, handicap })`, `pause()`, `resume()`, `state()`
   (scores, clock, feed, player, shots and stats, nav build time and size, bot step timings: average, worst, worst
   sight, worst plan), `resetPerf()`, `bots()`, `setTimeLeft(s)` and `splat(victim, by)`; `window.__paint.sightProfile()`
@@ -278,6 +306,87 @@ Tricky paint-bots. Practice is Step 1 unchanged (balloons and buddies, no bots).
   click fires) and the test hook `__paint.fire()`, and balloons pop only from paintball hits. So the likely cause was
   an automation script: `fakeLock` plus clicks, or a `fire()` call. In Team Splat the balloons are hidden, so bot
   paint cannot pop them.
+
+### Splat Squad Step 2.5: characters and lifelike bots
+The owner asked for less boring characters: at least six to pick from, varied in size, strengths and features, one
+of them a cat, and bots with more features and realistic movement and reactions, built on existing motion
+libraries.
+
+- **One CC0 rig and clip library**: Quaternius' Universal Animation Library (CC0 1.0), fetched from a public GitHub
+  mirror pinned by commit (`J-Ponzo/gltf-universal-animation-library`, the Godot "Standard" glTF; quaternius.com
+  itself is not reachable from the cloud environment). `assets/manifests/characters.json` lists it with each source
+  file's SHA-256; `assets:fetch` checks them and the CC0 licence text, keeps and renames the 20 clips the game uses
+  (idle, walk, jog, sprint, crouch idle / walk, jump start / air / land, hit chest / head, a fall, pistol aim neutral /
+  up / down / fire, a cast, dance, roll, swim), drops scale tracks and every translation track but the hips',
+  resamples, simplifies the mannequin to under 7,000 triangles, quantizes and drops orphaned data: 619 KB, 53 joints.
+  Mixamo was ruled out (not CC0, needs an account).
+- **Roster** (`characters/characters.ts`, picked on the start screen and remembered in localStorage, `?character=`
+  for links): seven original big-headed toy characters on that one rig. Each look (`looks.ts`) rebinds the rig to
+  chunky proportions (`CHUNKY`: short thick limbs, a stocky chest, a head 1.5–1.9× life size): bone positions move
+  by per-bone link factors, every vertex follows its bones with a per-bone across / along scale, and the skeleton
+  gets new inverse binds and rest positions, with the hips' position track scaled in a cached clip copy
+  (`lookClips`), so the hit capsule, eye height, IK and ragdoll all use the drawn size (`looks.test.ts` checks the
+  drawn top and eye height against `characters.ts`). Big cartoon faces are canvas decals (`faceStyle.ts`,
+  `faceDecals.ts`: happy, determined, surprised, dizzy and blink cells switched by texture offset). Layered costumes,
+  mitten hands, big boots and the blaster are skinned shapes merged into the body (one draw for all plastic parts,
+  one per shiny / glass / glow material); stripes and spots are vertex-colour patterns: Whiskers (ginger cat in a
+  hoodie, springy ears and tail; Pounce), Big Bonk (snow giant; Ground Stomp), Pip (tiny, propeller cap; Super
+  Jump), Captain Glub (goldfish in a glass diving helmet; Bubble Shield), Zappy (robot with a screen face; Overclock),
+  Bloop (giant emoji head and wobbly crown; Bounce Pad), Waddles (penguin; Belly Slide). Size sets the physics
+  capsule (so the paint hit area), eye height and camera; speed and jump multiply the movement tuning; splats to
+  paint out (2–4) are moved by the start-screen handicap and clamped to 2–5; tank and fire rate feed the paint tank.
+  `balanceScore` (sturdiness per square root of hit area, mobility, paint) keeps everyone within 0.93–1.1 of the
+  Step 2 player; tests also check that bigger means sturdier and slower.
+- **Skills** (E, `characters/skills.ts`, numbers in `SKILL_TUNING`): cooldown 6–14 s, timers only run while the
+  match runs. Pounce (leap forward), Ground Stomp (other-team players and bots within 7 m are pushed away, popped
+  up and can't fire or steer for up to 1.2 s; a snowy ring shows its reach), Super Jump (13 m/s up, then a
+  propeller hover at a quarter of gravity), Bubble Shield (3 s of the spawn shield, which firing pops), Overclock
+  (1.8× fire rate for 4 s), Bounce Pad (a pad dropped underfoot that bounces you at once and again each time you land
+  on it for 8 s; bots ignore it), Belly Slide (crouched-height slide along the facing, 12 → 6 m/s). The HUD badge shows the
+  key, name and seconds left.
+- **Animation** (`characters/CharacterRig.ts`, numbers in `ANIM`): every clip is split into a lower-body and an
+  upper-body half and driven by hand (times and weights set each frame, `mixer.update(0)`). Locomotion blends idle,
+  walk, jog and sprint by speed, with the play rate matched to the clips' measured ground speeds (scaled by the
+  character's size) so feet don't slide, all stepping loops sharing one stride phase; strafing and walking backwards
+  twist the hips toward the walking direction (and play the loop backwards past ±108°), the chest turns back to the
+  aim; standing still, the legs only turn once the aim is 0.9 rad away (turn in place with a shuffle). Crouch, air,
+  landing (weight by impact speed) and the skills' full-body moves (roll, swim, dance) blend on top. The upper body
+  holds the aim pose blended up / down by pitch, with a fire kick and a recoil bend of the chest. Procedural layers:
+  head look-at (limited, shared by neck and head), spring-damper flinch sway of the spine, neck and head away from
+  each splat plus a little stumble the way the paint flew, a big stagger when stomped, foot planting (two-bone IK
+  per leg onto `surfaceHeightAt`, the hips lowered to let the lower foot reach), springy accessories (ears, tails,
+  antennas, hats, propellers spinning faster while running or hovering, `SPRING`), blinking, dizzy stars, and the
+  shield bubble.
+- **Painted out** (`ragdoll.ts`, `ragdollState.ts`, numbers in `RAGDOLL`): an 11-body Rapier ragdoll (hips, chest,
+  head, upper arms, forearms, thighs, shins as capsules sized from the current pose), ball joints at hips, spine,
+  neck and shoulders and limited hinges at elbows and knees, thrown the way the paint flew plus the body's own
+  velocity; CCD, damping and a speed limit keep it calm. Limbs only collide with the world: not capsules (they would
+  spawn inside their own), not each other (overlapping limbs exploded the first version 9 m into the air), and
+  character moves, paint and sight rays ignore them. It tumbles 2.1 s, then its bodies are removed and the pose
+  blends back to the animation over 0.7 s where it landed (the "get-up"), before the respawn at 3 s. At most 4
+  ragdolls exist at once; anyone else plays the fall clip, and so does the player in first person (the ragdoll is
+  only built where it can be seen) or anyone whose ragdoll falls through the floor. Pausing disables the bodies; respawn and unmount clean up.
+- **Bots** (`characters/botVariants.ts`, `lookSpecs.ts`): one robot body family in the team colour with a visor face
+  screen (happy, determined while aiming, surprised just after a splat, dizzy when stunned or out), and per bot
+  (seeded by its name, so "Wobbles" always looks the same) a size (small 0.86×, medium, large 1.09×: capsule, hit
+  area and eye height follow, and speed goes the other way), hat (propeller, bucket, beanie, party, crown), antenna,
+  backpack, goggles, visor colour and shell shade. Same rig, animation, hit reactions, stomp stagger and ragdoll as
+  the player. Bots have no skills.
+- **Third person** (V, `THIRD_PERSON`): the camera sits over the right shoulder, behind the aim (scaled by the
+  character's height), pulled in by colliders and drawn model meshes in the way and easing back out. Paint still
+  launches from the eye, aimed at what the crosshair ray hits, drawn leaving the character's blaster. First person
+  stays the default; the player's character animates there too (hidden). The camera pivot is cast from the eye
+  first, so it never starts inside a wall.
+- **Cost** (village 4v4, 7 bots, SwiftShader in a container, so frame times say nothing about a real GPU: ~900 ms
+  per frame before and after): draw calls 155 → 200 and triangles 451k → 578k in first person (each character is
+  one ~7k-triangle skinned body plus its accessory meshes, drawn again for shadows); 618k in third person. Animating
+  all bots takes 0.4 ms per frame on average (worst 0.9–1.7 ms); bot logic per physics step is unchanged (0.1–0.2 ms).
+  Bots farther than 28 m skip look-at, foot planting and springs; past 40 m they animate every 2nd frame and past
+  70 m every 4th.
+- **Test hooks**: `__player.character()` (skill timers, animation weights, tumble, pose), `pick(id)`, `skill()`,
+  `thirdPerson(on)`; `__match.bots()` adds size, look, stun, hit reactions, knocks, ragdoll and animation state;
+  `__match.ragdolls()`; `__match.freeze(on)` / `advance(s)` / `advancing()` hold the match still and step it by
+  exact game time for screenshots; `splat(victim, by, dirX?, dirZ?)`.
 
 ### Phase 3: Weapons and HUD (original plan, superseded by Splat Squad above)
 - Weapon view-model (boxes) parented to the camera; recoil kick and simple muzzle flash.
@@ -363,7 +472,9 @@ light, up to 8 accent lights, optional stars and physical sky, effect settings) 
   effects ≤ 64. `?lowfx` halves scatter, grass and particles, lowers the shadow map size (4096 to 2048) and
   turns off the post effects; `?stats` shows FPS, draw calls, triangles and GPU
   resource counts.
-- **Asset pipeline:** all textures and models are CC0 from Poly Haven.
+- **Asset pipeline:** all textures and models are CC0: maps from Poly Haven, the character rig and animations from
+  Quaternius' Universal Animation Library via a GitHub mirror pinned by commit (`assets/manifests/characters.json`,
+  section 4 Step 2.5).
   - `assets/manifests/<map>.json` lists the ids each map needs.
   - `npm run assets:fetch` downloads new ones (1K textures; models simplified to a triangle budget and
     packed as `.glb`, foliage alpha maps merged into their colour textures) and writes a checksum + credit
@@ -379,5 +490,6 @@ light, up to 8 accent lights, optional stars and physical sky, effect settings) 
 npm ci
 npm run dev      # http://localhost:5173
 ```
-Pick a map and press Play to capture the mouse; Esc releases it. Click to shoot paint, R to refill.
+Pick a character and a map and press Play to capture the mouse; Esc releases it. Click to shoot paint, R to refill,
+E for the character's skill, V to switch between first and third person.
 Add `?debug` to the URL to see physics colliders.

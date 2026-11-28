@@ -3,12 +3,14 @@ import { Vector3, type Camera } from 'three';
 import type { LookAngles } from '../../hooks/lookMath';
 import type { MoveInput } from '../../hooks/useMoveInput';
 import { useGameStore } from '../../state/gameStore';
+import { PHYSICS } from '../../config/constants';
 import { NO_KEYS, type MoveKeys } from './movementMath';
 import type { PlayerSim } from './Player';
 import type { FireInput } from '../../hooks/useFireInput';
 import type { MatchRuntime } from '../match/matchRuntime';
 import type { PaintRuntime } from '../paint/paintRuntime';
 import { paintSurfaces } from '../paint/paintSurfaces';
+import { isCharacterId } from '../characters/characters';
 
 /**
  * `?testhooks` (dev server only) exposes `window.__player`, `window.__paint` and `window.__match` so a headless browser, where
@@ -31,9 +33,15 @@ interface HookSources {
   respawn: () => void;
   placeAt: (feet: Vector3, yaw: number) => void;
   camera: Camera;
+  /** The character: id, skill timers, animation state, ragdoll, whether it is drawn. */
+  character: () => unknown;
 }
 
-export function exposePlayerTestHooks({ sim, view, input, look, respawn, placeAt, camera }: HookSources): (() => void) | undefined {
+/**
+ * `__player` (Step 2.5 additions): `character()` reads the character, its skill timers and animation / tumble state;
+ * `pick(id)` picks another character (the player is rebuilt); `skill()` presses E; `thirdPerson(on)` sets the camera.
+ */
+export function exposePlayerTestHooks({ sim, view, input, look, respawn, placeAt, camera, character }: HookSources): (() => void) | undefined {
   if (!enabled) return;
   const hooks = {
     state: () => {
@@ -54,6 +62,15 @@ export function exposePlayerTestHooks({ sim, view, input, look, respawn, placeAt
     /** Holds exactly these keys (the rest are released). */
     keys: (held: Partial<MoveKeys>) => (input.current.keys = { ...NO_KEYS, ...held }),
     jump: () => input.current.jumpPresses++,
+    skill: () => input.current.skillPresses++,
+    character,
+    pick: (id: string) => {
+      if (isCharacterId(id)) useGameStore.getState().setCharacter(id);
+      return useGameStore.getState().characterId;
+    },
+    thirdPerson: (on = true) => {
+      if (useGameStore.getState().thirdPerson !== on) useGameStore.getState().toggleThirdPerson();
+    },
     look: (yaw: number, pitch = 0) => (look.current = { yaw, pitch }),
     respawn,
     teleport: (x: number, y: number, z: number, yaw = look.current.yaw) => placeAt(new Vector3(x, y, z), yaw),
@@ -142,6 +159,17 @@ export function exposeMatchTestHooks(match: MatchRuntime | null): (() => void) |
       store().setPointerLocked(true);
     },
     pause: () => store().setPointerLocked(false),
+    /** Holds everything still without the pause screen (screenshots of a moment), or lets it go again. */
+    freeze: (on = true) => {
+      if (!match) return;
+      match.frozen = on;
+      match.advance = 0;
+    },
+    /** While frozen: runs this many more seconds of game time, then holds still again (poll `advancing()`). */
+    advance: (seconds: number) => {
+      if (match) match.advance = Math.max(0, Math.round(seconds / PHYSICS.timeStep));
+    },
+    advancing: () => (match ? match.advance > 0 : false),
     resume: () => store().setPointerLocked(true),
     state: () => {
       const s = store();
@@ -168,21 +196,38 @@ export function exposeMatchTestHooks(match: MatchRuntime | null): (() => void) |
         botStepMaxMs: +match.botStepMaxMs.toFixed(2),
         sightMaxMs: +match.sightMaxMs.toFixed(2),
         planMaxMs: +match.planMaxMs.toFixed(2),
+        botAnimMs: +match.botAnimMs.toFixed(2),
+        botAnimMaxMs: +match.botAnimMaxMs.toFixed(2),
       };
     },
     bots: () => match?.inspectBots?.() ?? [],
+    /** Physics ragdoll slots: in use, cap, started and refused (fell back to the animated flop). */
+    ragdolls: () => (match ? { active: match.ragdolls.active, cap: match.ragdolls.cap, started: match.ragdolls.started, refused: match.ragdolls.refused } : null),
     /** Clears the worst-step timings (after warm-up: the first steps include JIT and one-off setup). */
     resetPerf: () => {
       if (!match) return;
-      match.botStepMaxMs = match.sightMaxMs = match.planMaxMs = 0;
+      match.botStepMaxMs = match.sightMaxMs = match.planMaxMs = match.botAnimMaxMs = 0;
     },
     setTimeLeft: (seconds: number) => {
       if (match) match.match.timeLeft = seconds;
     },
-    splat: (victim: number, by: number) => {
+    /** (dirX, dirZ): the way the paint travels (default: from the shooter towards the victim). */
+    splat: (victim: number, by: number, dirX?: number, dirZ?: number) => {
       if (!match) return 'ignored';
       const v = match.participants[victim];
-      return match.splat(victim, by, new Vector3(v.feet.x, v.feet.y + 1.1, v.feet.z), 0, -1);
+      const b = match.participants[by];
+      let dx = dirX ?? v.feet.x - b.feet.x;
+      let dz = dirZ ?? v.feet.z - b.feet.z;
+      const len = Math.hypot(dx, dz);
+      if (len < 1e-6) [dx, dz] = [0, -1];
+      else [dx, dz] = [dx / len, dz / len];
+      const frozen = match.frozen;
+      match.frozen = false; // a held-still match still takes the splat
+      try {
+        return match.splat(victim, by, new Vector3(v.feet.x - dx * 0.3, v.feet.y + 1.1, v.feet.z - dz * 0.3), dx, dz);
+      } finally {
+        match.frozen = frozen;
+      }
     },
   };
   (window as unknown as { __match?: typeof hooks }).__match = hooks;

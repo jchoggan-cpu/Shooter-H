@@ -18,10 +18,14 @@ export const MOVE_BINDINGS: Record<string, keyof MoveKeys> = {
 export const JUMP_CODE = 'Space';
 /** Refills the paint tank. */
 export const RELOAD_CODE = 'KeyR';
+/** Uses the character's skill. */
+export const SKILL_CODE = 'KeyE';
+/** Toggles the third-person camera. */
+export const CAMERA_CODE = 'KeyV';
 
 /** Whether the game uses this key (so the browser's default action, such as scrolling, is suppressed). */
 export function isGameKey(code: string): boolean {
-  return code in MOVE_BINDINGS || code === JUMP_CODE || code === RELOAD_CODE;
+  return code in MOVE_BINDINGS || code === JUMP_CODE || code === RELOAD_CODE || code === SKILL_CODE || code === CAMERA_CODE;
 }
 
 /**
@@ -30,6 +34,11 @@ export function isGameKey(code: string): boolean {
  */
 export function isShortcut(e: { ctrlKey: boolean; metaKey: boolean; altKey: boolean }): boolean {
   return e.ctrlKey || e.metaKey || e.altKey;
+}
+
+/** Whether a key event is a new press of `wanted` (key repeat and releases never count). */
+export function isPress(code: string, wanted: string, down: boolean, repeat: boolean): boolean {
+  return code === wanted && down && !repeat;
 }
 
 /** Whether a key event is a new reload press (holding R does not keep re-triggering). */

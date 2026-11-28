@@ -1,0 +1,44 @@
+{
+  "github": [
+    {
+      "id": "ual_mannequin",
+      "name": "Universal Animation Library (Standard): mannequin and animations",
+      "authors": ["Quaternius"],
+      "license": "CC0-1.0",
+      "source": "https://quaternius.com/packs/universalanimationlibrary.html",
+      "repo": "J-Ponzo/gltf-universal-animation-library",
+      "commit": "e24c23cf2a1323488a3faa226ea7ea21f644b73e",
+      "licenseFile": "LICENSE",
+      "entry": "glTF/AnimationLibrary_Godot_Standard.gltf",
+      "files": {
+        "LICENSE": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499",
+        "glTF/AnimationLibrary_Godot_Standard.gltf": "0ff075c7ad6855c5c2c37a171592ee8f0d6ab2f58259e2be77a9b63dd8027765",
+        "glTF/AnimationLibrary_Godot_Standard.bin": "6e65377d81558333c4093dbb144a48fd19019343d82b1a3a7992a98ec0e0543c"
+      },
+      "maxTriangles": 7000,
+      "keepTranslation": ["DEF-hips"],
+      "animations": {
+        "Idle_Loop": "Idle",
+        "Walk_Loop": "Walk",
+        "Jog_Fwd_Loop": "Jog",
+        "Sprint_Loop": "Sprint",
+        "Crouch_Idle_Loop": "CrouchIdle",
+        "Crouch_Fwd_Loop": "CrouchWalk",
+        "Jump_Start": "JumpStart",
+        "Jump_Loop": "JumpAir",
+        "Jump_Land": "JumpLand",
+        "Hit_Chest": "HitChest",
+        "Hit_Head": "HitHead",
+        "Death01": "Flop",
+        "Pistol_Aim_Neutral": "Aim",
+        "Pistol_Aim_Up": "AimUp",
+        "Pistol_Aim_Down": "AimDown",
+        "Pistol_Shoot": "AimFire",
+        "Spell_Simple_Shoot": "Cast",
+        "Dance_Loop": "Dance",
+        "Roll": "Roll",
+        "Swim_Fwd_Loop": "Swim"
+      }
+    }
+  ]
+}

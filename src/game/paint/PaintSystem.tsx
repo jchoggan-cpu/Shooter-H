@@ -21,7 +21,7 @@ import {
 import { DecalGeometry } from 'three/examples/jsm/geometries/DecalGeometry.js';
 import { DROPLETS, PAINT, PHYSICS, PLAYER, SPLATS, TEAM_COLORS } from '../../config/constants';
 import { useFireInput } from '../../hooks/useFireInput';
-import { matchRunning, useGameStore } from '../../state/gameStore';
+import { useGameStore } from '../../state/gameStore';
 import type { MatchRuntime } from '../match/matchRuntime';
 import { isOut } from '../match/splatState';
 import type { TeamId } from '../match/teams';
@@ -37,7 +37,8 @@ import { paintSurfaces } from './paintSurfaces';
 import { PaintRuntime } from './paintRuntime';
 import { RingSlots } from './ringBuffer';
 import { makeSplatAtlas, SPLAT_VARIANTS, stylize } from './stylize';
-import { stepTank } from './tank';
+import { fullTank, stepTank } from './tank';
+import { getCharacter, tankConfig } from '../characters/characters';
 import { Targets } from './Targets';
 
 const ZERO = new Matrix4().makeScale(0, 0, 0);
@@ -91,11 +92,26 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
   const camera = useThree((s) => s.camera);
   const { world, rapier } = useRapier();
   const input = useFireInput();
+  // The picked character's tank and fire rate (the PaintSystem is keyed by character, so this is fixed here).
+  const character = useMemo(() => getCharacter(useGameStore.getState().characterId), []);
   const runtime = useMemo(() => {
     const r = new PaintRuntime();
     r.match = match;
+    r.tank = fullTank(tankConfig(character));
     return r;
-  }, [match]);
+  }, [match, character]);
+  // Tank tuning per fire-rate boost, made once per boost value (not every physics step).
+  const tanks = useMemo(() => {
+    const cache = new Map<number, ReturnType<typeof tankConfig>>();
+    return {
+      get(boost: number) {
+        let t = cache.get(boost);
+        if (!t) cache.set(boost, (t = tankConfig(character, boost)));
+        return t;
+      },
+    };
+  }, [character]);
+  const thirdPerson = useGameStore((s) => s.thirdPerson);
   const reloadSeen = useRef(0);
   const triggerSeen = useRef(0);
   const sinceStep = useRef(0);
@@ -463,6 +479,23 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
   };
 
   /** Launches one ball for `owner` from `origin` along unit `dir`, tinted with the owner's team paint. */
+  /** Turns `fwd` (the camera's forward) into the direction from `origin` to the point the camera's ray hits. */
+  const aimRay = useMemo(() => new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }), [rapier]);
+  const aimFromEye = (origin: Vec3Like, fwd: Vector3) => {
+    aimRay.origin.x = camera.position.x;
+    aimRay.origin.y = camera.position.y;
+    aimRay.origin.z = camera.position.z;
+    aimRay.dir.x = fwd.x;
+    aimRay.dir.y = fwd.y;
+    aimRay.dir.z = fwd.z;
+    const far = 80;
+    const hit = world.castRay(aimRay, far, true, rapier.QueryFilterFlags.EXCLUDE_SENSORS, PAINT_RAY_GROUPS, undefined, undefined, (c) => c.handle !== eye.collider);
+    // Never aim at something between the camera and the character (it would shoot backwards).
+    const toEye = (origin.x - camera.position.x) * fwd.x + (origin.y - camera.position.y) * fwd.y + (origin.z - camera.position.z) * fwd.z;
+    const d = hit && hit.timeOfImpact > toEye + 0.5 ? hit.timeOfImpact : far;
+    fwd.set(camera.position.x + fwd.x * d - origin.x, camera.position.y + fwd.y * d - origin.y, camera.position.z + fwd.z * d - origin.z).normalize();
+  };
+
   const launch = (origin: Vec3Like, dir: Vec3Like, owner: number, offset: Vec3Like | null) => {
     tmp.vel.x = dir.x * PAINT.muzzleSpeed;
     tmp.vel.y = dir.y * PAINT.muzzleSpeed;
@@ -495,8 +528,9 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
     const tapped = inp.triggerPresses !== triggerSeen.current;
     triggerSeen.current = inp.triggerPresses;
     // In Team Splat nothing moves while the match is paused (Esc) or over, and nobody fires while painted out.
-    const paused = !!match && !matchRunning();
-    const canFire = !match || (!paused && !isOut(match.player.state));
+    const paused = !!match && !match.running;
+    // Knocked off balance by a stomp: no firing for a moment either.
+    const canFire = !match || (!paused && !isOut(match.player.state) && !match.stunned(0));
     if (!canFire) inp.pulses = 0;
     // Paused: the tank (and a refill in progress) waits too, and paint in flight hangs where it is.
     if (paused) return;
@@ -505,19 +539,28 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
       before,
       { triggerHeld: canFire && (inp.triggerHeld || tapped), reloadPressed, pulses: inp.pulses },
       dt,
-      PAINT,
+      tanks.get(eye.fireBoost),
     );
     runtime.tank = r.state;
     inp.pulses -= r.pulsesUsed;
     if (r.refilled) playRefill();
     // Launch from the player's eye in the simulation (falls back to the camera until the player has stepped).
     const origin = eye.ready ? eye.position : tmp.origin.copy(camera.position);
+    const third = useGameStore.getState().thirdPerson && !!eye.rig;
     for (let k = 0; k < r.fired; k++) {
       tmp.fwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
+      if (third) {
+        // Third person: the camera sits behind the shoulder, so aim at what the crosshair ray hits and send the
+        // paint there from the eye. It is drawn leaving the character's own blaster.
+        aimFromEye(origin, tmp.fwd);
+        eye.rig!.muzzleWorld(tmp.s);
+        tmp.hp.subVectors(tmp.s, origin);
+      }
       spreadDirection(tmp.fwd, PAINT.spread, Math.random(), Math.random(), tmp.dir);
       // Drawn starting at the blaster's muzzle: the muzzle's offset from the camera, measured in the same frame.
-      launch(origin, tmp.dir, 0, runtime.muzzleOffset);
+      launch(origin, tmp.dir, 0, third ? tmp.hp : runtime.muzzleOffset);
       runtime.shotsFired++;
+      eye.shots++;
       match?.fired(0);
       playFire();
     }
@@ -600,7 +643,8 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
       <primitive object={splatMesh} />
       <primitive object={decals.group} />
       <primitive object={drops.mesh} />
-      <Blaster runtime={runtime} />
+      {/* The first-person blaster; in third person the character holds its own. */}
+      {!thirdPerson && <Blaster runtime={runtime} />}
       {/* Balloons and practice buddies are for Practice; Team Splat keeps the field clear for the two teams. */}
       {map.targets?.length && !match ? <Targets targets={map.targets} runtime={runtime} /> : null}
       {/* Team Splat's paint-bots fire through this paint system's pool (runtime.launch). */}

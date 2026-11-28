@@ -624,3 +624,187 @@ body,
 .awards .award-nobody {
   color: rgba(255, 255, 255, 0.55);
 }
+
+/* Character picker (start screen): names, a 3D turntable, personality, stat bars and the E skill. */
+.character-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: min(900px, 100%);
+}
+
+.character-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  justify-content: center;
+}
+
+.character-detail {
+  display: flex;
+  gap: 1rem;
+  align-items: stretch;
+  padding: 0.6rem;
+  background: rgba(255, 255, 255, 0.08);
+  border: 3px solid rgba(255, 255, 255, 0.2);
+  border-radius: 16px;
+}
+
+.character-stage {
+  flex: 0 0 220px;
+  height: 250px;
+  border-radius: 12px;
+  /* A bright studio sweep behind the turntable: a warm glow fading into saturated orange, darker at the floor line. */
+  background:
+    radial-gradient(ellipse 70% 45% at 50% 88%, rgba(255, 214, 140, 0.55), rgba(255, 214, 140, 0) 70%),
+    radial-gradient(circle at 50% 35%, #ffb24a 0%, #ff8a1f 45%, #f0610a 80%, #d94e05 100%);
+  overflow: hidden;
+}
+
+.character-preview {
+  width: 100%;
+  height: 100%;
+}
+
+.character-preview.loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.6;
+}
+
+.character-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.character-name {
+  font-size: 1.5rem;
+}
+
+.character-tagline,
+.character-numbers {
+  font-size: 0.9rem;
+  opacity: 0.8;
+}
+
+.character-skill {
+  font-size: 0.95rem;
+}
+
+.character-skill kbd,
+.skill-badge kbd {
+  display: inline-block;
+  min-width: 1.3em;
+  padding: 0 0.3em;
+  text-align: center;
+  font: inherit;
+  font-weight: 700;
+  color: #0b1a10;
+  background: #ffd84d;
+  border-radius: 6px;
+}
+
+.stat-bars {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.25rem 1.2rem;
+  margin: 0.2rem 0;
+}
+
+.stat {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.stat dt {
+  width: 4.5rem;
+  font-size: 0.85rem;
+  opacity: 0.85;
+}
+
+.stat dd {
+  display: flex;
+  gap: 3px;
+  margin: 0;
+}
+
+.stat dd i {
+  width: 18px;
+  height: 10px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.stat dd i.on {
+  background: #ffd84d;
+}
+
+.lineup-stage {
+  width: min(1100px, 100%);
+  height: 340px;
+  flex: 0 0 auto;
+  border-radius: 12px;
+  background:
+    radial-gradient(ellipse 60% 40% at 50% 85%, rgba(255, 214, 140, 0.5), rgba(255, 214, 140, 0) 70%),
+    radial-gradient(ellipse at 50% 30%, #ffb24a 0%, #ff8a1f 45%, #f0610a 80%, #d94e05 100%);
+}
+
+.character-lineup {
+  width: 100%;
+  height: 100%;
+}
+
+@media (max-width: 560px) {
+  .character-detail {
+    flex-direction: column;
+  }
+  .character-stage {
+    flex-basis: 220px;
+  }
+}
+
+/* Skill badge (E): above the paint tank; a dial sweeps back round while it recharges. */
+.hud-card.skill-badge {
+  right: 24px;
+  bottom: 88px;
+  gap: 10px;
+  padding: 6px 16px 6px 6px;
+}
+
+.skill-badge strong {
+  font-size: 1.1rem;
+  min-width: 2.6em;
+  text-align: right;
+}
+
+.skill-name {
+  font-size: 0.95rem;
+}
+
+.skill-dial {
+  --left: 0deg;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: conic-gradient(rgba(255, 255, 255, 0.18) var(--left), #ffd84d var(--left));
+  transition: --left 1s linear;
+}
+
+.skill-badge:not(.ready) .skill-dial kbd {
+  background: rgba(255, 255, 255, 0.75);
+}
+
+.skill-badge.ready {
+  border-color: #ffd84d;
+}
+
+.skill-badge.active {
+  border-color: #14e0c8;
+}

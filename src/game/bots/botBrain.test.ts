@@ -6,7 +6,7 @@ import { aimPoint, createMemory, inViewCone, nextGoal, onStuck, resetBrain, thin
 import { buildTeamGoals, keepOutOfBase, type TeamGoals } from './botGoals';
 import { buildNavGrid } from './navGrid';
 
-const CFG: BrainConfig = { lowPaint: BOTS.lowPaint, minRange: BOTS.minRange, chaseTime: BOTS.chaseTime, muzzleSpeed: PAINT.muzzleSpeed, gravity: PAINT.gravity, aimHeight: 1.1, fireHeight: 1.17 };
+const CFG: BrainConfig = { lowPaint: BOTS.lowPaint, minRange: BOTS.minRange, chaseTime: BOTS.chaseTime, muzzleSpeed: PAINT.muzzleSpeed, gravity: PAINT.gravity, aimShare: BOTS.aimShare, fireHeight: 1.17 };
 const GOALS: TeamGoals = {
   lanes: [
     [-20, 0, 0],
@@ -34,7 +34,7 @@ const GOALS: TeamGoals = {
   ],
 };
 const outsideBase = (x: number, z: number) => Math.min(...GOALS.enemySpawns.map((s) => Math.hypot(x - s[0], z - s[2])));
-const enemy = (index: number, x: number, z: number, targetable = true): SeenEnemy => ({ index, x, y: 0, z, vx: 0, vz: 0, targetable });
+const enemy = (index: number, x: number, z: number, targetable = true): SeenEnemy => ({ index, x, y: 0, z, vx: 0, vz: 0, h: 1.8, targetable });
 const input = (seen: SeenEnemy[], over: Partial<BrainInput> = {}): BrainInput => ({
   time: 0,
   x: 0,
@@ -91,6 +91,20 @@ describe('bot brain: targets', () => {
     expect(d.fire).toBe(false);
     d = think(m, input([enemy(5, 0, 0), enemy(6, 8, 2)], { time: 1 + lvl.reaction + 0.01 }), GOALS, lvl, CFG, fixed(0.9));
     expect(d.fire).toBe(true);
+  });
+
+  it('aims at the chest of the target as tall as it is right now, so crouched small players are not missed', () => {
+    const lvl = BOT_LEVELS.buddy;
+    const aimAt = (h: number) => {
+      const m = createMemory();
+      resetBrain(m, GOALS, lvl, 0, fixed(0.5));
+      return think(m, input([{ ...enemy(5, 0, 0), h }], { time: 1 }), GOALS, lvl, CFG, fixed(0.5)).aimY;
+    };
+    const tall = aimAt(1.8);
+    const crouchedPip = aimAt(0.87);
+    // Ten metres away the drop is small: the aim height tracks the target height.
+    expect(tall - crouchedPip).toBeGreaterThan((1.8 - 0.87) * BOTS.aimShare * 0.8);
+    expect(crouchedPip).toBeLessThan(0.87);
   });
 
   it('takes longer to start firing on Rookie than on Tricky', () => {

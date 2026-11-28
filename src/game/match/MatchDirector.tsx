@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useBeforePhysicsStep } from '@react-three/rapier';
+import { useAfterPhysicsStep, useBeforePhysicsStep } from '@react-three/rapier';
 import { PHYSICS } from '../../config/constants';
 import { useGameStore } from '../../state/gameStore';
 import type { MatchRuntime } from './matchRuntime';
@@ -21,6 +21,9 @@ export function MatchDirector({ match }: { match: MatchRuntime }) {
 
   useBeforePhysicsStep(() => {
     if (match.running) match.step(PHYSICS.timeStep);
+  });
+  useAfterPhysicsStep(() => {
+    if (match.frozen && match.advance > 0) match.advance--;
   });
   return null;
 }

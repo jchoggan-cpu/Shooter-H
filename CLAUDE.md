@@ -11,7 +11,15 @@ never "kill", "damage", "die").
 - `npm run dev` – dev server on http://localhost:5173 (fixed port, below 49152).
 - `npm run dev:lan` – the same, also served on the local network (`vite --host`) so a phone or tablet on the same
   Wi-Fi can open it (touch controls; `docs/GETTING_STARTED.md` section 6). Home networks only.
-- `npm run check` – asset checksums/registry + typecheck + unit tests + production build. CI runs exactly this.
+- `npm run host` – Step 3b, play together on home Wi-Fi: builds into dist/ when the code changed (`--rebuild`,
+  `--no-build`), serves it on 0.0.0.0:4173 (`--port`) with the WebSocket relay at `/net` and `/net-info`, and prints
+  the LAN address and a QR code (`scripts/host/`; `docs/GETTING_STARTED.md` section 7). `npm run dev` attaches the
+  same relay to the dev server (one-device play never opens a socket). `npm run host -- --testhooks` (the
+  multiplayer smoke only) builds a copy with the `?testhooks` hooks into dist-testhooks/ and serves that; the hooks
+  exist only where the build-time define `__SPLAT_TESTHOOKS__` is true (dev server, that build), never in dist/.
+- `npm run check` – asset checksums/registry + typecheck + unit tests + production build + a scan of dist/ proving it
+  has no test hooks (`npm run check:nohooks`, `scripts/host/testHookScan.mjs`; `npm run host` runs the same scan
+  before serving dist/). CI runs exactly this.
 - `npm run assets:fetch` then `npm run assets:registry` – after adding ids to `assets/manifests/*.json`
   (needs network access to Poly Haven; see the ledger below). Never hand-edit `assetRegistry.generated.ts`,
   `public/CREDITS.md` or `assets/lock/`.
@@ -54,6 +62,17 @@ never "kill", "damage", "die").
   remounting the environment. `?lowfx` keeps its old meaning (`QUALITY.lowfx`: no effect chain, 2048 shadows).
   New heavy features should read the tier settings, not `?lowfx`.
 
+- Step 3b home Wi-Fi play: the host's browser tab is the referee (its match, bots, gear and paint decide); guests
+  move themselves (poses checked by `PoseGuard`), fire paint for show and send fire events with a seed the host
+  replays after checking it (`src/net/hostRules.ts`: rate, tank, reach, pause boundary, lag-compensated hits); the
+  host sends snapshots, every projectile and ordered events (skill effects too). Identity is a per-device reconnect
+  token, never the relay id or the name. Message layouts live once in
+  `src/net/protocol.ts` (quantised binary for per-step traffic, JSON for rare messages); every rate, delay and
+  timeout is `NET` in constants (keep `RELAY_VERSION` in `scripts/host/relay.mjs` equal to `NET.version`). Per-step
+  network state goes through `net` (`src/net/link.ts`), never the store; screens read `useNetUi` and the store's
+  `net`. Releases of the controls the game makes itself use `releaseCapture({ quiet: true })` so they don't pause
+  everyone. The relay passes frames only; it never runs game code.
+
 - The browser console shows two harmless upstream deprecation warnings (`THREE.Clock` from R3F 9.8.2 on
   three 0.186, and Rapier's WASM init parameters from @react-three/rapier 2.2.0). They go away when those
   libraries catch up; don't "fix" them by unpinning versions.
@@ -95,6 +114,23 @@ never "kill", "damage", "die").
     store's gear card, bot gear choices and bot ranges (taken from the gear table, each within its blaster's reach),
     and `gearRuntime.ts` end to end with a fake host, including a randomised check that every item stays in exactly
     one place and splash sight lines starting just off the hit surface (`GEAR.splashLift` along its normal).
+  - Home Wi-Fi (Step 3b): protocol encode / decode round trips and quantisation bounds (every map fits the position
+    range, bandwidth of an 8-person snapshot), the interpolation buffer (in order, out of order, repeats, gaps,
+    extrapolation clamp, full buffer, trim) and the host clock (smoothing, snapping, never backwards, pauses), pose
+    sanity clamps (scaled by the time between poses, grace in real time), snapshot application both ways, gear
+    world and inventory sync (keeping the blaster in hand, toasts, numeric signatures), the lobby / room state
+    machine (join, names, a guest numbered because of the host getting its own name back when the host stops
+    playing, full at 8, leave, rejoin by device token into the same place, a new person with the same
+    name never inheriting a place, tokens never sent out, host only with its name free, late joiners, teams and
+    balance, handicaps, options, bot fill and names, back to the lobby), the pause-by-anyone rule, the host's rules
+    (pose clock, shot gate with burst and Overclock, reach, the pause boundary, position history and rewind cap,
+    segment against capsule, guests' shield / stomp requests only for their own skill and after its cooldown), the
+    guest's retries (each new socket's own silence clock, backoff capped at `NET.reconnectMaxEvery`, giving up only
+    after `NET.awayTimeout`), the skill-effect cap removing the oldest, event frames split under the size limit, the swap latch, the relay room (one host,
+    round-robin ids, refusals, routing, leave notices, versions, skipping snapshots for a backed-up guest socket and never for the host, even
+    from guest id 4), the test-hook scan (every hook the source exposes is one it looks for), LAN
+    address ranking with real Windows adapter names (Wi-Fi, Ethernet, vEthernet External, Mobile Hotspot, WSL,
+    Hyper-V, VirtualBox, VPNs) and formatting, and the terminal QR code (read back, light on dark).
 - **Paint glue not covered:** nothing automatically proves the glue code in `PaintSystem.tsx`, `Targets.tsx`,
   `Blaster.tsx` and `paintSurfaces.ts` (Rapier ray casts, drawn-mesh ray casts, splat placement, target bodies).
   - Nor that shooting feels right, splats sit on the surface they hit without floating or flickering, the
@@ -148,12 +184,42 @@ never "kill", "damage", "die").
     rates (SwiftShader numbers say nothing about an iPhone GPU).
   - The smoke script checks the journey, not that the controls are comfortable or the layout pretty; screenshots
     are judged by eye.
+- **Home Wi-Fi glue not covered (Step 3b):** nothing automatically proves `session.ts` (the WebSocket, timeouts,
+  away and auto-reconnect, the host's hidden window), `NetHost.tsx` / `NetGuest.tsx` / `Puppets.tsx` /
+  `SkillShows.tsx` / `Spectator.tsx`, the remote-driven places in `Bots.tsx`, the host's shot checks and rewound
+  hit tests and the guest parts of `PaintSystem.tsx` (cosmetic hits, replayed shots, gear acts), the lobby and
+  network screens, `host.mjs` (build stamp, static server, error handling) or `relay.mjs` (ping / pong,
+  backpressure); the multiplayer smoke script exercises most of them (not the static server's error paths, the
+  backpressure or a frame over the limit, which were only reasoned about).
+  - **Real iPhones, iPads and real Wi-Fi are not tested** (the cloud has neither): the smoke runs everything in one
+    headless Chromium on localhost (Chromium's iPhone emulation, not WebKit), so latency, jitter and bandwidth were
+    only measured on localhost (round trips there are dominated by SwiftShader frames). Untested: Safari's
+    WebSocket behaviour when the phone sleeps or switches apps (the "away" path is driven by `visibilitychange`,
+    untested on iOS), the Windows Defender Firewall prompt and Private / Public network settings, routers with
+    client isolation, VPNs, and how play feels with several real devices.
+  - Lag compensation is checked in the smoke on localhost only (a hit on a walking bot, judged where the guest drew
+    it), and with the cap raised to 1.4 s, because SwiftShader pages answer about a second late; the real 250 ms cap
+    is covered only by the unit tests. Nothing measures how fair it feels at real Wi-Fi latency, and balloons, mines
+    and shields are judged at the host's present.
+  - The host's hidden window is driven in the smoke by `__net.hostScreen(true)`, not a real hidden tab (headless
+    pages stay visible); the guest's auto-reconnect by `__net.drop()` (a closed socket), not a frozen iOS page.
+    The smoke's drop reconnects at the first try: the backoff over a long outage, giving up with "Game over for
+    now" after `NET.awayTimeout`, and the host refusing a guest's shield / stomp (wrong skill, too soon) are only
+    unit-tested (`guestRetry.ts`, `SkillGate`), not run in a browser; nor is the start screen's mode put back after
+    leaving.
+  - The terminal QR code was decoded from the script's own output with jsQR (outside the project), not scanned by
+    a real iPhone camera on a real Command Prompt; Windows adapter names in the tests are typical ones, not read
+    from a real PC.
+  - The smoke checks the journey, not that it is fun or fair; screenshots are judged by eye.
 - **Rendering not covered:** nothing proves the game renders, that maps look right or are fun to play, that the
   physics world runs, or that pointer lock works in a real browser.
   - Nor that any shader compiles and looks right: cover, sway, flames, holograms, grass, light shafts, screens,
     sky body, weather, painterly, splats, blaster.
 - **How these are checked:** by hand in a browser each phase.
-  - `?testhooks` exposes `window.__player`, `window.__paint`, `window.__match` and `window.__gear` on the dev server, so a
+  - `?testhooks` exposes `window.__player`, `window.__paint`, `window.__match`, `window.__gear` and (Step 3b)
+    `window.__net` (host, join, play, pause / resume, play again, leave, away, lobby options, host plays, drop the
+    connection, away timeout, rewind cap, the host's screen hidden, the device token, `inspect()` with traffic,
+    round trip and shot checks) on the dev server and in `npm run host -- --testhooks` (never a normal build), so a
     headless browser can fire shots, read counts and the last hit, start / pause a Team Splat round, read the
     bots, land splats and fast-forward the clock.
   - `?nopaint` compares with and without the painterly effect.
@@ -196,10 +262,51 @@ never "kill", "damage", "die").
     three times: one failed "pause freezes bot animation", one failed "E uses pounce" (and the badge check after
     it), the third passed every check; each failing check passed in the other runs. Those checks, and "dropped
     gear goes back to a pickup spot", can be flaky at SwiftShader frame rates.
+  - After the Step 3b fixes the Team Splat script was run on village 4v4 Buddy as Whiskers, --seconds 40, --scale 1,
+    twice: the first failed only "the mine arms and pops on the player" (the bot had dropped its mine against a big
+    log, so the player's teleport next to it did not reach it; it passed in the second run); the second failed
+    "pause freezes bot animation", "walking over the bloopPump picks it up" and "dropped gear goes back to a pickup
+    spot", all of which passed in the first. The touch script (`--only portrait`) passed every check (54).
+  - Step 3b has a multiplayer smoke script, run by hand and not in CI: `scripts/smoke/multiplayer.mjs`.
+    `NODE_PATH=$(npm root -g) node scripts/smoke/multiplayer.mjs --shots <folder>` starts the real host server itself
+    (`node scripts/host/host.mjs --testhooks`, what `npm run host -- --testhooks` runs: it builds dist-testhooks/
+    when the code changed, which takes a few minutes) and stops it at the end (options `--port` (4173), `--url` (use
+    a server already running instead, e.g. the dev server), `--map` (default training), `--level`, `--scale`,
+    `--guest-quality` (default low for the iPhone guest)). One Chromium, three contexts: the host and guest A (Bloop,
+    the bounce pad) as 800x450 desktop windows, guest B an emulated iPhone 13 (taps). Round 1: the lobby (address, QR
+    code, "Play on this computer too" on, names, automatic teams, a token per device, a handicap set per person),
+    the synced countdown (then the round clock is set long, as the checks take a while),
+    everyone seeing everyone (the host's match held still before comparing, as the pages answer a second or more
+    apart in SwiftShader; guest poses still applied while it is held), guest B's paint hitting a walking bot as the
+    host judges it with lag compensation (guest B follows the bot as it draws it and fires; the rewind cap is raised
+    to 1.4 s for this check with `__net.maxRewind`, because SwiftShader pages answer about a second late, then set back
+    to 0.25 s) and painting it out, guest A's bounce pad drawn on the host and guest B, the host painting guest A out
+    and A coming back, a guest's pickup, guest A's connection dropped (`__net.drop()`): the host keeps the place away
+    (still, shielded, no bot), A reconnects by itself on a new relay id into the same place without loading the
+    round again and the host follows it walking; pause by a guest and resume by the other, the host's window hidden
+    (`__net.hostScreen(true)`: "Waiting for the host's screen", a guest's Resume refused) and back, results on all
+    three, Play again from a guest. Round 2, host only: unticking the option takes the host off the teams, guest B
+    renamed "Jason" keeps the name, the host takes no place and shows the watching bar, guest A closes its page and
+    a paint-bot takes the place after the away timeout (shortened to 4 s with `__net.awayTimeout`), A opens the page
+    again and its device token puts it back into the same place where the bot left it; then "The host left". It
+    prints bandwidth, round trip and the host's shot checks. Do not run it alongside `npm run check` or the other
+    smoke scripts (memory). Last run (Step 3b fixes): training 2v2, rookie, --scale 1, guest B at
+    `?quality=low`, three runs in a row with every check passed (99 each, about 25 minutes per run), and once more after the
+    last small fixes (retries, relay backpressure direction, skill checks, names, the test-hook scan): 99 ok, 0 FAIL; each guest
+    received about 1.8-2.1 kB/s and sent about 60 B/s (round trip about 1.7-2 s on localhost, all of it SwiftShader
+    frame time, so it says nothing about real Wi-Fi); the hit on a walking bot took 1 to 10 tries. Earlier runs in
+    the same round of fixes found real bugs (the host-only round crashing on `roster[-1]`, a guest's bounce pad
+    refused when its first bounce arrived with it, the spectator camera inside walls, "next round" shown in the
+    lobby) and test problems (the 5-minute round clock running out during the long checks, an empty paint tank, the
+    camera turning a frame late at SwiftShader frame rates); one run's guest A did not reconnect when its page was
+    opened again (no connection reached the relay; not seen again in the ten later runs that got that far, cause unknown, the script
+    now prints the guest's network state if it happens).
   - Decision: accepted for now; a browser smoke test that runs automatically in CI is still to come.
 
 ## Manual steps ledger
 
 | Step | Where | How to verify |
 | --- | --- | --- |
+| Windows (the owner's PC, Step 3b): let Node.js accept connections from the home Wi-Fi for `npm run host`. Allow **Private** networks only, never Public | The Windows Security Alert on the first `npm run host` (tick Private, untick Public, Allow access); later: Start menu → "Allow an app through Windows Firewall" → Node.js JavaScript Runtime → Private | With `npm run host` running, a phone on the same Wi-Fi opens the printed address (e.g. `http://192.168.1.23:4173/`) and sees the start screen; `curl http://<that address>/net-info` from another computer returns JSON |
+| Windows (the owner's PC, Step 3b): keep the game window visible during a round (not minimised, not covered by the Command Prompt) and stop the PC sleeping or locking mid-round | Start → Settings → System → Power & battery (Power & sleep on Windows 10) → Screen and sleep: 30 minutes or Never when plugged in; Settings → Personalisation → Lock screen → Screen saver: off, or untick "On resume, display logon screen" | Start a round, leave the PC alone for longer than a round: the phones never show "Waiting for the host's screen" |
 | Allow the cloud environment to reach CC0 asset hosts: `api.polyhaven.com`, `dl.polyhaven.org` and `raw.githubusercontent.com` (the character rig's pinned GitHub mirror) (only needed when fetching new assets; committed assets need nothing). `polyhaven.com`, `ambientcg.com` and `kenney.nl` were also allowed for browsing but no script uses them | claude.ai project settings → Cloud environment → Network access → Allowed domains | `curl -sI https://api.polyhaven.com/assets` returns 200 from a cloud session |

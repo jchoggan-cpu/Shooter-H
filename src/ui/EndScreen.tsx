@@ -2,10 +2,13 @@ import { TEAM_COLORS } from '../config/constants';
 import { plural } from '../game/match/matchState';
 import { TEAM_NAMES } from '../game/match/teams';
 import { useGameStore } from '../state/gameStore';
+import { session } from '../net/session';
 
 /** End of a Team Splat round: the winning team in big letters, the score, awards, your numbers, play again or menu. */
 export function EndScreen({ onStart }: { onStart: () => void }) {
   const result = useGameStore((s) => s.result);
+  const netRole = useGameStore((s) => s.net.role);
+  const netGame = netRole !== 'solo';
   if (!result) return null;
   const { winner, scores, awards, mine, endReason } = result;
   const headline = winner === 'tie' ? "It's a tie!" : `${TEAM_NAMES[winner]} team wins!`;
@@ -46,14 +49,26 @@ export function EndScreen({ onStart }: { onStart: () => void }) {
         You: {mine.paintOuts} {plural(mine.paintOuts, 'paint-out', 'paint-outs')} · {mine.splatsPlaced} {plural(mine.splatsPlaced, 'splat', 'splats')} placed · painted out {mine.timesOut}{' '}
         {plural(mine.timesOut, 'time', 'times')}
       </p>
-      <div className="end-buttons">
-        <button type="button" className="play" onClick={again}>
-          Play again
-        </button>
-        <button type="button" className="secondary" onClick={() => useGameStore.getState().backToMenu()}>
-          Back to menu
-        </button>
-      </div>
+      {netGame ? (
+        // Step 3b: Play again takes everyone back to the lobby, with the same people.
+        <div className="end-buttons">
+          <button type="button" className="play" onClick={() => session.playAgain()}>
+            Play again
+          </button>
+          <button type="button" className="secondary" onClick={() => session.leave()}>
+            {netRole === 'host' ? 'Stop hosting' : 'Leave'}
+          </button>
+        </div>
+      ) : (
+        <div className="end-buttons">
+          <button type="button" className="play" onClick={again}>
+            Play again
+          </button>
+          <button type="button" className="secondary" onClick={() => useGameStore.getState().backToMenu()}>
+            Back to menu
+          </button>
+        </div>
+      )}
     </div>
   );
 }

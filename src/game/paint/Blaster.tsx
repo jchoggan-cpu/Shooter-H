@@ -47,7 +47,7 @@ export function Blaster({ runtime, gear }: { runtime: PaintRuntime; gear: GearRu
 
   const materials = useMemo(() => {
     const opts = { viewDepth: VIEW_DEPTH, rimColor: '#ffe0b0', rimStrength: 0.5, rimPower: 2.5 };
-    const paintColor = TEAM_COLORS[runtime.match?.roster[0]?.team ?? 'pink'] ?? PAINT.color;
+    const paintColor = TEAM_COLORS[runtime.match?.roster[runtime.match.me]?.team ?? 'pink'] ?? PAINT.color;
     return {
       body: stylize(new MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0 }), opts),
       paint: stylize(new MeshStandardMaterial({ color: paintColor, roughness: 0.15, emissive: paintColor, emissiveIntensity: 0.15 }), opts),
@@ -138,7 +138,7 @@ export function Blaster({ runtime, gear }: { runtime: PaintRuntime; gear: GearRu
     if (!g || !k) return;
     const dt = Math.min(Math.max(rawDt, 1e-4), CAMERA.maxFrameDt);
     const s = state.current;
-    const me = gear.people[0];
+    const me = gear.people[gear.local];
     const held = activeGear(me.inv) as HeldId;
     if (held !== s.held) {
       // Switching: the old one drops out of view and the new one comes up.
@@ -251,7 +251,7 @@ export function Blaster({ runtime, gear }: { runtime: PaintRuntime; gear: GearRu
       m.fan.rotation.y = s.fan;
     }
     // The Paint Popper's next ball is a Lucky Glob: the charm grows and twirls, the glow parts sparkle.
-    s.lucky = damp(s.lucky, held === 'splatShot' && gear.luckyNext(0) ? 1 : 0, 10, dt);
+    s.lucky = damp(s.lucky, held === 'splatShot' && gear.luckyNext(gear.local) ? 1 : 0, 10, dt);
     materials.glow.emissiveIntensity = 0.6 + s.lucky * (0.6 + 0.5 * Math.sin(t * 14));
     if (m.charm) {
       // A springy pendulum pushed by turns, steps and shots.

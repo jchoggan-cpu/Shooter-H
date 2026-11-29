@@ -55,6 +55,31 @@ describe('gear runtime: pickups, drops and respawns', () => {
     expect(g.people[0].walkedTakes).toBe(1);
   });
 
+  it('a guest\'s swap request waits a moment for its body on the host to reach the item, then lapses', () => {
+    const { g } = setup();
+    g.give(0, 'bloopPump');
+    const rapid = itemOf(g, 'rapidSplatter');
+    // Asked a few steps before the body (shown a moment behind) gets there.
+    g.people[0].swapLatch = GEAR.swapLatch;
+    g.setBody(0, rapid.x + 4, 0, rapid.z, 1.7, false);
+    for (let k = 0; k < 10; k++) g.step(dt);
+    expect(rapid.status).toBe('resting');
+    g.setBody(0, rapid.x, 0, rapid.z, 1.7, false);
+    g.step(dt);
+    expect(g.people[0].inv.main?.id).toBe('rapidSplatter');
+    expect(g.people[0].swapLatch).toBe(0);
+    // Asked and never got there: it lapses, and walking over later does not swap.
+    const { g: h } = setup();
+    h.give(0, 'bloopPump');
+    const r2 = itemOf(h, 'rapidSplatter');
+    h.people[0].swapLatch = GEAR.swapLatch;
+    h.setBody(0, r2.x + 4, 0, r2.z, 1.7, false);
+    for (let t = 0; t < GEAR.swapLatch + 0.1; t += dt) h.step(dt);
+    h.setBody(0, r2.x, 0, r2.z, 1.7, false);
+    h.step(dt);
+    expect(h.people[0].inv.main?.id).toBe('bloopPump');
+  });
+
   it('counts only items taken by walking over them, not gives from the test hooks', () => {
     const { g } = setup();
     g.give(0, 'waterBalloons');

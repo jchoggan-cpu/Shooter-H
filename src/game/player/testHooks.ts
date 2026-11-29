@@ -27,7 +27,7 @@ import { dropItem } from '../gear/pickups';
  * paintball hit and `targets()`
  * lists every target with its position and state. Aim first with `__player.look(yaw, pitch)`.
  */
-const enabled = import.meta.env.DEV && new URLSearchParams(window.location.search).has('testhooks');
+const enabled = __SPLAT_TESTHOOKS__ && new URLSearchParams(window.location.search).has('testhooks');
 
 interface HookSources {
   sim: RefObject<PlayerSim>;
@@ -237,7 +237,13 @@ export function exposeMatchTestHooks(match: MatchRuntime | null): (() => void) |
         feed: m.feed.map((f) => `${match.roster[f.by].name} painted out ${match.roster[f.victim].name}`),
         player: { feet: me.feet.toArray(), status: me.state.target.status, hits: me.state.target.hits, shield: me.state.shield, hitsToOut: me.rules.hitsToOut },
         roster: match.roster.map((r) => ({ index: r.index, name: r.name, team: r.team })),
+        // Step 3b: this device's place and everyone as this device sees them.
+        me: match.me,
+        authority: match.authority,
+        people: match.participants.map((p) => ({ name: p.entry.name, human: p.entry.isPlayer, feet: p.feet.toArray().map((x) => +x.toFixed(2)), yaw: +p.yaw.toFixed(2), status: p.state.target.status, hits: p.state.target.hits, shield: +p.state.shield.toFixed(2), away: p.look.away })),
         shots: [...match.shots],
+        skillShows: match.skillShows.map((k) => ({ kind: k.kind, index: k.index, at: +k.at.toFixed(2), life: k.life })),
+        spectator: match.spectator,
         stats: m.stats.map((x) => ({ ...x })),
         navMs: +match.navMs.toFixed(1),
         navNodes: match.nav.reachableCount,

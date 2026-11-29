@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MATCH } from '../../config/constants';
-import { awards, createMatch, formatClock, leader, plural, recordHit, recordPaintOut, recordSplat, tickMatch, type MatchRules } from './matchState';
+import { addSkillShow, awards, createMatch, formatClock, leader, plural, recordHit, recordPaintOut, recordSplat, tickMatch, type MatchRules } from './matchState';
 import { buildRoster } from './teams';
 
 const RULES: MatchRules = { scoreToWin: MATCH.scoreToWin, duration: MATCH.duration, feedSize: MATCH.feedSize };
@@ -100,5 +100,21 @@ describe('plural', () => {
     expect(plural(1, 'splat', 'splats')).toBe('splat');
     expect(plural(0, 'splat', 'splats')).toBe('splats');
     expect(plural(2, 'time', 'times')).toBe('times');
+  });
+});
+
+describe('addSkillShow', () => {
+  const show = (kind: string, index: number, at: number) => ({ kind, index, at });
+  it('past the cap the oldest go, never the new one', () => {
+    const list: ReturnType<typeof show>[] = [];
+    for (let k = 0; k < 30; k++) addSkillShow(list, show('stomp', k % 4, k), MATCH.maxSkillShows);
+    expect(list.length).toBe(MATCH.maxSkillShows);
+    expect(list.at(-1)!.at).toBe(29);
+    expect(list[0].at).toBe(30 - MATCH.maxSkillShows);
+  });
+  it("a new pad replaces the same person's old pad only", () => {
+    const list = [show('pad', 1, 0), show('pad', 2, 1), show('stomp', 1, 2)];
+    addSkillShow(list, show('pad', 1, 3), 24);
+    expect(list.map((s) => `${s.kind}${s.index}@${s.at}`)).toEqual(['pad2@1', 'stomp1@2', 'pad1@3']);
   });
 });

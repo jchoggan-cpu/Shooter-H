@@ -12,12 +12,14 @@
     "dev:lan": "vite --host",
     "build": "vite build",
     "preview": "vite preview",
+    "host": "node scripts/host/host.mjs",
+    "check:nohooks": "node scripts/host/testHookScan.mjs dist",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "assets:fetch": "node --use-env-proxy scripts/assets/fetch.mjs",
     "assets:registry": "node scripts/assets/registry.mjs",
     "assets:check": "node scripts/assets/registry.mjs --check",
-    "check": "npm run assets:check && npm run typecheck && npm run test && npm run build"
+    "check": "npm run assets:check && npm run typecheck && npm run test && npm run build && npm run check:nohooks"
   },
   "dependencies": {
     "@pmndrs/assets": "1.7.0",
@@ -28,6 +30,8 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "three": "0.186.1",
+    "uqr": "0.1.3",
+    "ws": "8.22.2",
     "zustand": "5.0.16"
   },
   "devDependencies": {

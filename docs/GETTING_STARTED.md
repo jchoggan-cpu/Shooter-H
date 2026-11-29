@@ -100,9 +100,8 @@ Command Prompt and press **Ctrl + C**.
 ## 6. Play on iPhone or iPad (touch controls)
 
 Splat Squad has touch controls for phones and tablets: they switch on by themselves on a phone or iPad (an iPad with
-a trackpad or keyboard case too). Proper
-phone play over your home Wi-Fi (several of you in one game) arrives in **Step 3b**. Until then you can already try
-the touch controls on a phone or tablet by opening the game that runs on your PC:
+a trackpad or keyboard case too). To play **together** in one game, see section 7. To try the touch controls on
+your own, open the game that runs on your PC:
 
 1. The phone or iPad must be on the **same Wi-Fi** as the PC.
 2. On the PC, start the game with this command instead of `npm run dev` (it lets other devices on your Wi-Fi in):
@@ -147,6 +146,78 @@ Good to know:
 - Only use `npm run dev:lan` at home: it lets any device on your Wi-Fi open the game while it runs. Close the Command
   Prompt (or press **Ctrl + C**) when you're done.
 
+## 7. Play together on home Wi-Fi
+
+Everyone in the house in one Team Splat round: the PC hosts, and each phone, iPad or other computer joins with
+Safari (or Chrome / Edge). Paint-bots fill any empty places. Up to 8 people.
+
+**Once:** do sections 1 to 4 (install Node.js, get the code, open a Command Prompt in the game folder, `npm ci`).
+
+**Every time:**
+
+1. In the Command Prompt (inside the game folder), type:
+
+   ```
+   npm run host
+   ```
+
+   The first time (and after you download a new version) it builds the game first, which takes a minute or two.
+   Then it prints the address for the phones, for example `http://192.168.1.23:4173/`, and a square QR code.
+2. **The first time only**, a **Windows Security Alert** window pops up saying Windows Defender Firewall has blocked
+   some features of **Node.js JavaScript Runtime**. It asks which networks Node.js may use. Tick **Private networks, such as my home or
+   work network** and make sure **Public networks** is **not** ticked, then click **Allow access**. (Private means
+   your home Wi-Fi; public means cafés and airports, where you don't want other people reaching your PC.) If you
+   clicked Cancel by mistake, see "When something goes wrong" below.
+3. On the PC, open Chrome or Edge at **http://localhost:4173/** and click **Host a game**. The lobby shows the
+   address big, with the QR code again, and everyone who joins.
+4. **Before the phones join**, decide whether the PC plays too. **Play on this computer too** (ticked at first)
+   means the PC is a player as well. Untick it if you only want to run the game from the PC and play on your
+   phone: the PC then takes no place, shows the round from above or follows a player (arrow keys switch who), and
+   your phone can use your own name. (If a phone already joined with the PC's name, it gets a number, "Jason 2";
+   unticking gives it the plain name back, and anyone can change their name in the lobby on their phone.)
+5. On each iPhone or iPad: make sure it is on the **same Wi-Fi** as the PC. Then either:
+   - open the **Camera** app and point it at the QR code, and tap the yellow link that appears: the game opens
+     straight on the join form; or
+   - open **Safari**, type the address exactly as shown (for example `192.168.1.23:4173`), and on the start screen
+     tap **Join a game**.
+
+   Type a name (the device remembers it), pick a character and tap **Join**. Another computer does the same in its
+   browser.
+6. On the PC, choose the map, the team size and the paint-bots. Names go to Pink or Teal by themselves: tap a name
+   to move it to the other team (or **Balance teams**). Each person has their own "splats to paint you out": 2 (Dad
+   mode), 3, or 4 (Kid mode). Press **Play**.
+7. Everyone sees **Get ready!** and a 3-2-1 countdown, then the round starts on every screen at once. Click (or tap
+   **Tap to get ready**) to take the controls.
+
+During the round:
+
+- **Anyone can pause**: Esc on a computer, or **II** on a phone. Everybody's game stops and shows "Paused by Piper";
+  **anyone** can press **Resume for everyone**.
+- When the round ends, everyone sees the results. **Play again** (anyone) takes everyone back to the lobby with the
+  same people, ready for the next round.
+- If an iPhone switches to another app, locks, or drops off the Wi-Fi, its player stands still behind a shield
+  and keeps its place for **a minute**. While the game is on the phone's screen it tries to reconnect by itself
+  every few seconds; a phone that was locked or in another app reconnects as soon as the game is back on screen.
+  Either way it carries on in the same place.
+- After that minute (or straight away if someone presses **Leave**) a paint-bot plays their place, and a phone
+  that is still trying shows "Game over for now". Opening the address again on **the same phone or iPad** and
+  tapping **Join** gives the place back, where the bot left it (each device is recognised by itself, not by its
+  name, so a different device with the same name joins as someone new).
+- **Keep the game window visible on the PC.** A browser stops running a game it can't show: if the window is
+  minimised, covered by another window (the Command Prompt too), or the PC locks or goes to sleep, the round
+  pauses and the phones show "Waiting for the host's screen" until it is back. Put the Command Prompt to one side
+  or behind the browser, not on top of it.
+- **So Windows doesn't stop a round:** Start → Settings → System → **Power & battery** (Windows 11; **Power &
+  sleep** on Windows 10) → **Screen and sleep**: set "When plugged in, turn off my screen after" and "put my device
+  to sleep after" to 30 minutes or **Never** while you play (and put them back afterwards if you like). If a
+  screen saver locks the PC, turn it off under Settings → Personalisation → Lock screen → Screen saver (untick "On
+  resume, display logon screen").
+- To finish, click **Stop hosting** (or close the browser) and press **Ctrl + C** in the Command Prompt. The phones
+  then show "The host left" with a button back to the start screen.
+
+Good to know: `npm run host` only serves the game's own files, and only while the Command Prompt is open. It is
+meant for your home network: there are no passwords, so don't run it on public Wi-Fi.
+
 ## When something goes wrong
 
 | What you see | What to do |
@@ -157,4 +228,9 @@ Good to know:
 | `Port 5173 is already in use` | The game is already running in another Command Prompt. Use that one, or close it first. |
 | The page is blank or black | Make sure you're on Chrome or Edge, and try refreshing the page. |
 | The game is slow or choppy | Add `?quality=low` to the end of the address (`http://localhost:5173/?quality=low`): fewer effects, smaller shadows, fewer plants and a lower resolution, with the same colours. The older `?lowfx` still works as before (no effects at all, full resolution). |
+| A phone can't open the `npm run host` address (it spins, then "Safari can't open the page") | 1. Windows Firewall: search the Start menu for **Allow an app through Windows Firewall**, click **Change settings**, find **Node.js JavaScript Runtime** and tick **Private** (not Public); if Node.js is not in the list, click **Allow another app...** and choose `C:\Program Files\nodejs\node.exe`. 2. The PC's network must be set to **Private**: Settings → Network & internet → Wi-Fi (or Ethernet) → your network → **Private network**. 3. Same Wi-Fi: a **guest** network (or some mesh systems with "client isolation" / "AP isolation") keeps devices apart; join the main network, or turn isolation off in the router app. 4. A **VPN** on the PC or the phone can hide the home network: turn it off while playing. 5. The address printed first is usually right; if not, try the others the Command Prompt lists. |
+| `Port 4173 is already in use` | `npm run host` (or `npm run preview`) is already running in another Command Prompt: use that one or close it. Or pick another port: `npm run host -- --port 4174`. |
+| "Someone is already hosting a game here" | Another browser tab on the PC already pressed **Host a game**. Use that tab, or close it and try again. |
+| "Nobody is hosting a game yet" on a phone | On the PC, click **Host a game** first, then tap **Join** again. |
+| "This page is older than the game on the computer" | Reload the page on the phone (pull down in Safari), then join again. |
 | The phone or iPad can't open the Network address | Both must be on the same Wi-Fi, the game must be started with `npm run dev:lan`, and Windows must allow Node.js on private networks (section 6, step 3). Some guest or mesh Wi-Fi networks keep devices apart; try the main network. |

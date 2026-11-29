@@ -9,13 +9,13 @@ import { Crosshair, GearCard, SkillBadge, TankMeter } from './HudParts';
  * paint-outs bottom left, the paint tank bottom right. A paint splotch flashes at the screen edge the paint came
  * from when you are splatted; painted out, a big friendly splash says who did it and counts you back in.
  */
-export function TeamHud() {
+/** `watching`: a host that only runs the game (Step 3b): the scoreboard and the feed, nothing about "you". */
+export function TeamHud({ watching = false }: { watching?: boolean }) {
   const scores = useGameStore((s) => s.scores);
   const clock = useGameStore((s) => s.clock);
-  const me = useGameStore((s) => s.me);
   return (
     <div className="hud team-hud">
-      <Crosshair />
+      {!watching && <Crosshair />}
       <div className="scoreboard" aria-live="polite">
         <div className="score pink">
           <span>Pink</span>
@@ -31,6 +31,16 @@ export function TeamHud() {
         </div>
       </div>
       <SplatFeed />
+      {!watching && <MyHud />}
+    </div>
+  );
+}
+
+/** What is about this device's own player: splats on you, paint-outs, tank, skill, gear, painted out. */
+function MyHud() {
+  const me = useGameStore((s) => s.me);
+  return (
+    <>
       <div className="hud-card me">
         <span className="me-label">Splats on you</span>
         <span className="pips" aria-label={`${me.splats} of ${me.hitsToOut}`}>
@@ -47,7 +57,7 @@ export function TeamHud() {
       <EdgeSplotch />
       {me.shielded && <div className="shield-glow" aria-hidden />}
       {me.out && <PaintedOut by={me.out.by} color={TEAM_COLORS[me.out.byTeam]} respawnIn={me.out.respawnIn} />}
-    </div>
+    </>
   );
 }
 

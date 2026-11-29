@@ -6,6 +6,7 @@ import { MAPS } from '../game/world/maps';
 import { useGameStore, type GameMode } from '../state/gameStore';
 import { CharacterPicker } from './CharacterPicker';
 import type { TouchPref } from '../input/touchMode';
+import { session, useNetUi } from '../net/session';
 
 const CharacterLineup = lazy(() => import('./CharacterPreview').then((m) => ({ default: m.CharacterLineup })));
 /** `?lineup` shows the whole roster side by side on the start screen (screenshots, comparing sizes);
@@ -18,10 +19,10 @@ const MODES: { id: GameMode; name: string; blurb: string }[] = [
   { id: 'practice', name: 'Practice', blurb: 'Pop balloons and paint the practice buddies at your own pace.' },
 ];
 
-const HANDICAP_LABEL: Record<number, string> = { 2: '2 (Dad mode)', 3: '3', 4: '4 (Kid mode)' };
+export const HANDICAP_LABEL: Record<number, string> = { 2: '2 (Dad mode)', 3: '3', 4: '4 (Kid mode)' };
 
 /** A row of toggle buttons (one picked). */
-function Choice<T extends string | number>({ label, options, value, onPick }: { label: string; options: { id: T; name: string }[]; value: T; onPick: (v: T) => void }) {
+export function Choice<T extends string | number>({ label, options, value, onPick }: { label: string; options: { id: T; name: string }[]; value: T; onPick: (v: T) => void }) {
   return (
     <div className="choice" role="radiogroup" aria-label={label}>
       <span className="choice-label">{label}</span>
@@ -60,6 +61,17 @@ export function StartScreen({ onStart }: { onStart: () => void }) {
         <h1 className="title">
           Splat <span>Squad</span>
         </h1>
+        {/* Step 3b: everyone in the house in one game, on the same Wi-Fi ("npm run host" on the computer). */}
+        <div className="together" role="group" aria-label="Play together">
+          <button type="button" className="together-card" data-net="host" onClick={() => session.host()}>
+            <strong>Host a game</strong>
+            <span>Play together on home Wi-Fi: phones and tablets join this computer.</span>
+          </button>
+          <button type="button" className="together-card" data-net="join" onClick={() => useNetUi.setState({ mode: 'joining', status: 'idle', error: null, left: null })}>
+            <strong>Join a game</strong>
+            <span>Someone is hosting? Type the address from their screen.</span>
+          </button>
+        </div>
         <div className="mode-picker" role="radiogroup" aria-label="Game mode">
           {MODES.map((m) => (
             <button
@@ -129,7 +141,7 @@ export function StartScreen({ onStart }: { onStart: () => void }) {
       </div>
       <div className="start-footer">
         <button type="button" className="play" onClick={play}>
-          Play
+          Play on this device
         </button>
         {refused && <p className="warn">The browser didn't capture the mouse. Wait a second and click again.</p>}
       </div>

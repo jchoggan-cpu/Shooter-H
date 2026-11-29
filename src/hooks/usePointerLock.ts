@@ -41,9 +41,21 @@ export function usePointerLock(targetRef: RefObject<HTMLElement | null>) {
   return { lock, unlock: releaseCapture };
 }
 
-/** Gives the controls back: exits pointer lock, or in touch mode clears the flag and lets go of every held control. */
-export function releaseCapture(): void {
+/**
+ * Step 3b: until when (performance.now() ms) a lost capture was the game's own doing (the round ended, someone else
+ * paused, the page was hidden), not the player pausing: in a home Wi-Fi game a player's own pause pauses everyone.
+ */
+let quietUntil = 0;
+export const releaseWasQuiet = (): boolean => typeof performance !== 'undefined' && performance.now() < quietUntil;
+
+/**
+ * Gives the controls back: exits pointer lock, or in touch mode clears the flag and lets go of every held control.
+ * `quiet`: the game itself let go (not the player pausing), so a home Wi-Fi game does not pause everyone for it.
+ */
+export function releaseCapture(opts: { quiet?: boolean } = {}): void {
   if (typeof document === 'undefined') return;
+  // The browser tells us about an exited pointer lock a moment later: the mark lasts a second.
+  if (opts.quiet) quietUntil = performance.now() + 1000;
   if (document.pointerLockElement) document.exitPointerLock();
   if (isTouchMode() && useGameStore.getState().pointerLocked) {
     releaseHeld(localControls);

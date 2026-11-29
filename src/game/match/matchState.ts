@@ -158,3 +158,16 @@ export function formatClock(seconds: number): string {
   const s = Math.max(0, Math.ceil(seconds - 1e-9));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
+
+/**
+ * Adds a skill effect to the ones showing: a new bounce pad from the same person replaces their old one, and past
+ * `cap` the oldest effects make room (never the new one).
+ */
+export function addSkillShow<T extends { kind: string; index: number }>(list: T[], show: T, cap: number): void {
+  if (show.kind === 'pad') {
+    for (let k = list.length - 1; k >= 0; k--) if (list[k].kind === 'pad' && list[k].index === show.index) list.splice(k, 1);
+  }
+  const extra = list.length + 1 - cap;
+  if (extra > 0) list.splice(0, extra);
+  list.push(show);
+}

@@ -20,7 +20,8 @@ export function MatchDirector({ match }: { match: MatchRuntime }) {
   }, [match]);
 
   useBeforePhysicsStep(() => {
-    if (match.running) match.step(PHYSICS.timeStep);
+    // Step 3b: a guest's match only mirrors the host's (NetGuest puts the clock and respawns in place).
+    if (match.running && match.authority) match.step(PHYSICS.timeStep);
   });
   useAfterPhysicsStep(() => {
     if (match.frozen && match.advance > 0) match.advance--;

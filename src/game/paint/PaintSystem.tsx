@@ -20,7 +20,9 @@ import {
   Vector3,
 } from 'three';
 import { DecalGeometry } from 'three/examples/jsm/geometries/DecalGeometry.js';
-import { DROPLETS, GEAR, PAINT, PHYSICS, PLAYER, SPLATS, TEAM_COLORS } from '../../config/constants';
+import { DROPLETS, GEAR, NET, PAINT, PHYSICS, PLAYER, SKILL_TUNING, SPLATS, TEAM_COLORS } from '../../config/constants';
+import { stompKnock } from '../characters/skills';
+import type { GearFx } from '../gear/gearRuntime';
 import { useFireInput } from '../../hooks/useFireInput';
 import { useGameStore } from '../../state/gameStore';
 import type { MatchRuntime } from '../match/matchRuntime';
@@ -46,8 +48,17 @@ import { RingSlots } from './ringBuffer';
 import { makeSplatAtlas, SPLAT_VARIANTS, stylize } from './stylize';
 import { dropletStep, nearCameraScale } from './nearFade';
 import { fullTank, sputterDue, stepTank } from './tank';
-import { getCharacter, tankConfig } from '../characters/characters';
+import { getCharacter, SKILLS, tankConfig } from '../characters/characters';
 import { Targets } from './Targets';
+import { net } from '../../net/link';
+import { cosmeticSplatSize, stepMirror } from '../../net/gearSync';
+import { NetGuest } from '../../net/NetGuest';
+import { NetHost } from '../../net/NetHost';
+import { Puppets } from '../../net/Puppets';
+import { isMainGear, balloonDef, blasterDef, mineDef, type MainGearId } from '../gear/gearDefs';
+import { nearBody, pausedFire, rewindFor, segmentHitsCapsule, type PastBody } from '../../net/hostRules';
+import { SkillShows } from '../../net/SkillShows';
+import type { ActMsg, FireMsg } from '../../net/protocol';
 
 const ZERO = new Matrix4().makeScale(0, 0, 0);
 const Z_AXIS = new Vector3(0, 0, 1);
@@ -55,6 +66,9 @@ const Z_AXIS = new Vector3(0, 0, 1);
 const KIND_SCALE = [1, GEAR.pelletScale, GEAR.rapidScale, GEAR.dropletScale, GEAR.dripScale, GEAR.balloonRadius / PAINT.ballRadius, GEAR.luckyScale];
 /** Droplets per splat by shot kind (small paint splashes less). */
 const KIND_DROPS = GEAR.kindDrops;
+/** Step 3b: the gear moments the host tells guests about (the rest guests make themselves from their own paint). */
+const NET_FX = new Set<GearFx>(['pickup', 'drop', 'appear', 'mineArmed', 'mineTriggered', 'minePop', 'mineFizzle', 'shieldOpen', 'shieldHit', 'shieldPop', 'throw', 'pump', 'empty']);
+const mineSplash = mineDef().splash;
 const NO_HOST: GearHost = { spawn: () => {}, splat: () => {}, clear: () => true, paint: () => {}, push: () => {}, fx: () => {} };
 
 /** Splat material: the canvas atlas as colour, alpha shape and bump; glossy; never fights the wall for depth. */
@@ -103,6 +117,13 @@ function makeSplatMaterial() {
  */
 export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: PlayerEye; match?: MatchRuntime | null }) {
   const camera = useThree((s) => s.camera);
+  // Step 3b: this device's place in the match (0 on one device), and its part in a home Wi-Fi game. A guest's paint
+  // is only for show (the host's copy of every shot counts); the host also launches the paint guests fire.
+  const me = match?.me ?? 0;
+  const guest = !!match && net.role === 'guest';
+  const hosting = !!match && net.role === 'host';
+  // A host that only runs the game plays no place: no blaster, no tank, no gear keys here.
+  const spectator = !!match && match.spectator;
   const { world, rapier } = useRapier();
   const input = useFireInput();
   // The picked character's tank and fire rate (the PaintSystem is keyed by character, so this is fixed here).
@@ -115,6 +136,7 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
     r.match = match;
     r.tank = fullTank(tankConfig(character));
     r.gear = new GearRuntime(map.pickups ?? [], match ? match.roster.map((t) => t.team) : ['pink'], NO_HOST);
+    r.gear.local = match?.me ?? 0;
     return r;
   }, [map, match, character]);
   const gear = runtime.gear!;
@@ -146,6 +168,10 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
   const pool = useMemo(() => new ProjectilePool(PAINT.maxInFlight), []);
   /** Per ball: world offset from its true (eye) position to the muzzle at launch, faded out over muzzleBlend. */
   const muzzleOffset = useMemo(() => new Float32Array(PAINT.maxInFlight * 3), []);
+  // Step 3b host: per ball in flight, how far back (s) its hits on people are judged (a guest's shot: where that
+  // guest saw them; 0: where they are now).
+  const shotRewind = useMemo(() => new Float32Array(PAINT.maxInFlight), []);
+  const past = useMemo<PastBody>(() => ({ x: 0, y: 0, z: 0, height: 0, out: false }), []);
   const ring = useMemo(() => new RingSlots(SPLATS.max), []);
 
   const ballMesh = useMemo(() => {
@@ -269,6 +295,10 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
       up: new Vector3(),
       look: new Vector3(),
       origin: new Vector3(),
+      muzzleAt: new Vector3(),
+      muzzleOff: new Vector3(),
+      netOrigin: new Vector3(),
+      netDir: new Vector3(),
     }),
     [],
   );
@@ -379,10 +409,12 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
   // Who fired the ball being tested: its own body, team-mates and anyone painted out let it through (no friendly
   // fire). In Practice only the player's own capsule is skipped.
   const shooter = useRef(0);
+  // A guest's shot judged where people were (lag compensation): the ray skips everyone's bodies now.
+  const rewinding = useRef(false);
   const paintFilter = useMemo(
     () => (c: RapierCollider) => {
       const idx = match?.byCollider.get(c.handle);
-      if (idx !== undefined) return !match!.passesThrough(shooter.current, idx);
+      if (idx !== undefined) return !rewinding.current && !match!.passesThrough(shooter.current, idx);
       // Mines and shields: only the other team's paint stops on them.
       const sensor = runtime.sensors.get(c.handle);
       if (sensor) {
@@ -394,6 +426,31 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
     },
     [match, runtime],
   );
+  /**
+   * Step 3b host, lag compensation: the nearest body a guest's shot meets within `limit` m, where everyone was
+   * `rewind` s ago (when that guest saw them). Returns its participant index (distance in tmp.hit), or -1.
+   */
+  const rewoundPerson = (from: Vec3Like, dir: Vec3Like, limit: number, owner: number, rewind: number): number => {
+    const history = net.history;
+    if (!match || !history) return -1;
+    const at = match.match.elapsed - rewind;
+    let best = -1;
+    let bestD = limit;
+    for (let k = 0; k < match.participants.length; k++) {
+      const q = match.participants[k];
+      if (q.collider < 0 || match.passesThrough(owner, k) || !history.at(k, at, past) || past.out) continue;
+      const c = world.getCollider(q.collider);
+      const radius = (c?.shape as { radius?: number } | undefined)?.radius ?? 0.4;
+      const d = segmentHitsCapsule(from.x, from.y, from.z, dir.x, dir.y, dir.z, bestD, past.x, past.y, past.z, past.height, radius);
+      if (d >= 0 && d <= bestD) {
+        best = k;
+        bestD = d;
+      }
+    }
+    if (best >= 0) tmp.hit.distance = bestD;
+    return best;
+  };
+
   const hitTest = (from: Vec3Like, dir: Vec3Like, length: number, index: number): SegmentHit | null => {
     shooter.current = pool.owner[index];
     ray.origin.x = from.x;
@@ -402,8 +459,25 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
     ray.dir.x = dir.x;
     ray.dir.y = dir.y;
     ray.dir.z = dir.z;
+    const rewind = hosting ? shotRewind[index] : 0;
+    rewinding.current = rewind > 0;
     const hit = world.castRayAndGetNormal(ray, length, true, undefined, PAINT_RAY_GROUPS, undefined, undefined, paintFilter);
+    rewinding.current = false;
     const surface = paintSurfaces.raycast(from, dir, hit ? hit.timeOfImpact : length);
+    if (rewind > 0) {
+      // A guest's shot: people where that guest saw them, if nearer than whatever else it meets.
+      const k = rewoundPerson(from, dir, surface ? surface.distance : hit ? hit.timeOfImpact : length, shooter.current, rewind);
+      const q = k >= 0 ? match!.participants[k] : null;
+      const c = q ? world.getCollider(q.collider) : null;
+      if (c) {
+        tmp.collider = c;
+        tmp.surface = false;
+        tmp.hit.normal.x = -dir.x;
+        tmp.hit.normal.y = -dir.y;
+        tmp.hit.normal.z = -dir.z;
+        return tmp.hit;
+      }
+    }
     if (surface) {
       tmp.collider = null;
       tmp.surface = true;
@@ -455,6 +529,40 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
     const target = collider ? runtime.targets.get(collider.handle) : undefined;
     const person = collider && match ? match.byCollider.get(collider.handle) : undefined;
     const sensor = collider ? runtime.sensors.get(collider.handle) : undefined;
+    if (guest) {
+      // Step 3b: a guest's paint is only for show: droplets, splats and sounds where it lands; the host's copy of the
+      // same shot decides who it splats, what it pops and what it wears down.
+      runtime.lastHit.point.copy(p);
+      runtime.lastHit.kind = sensor ? (sensor.shield ? 'shield' : 'mine') : person !== undefined ? 'participant' : tmp.surface ? 'surface' : 'collider';
+      if (sensor || person !== undefined) {
+        if (kind !== SHOT_KIND.balloon) runtime.burst(p, n, color, person !== undefined ? DROPLETS.perSplat : Math.min(6, KIND_DROPS[kind]));
+        if (person !== undefined) playSplat(distance);
+        if (kind === SHOT_KIND.balloon) {
+          paintGround(p.x, p.y, p.z, owner, balloonDef().splash);
+          playBalloonPop(distance);
+        }
+        return;
+      }
+      if (kind === SHOT_KIND.balloon) {
+        paintGround(p.x, p.y, p.z, owner, balloonDef().splash);
+        playBalloonPop(distance);
+        return;
+      }
+      const size = cosmeticSplatSize(kind, pool.power[i], pool.tag[i]);
+      if (tmp.surface) {
+        if (size > 0) {
+          if (tmp.surfaceGeometry) placeDecal(p, n, tmp.surfaceGeometry, tmp.surfaceMatrix, team, size);
+          else placeSplat(p, n, team, size);
+        }
+      } else if (collider) {
+        const dynamic = collider.parent()?.isDynamic() ?? false;
+        if (!keepsPaint(collider.collisionGroups()) && !dynamic) return;
+        if (!dynamic && size > 0) placeSplat(p, n, team, size);
+      }
+      runtime.burst(p, n, color, KIND_DROPS[kind]);
+      if (kind !== SHOT_KIND.droplet || size > 0) playSplat(distance);
+      return;
+    }
     if (sensor) {
       // Paint on a shield (it wears down and ripples) or a mine (other-team paint pops it harmlessly).
       runtime.lastHit.point.copy(p);
@@ -562,18 +670,116 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
     tmp.vel.z = dir.z * PAINT.muzzleSpeed;
     const lucky = gear.starterShot(owner);
     spawnShot(origin, tmp.vel, owner, lucky ? SHOT_KIND.lucky : SHOT_KIND.ball, 1, 0, Infinity, offset);
-    if (lucky) playGearFx('lucky', owner === 0 ? 0 : Math.hypot(origin.x - camera.position.x, origin.y - camera.position.y, origin.z - camera.position.z));
+    if (lucky) playGearFx('lucky', owner === me ? 0 : Math.hypot(origin.x - camera.position.x, origin.y - camera.position.y, origin.z - camera.position.z));
+    // Step 3b: a guest's own ball, for the host to launch too.
+    if (guest && owner === me) net.fire({ gear: 'splatShot', lucky, charge: 0, seed: 0, ox: origin.x, oy: origin.y, oz: origin.z, dx: dir.x, dy: dir.y, dz: dir.z });
     return lucky;
   };
   /** Any projectile (a paintball, a pellet, a droplet, a drip, a balloon) for `owner` with velocity `vel`. */
   const spawnShot = (origin: Vec3Like, vel: Vec3Like, owner: number, kind: ShotKind, power: number, tag: number, life: number, offset: Vec3Like | null) => {
     const slot = pool.spawn(origin, vel, owner, kind, power, tag, life);
+    shotRewind[slot] = hosting ? net.rewind : 0;
     muzzleOffset[slot * 3] = offset ? offset.x : 0;
     muzzleOffset[slot * 3 + 1] = offset ? offset.y : 0;
     muzzleOffset[slot * 3 + 2] = offset ? offset.z : 0;
     ballMesh.setColorAt(slot, kind === SHOT_KIND.lucky ? luckyPaint[teamOf(owner)] : teamPaint[teamOf(owner)]);
     if (ballMesh.instanceColor) ballMesh.instanceColor.needsUpdate = true;
+    // Step 3b: guests fly every shot the host launches themselves (the host still decides what it hits).
+    if (hosting)
+      net.shotsOut.push({ owner, kind, fromGuest: net.forGuest, power, tag, life, ox: origin.x, oy: origin.y, oz: origin.z, vx: vel.x, vy: vel.y, vz: vel.z });
     return slot;
+  };
+
+  /** Paint splashed on the ground round (x, y, z): a few big splats and a burst of droplets (for show only). */
+  const paintGround = (x: number, y: number, z: number, owner: number, radius: number) => {
+    const team = teamOf(owner);
+    tmp.hp.set(x, y, z);
+    tmp.hn.set(0, 1, 0);
+    runtime.burst(tmp.hp, tmp.hn, TEAM_COLORS[team], DROPLETS.perPop, 1.8);
+    for (let k = 0; k < GEAR.splashSplats; k++) {
+      const a = (k / GEAR.splashSplats) * Math.PI * 2 + Math.random();
+      const r = k === 0 ? 0 : radius * (0.3 + Math.random() * 0.35);
+      const px = x + Math.cos(a) * r;
+      const pz = z + Math.sin(a) * r;
+      const gy = surfaceHeightAt(map, px, pz, y + 0.6);
+      if (gy === undefined || Math.abs(gy - y) > 1.2) continue;
+      placeSplat(tmp.p.set(px, gy, pz), tmp.n.set(0, 1, 0), team, k === 0 ? GEAR.splashSplatSize * 1.3 : GEAR.splashSplatSize);
+    }
+  };
+  /** Where participant `owner`'s blaster tip is drawn, as an offset from `origin` (null: draw from `origin`). */
+  const muzzleOffsetFor = (owner: number, origin: Vec3Like): Vec3Like | null => {
+    if (!runtime.muzzleOf?.(owner, tmp.muzzleAt)) return null;
+    tmp.muzzleOff.set(tmp.muzzleAt.x - origin.x, tmp.muzzleAt.y - origin.y, tmp.muzzleAt.z - origin.z);
+    // Only a short reach (a bad rig position must not draw paint flying in from far away).
+    return tmp.muzzleOff.lengthSq() < 4 ? tmp.muzzleOff : null;
+  };
+  /**
+   * Step 3b host: a guest's own shot (it drew it already), launched here with the same seed so it really counts.
+   * The host decides: the round must be on (or the shot fired before a pause: its paint then waits in the air with
+   * the rest), the shot must start near the guest's body here, keep to the fire rate and the Paint Popper's tank, and
+   * a pickup blaster must really be in that guest's hands with paint left. Lucky Globs are counted here. Its hits are
+   * judged where the guest saw people (lag compensation, at most `NET.maxRewind` back).
+   */
+  const hostFire = (index: number, f: FireMsg) => {
+    if (!match) return;
+    const stats = net.fireStats;
+    if (!match.running) {
+      const s = useGameStore.getState();
+      const paused = s.phase === 'playing' && s.net.started && (!!s.net.pausedBy || match.frozen);
+      if (!paused || !pausedFire(f.t, match.match.elapsed, NET.pauseSlack)) {
+        stats.pause++;
+        return;
+      }
+    }
+    const q = match.participants[index];
+    if (!q || isOut(q.state)) return;
+    const d = net.drives.get(index);
+    // Near where it is believed to be (its newest pose) or where it is drawn here.
+    const g = d?.guard.position;
+    if (!nearBody(f.ox, f.oy, f.oz, q.feet.x, q.feet.y, q.feet.z, q.height, NET.fireReach) && !(g && nearBody(f.ox, f.oy, f.oz, g.x, g.y, g.z, q.height, NET.fireReach))) {
+      stats.reach++;
+      return;
+    }
+    const origin = tmp.netOrigin.set(f.ox, f.oy, f.oz);
+    tmp.netDir.set(f.dx, f.dy, f.dz);
+    if (f.gear === 'splatShot') {
+      const ok = d ? d.gate.starter(f.t) : 'ok';
+      if (ok !== 'ok') {
+        stats[ok]++;
+        return;
+      }
+    } else if (isMainGear(f.gear)) {
+      const main = gear.people[index]?.inv.main;
+      if (!main || main.id !== f.gear || main.paint <= 0) {
+        stats.gear++;
+        return;
+      }
+      if (d && d.gate.main(f.t, blasterDef(f.gear as MainGearId).fireRate) !== 'ok') {
+        stats.rate++;
+        return;
+      }
+    } else return;
+    const offset = muzzleOffsetFor(index, origin);
+    net.forGuest = true;
+    net.rewind = rewindFor(match.match.elapsed, f.t, NET.interpDelay, net.rewindCap);
+    stats.lastWantMs = Math.round(rewindFor(match.match.elapsed, f.t, NET.interpDelay, Infinity) * 1000);
+    stats.lastRewindMs = Math.round(net.rewind * 1000);
+    try {
+      if (f.gear === 'splatShot') {
+        // The host counts the Lucky Globs itself.
+        const lucky = gear.starterShot(index);
+        tmp.vel.x = f.dx * PAINT.muzzleSpeed;
+        tmp.vel.y = f.dy * PAINT.muzzleSpeed;
+        tmp.vel.z = f.dz * PAINT.muzzleSpeed;
+        spawnShot(origin, tmp.vel, index, lucky ? SHOT_KIND.lucky : SHOT_KIND.ball, 1, 0, Infinity, offset ? { x: offset.x, y: offset.y, z: offset.z } : null);
+        playFire(origin.distanceTo(camera.position));
+      } else gear.shootFor(index, f.gear as MainGearId, f.charge, origin, tmp.netDir, offset ? { x: offset.x, y: offset.y, z: offset.z } : null, f.seed);
+    } finally {
+      net.forGuest = false;
+      net.rewind = 0;
+    }
+    stats.ok++;
+    match.fired(index);
   };
   // The gear's view of the world: projectiles, splats on people, walls in the way, ground paint, pushes, effects.
   const losRay = useMemo(() => new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }), [rapier]);
@@ -582,7 +788,7 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
     gear.host = {
       spawn: (o, v, owner, kind, power, tag, life, offset) => {
         spawnShot(o, v, owner, kind, power, tag, life, offset);
-        if (kind !== SHOT_KIND.balloon && kind !== SHOT_KIND.pellet) playGearShot(SHOT_GEAR[kind], owner === 0 ? 0 : Math.hypot(o.x - camera.position.x, o.y - camera.position.y, o.z - camera.position.z), power);
+        if (kind !== SHOT_KIND.balloon && kind !== SHOT_KIND.pellet) playGearShot(SHOT_GEAR[kind], owner === me ? 0 : Math.hypot(o.x - camera.position.x, o.y - camera.position.y, o.z - camera.position.z), power);
       },
       splat: (victim, shooter, x, y, z, dx, dz) => {
         const pt = tmp.p.set(x, y, z);
@@ -605,19 +811,7 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
       },
       paint: (x, y, z, owner, radius) => {
         // A splash: a few big splats on the ground round it, and a big burst of droplets.
-        const team = teamOf(owner);
-        tmp.hp.set(x, y, z);
-        tmp.hn.set(0, 1, 0);
-        runtime.burst(tmp.hp, tmp.hn, TEAM_COLORS[team], DROPLETS.perPop, 1.8);
-        for (let k = 0; k < GEAR.splashSplats; k++) {
-          const a = (k / GEAR.splashSplats) * Math.PI * 2 + Math.random();
-          const r = k === 0 ? 0 : radius * (0.3 + Math.random() * 0.35);
-          const px = x + Math.cos(a) * r;
-          const pz = z + Math.sin(a) * r;
-          const gy = surfaceHeightAt(map, px, pz, y + 0.6);
-          if (gy === undefined || Math.abs(gy - y) > 1.2) continue;
-          placeSplat(tmp.p.set(px, gy, pz), tmp.n.set(0, 1, 0), team, k === 0 ? GEAR.splashSplatSize * 1.3 : GEAR.splashSplatSize);
-        }
+        paintGround(x, y, z, owner, radius);
         match?.splatPlaced(owner);
         // Practice targets in reach count a hit each.
         if (!match)
@@ -646,14 +840,19 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
         k.pending = true;
       },
       fx: (kind, x, y, z, owner) => {
-        const dist = owner === 0 ? 0 : Math.hypot(x - camera.position.x, y - camera.position.y, z - camera.position.z);
+        // Step 3b: guests hear (and see) the gear's moments too; the ones they make themselves stay at home.
+        if (hosting && NET_FX.has(kind)) {
+          net.eventsOut.push({ k: 'fx', f: kind, x: +x.toFixed(2), y: +y.toFixed(2), z: +z.toFixed(2), o: owner });
+          if (kind === 'minePop') net.eventsOut.push({ k: 'paint', x: +x.toFixed(2), y: +y.toFixed(2), z: +z.toFixed(2), o: owner, r: mineSplash });
+        }
+        const dist = owner === me ? 0 : Math.hypot(x - camera.position.x, y - camera.position.y, z - camera.position.z);
         if (kind === 'splash') playBalloonPop(dist);
         if (kind === 'pump') playGearShot('bloopPump', dist);
         else playGearFx(kind, dist);
         if (kind === 'shieldPop' || kind === 'mineFizzle' || kind === 'appear') {
           tmp.hp.set(x, y, z);
           tmp.hn.set(0, 1, 0);
-          runtime.burst(tmp.hp, tmp.hn, kind === 'appear' ? '#ffffff' : TEAM_COLORS[teamOf(owner >= 0 ? owner : 0)], kind === 'appear' ? 10 : 14, 1.4);
+          runtime.burst(tmp.hp, tmp.hn, kind === 'appear' ? '#ffffff' : TEAM_COLORS[teamOf(owner >= 0 ? owner : me)], kind === 'appear' ? 10 : 14, 1.4);
         }
       },
     };
@@ -673,6 +872,54 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
     };
   });
 
+  /** Step 3b host: what a guest asked for (it may not decide these on its own device). */
+  const hostAct = (index: number, act: ActMsg) => {
+    if (!match) return;
+    const q = match.participants[index];
+    if (!q) return;
+    const running = match.running && !isOut(q.state);
+    if (act.a === 'extra') {
+      if (!running) return;
+      const [ox, oy, oz] = act.o;
+      const [fx, fy, fz] = act.f;
+      tmp.netOrigin.set(ox, oy, oz);
+      tmp.netDir.set(fx, fy, fz).normalize();
+      if (gear.useExtra(index, tmp.netOrigin, tmp.netDir, act.yaw)) match.fired(index);
+    } else if (act.a === 'choose') gear.choose(index, act.how);
+    else if (act.a === 'swap') {
+      // Latched a moment: the guest's body here is a moment behind where it saw itself on the item.
+      if (gear.people[index]) gear.people[index].swapLatch = GEAR.swapLatch;
+    } else if (act.a === 'stomp' || act.a === 'shield') {
+      // Only the skill this person's character has, not before its cooldown, and not while painted out or paused.
+      const skill = act.a === 'stomp' ? 'stomp' : 'bubbleShield';
+      const owned = q.entry.character ? getCharacter(q.entry.character).skill : null;
+      if (!running || !net.skills.take(index, skill, owned, match.match.elapsed, SKILLS[skill].cooldown)) {
+        net.fireStats.skillsRefused++;
+        return;
+      }
+      if (act.a === 'shield') {
+        match.grantShield(index, Math.min(act.t, SKILL_TUNING.shieldTime));
+        return;
+      }
+      const clear = (o: { feet: Vector3 }) => gear.host.clear(act.x, act.y + 0.5, act.z, o.feet.x, o.feet.y + 0.5, o.feet.z);
+      match.stomp(index, act.x, act.y, act.z, stompKnock, clear);
+    } else if (act.a === 'pad') {
+      // A guest's bounce pad: everyone else sees it (near its body only: as drawn here, or its newest pose). Its
+      // first bounce may already be in the poses that arrived with it, so height counts only as far as a bounce goes.
+      const g = net.drives.get(index)?.guard.position;
+      const lift = NET.fireReach + SKILL_TUNING.padLaunch ** 2 / (2 * Math.abs(PHYSICS.gravity[1]));
+      const at = (x: number, y: number, z: number) => Math.hypot(act.x - x, act.z - z) <= NET.fireReach && y >= act.y - 1 && y <= act.y + lift;
+      const near = Number.isFinite(act.x + act.y + act.z) && (at(q.feet.x, q.feet.y, q.feet.z) || (!!g && at(g.x, g.y, g.z)));
+      if (!running || !near) {
+        net.fireStats.padsRefused++;
+        return;
+      }
+      net.fireStats.pads++;
+      const c = q.entry.character ? getCharacter(q.entry.character) : null;
+      match.showSkill('pad', index, act.x, act.y, act.z, c?.skill === 'bouncePad' ? SKILLS.bouncePad.duration : 0);
+    }
+  };
+
   useBeforePhysicsStep(() => {
     const dt = PHYSICS.timeStep;
     const inp = input.current;
@@ -684,33 +931,55 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
     // In Team Splat nothing moves while the match is paused (Esc) or over, and nobody fires while painted out.
     const paused = !!match && !match.running;
     // Knocked off balance by a stomp: no firing for a moment either.
-    const canFire = !match || (!paused && !isOut(match.player.state) && !match.stunned(0));
+    const canFire = !match || (!paused && !isOut(match.player.state) && !match.stunned(me));
     if (!canFire) inp.pulses = 0;
+    // Step 3b host: guests' own shots and requests (extra items, slot keys, swaps, stomps, bubble shields).
+    if (hosting) {
+      for (const f of net.fireIn) hostFire(f.index, f.msg);
+      net.fireIn.length = 0;
+      for (const { index, act } of net.actsIn) hostAct(index, act);
+      net.actsIn.length = 0;
+    }
     // Paused: the tank (and a refill in progress) waits too, and paint in flight hangs where it is. Paused (Esc),
     // getting ready or over: a charge or spin-up is lost and gear keys pressed meanwhile are dropped, so nothing goes
     // off on resume. (A test script holding the match still keeps its presses for when it lets it run, like Player.)
     if (paused) {
       if (!match.frozen) {
         inp.gear.length = 0;
-        gear.cancel(0);
+        if (!spectator) gear.cancel(me);
       }
       return;
     }
+    if (!spectator) playerStep(dt, inp, canFire, tapped, reloadPressed);
+    gearWorldStep(dt);
+  });
+
+  /** This device's player's part of a physics step: gear keys, the tank, firing. */
+  const playerStep = (dt: number, inp: typeof input.current, canFire: boolean, tapped: boolean, reloadPressed: boolean) => {
     // Gear keys: 1 / 2 / wheel / Q pick the blaster, G (or right mouse) uses the extra item, F swaps for the item
     // underfoot. Not while painted out or knocked off balance.
-    const me = gear.people[0];
+    const mine = gear.people[me];
     const origin = eye.ready ? eye.position : tmp.origin.copy(camera.position);
     for (const a of inp.gear) {
-      if (a === 'swap') me.wantSwap = true;
-      else if (a === 'extra') {
+      if (a === 'swap') {
+        if (guest) net.act({ a: 'swap' });
+        else mine.wantSwap = true;
+      } else if (a === 'extra') {
         if (!canFire) continue;
         tmp.fwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
-        if (gear.useExtra(0, origin, tmp.fwd, Math.atan2(-tmp.fwd.x, -tmp.fwd.z))) match?.fired(0);
-      } else gear.choose(0, a);
+        const yaw = Math.atan2(-tmp.fwd.x, -tmp.fwd.z);
+        // Step 3b: a guest's balloon, mine or shield is the host's to place (everyone sees the same one).
+        if (guest) {
+          if (mine.inv.extra) net.act({ a: 'extra', o: [origin.x, origin.y, origin.z], f: [tmp.fwd.x, tmp.fwd.y, tmp.fwd.z], yaw });
+        } else if (gear.useExtra(me, origin, tmp.fwd, yaw)) match?.fired(me);
+      } else {
+        gear.choose(me, a);
+        if (guest) net.act({ a: 'choose', how: a });
+      }
     }
     inp.gear.length = 0;
     const third = useGameStore.getState().thirdPerson && !!eye.rig;
-    const usingMain = me.inv.active === 'main' && !!me.inv.main;
+    const usingMain = mine.inv.active === 'main' && !!mine.inv.main;
     const before = runtime.tank;
     // The Paint Popper's tank keeps refilling while a pickup blaster is in hand (but only fires when it is held).
     const r = stepTank(
@@ -727,7 +996,7 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
       playGearFx('sputter');
       tmp.hp.set(origin.x + runtime.muzzleOffset.x, origin.y + runtime.muzzleOffset.y, origin.z + runtime.muzzleOffset.z);
       tmp.hn.set(0, -1, 0);
-      runtime.burst(tmp.hp, tmp.hn, TEAM_COLORS[teamOf(0)], 3, 0.6);
+      runtime.burst(tmp.hp, tmp.hn, TEAM_COLORS[teamOf(me)], 3, 0.6);
     }
     if (usingMain) {
       // A pickup blaster: its own trigger (pump, spin-up, stream, charge) and limited paint (gearRuntime.ts).
@@ -739,26 +1008,26 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
         offset = tmp.hp.subVectors(tmp.s, origin);
       }
       // Painted out or knocked off balance: the charge or spin-up is lost and nothing fires (not even a release).
-      if (!canFire) gear.cancel(0);
+      if (!canFire) gear.cancel(me);
       else {
-        const t = gear.trigger(0, inp.triggerHeld || tapped, inp.pulses, dt, origin, tmp.fwd, offset);
+        const t = gear.trigger(me, inp.triggerHeld || tapped, inp.pulses, dt, origin, tmp.fwd, offset);
         inp.pulses -= t.pulsesUsed;
         if (t.fired > 0) {
           runtime.shotsFired += t.fired;
           eye.shots += t.fired;
-          match?.fired(0);
+          match?.fired(me);
         }
       }
       // A rising whine while the Long Drip charges (a blip every eighth of the charge).
-      const notch = Math.floor(me.charge * 8);
-      if (me.charge > 0 && notch !== chargeNotch.current) playCharge(me.charge);
+      const notch = Math.floor(mine.charge * 8);
+      if (mine.charge > 0 && notch !== chargeNotch.current) playCharge(mine.charge);
       chargeNotch.current = notch;
     } else {
-      me.moveScale = 1;
-      me.charge = 0;
+      mine.moveScale = 1;
+      mine.charge = 0;
     }
-    eye.moveScale = me.moveScale;
-    eye.charge = me.charge;
+    eye.moveScale = mine.moveScale;
+    eye.charge = mine.charge;
     for (let k = 0; k < r.fired; k++) {
       tmp.fwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
       if (third) {
@@ -770,17 +1039,39 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
       }
       spreadDirection(tmp.fwd, PAINT.spread, Math.random(), Math.random(), tmp.dir);
       // Drawn starting at the blaster's muzzle: the muzzle's offset from the camera, measured in the same frame.
-      launch(origin, tmp.dir, 0, third ? tmp.hp : runtime.muzzleOffset);
+      launch(origin, tmp.dir, me, third ? tmp.hp : runtime.muzzleOffset);
       runtime.shotsFired++;
       eye.shots++;
-      match?.fired(0);
+      match?.fired(me);
       playFire();
     }
     const refilling = r.state.reloading > 0;
     if (r.state.shots !== before.shots || refilling !== before.reloading > 0) useGameStore.getState().setTank(r.state.shots, refilling);
+  };
 
-    // The gear world: everyone's body, drops when painted out, pickups, mines, shields.
-    if (match) {
+  /** The rest of a physics step: the gear world, and every ball in flight. */
+  const gearWorldStep = (dt: number) => {
+    // The gear world: everyone's body, drops when painted out, pickups, mines, shields. Step 3b: a guest's is the
+    // host's (net/NetGuest.tsx puts it in place); here its timers only keep moving for drawing, and the paint the host
+    // launched for everyone else flies here too.
+    if (guest) {
+      stepMirror(gear, dt);
+      for (const sh of net.shotsIn) {
+        net.shotPool.push(sh);
+        if (sh.fromGuest && sh.owner === me) continue; // drawn when fired here
+        tmp.vel.x = sh.vx;
+        tmp.vel.y = sh.vy;
+        tmp.vel.z = sh.vz;
+        tmp.netOrigin.set(sh.ox, sh.oy, sh.oz);
+        const off = muzzleOffsetFor(sh.owner, tmp.netOrigin);
+        spawnShot(tmp.netOrigin, tmp.vel, sh.owner, sh.kind as ShotKind, sh.power, sh.tag, sh.life, off ? { x: off.x, y: off.y, z: off.z } : null);
+        const dist = tmp.netOrigin.distanceTo(camera.position);
+        if (sh.kind === SHOT_KIND.ball || sh.kind === SHOT_KIND.lucky) playFire(dist);
+        else if (sh.kind !== SHOT_KIND.balloon && sh.kind !== SHOT_KIND.pellet) playGearShot(SHOT_GEAR[sh.kind as ShotKind], dist, sh.power);
+        if (sh.kind === SHOT_KIND.lucky) playGearFx('lucky', dist);
+      }
+      net.shotsIn.length = 0;
+    } else if (match) {
       const ps = match.participants;
       for (let k = 0; k < ps.length; k++) {
         const q = ps[k];
@@ -790,15 +1081,15 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
         if (out && !wasOut && q.collider >= 0) gear.paintedOut(k);
       }
     } else if (eye.ready) gear.setBody(0, eye.feet.x, eye.feet.y, eye.feet.z, 1.7, false);
-    gear.step(dt);
-    if (gear.hudSerial !== hudSeen.current) {
+    if (!guest) gear.step(dt);
+    if (!spectator && gear.hudSerial !== hudSeen.current) {
       hudSeen.current = gear.hudSerial;
       const h = gear.playerHud();
       useGameStore.getState().setGear({ ...h, toast: { n: gear.toast.serial, text: gear.toast.text } });
     }
 
     if (pool.count > 0) pool.step(dt, PAINT.gravity, hitTest, onHit, PAINT.maxFlightTime, PLAYER.killY);
-  });
+  };
 
   useFrame((_, rawDt) => {
     // Same blend as the Player's camera (see Player.tsx): how far we are into the next physics step.
@@ -812,8 +1103,8 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
     const cz = camera.position.z;
 
     // The player's character holds the blaster in hand (third person); the Long Drip's charge zooms the view in.
-    const held = activeGear(gear.people[0].inv);
-    eye.rig?.holdGear(held, TEAM_COLORS[teamOf(0)]);
+    const held = spectator ? 'splatShot' : activeGear(gear.people[me].inv);
+    if (!spectator) eye.rig?.holdGear(held, TEAM_COLORS[teamOf(me)]);
     const cam = camera as PerspectiveCamera;
     if (cam.isPerspectiveCamera) {
       const base = (cam.userData.baseFov as number | undefined) ?? (cam.userData.baseFov = cam.fov);
@@ -891,7 +1182,7 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
 
   useEffect(() => {
     // The DEV check is static, so production builds drop the hooks module's paint part too.
-    if (import.meta.env.DEV)
+    if (__SPLAT_TESTHOOKS__)
       return exposePaintTestHooks({
         runtime,
         input,
@@ -900,7 +1191,7 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
       });
   }, [runtime, input, splatMesh, pool]);
   useEffect(() => {
-    if (import.meta.env.DEV) return exposeGearTestHooks(gear, input);
+    if (__SPLAT_TESTHOOKS__) return exposeGearTestHooks(gear, input);
   }, [gear, input]);
 
   return (
@@ -910,13 +1201,19 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
       <primitive object={decals.group} />
       <primitive object={drops.mesh} />
       {/* The first-person blaster; in third person the character holds its own. */}
-      {!thirdPerson && <Blaster runtime={runtime} gear={gear} />}
+      {!thirdPerson && !spectator && <Blaster runtime={runtime} gear={gear} />}
       {/* Step 2.6: pickups, dropped gear, mines and shields. */}
       <GearWorld gear={gear} runtime={runtime} />
       {/* Balloons and practice buddies are for Practice; Team Splat keeps the field clear for the two teams. */}
       {map.targets?.length && !match ? <Targets targets={map.targets} runtime={runtime} /> : null}
-      {/* Team Splat's paint-bots fire through this paint system's pool (runtime.launch). */}
-      {match && <Bots match={match} runtime={runtime} />}
+      {/* Team Splat's paint-bots fire through this paint system's pool (runtime.launch). Step 3b: on the host they
+          also move the guests' players (from their poses); a guest draws everyone else from the host's snapshots. */}
+      {match && !guest && <Bots match={match} runtime={runtime} />}
+      {match && guest && <Puppets match={match} runtime={runtime} />}
+      {match && hosting && <NetHost match={match} runtime={runtime} />}
+      {match && guest && <NetGuest match={match} runtime={runtime} paintGround={paintGround} />}
+      {/* Step 3b: the others' stomp rings and bounce pads. */}
+      {match && (hosting || guest) && <SkillShows match={match} />}
     </>
   );
 }

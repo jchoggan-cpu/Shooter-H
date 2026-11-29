@@ -8,7 +8,9 @@ import { buildNavGrid, type NavGrid } from '../bots/navGrid';
 import { playPaintedOut } from '../paint/paintAudio';
 import { RagdollBudget } from '../characters/ragdollState';
 import type { GameMap, SpawnPoint } from '../world/mapTypes';
-import { awards, createMatch, recordHit, recordPaintOut, recordSplat, tickMatch, type MatchRules, type MatchState } from './matchState';
+import type { Special } from '../characters/CharacterRig';
+import type { MatchResult } from '../../state/gameStore';
+import { addSkillShow, awards, createMatch, recordHit, recordPaintOut, recordSplat, tickMatch, type MatchRules, type MatchState } from './matchState';
 import {
   dropShield,
   freshParticipant,
@@ -51,6 +53,47 @@ export interface Participant {
   hitX: number;
   hitZ: number;
   hitTime: number;
+  /** Step 3b: bumped by every respawn the host makes (a guest's poses from before it are ignored). */
+  epoch: number;
+  /** Step 3b: what a snapshot needs besides feet, speed and yaw (written by the Player / Bots / guests' poses). */
+  look: ParticipantLook;
+}
+
+/** Step 3b: the rest of how someone looks right now, for snapshots and drawing them on other devices. */
+export interface ParticipantLook {
+  pitch: number;
+  vy: number;
+  grounded: boolean;
+  crouched: boolean;
+  aiming: boolean;
+  special: Special;
+  /** Shots fired (the drawn blaster kicks on each). */
+  shots: number;
+  /** A guest's page is hidden ("away"): it stands still behind a shield until it comes back. */
+  away: boolean;
+}
+
+/** Step 3b: what the host's match tells the network session (set by net/NetHost). */
+export interface MatchNetHooks {
+  hit(victim: number, shooter: number, point: Vector3, dirX: number, dirZ: number, result: SplatResult): void;
+  score(): void;
+  respawned(index: number, sp: SpawnPoint): void;
+  finished(result: MatchResult, stats: [number, number, number][]): void;
+  /** Someone's skill showing in the world (a stomp's ring, a bounce pad), for every device to draw. */
+  skill(kind: SkillShowKind, index: number, x: number, y: number, z: number, life: number): void;
+}
+
+export type SkillShowKind = 'stomp' | 'pad';
+/** A skill showing in the world for the others to see (the one who used it draws its own). */
+export interface SkillShow {
+  kind: SkillShowKind;
+  index: number;
+  x: number;
+  y: number;
+  z: number;
+  /** Match time it started, and how long it stays (s). */
+  at: number;
+  life: number;
 }
 
 const navCache = new WeakMap<GameMap, { grid: NavGrid; ms: number }>();
@@ -99,15 +142,38 @@ export class MatchRuntime {
   planMaxMs = 0;
   /** Shown values last written to the store. */
   private shown = { clock: -1, outIn: -1, shielded: false, ended: false };
+  /**
+   * Step 3b: the roster index this device plays (0 on one device), and whether this device decides what paint does
+   * (true on one device and on the host; a guest's copy only mirrors the host's snapshots and never decides).
+   */
+  readonly me: number;
+  readonly authority: boolean;
+  /** Step 3b (host): the network session's ears; null on one device and on guests. */
+  netHooks: MatchNetHooks | null = null;
+  /** Step 3b (guest): asks the host to do something this device may not decide (a stomp, a bubble shield), or tells
+   *  it something the others should see (a bounce pad). */
+  askHost: ((act: { a: 'stomp'; x: number; y: number; z: number } | { a: 'shield'; t: number } | { a: 'pad'; x: number; y: number; z: number }) => void) | null = null;
+  /** Step 3b: others' skills showing in the world right now (net/SkillShows.tsx draws them). */
+  readonly skillShows: SkillShow[] = [];
+  /** Step 3b, a host that only runs the game (`me` -1): it plays no place; this stands in as "the player". */
+  readonly spectator: boolean;
+  private readonly watcher: Participant;
 
   constructor(
     readonly map: GameMap,
-    /** `playerHits`: splats that paint the player out (the character's number with the handicap). */
-    opts: { teamSize: number; level: BotLevelId; playerHits: number; ragdollCap?: number },
+    /**
+     * `playerHits`: splats that paint the player out (the character's number with the handicap). Step 3b: `roster`
+     * (from the host's lobby) replaces the one-device line-up, `me` is this device's place in it and `authority`
+     * false makes it a guest's mirror.
+     */
+    opts: { teamSize: number; level: BotLevelId; playerHits: number; ragdollCap?: number; roster?: RosterEntry[]; me?: number; authority?: boolean },
     rand: () => number = Math.random,
   ) {
     this.ragdolls = new RagdollBudget(opts.ragdollCap);
-    this.roster = buildRoster(opts.teamSize, { level: opts.level, playerHits: opts.playerHits, botHits: MATCH.hitsToOut }, rand);
+    this.me = opts.me ?? 0;
+    this.spectator = this.me < 0;
+    this.authority = opts.authority ?? true;
+    this.roster = opts.roster ?? buildRoster(opts.teamSize, { level: opts.level, playerHits: opts.playerHits, botHits: MATCH.hitsToOut }, rand);
     this.spawns = { pink: teamSpawns(map, 'pink'), teal: teamSpawns(map, 'teal') };
     const nav = navGridFor(map);
     this.nav = nav.grid;
@@ -143,12 +209,42 @@ export class MatchRuntime {
         hitX: 0,
         hitZ: 0,
         hitTime: -Infinity,
+        epoch: 0,
+        look: { pitch: 0, vy: 0, grounded: true, crouched: false, aiming: false, special: 'none', shots: 0, away: false },
       };
     });
+    const watchRules: ParticipantRules = { hitsToOut: MATCH.hitsToOut, respawnTime: MATCH.respawnTime, shieldTime: MATCH.shieldTime };
+    this.watcher = {
+      ...this.participants[0],
+      entry: { index: -1, name: 'Watching', team: 'pink', isPlayer: true, hitsToOut: MATCH.hitsToOut, level: opts.level },
+      rules: watchRules,
+      state: freshParticipant(watchRules),
+      feet: new Vector3(0, -1000, 0),
+      vel: { x: 0, z: 0 },
+      knock: { x: 0, y: 0, z: 0, pending: false },
+      look: { pitch: 0, vy: 0, grounded: true, crouched: false, aiming: false, special: 'none', shots: 0, away: false },
+    };
+  }
+
+  /**
+   * Someone's skill shows in the world: kept for drawing here, and (on the host) told to everyone. `life` is how
+   * long it stays (s).
+   */
+  showSkill(kind: SkillShowKind, index: number, x: number, y: number, z: number, life: number): void {
+    // A new pad from the same person replaces their old one; the oldest effects make room.
+    addSkillShow(this.skillShows, { kind, index, x, y, z, at: this.match.elapsed, life }, MATCH.maxSkillShows);
+    if (this.authority) this.netHooks?.skill(kind, index, x, y, z, life);
+  }
+
+  /** A bounce pad put down by `index` (the host tells everyone; a guest tells the host). */
+  placePad(index: number, x: number, y: number, z: number, life: number): void {
+    if (!this.authority) this.askHost?.({ a: 'pad', x, y, z });
+    else this.showSkill('pad', index, x, y, z, life);
   }
 
   /** The spawn point a participant starts the match at (spread over the team's spawns). */
   startSpawn(index: number): SpawnPoint {
+    if (!this.roster[index]) return this.spawns.pink[0];
     const team = this.roster[index].team;
     const nth = this.roster.filter((r) => r.team === team).findIndex((r) => r.index === index);
     const list = this.spawns[team];
@@ -165,21 +261,22 @@ export class MatchRuntime {
    * Test hooks only: paint on the player bounces off like a spawn shield. Kept for the smoke script, which checks
    * the gear (pickups, each blaster, drops) in a live round among bots that would otherwise paint the player out
    * mid-check. Only `setTestProtection` sets it, which testHooks.ts calls behind `?testhooks`; a production build
-   * (import.meta.env.DEV false) never sets or reads it.
+   * (__SPLAT_TESTHOOKS__ false) never sets or reads it.
    */
   private protectPlayer = false;
 
   /** See `protectPlayer`: called only from the `?testhooks` hooks on the dev server. */
   setTestProtection(on: boolean): void {
-    if (import.meta.env.DEV) this.protectPlayer = on;
+    if (__SPLAT_TESTHOOKS__) this.protectPlayer = on;
   }
 
   get running(): boolean {
     return (!this.frozen || this.advance > 0) && matchRunning();
   }
 
+  /** This device's player (participant `me`). */
   get player(): Participant {
-    return this.participants[0];
+    return this.participants[this.me] ?? this.watcher;
   }
 
   register(index: number, collider: number): () => void {
@@ -210,17 +307,19 @@ export class MatchRuntime {
 
   /** A paintball from `shooter` left a splat on a surface. */
   splatPlaced(shooter: number): void {
-    if (this.running) recordSplat(this.match, shooter);
+    if (this.running && this.authority) recordSplat(this.match, shooter);
   }
 
   /** A paintball from `shooter` hit participant `victim` at `point`, travelling along (dirX, dirZ). */
   splat(victim: number, shooter: number, point: Vector3, dirX: number, dirZ: number): SplatResult {
     const v = this.participants[victim];
     const s = this.participants[shooter];
-    if (!v || !s || this.match.over || !this.running) return 'ignored';
-    if (import.meta.env.DEV && victim === 0 && this.protectPlayer) return 'shielded';
+    // A guest never decides: its paint is only for show, the host's copy of the same paint counts.
+    if (!v || !s || this.match.over || !this.running || !this.authority) return 'ignored';
+    if (__SPLAT_TESTHOOKS__ && victim === this.me && this.protectPlayer) return 'shielded';
     const r = splatParticipant(v.state, s.entry.team, v.entry.team, v.rules);
     v.state = r.state;
+    if (r.result === 'shielded') this.netHooks?.hit(victim, shooter, point, dirX, dirZ, 'shielded');
     if (r.result !== 'splat' && r.result !== 'out') return r.result;
     recordSplat(this.match, shooter);
     recordHit(this.match, shooter);
@@ -228,9 +327,10 @@ export class MatchRuntime {
     v.hitZ = point.z - dirZ * 10;
     v.hitTime = this.match.elapsed;
     v.onSplat?.(point, shooter, r.result, dirX, dirZ);
+    this.netHooks?.hit(victim, shooter, point, dirX, dirZ, r.result);
     const store = useGameStore.getState();
-    if (shooter === 0) store.addHit();
-    if (victim === 0) {
+    if (shooter === this.me) store.addHit();
+    if (victim === this.me) {
       // Edge splotch: where the paint came from, relative to where the player looks (positive = right).
       const from = yawToward(-dirX, -dirZ);
       store.flashSplat(-wrapAngle(from - v.yaw), teamColor(s.entry.team));
@@ -239,14 +339,71 @@ export class MatchRuntime {
     if (r.result === 'out') {
       v.outBy = shooter;
       const won = recordPaintOut(this.match, shooter, victim, this.roster, this.rules);
-      playPaintedOut(victim === 0 ? 0 : v.feet.distanceTo(this.player.feet));
-      store.setScores({ ...this.match.scores });
-      store.setFeed(this.match.feed.map((f) => this.feedLine(f.id, f.by, f.victim)));
-      if (victim === 0) store.setMe({ out: { by: s.entry.name, byTeam: s.entry.team, respawnIn: MATCH.respawnTime } });
-      if (shooter === 0) store.setMe({ paintOuts: this.match.stats[0].paintOuts });
+      playPaintedOut(victim === this.me ? 0 : v.feet.distanceTo(this.player.feet));
+      this.showScores();
+      this.netHooks?.score();
+      if (victim === this.me) store.setMe({ out: { by: s.entry.name, byTeam: s.entry.team, respawnIn: MATCH.respawnTime } });
+      if (shooter === this.me) store.setMe({ paintOuts: this.match.stats[this.me].paintOuts });
       if (won) this.finish();
     }
     return r.result;
+  }
+
+  /**
+   * Step 3b (guest): the host's word that paint from `shooter` counted on `victim` (`result` splat or out). The
+   * same reactions as `splat` here (flinch, the edge splotch, sounds, the HUD); the paint state itself is set to
+   * match at once and the next snapshot confirms it.
+   */
+  mirrorHit(victim: number, shooter: number, point: Vector3, dirX: number, dirZ: number, result: 'splat' | 'out'): void {
+    const v = this.participants[victim];
+    const s = this.participants[shooter];
+    if (!v || !s || this.authority) return;
+    const t = v.state.target;
+    if (result === 'out') {
+      t.status = 'out';
+      t.respawnIn = MATCH.respawnTime;
+      v.outBy = shooter;
+      this.match.stats[shooter].paintOuts++;
+      this.match.stats[victim].timesOut++;
+    } else t.hits++;
+    this.match.stats[shooter].splatsPlaced++;
+    v.hitX = point.x - dirX * 10;
+    v.hitZ = point.z - dirZ * 10;
+    v.hitTime = this.match.elapsed;
+    v.onSplat?.(point, shooter, result, dirX, dirZ);
+    const store = useGameStore.getState();
+    if (shooter === this.me) store.addHit();
+    if (victim === this.me) {
+      const from = yawToward(-dirX, -dirZ);
+      store.flashSplat(-wrapAngle(from - v.yaw), teamColor(s.entry.team));
+      store.setMe({ splats: t.hits });
+    }
+    if (result === 'out') {
+      playPaintedOut(victim === this.me ? 0 : v.feet.distanceTo(this.player.feet));
+      if (victim === this.me) store.setMe({ out: { by: s.entry.name, byTeam: s.entry.team, respawnIn: MATCH.respawnTime } });
+      if (shooter === this.me) store.setMe({ paintOuts: this.match.stats[this.me].paintOuts });
+    }
+  }
+
+  /** Writes the score and the splat feed to the store (the host's own match, or a guest's from the host's events). */
+  showScores(): void {
+    const store = useGameStore.getState();
+    store.setScores({ ...this.match.scores });
+    store.setFeed(this.match.feed.map((f) => this.feedLine(f.id, f.by, f.victim)));
+  }
+
+  /**
+   * A skill's bubble shield of `t` s on participant `index`. Step 3b: a guest asks the host (whose snapshots then
+   * carry it); everywhere else it is set here.
+   */
+  grantShield(index: number, t: number): void {
+    const p = this.participants[index];
+    if (!p) return;
+    if (!this.authority) {
+      this.askHost?.({ a: 'shield', t });
+      return;
+    }
+    p.state.shield = Math.max(p.state.shield, t);
   }
 
   /** Whether a participant is knocked off balance right now. */
@@ -269,8 +426,14 @@ export class MatchRuntime {
     clear: (p: Participant) => boolean = () => true,
   ): number {
     if (!this.running) return 0;
+    if (!this.authority) {
+      // Step 3b: a guest's stomp happens on the host (who knocks people and tells everyone).
+      this.askHost?.({ a: 'stomp', x, y, z });
+      return 0;
+    }
     let n = 0;
     const team = this.participants[by]?.entry.team;
+    this.showSkill('stomp', by, x, y, z, 0.6);
     for (const p of this.participants) {
       if (p.entry.team === team || isOut(p.state) || isShielded(p.state)) continue;
       const k = knockFn(p.feet.x - x, p.feet.z - z, p.feet.y - y);
@@ -304,7 +467,9 @@ export class MatchRuntime {
         const sp = pickSpawn(this.spawns[p.entry.team], others);
         p.feet.set(...sp.position);
         p.yaw = sp.yaw;
+        p.epoch = (p.epoch + 1) & 0xff;
         p.respawnAt?.(sp);
+        this.netHooks?.respawned(i, sp);
       }
     }
     const ended = tickMatch(this.match, dt);
@@ -345,14 +510,19 @@ export class MatchRuntime {
       const who = a.winner >= 0 ? this.roster[a.winner] : null;
       return { title: a.title, detail: a.detail, name: who?.name ?? null, team: who?.team ?? null, value: a.value };
     });
-    const s0 = m.stats[0];
-    useGameStore.getState().endMatch({
+    const s0 = m.stats[this.me] ?? { paintOuts: 0, timesOut: 0, splatsPlaced: 0 };
+    const result: MatchResult = {
       winner: m.winner ?? 'tie',
       endReason: m.endReason ?? 'time',
       scores: { ...m.scores },
       awards: lines,
       mine: { paintOuts: s0.paintOuts, timesOut: s0.timesOut, splatsPlaced: s0.splatsPlaced },
-    });
-    releaseCapture();
+    };
+    useGameStore.getState().endMatch(result);
+    this.netHooks?.finished(
+      result,
+      m.stats.map((x) => [x.paintOuts, x.timesOut, x.splatsPlaced]),
+    );
+    releaseCapture({ quiet: true });
   }
 }

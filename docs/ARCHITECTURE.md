@@ -16,7 +16,8 @@ The maps are primitive shapes plus CC0 Poly Haven textures and models stored in 
 | State | Zustand | Tiny store readable both from React (HUD) and from the 60 fps game loop via `getState()` without re-renders. |
 | Build | Vite + TypeScript | Fast dev server, typed game code. |
 | Tests | Vitest | Same config as Vite; runs pure game logic in Node. |
-| Networking (later) | Socket.io client | Client hooks first; server comes after single-player is solid. |
+| Networking (Step 3b) | `ws` 8.22.2 (Node relay) + the browser's own WebSocket | Home Wi-Fi only: the host's browser tab runs the game; a tiny Node relay passes frames. `ws` is small, has no dependencies and speaks plain WebSocket, so the pages need no client library (Socket.io's protocol, fallbacks and rooms are not needed on one LAN). |
+| QR code (Step 3b) | `uqr` 0.1.3 (MIT) | The host's join address as a QR code for the iPhone / iPad Camera app, drawn locally (lobby and terminal), no CDN. |
 
 All versions are pinned exactly; see `package.json` and `.nvmrc`.
 
@@ -150,12 +151,23 @@ src/
                           (crosshair with hit marker, paint tank meter, skill badge, gear card and pickup toast); GearLineup.tsx
                           (`?lineup=gear`); Practice shows balloons popped; TouchControls.tsx (Step 3a: joystick,
                           look area and buttons on phones and tablets)
-  net/         (later)    useSocket, useNetworkSync, message types
+  net/                    Step 3b home Wi-Fi play (section 4, "Step 3b"): protocol.ts (message types, quantised binary
+                          snapshot / pose / fire / shots layouts, JSON for rare messages), interpolation.ts (buffer,
+                          host clock), poseGuard.ts (sanity clamp on guests' poses), lobby.ts (lobby / room state
+                          machine, pause rule), hostRules.ts (pose clock, shot gate, reach, pause boundary, position
+                          history and rewind), snapshot.ts and gearSync.ts (applying the host's word), link.ts (per-step
+                          queues shared with the game loop), session.ts (WebSocket, lobby, rounds, pause, rejoin);
+                          NetHost.tsx, NetGuest.tsx, Puppets.tsx and SkillShows.tsx (inside the PaintSystem),
+                          Spectator.tsx (the host-only camera); all pure parts tested
+scripts/host/                     Step 3b `npm run host`: host.mjs (build if needed, serve dist/ on 0.0.0.0:4173),
+                                  relay.mjs + room.mjs (the WebSocket relay at /net), lanAddress.mjs (addresses to type),
+                                  terminalQr.mjs (the QR code in the Command Prompt); --testhooks builds dist-testhooks/
 public/textures, public/models   downloaded CC0 assets (see section 6); public/models/ual_mannequin.glb is the character rig
 assets/manifests, assets/lock     which assets each map uses; checksums and credits per asset
 scripts/assets/                   fetch and registry scripts
 scripts/smoke/team-splat.mjs      Team Splat smoke test in headless Chromium (by hand, dev server running; not in CI)
 scripts/smoke/touch.mjs           Step 3a touch smoke test: iPhone portrait / landscape, iPad Mini, a notched phone, desktop and hybrid checks (by hand; not in CI)
+scripts/smoke/multiplayer.mjs     Step 3b smoke test: starts `npm run host -- --testhooks`, then a host and two guests (one an emulated iPhone) in one Chromium (by hand; not in CI)
 ```
 
 ## 3. How a frame runs
@@ -639,11 +651,106 @@ adapting live to rotation, and light enough for a phone. Step 3b (home Wi-Fi mul
 - Destructible props: health per prop; when destroyed, swap to a few small dynamic debris boxes that despawn.
 - Optimisation: instancing, shared geometries/materials, capped shadow casters, object pooling for projectiles.
 
-### Later: Multiplayer (Socket.io)
-- Client-side hooks first: `useSocket()` (connect, reconnect, latency), `useNetworkSync()` (send local
-  input/state at ~20 Hz, interpolate remote players ~100 ms behind).
-- Message types defined once in `src/net/protocol.ts` so client and a future server share them.
-- Target model: server-authoritative with client-side prediction; hits validated by the server.
+### Splat Squad Step 3b: play together on home Wi-Fi (built; replaces the old Socket.io plan)
+
+Goal: a parent hosts on the family PC; kids join from an iPad, an iPhone or another computer on the same Wi-Fi with
+Safari, and everyone plays one Team Splat round, paint-bots filling the empty places. Up to 8 people (`NET` in
+constants holds every rate, delay and timeout).
+
+- **One Node process, no game server.** `npm run host` (scripts/host/host.mjs) builds the game when the code changed
+  (a stamp in dist/), serves dist/ on 0.0.0.0:4173 (static files only, gzip, nothing outside dist/), answers
+  `/net-info` (the computer's LAN addresses, best guess first: `rankAddress` in lanAddress.mjs puts real Wi-Fi /
+  Ethernet adapters first, then a `vEthernet (External...)` switch bridging the real card, then the Windows Mobile
+  Hotspot (`Local Area Connection*`, 192.168.137.x), then WSL / Hyper-V / VirtualBox / VPN / CGNAT ones) and runs
+  the relay at `/net` on the same port. It prints the address and a QR code drawn with light blocks on a dark
+  background (terminalQr.mjs), so it reads the right way round on a black Command Prompt (the unit test decodes
+  its own output). The static server survives bad requests (stat and read errors, client errors). The relay
+  (relay.mjs, room.mjs) only does room bookkeeping (one host, guests numbered 1..255 round-robin so a stale id is
+  not reused at once, `peer` and `host-left` notices, ping / pong every 5 s to find dead sockets) and routes
+  frames: the host's frames start with a routing byte (0 = every guest), a guest's get its id put in front. A slow
+  guest socket (over `BACKLOG_LIMIT` bytes waiting; the host page does the same on its own socket with `NET.backlog`)
+  is skipped for snapshots only, never for ordered events, and frames to the host are never skipped (their first
+  byte is the sending guest's id, not a message type); a malformed
+  frame is ignored, never fatal. Host event frames are split to stay under the relay's frame limit. The game itself runs in the browser tab that pressed
+  "Host a game". `npm run dev` attaches the same relay to Vite's server (vite.config.ts); one-device play never
+  opens a socket. The `?testhooks` hooks exist only where the build-time define `__SPLAT_TESTHOOKS__` is true: the
+  dev server, and `npm run host -- --testhooks`, which builds a separate copy into dist-testhooks/ for the
+  multiplayer smoke script. A normal `npm run host` build has no hooks.
+- **Host only.** "Play on this computer too" (on by default) in the host's lobby: off, the PC takes no roster place
+  and no name (an iPhone may then be "Jason" too) and watches (Spectator.tsx: an orbit view or following a player,
+  arrows to switch; the watch bar keeps Pause and Stop hosting). `MatchRuntime` then has `me = -1` and a watcher
+  participant that is never in the roster.
+- **Why the host's tab is authoritative.** The host already runs the whole simulation (bots, gear, paint, match
+  rules) for one device; making it the referee for everyone reuses all of it unchanged and needs no headless
+  physics on Node. The cost is that the host's computer must keep its tab visible (hiding it pauses the round).
+- **Movement: client-authoritative, sanity-checked.** Each guest moves its own player with the full local
+  controller (no input lag on a phone) and sends a 28-byte pose 30 times a second, stamped with the guest's own
+  send time. The host maps that stamp onto its clock (`PoseClock` in hostRules.ts: the smallest delay seen), so a
+  pose's gap is the time between sends, not between arrivals. It blends the poses `NET.hostDelay` behind
+  (interpolation.ts) through `PoseGuard` (no faster than `NET.maxSpeed` over that gap, a jump further than
+  `NET.teleport` plus the gap's reach held as a glitch for `teleportGrace` seconds of real time before it is
+  believed, kept inside the map) and puts the guest's kinematic capsule there, also while the host's round is
+  paused or held still, so the host's paint and bots see it. A spawn epoch on every respawn and every hand-back
+  makes poses from before it count for nothing.
+- **Paint: guests fire, the host decides.** A guest launches its own paint at once (for show) and sends a fire
+  event (blaster, origin, direction, charge, a seed: `GearRuntime.shoot` draws spread and pellets from it, so the
+  host replays the very same pellets; and the guest's render time on the synced host clock). The host checks it
+  (hostRules.ts): the shooter's own fire rate and paint tank (`ShotGate`, a token bucket with a little slack for
+  jitter, the Overclock boost included), the main blaster really held, the origin within `NET.fireReach` of the
+  shooter's body as the host has it, and fire stamped before a pause began is still taken while fire after it is
+  dropped (`pausedFire`; counted in `net.fireStats`). Lucky Glob is the host's own count. **Lag compensation:** the
+  host keeps 1.5 s of everyone's capsule positions (`PositionHistory`, recorded each step) and judges a
+  guest's shot against people where they were at the guest's render time, rewound at most `NET.maxRewind`
+  (250 ms; `rewindFor`, `segmentHitsCapsule`); walls and the map still come from Rapier. (The smoke test raises
+  the cap to 1.4 s with a test hook, as its SwiftShader pages answer about a second late.) The host launches it for
+  real; its hits, splats,
+  paint-outs, scores, pickups, drops, mines and shields count. Every projectile the host launches goes to the
+  guests (20 bytes each) and they fly it themselves, cosmetically: splats where it lands on their own copy of the
+  map, no paint state. Requests a guest may not decide on its own (extra items, swaps, slot keys, stomps, the
+  bubble shield, a bounce pad) go to the host as small JSON acts. A swap request is latched for
+  `GEAR.swapLatch` s, so it still happens when the host's copy of the body reaches the item a moment later.
+- **Skill effects for everyone.** Stomp rings and bounce pads are host events (`skill`), kept in
+  `MatchRuntime.skillShows` and drawn by SkillShows.tsx on every device (the host's puppets and the guests' too;
+  a guest's pad counts when it is within reach of its body across the ground, up to a bounce's height above it, as
+  its first bounce may arrive with it);
+  bubble shields and stuns ride in the snapshot flags.
+- **Snapshots.** 20 a second (4 while paused): match time, clock, score and per participant 24 bytes (position
+  in cm, yaw in 1/65536 turn, pitch, velocity, flags for grounded / crouched / out / shielded / stunned / aiming /
+  away / connected, special move, shot count, gear in hand, splats, respawn and shield time, epoch). Guests draw
+  everyone else (Puppets.tsx) `NET.interpDelay` (100 ms) behind the host's clock (`HostClock`: smoothed, never
+  backwards, standing still while paused; each snapshot observed with its own arrival time, and puppets sampled
+  after that step's snapshots are in), blending neighbours and extrapolating at most `maxExtrapolate`; a gap
+  over `maxGap` holds instead of sliding. Events (splats with direction, the score and feed, respawns, knocks,
+  each guest's inventory, the gear world, gear sounds and ground paint) go in order as JSON every second step.
+  Measured on localhost with 4 participants: see the Step 3b notes in CLAUDE.md.
+- **Lobby (lobby.ts, pure).** The start screen offers Play on this device, Host a game, Join a game. The host's
+  lobby shows the address big with a QR code, who joined (names remembered on each device), teams (newcomers go
+  to the smaller team, tap a name to move them, Balance), a handicap per person (2 Dad mode to 4 Kid mode), map,
+  team size (never fewer places than people) and bot level. Play gives everyone a roster place (people first, then
+  paint-bots with names nobody has), everyone loads, and a 3-2-1 countdown starts on all devices together.
+- **Pause by anyone.** Esc or the touch Pause button asks the host; the round stops for everyone with
+  "Paused by Piper"; anyone's Resume carries on (`pauseRule`). Game-made releases of the controls (results, a
+  touch / mouse switch) are marked quiet (`releaseCapture({ quiet: true })`) and do not pause.
+- **Leaving and coming back.** Each device makes a random reconnect token once (localStorage, a memory fallback
+  if storage is refused; no secure-context APIs, as the game is served over plain http on the LAN) and joins with
+  it: the token, never the relay id or the name, says who it is, so a new person with the same name never gets
+  someone else's place (tokens are never sent to other devices). A guest whose connection drops, whose page is
+  hidden (iOS freezes hidden pages), or that says nothing for `NET.timeout` once it has loaded is "away": its place
+  stands still and shielded for `NET.awayTimeout` (60 s), then a paint-bot plays it. The guest reconnects by itself
+  while its page is visible (after `NET.reconnectFirst` s, backing off to every `NET.reconnectMaxEvery` s, until
+  `NET.awayTimeout` after the drop; each new socket gets its own silence clock, `guestRetry.ts`), or as soon as the
+  page is shown again, and gets the same place back: if it still has the round
+  loaded it carries on at once, otherwise it loads the round again and the host hands the place back when it says
+  it has (where the bot left it; a new epoch and a spawn event, which works while paused). Leave says goodbye, so
+  that place goes to a bot at once. A page that itself stood still (a long frame) does not time anyone out. The
+  host closing (or the relay going) shows the guests a friendly "The host left" card. "Play again" names the round
+  and only counts once that round is over.
+- **The host's window hidden.** A hidden tab gets no animation frames, so the simulation stops: the round pauses,
+  a countdown is called off, guests see "Waiting for the host's screen" and nobody can resume or start until it is
+  back (`session.hostScreen`, from `visibilitychange`).
+- **Not done / limits.** Lag compensation covers people only (bots and players; balloons, mines and shields are
+  judged at the host's present), and only up to 250 ms; guests see others' ragdolls as the animated flop; one game
+  per relay; LAN only (no internet play, no accounts, no encryption: home networks only).
 
 ## 5. Maps
 
@@ -730,5 +837,6 @@ npm run dev      # http://localhost:5173
 Pick a character and a map and press Play to capture the mouse; Esc releases it. Click to shoot paint, R to refill,
 E for the character's skill, V to switch between first and third person.
 `npm run dev:lan` (vite --host) also serves the game to phones and tablets on the same network (touch controls;
-docs/GETTING_STARTED.md section 6). `?touch` / `?touch=0` force the touch controls on or off; `?quality=` picks a tier.
+docs/GETTING_STARTED.md section 6). `npm run host` serves the built game and the relay for playing together on
+home Wi-Fi (docs/GETTING_STARTED.md section 7; port 4173, `--port` to change, `--rebuild` / `--no-build`). `?touch` / `?touch=0` force the touch controls on or off; `?quality=` picks a tier.
 Add `?debug` to the URL to see physics colliders.

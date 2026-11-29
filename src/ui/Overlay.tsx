@@ -5,6 +5,9 @@ import { Crosshair, GearCard, SkillBadge, TankMeter } from './HudParts';
 import { PauseScreen, ReadyScreen, StartScreen } from './StartScreen';
 import { TeamHud } from './TeamHud';
 import { TouchControls } from './TouchControls';
+import { HostLeftCard, NetPlaying } from './NetScreens';
+import { Lobby } from './Lobby';
+import { useNetUi } from '../net/session';
 
 /**
  * The DOM over the canvas: the start screen while the mouse is free; in Team Splat a "get ready" card until the
@@ -28,6 +31,17 @@ export function Overlay({ onStart }: { onStart: () => void }) {
       hud
     );
 
+  const netMode = useNetUi((s) => s.mode);
+  const left = useNetUi((s) => s.left);
+  const netRole = useGameStore((s) => s.net.role);
+
+  // Step 3b: home Wi-Fi games (the lobby, the round's get-ready / pause / away cards, "The host left").
+  if (left) return <HostLeftCard why={left} />;
+  if (netRole !== 'solo' || netMode !== 'none') {
+    if (mode === 'team' && phase === 'over') return <EndScreen onStart={onStart} />;
+    if (mode === 'team' && phase === 'playing') return <NetPlaying onStart={onStart} hud={withTouch(<TeamHud />)} />;
+    return <Lobby />;
+  }
   if (mode === 'team' && phase === 'over') return <EndScreen onStart={onStart} />;
   if (mode === 'team' && phase === 'playing') {
     if (locked) return withTouch(<TeamHud />);

@@ -2,7 +2,7 @@ import { Suspense, useEffect, useMemo } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { ACESFilmicToneMapping, NoToneMapping } from 'three';
 import { Physics } from '@react-three/rapier';
-import { PHYSICS } from '../config/constants';
+import { MATCH, PHYSICS } from '../config/constants';
 import { matchRunning, useGameStore } from '../state/gameStore';
 import { getMap } from './world/maps';
 import { MapEffects } from './world/MapEffects';
@@ -17,6 +17,9 @@ import { MatchRuntime, navGridFor } from './match/matchRuntime';
 import { exposeMatchTestHooks, exposeQualityTestHooks } from './player/testHooks';
 import { getCharacter, playerHitsToOut } from './characters/characters';
 import { FrameWatch, tierBelow, tierSettings } from '../input/quality';
+import { net } from '../net/link';
+import { Spectator } from '../net/Spectator';
+import { rosterEntries } from '../net/lobby';
 
 const params = new URLSearchParams(window.location.search);
 /** `?debug` draws physics collider outlines. */
@@ -51,12 +54,20 @@ export function Game() {
   const sceneKey = teamScene ? `match-${matchId}` : `${mode}-menu`;
   const match = useMemo(() => {
     if (!teamScene) return null;
-    const { teamSize, botLevel, handicap, characterId, quality: q } = useGameStore.getState();
-    return new MatchRuntime(map, { teamSize, level: botLevel, playerHits: playerHitsToOut(getCharacter(characterId), handicap), ragdollCap: tierSettings(q, useGameStore.getState().lowFx).ragdolls });
+    const { teamSize, botLevel, handicap, characterId, quality: q, net: netState } = useGameStore.getState();
+    const ragdollCap = tierSettings(q, useGameStore.getState().lowFx).ragdolls;
+    // Step 3b: a home Wi-Fi round uses the host's line-up (the host's lobby), this device playing its own place.
+    const setup = net.setup;
+    if (netState.role !== 'solo' && setup && setup.mapId === map.id) {
+      const roster = rosterEntries(setup.roster);
+      const mine = roster[setup.me];
+      return new MatchRuntime(map, { teamSize: setup.teamSize, level: botLevel, playerHits: mine?.hitsToOut ?? MATCH.hitsToOut, ragdollCap, roster, me: setup.me, authority: netState.role === 'host' });
+    }
+    return new MatchRuntime(map, { teamSize, level: botLevel, playerHits: playerHitsToOut(getCharacter(characterId), handicap), ragdollCap });
     // A new match only when the scene key (match id) or the map changes, not when options change mid-round.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, sceneKey]);
-  const spawn = match ? match.startSpawn(0) : map.spawnPoints[spawnIndex % map.spawnPoints.length];
+  const spawn = match ? match.startSpawn(match.me) : map.spawnPoints[spawnIndex % map.spawnPoints.length];
   // The player's simulated eye, written each physics step; paintballs launch from it. Fresh per map, spawn and match.
   const characterId = useGameStore((s) => s.characterId);
   const eye = useMemo<PlayerEye>(() => newPlayerEye(), [map.id, spawn.id, sceneKey, characterId]);
@@ -68,7 +79,7 @@ export function Game() {
     return () => clearTimeout(t);
   }, [map, mode]);
   // The DEV check is static, so production builds drop the match hooks.
-  useEffect(() => (import.meta.env.DEV ? exposeMatchTestHooks(match) : undefined), [match]);
+  useEffect(() => (__SPLAT_TESTHOOKS__ ? exposeMatchTestHooks(match) : undefined), [match]);
 
   return (
     <Canvas
@@ -79,7 +90,7 @@ export function Game() {
       // With effects on, tone mapping happens in the effect chain; the renderer must output linear colour.
       gl={{ antialias: lowFxStart, toneMapping: lowFxStart ? ACESFilmicToneMapping : NoToneMapping }}
     >
-      {import.meta.env.DEV && <QualityHooks />}
+      {__SPLAT_TESTHOOKS__ && <QualityHooks />}
       {adaptive && <QualityWatch mapId={map.id} sceneKey={sceneKey} />}
       {/* Keyed by map so switching maps builds a fresh scene and physics world. */}
       <group key={map.id}>
@@ -92,7 +103,8 @@ export function Game() {
           <Physics gravity={PHYSICS.gravity} timeStep={PHYSICS.timeStep} updatePriority={-1} debug={debugPhysics}>
             <MapRenderer map={map} />
             {/* Keyed by spawn and match so each builds a fresh player there (body, velocity, look). */}
-            <Player key={`${sceneKey}-${spawn.id}-${characterId}`} spawn={spawn} eye={eye} match={match} map={map} />
+            {/* Step 3b: a host that only runs the game has no player here, only a camera that watches. */}
+            {match?.spectator ? <Spectator match={match} /> : <Player key={`${sceneKey}-${spawn.id}-${characterId}`} spawn={spawn} eye={eye} match={match} map={map} />}
             {/* The blaster, paintballs, splats, targets and bots: paintballs ray-cast this physics world. */}
             <PaintSystem key={`${sceneKey}-${characterId}`} map={map} eye={eye} match={match} />
             {match && <MatchDirector key={`${sceneKey}-director`} match={match} />}

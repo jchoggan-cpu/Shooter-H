@@ -1,11 +1,33 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
+import type { Plugin } from 'vite';
+import { attachRelay, netInfo } from './scripts/host/relay.mjs';
+
+/**
+ * Step 3b: the dev server also runs the home Wi-Fi relay at /net (the same code `npm run host` uses), so a
+ * multiplayer game can be played and smoke-tested with `npm run dev` (and the `?testhooks` hooks).
+ */
+function netRelay(): Plugin {
+  return {
+    name: 'splat-squad-net-relay',
+    configureServer(server) {
+      if (server.httpServer) attachRelay(server.httpServer as import('node:http').Server, { log: (line) => server.config.logger.info(`[net] ${line}`) });
+      server.middlewares.use('/net-info', (req, res) => netInfo(req, res));
+    },
+  };
+}
+
+/** The smoke test's build of the game with the `?testhooks` hooks in (`npm run host -- --testhooks`): never dist/. */
+const testHooksBuild = process.env.SPLAT_TESTHOOKS === '1';
 
 // Ports stay below 49152 so Windows' dynamic port reservations can never claim them.
-export default defineConfig({
-  plugins: [react()],
+export default defineConfig(({ command }) => ({
+  plugins: [react(), netRelay()],
+  // The test hooks: on the dev server and in unit tests, and in the smoke build; a normal build drops them.
+  define: { __SPLAT_TESTHOOKS__: JSON.stringify(command === 'serve' || testHooksBuild) },
   server: { port: 5173, strictPort: true },
   build: {
+    outDir: testHooksBuild ? 'dist-testhooks' : 'dist',
     rolldownOptions: {
       output: {
         // Split the big, rarely-changing engines out of the app code so browsers cache them.
@@ -25,4 +47,4 @@ export default defineConfig({
     environment: 'node',
     include: ['src/**/*.test.{ts,tsx}'],
   },
-});
+}));

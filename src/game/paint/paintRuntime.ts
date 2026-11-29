@@ -49,4 +49,9 @@ export class PaintRuntime {
   readonly sensors = new Map<number, { mine: Mine | null; shield: Shield | null }>();
   /** Paint droplets burst; set by the paint system once its droplet pool exists. */
   burst: (point: Vector3, normal: Vector3, color: string, count: number, speed?: number) => void = () => {};
+  /**
+   * Step 3b: where someone else's barrel ends in world space (bots and, over the network, other people), written into
+   * `out`; false when unknown. Set by `Bots.tsx` (host / solo) or `net/Puppets.tsx` (guest).
+   */
+  muzzleOf: ((index: number, out: Vector3) => boolean) | null = null;
 }

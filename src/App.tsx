@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { Game } from './game/Game';
 import { unlockPaintAudio } from './game/paint/paintAudio';
-import { releaseCapture, usePointerLock } from './hooks/usePointerLock';
+import { releaseCapture, releaseWasQuiet, usePointerLock } from './hooks/usePointerLock';
+import { session, useNetUi } from './net/session';
 import { switchedMode } from './input/touchMode';
 import { isTouchMode, useGameStore } from './state/gameStore';
 import { Overlay } from './ui/Overlay';
@@ -44,7 +45,7 @@ export function App() {
     const onPointer = (e: PointerEvent) => {
       const s = store();
       if (e.pointerType !== 'mouse' || !s.touchMode || switchedMode(s.touchPref, true, 'mouse')) return;
-      releaseCapture();
+      releaseCapture({ quiet: true });
       s.setTouchMode(false);
     };
     // Esc pauses in touch mode too (a tablet keyboard); with the mouse captured the browser's own Esc does it.
@@ -68,6 +69,31 @@ export function App() {
       document.removeEventListener('gesturestart', stop);
       document.removeEventListener('gesturechange', stop);
       document.removeEventListener('dblclick', stop);
+    };
+  }, []);
+
+  // Step 3b, home Wi-Fi games: letting go of the controls (Esc, the touch Pause button) pauses the round for
+  // everyone; a guest whose page is hidden (an iPhone switching apps) is "away" (still and shielded) until it is back,
+  // and reconnects by itself if it has to; the host's page hidden pauses everyone and holds any countdown (its browser
+  // stops running the game) until it is shown again. `?join` opens the join form.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).has('join')) useNetUi.setState({ mode: 'joining', status: 'idle', error: null });
+    const unsub = useGameStore.subscribe((s, prev) => {
+      if (s.net.role === 'solo' || !prev.pointerLocked || s.pointerLocked) return;
+      if (s.mode !== 'team' || s.phase !== 'playing' || !s.net.started || s.net.pausedBy) return;
+      if (!releaseWasQuiet()) session.pause();
+    });
+    const onVisibility = () => {
+      const s = useGameStore.getState();
+      if (s.net.role === 'guest') {
+        if (document.hidden) releaseCapture({ quiet: true });
+        session.setAway(document.hidden);
+      } else if (s.net.role === 'host') session.hostScreen(document.hidden);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      unsub();
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, []);
 

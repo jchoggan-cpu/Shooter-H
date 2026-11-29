@@ -1,4 +1,5 @@
 import { TEAM_COLORS, type BotLevelId } from '../../config/constants';
+import type { CharacterId } from '../characters/characters';
 import type { GameMap, SpawnPoint, TeamId, Vec3 } from '../world/mapTypes';
 
 export type { TeamId };
@@ -35,15 +36,24 @@ export function pickBotNames(count: number, rand: () => number = Math.random): s
   return pool.slice(0, count);
 }
 
-/** One player or bot in a match. Index 0 is always the player. */
+/**
+ * One player or bot in a match. On one device (and in `buildRoster`) index 0 is the player; in a Step 3b home Wi-Fi
+ * game the roster comes from the host's lobby (net/lobby.ts), `isPlayer` marks every person in it and each device
+ * plays its own index (`MatchRuntime.me`).
+ */
 export interface RosterEntry {
   index: number;
   name: string;
   team: TeamId;
+  /** A person (this device's player, or in a home Wi-Fi game anyone's), not a paint-bot. */
   isPlayer: boolean;
   /** Splats that paint this one out: the handicap for the player, MATCH.hitsToOut for bots. */
   hitsToOut: number;
   level: BotLevelId;
+  /** Step 3b: the character a person picked (home Wi-Fi games; this device's own player uses the store's pick). */
+  character?: CharacterId;
+  /** Step 3b: the relay client id of the person playing it (-1 or absent for bots and on one device). */
+  client?: number;
 }
 
 /**

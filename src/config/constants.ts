@@ -232,6 +232,8 @@ export const MATCH = {
   duration: 300,
   /** Splats that paint out a bot (the player's number is the start-screen handicap). */
   hitsToOut: 3,
+  /** Skill effects (stomp rings, bounce pads) kept showing at once; a new one past this removes the oldest. */
+  maxSkillShows: 24,
   /** Handicap choices for the player: 2 (Dad mode), 3, 4 (Kid mode). */
   handicaps: [2, 3, 4] as readonly number[],
   defaultHandicap: 3,
@@ -612,6 +614,8 @@ export const GEAR = {
   /** Walk within this distance (m, horizontally; and within `pickupHeight` up or down) of an item to take it. */
   pickupRadius: 1.15,
   pickupHeight: 1.6,
+  /** Step 3b: a guest's swap request (F) waits this long (s) for its body on the host to reach the item. */
+  swapLatch: 1,
   /** Bots on the way to an item count as there only this close (m), well inside `pickupRadius`. */
   botPickupArrive: 0.5,
   /** After dropping or swapping an item away, the same person can't take that item back for this long (s). */
@@ -767,4 +771,76 @@ export const QUALITY = {
    * longer than `ignoreAbove` (s) are a tab switch or a load hitch, not a slow device: skipped.
    */
   adapt: { warmup: 6, window: 4, stepDownMs: 30, ignoreAbove: 0.5 },
+} as const;
+
+/**
+ * Step 3b home Wi-Fi multiplayer (src/net/). One PC runs `npm run host` (a small relay at /net, scripts/host/); the
+ * browser that presses "Host a game" runs the whole game (physics, bots, gear, paint hits, the match) and the other
+ * devices join as guests. Guests move and fire on their own device straight away and tell the host; the host sends
+ * everyone a snapshot of where everybody is and what happened.
+ */
+export const NET = {
+  /** The relay's port (`npm run host`); below 49152 so Windows' dynamic port ranges never claim it. */
+  port: 4173,
+  /** WebSocket path on the same port as the game. */
+  path: '/net',
+  /** Bumped when messages change shape: an old page and a new host refuse each other politely. */
+  version: 1,
+  /** Everyone in one game, the host included (two teams of four). */
+  maxPlayers: 8,
+  /** Longest name a player can pick (characters). */
+  maxName: 14,
+  /** Host → guests: snapshots of everyone (Hz); paint shots and events go out every `eventEvery` physics steps. */
+  snapshotRate: 20,
+  eventEvery: 2,
+  /** Guest → host: its own pose (Hz). */
+  poseRate: 30,
+  /** Guests draw other players and bots this far behind the newest snapshot (s), so there is always a pair to blend. */
+  interpDelay: 0.1,
+  /** The host draws and moves guests this far behind their newest pose (s). */
+  hostDelay: 0.05,
+  /** Past the newest sample, keep moving along the last velocity for at most this long (s), then hold. */
+  maxExtrapolate: 0.15,
+  /** Two samples further apart than this (s) are a jump (respawn, a frozen tab): snap instead of sliding. */
+  maxGap: 0.6,
+  /** Samples kept per player or bot. */
+  bufferSize: 32,
+  /** Sanity limits on a guest's pose as the host applies it: fastest believable move (m/s; pounce, bounce pad, a
+   *  stomp knock), and a jump further than `teleport` m is only believed after `teleportGrace` s of asking. */
+  maxSpeed: 32,
+  teleport: 6,
+  teleportGrace: 0.75,
+  /** Heartbeats: everyone sends something at least this often (s). A guest that goes quiet for `timeout` s, drops
+   *  its connection or hides its page (iPhones freeze hidden pages) is "away": still and shielded in its place for
+   *  `awayTimeout` s while its page reconnects by itself; after that a paint-bot plays the place until it is back. */
+  heartbeat: 1,
+  timeout: 8,
+  awayTimeout: 60,
+  /** Get-ready countdown once everyone has loaded the map (s); the host starts anyway after `loadTimeout` s. */
+  countdown: 3,
+  loadTimeout: 25,
+  /** A guest whose connection dropped tries again after `reconnectFirst` s, each later try waiting twice as long but
+   *  never more than `reconnectMaxEvery` s, until `awayTimeout` s after it was lost (its place is held that long),
+   *  then shows "lost". */
+  reconnectFirst: 0.5,
+  reconnectMaxEvery: 3,
+  /** The relay pings every socket this often (s) and drops one that misses two pongs. */
+  serverPing: 5,
+  /** The relay refuses frames bigger than this (bytes): events are split to stay under it. */
+  maxFrame: 65536,
+  /** The host's own socket: snapshots are skipped while more than this many bytes wait to go out (events never). */
+  backlog: 256 * 1024,
+  /** A guest's shot must start within this distance (m) of its body on the host (generous: the body is shown a
+   *  moment behind the guest's own view). */
+  fireReach: 4,
+  /** A guest's shield or stomp request comes again no sooner than the skill's cooldown less this (s; the guest's own
+   *  cooldown started at its press, and the network can bunch requests up). */
+  skillSlack: 1,
+  /** Lag compensation: a guest's shot is judged against where everyone was when that guest saw them, at most this
+   *  far back (s); positions are kept for `historySize` physics steps (1.5 s: room for the smoke test, whose
+   *  SwiftShader pages answer over a second late, to raise the cap). */
+  maxRewind: 0.25,
+  historySize: 90,
+  /** Fire events arriving while paused count if fired before the pause, with this much clock slack (s). */
+  pauseSlack: 0.05,
 } as const;

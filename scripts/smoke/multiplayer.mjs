@@ -1,0 +1,739 @@
+#!/usr/bin/env node
+/**
+ * Step 3b home Wi-Fi smoke test, run by hand (not in CI): one host and two guests in ONE headless Chromium (three
+ * separate browser contexts, like three devices), through the real `npm run host` server and relay. The script starts
+ * `node scripts/host/host.mjs --testhooks` itself (what `npm run host -- --testhooks` runs): that builds a copy WITH
+ * the `?testhooks` hooks (`__net`, `__match`, `__player`, `__paint`, `__gear`) into dist-testhooks/ and serves it; a
+ * normal `npm run host` build never has them. It stops the server at the end.
+ *
+ *   NODE_PATH=$(npm root -g) node scripts/smoke/multiplayer.mjs [options]
+ *
+ * Options: --port 4173 (the host server's port)  --url <base> (use a server that is already running instead, e.g.
+ *          http://localhost:5173 for `npm run dev`)  --map training  --level rookie  --shots <folder>  --scale 1
+ *          --guest-quality low (the iPhone guest's ?quality)
+ *
+ * The host is a desktop window, guest A a desktop window (playing Bloop, whose skill is the bounce pad), guest B an
+ * emulated iPhone 13 (touch, iOS user agent, a coarse pointer; Chromium, not WebKit).
+ *
+ * Round 1 (the host plays too): the lobby (address, QR code, names, automatic teams); the synced countdown; everyone
+ * sees everyone; guest B's paint splats a MOVING bot as the host judges it (lag compensation) and paints it out; guest
+ * A's bounce pad shows on the host and on guest B; the host paints guest A out and A comes back; gear a guest walks
+ * over; guest A's connection drops: the host keeps the place away (still and shielded), A reconnects by itself into
+ * the same place without reloading and carries on; pause by a guest, resume by the other; the host's window hidden
+ * ("Waiting for the host's screen", nobody may resume) and back; results on all three; Play again from a guest.
+ * Round 2 (host only: "Play on this computer too" off): guest B renamed "Jason" (the host's name) keeps it; the host
+ * takes no place and watches; guest A closes its page and a paint-bot takes its place after the (shortened) away
+ * timeout; A opens the page again and its device token puts it back in the same place. Closing the host shows "The
+ * host left". It prints the bandwidth, the round trip and the host's shot checks (localhost only: no real Wi-Fi).
+ */
+import { spawn } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const args = Object.fromEntries(
+  process.argv.slice(2).reduce((acc, a, i, all) => (a.startsWith('--') ? [...acc, [a.slice(2), all[i + 1]]] : acc), []),
+);
+const port = Number(args.port ?? 4173);
+const base = (args.url ?? `http://localhost:${port}`).replace(/\/$/, '');
+const map = args.map ?? 'training';
+const level = args.level ?? 'rookie';
+const shots = args.shots ?? null;
+const scale = Number(args.scale ?? 1);
+const guestQuality = args['guest-quality'] ?? 'low';
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+let playwright;
+try {
+  playwright = createRequire(import.meta.url)('playwright');
+} catch {
+  console.error('Playwright not found. Install it (npm i -g playwright) and run with NODE_PATH=$(npm root -g).');
+  process.exit(2);
+}
+const { chromium, devices } = playwright;
+
+const KNOWN = [/THREE\.Clock: This module has been deprecated/, /using deprecated parameters for the initialization function/];
+const NOISE = [/GPU stall/i, /GL Driver/i, /WebSocket connection to .* failed/i, /ERR_CONNECTION_REFUSED/];
+const failures = [];
+const check = (ok, what) => {
+  console.log(`${ok ? 'ok  ' : 'FAIL'}  ${what}`);
+  if (!ok) failures.push(what);
+  return ok;
+};
+const note = (line) => console.log(`      ${line}`);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---------------------------------------------------------------------------------------------------------------
+// The real host server (`npm run host -- --testhooks`), unless --url names one already running
+// ---------------------------------------------------------------------------------------------------------------
+let server = null;
+const serverLog = [];
+if (!args.url) {
+  server = spawn(process.execPath, [join(root, 'scripts/host/host.mjs'), '--testhooks', '--port', String(port)], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
+  process.on('exit', () => server?.kill('SIGINT'));
+  const ready = await new Promise((res) => {
+    let out = '';
+    const timer = setTimeout(() => res(false), 20 * 60000);
+    const read = (chunk) => {
+      const text = chunk.toString();
+      out += text;
+      for (const line of text.split('\n')) if (line.trim()) serverLog.push(line);
+      if (/is ready to play together/.test(out)) {
+        clearTimeout(timer);
+        res(true);
+      }
+    };
+    server.stdout.on('data', read);
+    server.stderr.on('data', read);
+    server.on('exit', (code) => {
+      clearTimeout(timer);
+      res(false);
+      if (!/is ready/.test(out)) console.error(`host server exited (${code}):\n${out.slice(-3000)}`);
+    });
+  });
+  if (!check(ready, `npm run host -- --testhooks builds and serves on port ${port}`)) process.exit(1);
+  await sleep(500);
+  note(serverLog.filter((l) => /http:\/\//.test(l)).slice(0, 4).join(' | '));
+}
+
+const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const problems = [];
+
+/** A device: its own context (storage, so its own reconnect token), a page with test hooks, a remembered name. */
+async function device(label, name, ctxOpts, query, character = null) {
+  const ctx = await browser.newContext(ctxOpts);
+  // Remembers whether the get-ready countdown ever showed (it lasts 3 s, between two polls of a slow page).
+  await ctx.addInitScript(() => {
+    window.__sawCountdown = [];
+    new MutationObserver(() => {
+      const el = document.querySelector('.countdown, .countdown-inline');
+      const t = el?.textContent ?? '';
+      if (/\d/.test(t) && !window.__sawCountdown.includes(t)) window.__sawCountdown.push(t);
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+  });
+  await ctx.addInitScript(
+    ([n, c]) => {
+      try {
+        if (!localStorage.getItem('splat-squad:name')) localStorage.setItem('splat-squad:name', n);
+        if (c && !localStorage.getItem('splat-squad:character')) localStorage.setItem('splat-squad:character', c);
+      } catch {
+        // ignore
+      }
+    },
+    [name, character],
+  );
+  // SwiftShader pages with three games running answer slowly: generous waits for clicks and evaluations.
+  ctx.setDefaultTimeout(240000);
+  const d = { label, name, ctx, page: null, query };
+  d.open = async (extra = '') => {
+    const page = await ctx.newPage();
+    page.on('console', (m) => {
+      if (m.type() !== 'error' && m.type() !== 'warning') return;
+      const text = m.text();
+      if (KNOWN.some((r) => r.test(text)) || NOISE.some((r) => r.test(text))) return;
+      problems.push(`${label} ${m.type()}: ${text.slice(0, 300)}`);
+    });
+    page.on('pageerror', (e) => problems.push(`${label} page error: ${e.message}`));
+    await page.goto(`${base}/?testhooks${query}${extra}`, { waitUntil: 'load', timeout: 180000 });
+    d.page = page;
+    return page;
+  };
+  return d;
+}
+
+const desktop = { viewport: { width: 800, height: 450 }, deviceScaleFactor: scale };
+const host = await device('host', 'Jason', desktop, '');
+const guestA = await device('guest A', 'Camryn', desktop, '', 'bloop');
+const guestB = await device('guest B (iPhone)', 'Piper', { ...devices['iPhone 13'], deviceScaleFactor: scale }, `&quality=${guestQuality}`);
+const all = [host, guestA, guestB];
+const guests = [guestA, guestB];
+
+const ev = (d, fn, arg) => d.page.evaluate(fn, arg);
+const until = (d, fn, arg, timeout = 60000) =>
+  d.page
+    .waitForFunction(fn, arg, { timeout, polling: 200 })
+    .then(() => true)
+    .catch(() => false);
+const shot = async (d, name) => {
+  if (!shots) return;
+  mkdirSync(shots, { recursive: true });
+  await d.page.screenshot({ path: join(shots, `${name}.png`), timeout: 180000 }).catch((e) => note(`screenshot ${name} failed: ${e.message.split('\n')[0]}`));
+};
+const netOf = (d) => ev(d, () => window.__net.inspect());
+const stateOf = (d) => ev(d, () => window.__match?.state());
+const flat = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
+/** After a failed check: how the host sees a guest's place (poses taken / refused, spawn epochs, both positions). */
+const diag = async (g, index) => {
+  const n = await netOf(host);
+  const drive = n.drives.find((d) => d.index === index);
+  const hs = (await stateOf(host)).people[index];
+  const gs = await stateOf(g);
+  note(`host drive ${JSON.stringify(drive)}; shot checks ${JSON.stringify(n.fire)}; host has ${hs.feet.map((x) => x.toFixed(1))} ${hs.status}; ${g.label} at ${gs.player.feet.map((x) => x.toFixed(1))} ${gs.player.status}, epoch ${(await netOf(g)).myEpoch}`);
+};
+/** Waits until the host has guest place `index` within `within` m of where the guest itself stands. */
+const hostSeesGuest = async (g, index, within = 1.5, timeout = 30000) => {
+  const t0 = Date.now();
+  let off = 99;
+  while (Date.now() - t0 < timeout) {
+    const mine = (await stateOf(g)).player.feet;
+    const seen = (await stateOf(host)).people[index].feet;
+    off = flat(mine, seen);
+    if (off < within) return off;
+    await sleep(700);
+  }
+  return off;
+};
+/**
+ * Walks `d`'s player forward for `ms`, turning a quarter turn and trying again when a wall stops it. Returns the
+ * distance walked (as `d` has it, after a moment to settle).
+ */
+const walk = async (d, ms = 2000) => {
+  let best = 0;
+  for (let k = 0; k < 4; k++) {
+    const f0 = (await stateOf(d)).player.feet;
+    await ev(d, ([k]) => {
+      window.__player.look(window.__walkYaw0 === undefined ? (window.__walkYaw0 = 0) : window.__walkYaw0 + (k * Math.PI) / 2, 0);
+      window.__player.keys({ forward: true });
+    }, [k + (d.walks = (d.walks ?? 0) + 1)]);
+    await sleep(ms);
+    await ev(d, () => window.__player.keys({}));
+    await sleep(600);
+    best = flat((await stateOf(d)).player.feet, f0);
+    if (best > 1) return best;
+  }
+  return best;
+};
+/**
+ * Follows participant `i` as this page draws it, every frame for `ms`: stands `behind` m behind it along the way it
+ * walks (so it walks roughly straight away from the shot), aims the ball's flight ahead, and fires up to `n` shots
+ * while it walks at 1-5 m/s, only on frames where guest and camera did not just jump (the camera turns a frame late
+ * at SwiftShader frame rates). Returns the drawn speed at each shot.
+ */
+const followAndFire = (d, i, ms, n, behind = 4) =>
+  ev(
+    d,
+    ([i, ms, n, behind]) =>
+      new Promise((done) => {
+        const t0 = performance.now();
+        let last = null;
+        let lastT = 0;
+        let vx = 0;
+        let vz = 0;
+        let lastYaw = 0;
+        const speeds = [];
+        const step = () => {
+          const t = performance.now();
+          const s = window.__match.state();
+          const p = s.people[i].feet;
+          if (last) {
+            const dt = (t - lastT) / 1000;
+            if (dt > 0.001) {
+              vx = vx * 0.3 + ((p[0] - last[0]) / dt) * 0.7;
+              vz = vz * 0.3 + ((p[2] - last[2]) / dt) * 0.7;
+            }
+          }
+          last = p;
+          lastT = t;
+          const speed = Math.hypot(vx, vz);
+          if (speed > 1 && speed < 5 && s.people[i].status === 'ready') {
+            // Stand behind it; move only when it has walked away from that spot (a jump turns the camera a lot).
+            const x = Math.max(-17, Math.min(17, p[0] - (vx / speed) * behind));
+            const z = Math.max(-17, Math.min(17, p[2] - (vz / speed) * behind));
+            const me = s.player.feet;
+            const moved = Math.hypot(me[0] - x, me[2] - z) > 1.6;
+            if (moved) window.__player.teleport(x, p[1] + 0.05, z);
+            const cam = window.__player.state().camera;
+            const lead = Math.hypot(p[0] - cam[0], p[2] - cam[2]) / 45;
+            const dx = p[0] + vx * lead - cam[0];
+            const dy = p[1] + 1.0 - cam[1];
+            const dz = p[2] + vz * lead - cam[2];
+            const yaw = Math.atan2(-dx, -dz);
+            window.__player.look(yaw, Math.atan2(dy, Math.hypot(dx, dz)));
+            // Fire only when the camera has nearly caught up: no jump this frame and hardly any turn.
+            const turn = Math.abs(Math.atan2(Math.sin(yaw - lastYaw), Math.cos(yaw - lastYaw)));
+            if (!moved && turn < 0.25 && speeds.length < n && t - t0 > 1000) {
+              window.__paint.fire(1);
+              speeds.push(+speed.toFixed(2));
+            }
+            lastYaw = yaw;
+          }
+          if (t - t0 < ms) requestAnimationFrame(step);
+          else done(speeds);
+        };
+        requestAnimationFrame(step);
+      }),
+    [i, ms, n, behind],
+  );
+/** Refills `d`'s paint tank when it is low (R), and waits for it. */
+const refill = async (d, below = 8) => {
+  if ((await ev(d, () => window.__paint.state().shots)) >= below) return;
+  await ev(d, () => window.__paint.reload());
+  await until(d, () => !window.__paint.state().refilling, null, 20000);
+};
+/** Aims `d`'s player at world point `p` (feet + height) and fires `n`. */
+const aimAndFire = async (d, p, n) =>
+  ev(
+    d,
+    ([p, n]) => {
+      const cam = window.__player.state().camera;
+      const dx = p[0] - cam[0];
+      const dy = p[1] - cam[1];
+      const dz = p[2] - cam[2];
+      window.__player.look(Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz)));
+      window.__paint.fire(n);
+    },
+    [p, n],
+  );
+const clampSpot = (x, z) => {
+  let cx = Math.max(-16, Math.min(16, x));
+  const cz = Math.max(-16, Math.min(16, z));
+  if (Math.abs(cx) < 3.5 && Math.abs(cz) < 3.5) cx = cx < 0 ? -5 : 5;
+  return [cx, cz];
+};
+/** Starts a round from the host's lobby and waits until it runs everywhere. */
+const startRound = async (label, devs) => {
+  const hostWatches = (await netOf(host)).lobby.players.find((p) => p.host)?.plays === false;
+  await host.page.locator('.overlay.lobby .start-footer .play').click();
+  for (const d of devs) {
+    const watcher = d === host && hostWatches;
+    check(
+      await until(d, ([w]) => window.__match?.state().phase === 'playing' && (w ? window.__match.state().spectator === true : window.__net.inspect().me >= 0), [watcher], 180000),
+      `${d.label}: ${label} loads`,
+    );
+  }
+  // Everyone "captures the controls" (pointer lock never works headless; the hook fakes it).
+  for (const d of devs) await ev(d, () => window.__match.resume());
+  for (const d of devs) check(await until(d, () => window.__match.state().running, null, 120000), `${d.label}: ${label} runs after the countdown`);
+};
+
+try {
+  // -------------------------------------------------------------------------------------------------------------
+  // Lobby
+  // -------------------------------------------------------------------------------------------------------------
+  await host.open();
+  await host.page.locator('[data-net=host]').click();
+  check(await until(host, () => window.__net?.inspect().role === 'host' && !!window.__net.inspect().lobby), 'host: "Host a game" opens the lobby as the host');
+  check(await until(host, () => !!document.querySelector('.join-address') && !!document.querySelector('svg.qr path')), 'host lobby shows the address to type and a QR code');
+  const addressShown = await host.page.locator('.join-address').textContent().catch(() => '');
+  note(`address shown: ${addressShown}`);
+  check(await until(host, () => !!document.querySelector('[data-net=host-plays]')?.checked), '"Play on this computer too" is on by default');
+  await ev(host, (m) => window.__net.options({ mapId: m.map, level: m.level, teamSize: 2 }), { map, level });
+
+  for (const g of guests) {
+    await g.open('&join');
+    check(await until(g, () => !!document.querySelector('.overlay.lobby input')), `${g.label}: ?join opens the join form`);
+    // The iPhone taps (touch events), the desktop clicks.
+    if (g === guestB) await g.page.locator('.overlay.lobby .play').tap();
+    else await g.page.locator('.overlay.lobby .play').click();
+    check(await until(g, () => window.__net?.inspect().role === 'guest' && !!window.__net.inspect().lobby), `${g.label}: joined and sees the lobby`);
+  }
+  check(await until(host, () => window.__net.inspect().lobby?.players.length === 3), 'host lobby lists the three people');
+  const lobby = (await netOf(host)).lobby;
+  const names = lobby.players.map((p) => `${p.name} (${p.team})`).join(', ');
+  check(['Jason', 'Camryn', 'Piper'].every((n) => lobby.players.some((p) => p.name === n)), `names remembered and shown: ${names}`);
+  const teamOf = (n) => lobby.players.find((p) => p.name === n)?.team;
+  check(teamOf('Jason') === 'pink' && teamOf('Camryn') === 'teal' && teamOf('Piper') === 'pink', 'teams picked automatically (Jason and Piper Pink, Camryn Teal)');
+  check(await until(guestA, () => document.querySelectorAll('.lobby-player').length === 3), 'guest lobby shows everyone too');
+  const tokenA = await ev(guestA, () => window.__net.token());
+  check(/^[A-Za-z0-9_-]{8,64}$/.test(tokenA) && tokenA !== (await ev(guestB, () => window.__net.token())), 'each device has its own reconnect token');
+  // Piper (guest B) trades paint with a bot for a while below: Kid mode (4 splats to paint her out).
+  await host.page.locator('[aria-label="Splats to paint Piper out"] button', { hasText: '4' }).click();
+  check(await until(host, () => window.__net.inspect().lobby.players.find((p) => p.name === 'Piper')?.handicap === 4, null, 10000), 'the host sets a handicap per person (Piper: 4 splats)');
+  await shot(host, '01-host-lobby');
+  await shot(guestB, '02-guest-lobby-iphone');
+
+  // -------------------------------------------------------------------------------------------------------------
+  // Round 1
+  // -------------------------------------------------------------------------------------------------------------
+  await startRound('the round', all);
+  // Plenty of round clock: the checks below take a while at SwiftShader frame rates (the results come at the end).
+  await ev(host, () => window.__match.setTimeLeft(1500));
+  for (const d of all) {
+    const seen = await ev(d, () => window.__sawCountdown);
+    check(seen.length > 0, `${d.label} showed the get-ready countdown (${seen.join(' / ')})`);
+  }
+
+  const s0 = await stateOf(host);
+  const slot = Object.fromEntries(s0.roster.map((r) => [r.name, r.index]));
+  note(`roster: ${s0.roster.map((r) => `${r.index} ${r.name} ${r.team}`).join(' · ')}`);
+  check(s0.roster.length === 4 && s0.people.filter((p) => p.human).length === 3, '2 vs 2: three people and one paint-bot');
+  const botIndex = s0.people.findIndex((p) => !p.human);
+  const meA = (await netOf(guestA)).me;
+  const meB = (await netOf(guestB)).me;
+  check(meA === slot.Camryn && meB === slot.Piper, `each guest plays its own place (Camryn ${meA}, Piper ${meB})`);
+  const sA = await stateOf(guestA);
+  check(sA.roster.map((r) => r.name).join() === s0.roster.map((r) => r.name).join() && sA.authority === false, 'guests have the same roster (and do not decide)');
+
+  await sleep(2000);
+  await shot(guestA, '03-guest-desktop-round');
+  await shot(guestB, '04-guest-iphone-round');
+  await shot(host, '05-host-round');
+
+  // Everyone sees everyone: the host walks; both guests see it move to where the host is. (The host's own player is
+  // kept from being painted out meanwhile, and the host's match is held still before comparing: pages here answer
+  // a second or more apart, so comparing a moving player across them would measure the test, not the game.)
+  await ev(host, () => window.__match.protect(true));
+  const hostFeet0 = (await stateOf(host)).player.feet;
+  await ev(host, () => window.__player.keys({ forward: true }));
+  await sleep(2500);
+  await ev(host, () => {
+    window.__player.keys({});
+    window.__match.freeze(true);
+  });
+  await sleep(2500);
+  const hostFeet1 = (await stateOf(host)).player.feet;
+  const moved = flat(hostFeet1, hostFeet0);
+  for (const g of guests) {
+    const seen = (await stateOf(g)).people[slot.Jason].feet;
+    const off = flat(seen, hostFeet1);
+    check(moved > 1 && off < 1, `${g.label} sees the host where it walked (host moved ${moved.toFixed(1)} m, seen ${off.toFixed(2)} m off)`);
+  }
+  // The bot, held still on the host, is where the host has it on both guests.
+  {
+    const botHost = (await stateOf(host)).people[botIndex].feet;
+    for (const g of guests) {
+      const off = flat((await stateOf(g)).people[botIndex].feet, botHost);
+      check(off < 1, `${g.label} sees the paint-bot where the host has it (${off.toFixed(2)} m off)`);
+    }
+  }
+  // Guest poses keep arriving while the host's match is held still (it applies them even then).
+  {
+    const walked = await walk(guestA);
+    const off = await hostSeesGuest(guestA, slot.Camryn, 1, 15000);
+    check(walked > 1 && off < 1, `the host, held still, still follows guest A walking (walked ${walked.toFixed(1)} m, ${off.toFixed(2)} m off)`);
+  }
+  await ev(host, () => window.__match.freeze(false));
+  // ...and a guest walking shows on the host and the other guest.
+  const aMoved = await walk(guestA, 2500);
+  await sleep(3000);
+  const aFeet1 = (await stateOf(guestA)).player.feet;
+  for (const d of [host, guestB]) {
+    const off = flat((await stateOf(d)).people[slot.Camryn].feet, aFeet1);
+    check(aMoved > 1 && off < 1, `${d.label} sees guest A where it walked (moved ${aMoved.toFixed(1)} m, ${off.toFixed(2)} m off)`);
+  }
+  // The bot moves on every screen.
+  const botSeen0 = (await stateOf(guestB)).people[botIndex].feet;
+  await sleep(3000);
+  const botSeen1 = (await stateOf(guestB)).people[botIndex].feet;
+  check(flat(botSeen1, botSeen0) > 0.3, 'guest B sees the paint-bot move');
+
+  // Bandwidth and round trip, measured over this stretch of play.
+  const traffic = { host: await netOf(host), a: await netOf(guestA), b: await netOf(guestB) };
+  note(`host sends ${traffic.host.sentPerSecond} B/s to the relay (broadcasts once; the relay copies to each guest), receives ${traffic.host.receivedPerSecond} B/s`);
+  note(`guest A receives ${traffic.a.receivedPerSecond} B/s, sends ${traffic.a.sentPerSecond} B/s, round trip ${traffic.a.rtt} ms`);
+  note(`guest B receives ${traffic.b.receivedPerSecond} B/s, sends ${traffic.b.sentPerSecond} B/s, round trip ${traffic.b.rtt} ms`);
+  check(traffic.a.receivedPerSecond > 500 && traffic.a.receivedPerSecond < 20000, 'a guest receives a sane amount (0.5-20 kB/s)');
+
+  // Guest B's paint splats the bot while it walks; the host judges the hit where guest B saw the bot (lag
+  // compensation), and counts it.
+  {
+    const statsBefore = (await stateOf(host)).stats[slot.Piper];
+    const fireBefore = (await netOf(host)).fire;
+    const landedNow = async () => (await stateOf(host)).stats[slot.Piper].splatsLanded - statsBefore.splatsLanded;
+    let movingHits = 0;
+    let fastest = 0;
+    // 1. While it walks: guest B follows the bot as it draws it, 2.5 m behind (the bot walks roughly away from the
+    //    shot) and fires, leading it a little. The host judges the hit where guest B
+    //    saw the bot. Pages here answer about a second late (SwiftShader frames), far over the 250 ms a real game
+    //    rewinds, so the cap is raised to 1.4 s for this check and the next (`__net.maxRewind`; the history holds 1.5 s).
+    const cap = await ev(host, () => window.__net.maxRewind(1.4));
+    // The host's own player can be painted out meanwhile: a bot trading paint with a player nobody can paint out
+    // would stand still for good.
+    await ev(host, () => window.__match.protect(false));
+    let t0 = Date.now();
+    let tries = 0;
+    const log = [];
+    while (Date.now() - t0 < 300000 && movingHits === 0) {
+      tries++;
+      if ((await stateOf(guestB)).player.status !== 'ready') {
+        await until(guestB, () => window.__match.state().player.status === 'ready', null, 20000);
+        continue;
+      }
+      await refill(guestB);
+      const before = await landedNow();
+      const speeds = await followAndFire(guestB, botIndex, 4500, 6, 2.5);
+      await sleep(1500);
+      const got = (await landedNow()) - before;
+      log.push(`${got}@${speeds.join('/')}`);
+      if (got > 0 && speeds.length && Math.min(...speeds) > 1) {
+        movingHits += got;
+        fastest = Math.max(...speeds);
+      }
+    }
+    const fireMid = (await netOf(host)).fire;
+    note(`moving-bot shots: ${tries} tries, rewind cap ${cap} s, last rewind wanted ${fireMid.lastWantMs} ms, used ${fireMid.lastRewindMs} ms; hits@drawn speeds per try: ${log.join(' ')}`);
+    // 2. Then paint it out: stand 7 m from it, wherever it is.
+    let outs = 0;
+    t0 = Date.now();
+    let k = 0;
+    while (Date.now() - t0 < 180000) {
+      const bot = (await stateOf(guestB)).people[botIndex];
+      if (bot.status === 'ready') {
+        if (k++ % 4 === 0) {
+          const me = (await stateOf(guestB)).player.feet;
+          const dx = me[0] - bot.feet[0];
+          const dz = me[2] - bot.feet[2];
+          const l = Math.hypot(dx, dz) || 1;
+          const [x, z] = clampSpot(bot.feet[0] + (dx / l) * 7, bot.feet[2] + (dz / l) * 7);
+          await ev(guestB, ([x, z]) => window.__player.teleport(x, 0.1, z), [x, z]);
+          await hostSeesGuest(guestB, slot.Piper, 1.5, 15000);
+        }
+        // Aim where this device draws the bot now (others are drawn a little in the past: what is judged).
+        await refill(guestB, 4);
+        const now = (await stateOf(guestB)).people[botIndex];
+        await aimAndFire(guestB, [now.feet[0], now.feet[1] + 1.0, now.feet[2]], 3);
+      }
+      await sleep(500);
+      outs = (await stateOf(host)).stats[slot.Piper].paintOuts - statsBefore.paintOuts;
+      if (outs >= 1) break;
+    }
+    const landed = await landedNow();
+    await ev(host, () => window.__net.maxRewind(0.25));
+    const fire = (await netOf(host)).fire;
+    note(`host shot checks for this stretch: ${Object.entries(fire).filter(([key]) => !key.startsWith('last')).map(([key, v]) => `${key} ${v - (fireBefore[key] ?? 0)}`).join(', ')}`);
+    if (!check(landed > 0, `guest B's paint splats the bot on the host (${landed} splats landed)`)) await diag(guestB, slot.Piper);
+    check(movingHits > 0, `a guest's paint splats the bot while it walks, judged where the guest saw it (${movingHits} hits, the bot drawn moving at up to ${fastest.toFixed(1)} m/s)`);
+    check(fire.ok > fireBefore.ok && fire.reach - fireBefore.reach <= Math.max(2, (fire.ok - fireBefore.ok) / 4), 'the host takes the guest\'s shots (few or no refusals for reach)');
+    const hs = await stateOf(host);
+    const gs = await stateOf(guestA);
+    check(outs >= 1, `guest B paints the bot out and the host counts it (score Pink ${hs.scores.pink} - Teal ${hs.scores.teal})`);
+    check(gs.scores.pink === hs.scores.pink && gs.scores.teal === hs.scores.teal, `the other guest shows the same score (${gs.scores.pink}-${gs.scores.teal})`);
+    await shot(guestB, '06-guest-splats-bot');
+  }
+
+  await ev(host, () => window.__match.protect(true));
+
+  // Guest A (Bloop) puts down a bounce pad: the host and guest B draw it.
+  {
+    // (Up to three goes: guest A must be in play on the host too, and its skill ready.)
+    const padSeen = (d) => until(d, ([i]) => window.__match.state().skillShows.some((k) => k.kind === 'pad' && k.index === i), [meA], 12000);
+    let pressed = 0;
+    for (let k = 0; k < 3; k++) {
+      await until(host, ([i]) => window.__match.state().people[i].status === 'ready', [meA], 30000);
+      await ev(guestA, () => window.__match.resume());
+      await until(guestA, () => window.__match.state().running && window.__match.state().player.status === 'ready' && window.__player.character().cooldown <= 0, null, 30000);
+      await ev(guestA, () => window.__player.skill());
+      pressed++;
+      if (await padSeen(host)) break;
+      note(`no pad on the host after press ${pressed} (guest A running: ${(await stateOf(guestA)).running}): host pad acts ${JSON.stringify((await netOf(host)).fire)}; guest A ${JSON.stringify(await ev(guestA, () => { const c = window.__player.character(); delete c.anim; return c; }))}`);
+      await diag(guestA, meA);
+    }
+    if (!check(await padSeen(host), `host sees guest A's bounce pad (its skill effect; ${pressed} press${pressed > 1 ? 'es' : ''})`)) {
+      await diag(guestA, meA);
+      note(`guest A skill ${JSON.stringify(await ev(guestA, () => { const c = window.__player.character(); delete c.anim; return c; }))}; host shows ${JSON.stringify((await stateOf(host)).skillShows)}`);
+    }
+    check(await padSeen(guestB), "guest B sees guest A's bounce pad");
+    await shot(guestB, '07-guest-sees-bounce-pad');
+  }
+
+  // The host's paint paints guest A out; guest A sees itself painted out, then comes back.
+  {
+    await ev(guestA, () => window.__player.teleport(16, 0.1, 0, 0));
+    await ev(host, () => window.__player.teleport(16, 0.1, 9, 0));
+    await sleep(2500);
+    let out = false;
+    const t0 = Date.now();
+    while (Date.now() - t0 < 60000) {
+      const target = (await stateOf(host)).people[slot.Camryn];
+      if (target.status === 'out') {
+        out = true;
+        break;
+      }
+      // Keep guest A standing there (it has no keys held) and fire at its chest.
+      await refill(host, 4);
+      await aimAndFire(host, [target.feet[0], target.feet[1] + 0.8, target.feet[2]], 3);
+      await sleep(600);
+    }
+    check(out, 'the host paints guest A out (host side)');
+    const sawOut = await until(guestA, () => window.__match.state().player.status === 'out', null, 10000);
+    check(sawOut, 'guest A sees itself painted out');
+    await shot(guestA, '08-guest-painted-out');
+    check(await until(guestA, () => window.__match.state().player.status === 'ready', null, 30000), 'guest A comes back into play');
+    const offBack = await hostSeesGuest(guestA, slot.Camryn, 1.5, 15000);
+    if (!check(offBack < 1.5, `the host sees guest A back where it came in (${offBack.toFixed(2)} m off)`)) await diag(guestA, slot.Camryn);
+  }
+
+  // Gear: guest A walks onto an item; the host's gear says A has it, and A's own HUD too.
+  {
+    const items = (await ev(host, () => window.__gear.state())).items;
+    const it = items.find((i) => i.status === 'resting' && ['bloopPump', 'rapidSplatter', 'hoseSprayer', 'longDrip'].includes(i.gear));
+    if (check(!!it, `an item is resting on a spot (${it?.gear})`)) {
+      await ev(guestA, ([x, y, z]) => window.__player.teleport(x, y + 0.1, z), it.at);
+      const got = await until(host, ([i, g]) => window.__gear.state().people[i].main?.id === g, [slot.Camryn, it.gear], 20000);
+      if (!check(got, `the host sees guest A pick up the ${it.gear}`)) await diag(guestA, slot.Camryn);
+      check(await until(guestA, ([i, g]) => window.__gear.state().people[i].main?.id === g, [meA, it.gear], 10000), "guest A's own inventory shows it");
+      check(await until(guestB, ([n]) => window.__gear.state().items[n]?.status === 'held', [items.indexOf(it)], 10000), 'guest B sees the item gone from its spot');
+      await shot(guestA, '09-guest-gear');
+    }
+  }
+
+  // Guest A's connection drops (as if the Wi-Fi went): the host keeps its place away (still and shielded), the page
+  // reconnects by itself with its device token and carries on in the same place, without loading the round again.
+  {
+    const before = await netOf(guestA);
+    const elapsedBefore = (await stateOf(guestA)).elapsed;
+    await ev(
+      host,
+      ([i]) => {
+        window.__sawAway = null;
+        window.__awayWatch = setInterval(() => {
+          const d = window.__net.inspect().drives.find((x) => x.index === i);
+          const p = window.__match.state().people[i];
+          if (d?.away && !window.__sawAway) window.__sawAway = { shield: p.shield, connected: d.connected, driven: window.__match.bots().find((b) => b.index === i)?.driven };
+        }, 50);
+      },
+      [meA],
+    );
+    await ev(guestA, () => window.__net.drop());
+    check(await until(host, () => !!window.__sawAway, null, 30000), 'the host notices guest A\'s connection dropped and keeps its place away');
+    const away = await ev(host, () => window.__sawAway);
+    check(!!away && away.shield > 0 && away.driven !== false, `the place waits still and shielded, not handed to a bot (${JSON.stringify(away)})`);
+    await ev(host, () => clearInterval(window.__awayWatch));
+    check(await until(guestA, () => window.__net.inspect().status === 'open' && window.__net.inspect().myEpoch !== undefined, null, 60000), 'guest A reconnects by itself');
+    const after = await netOf(guestA);
+    check(after.me === before.me && after.myId !== before.myId, `same place on a new connection (place ${before.me} → ${after.me}, relay id ${before.myId} → ${after.myId})`);
+    check(
+      await until(host, ([i, c]) => {
+        const d = window.__net.inspect().drives.find((x) => x.index === i);
+        return d?.connected && !d.away && d.client === c;
+      }, [meA, after.myId], 60000),
+      'the host hands the place back to guest A',
+    );
+    const st = await stateOf(guestA);
+    check(st.phase === 'playing' && st.elapsed >= elapsedBefore, `guest A carried on in the same round without loading it again (elapsed ${elapsedBefore.toFixed(1)} → ${st.elapsed.toFixed(1)} s)`);
+    await ev(guestA, () => window.__match.resume());
+    await until(guestA, () => window.__match.state().running, null, 30000);
+    const walked = await walk(guestA);
+    const off = await hostSeesGuest(guestA, meA, 1.5, 30000);
+    if (!check(walked > 1 && off < 1.5, `after reconnecting the host sees guest A where it walks (moved ${walked.toFixed(1)} m, ${off.toFixed(2)} m off)`)) await diag(guestA, meA);
+  }
+
+  // Pause by a guest: everyone stops; the other guest resumes.
+  {
+    await ev(guestB, () => window.__match.pause());
+    check(await until(host, () => window.__match.state().running === false && !!document.querySelector('[data-net=paused]'), null, 10000), 'guest B pausing pauses the host');
+    const card = await host.page.locator('.paused-by').textContent().catch(() => '');
+    check(/Paused by Piper/.test(card ?? ''), `host shows "${card}"`);
+    check(await until(guestA, () => window.__match.state().running === false, null, 10000), 'guest A is paused too');
+    const t1 = (await stateOf(host)).timeLeft;
+    const botA = (await stateOf(host)).people[botIndex].feet.join();
+    await sleep(2500);
+    const t2 = (await stateOf(host)).timeLeft;
+    check(t1 === t2 && (await stateOf(host)).people[botIndex].feet.join() === botA, 'while paused the clock and the bot stand still on the host');
+    await shot(guestA, '10-paused-by-guest');
+    await ev(guestA, () => {
+      window.__net.resume();
+      window.__match.resume();
+    });
+    for (const d of all) {
+      if (d === guestB) await ev(d, () => window.__match.resume());
+      check(await until(d, () => window.__match.state().running === true, null, 15000), `${d.label}: guest A's Resume carries on`);
+    }
+  }
+
+  // The host's window hidden (its browser stops the game): everyone waits for the host's screen, nobody may resume.
+  {
+    await ev(host, () => window.__net.hostScreen(true));
+    for (const g of guests) check(await until(g, () => !!document.querySelector('[data-net=host-hidden]') && window.__match.state().running === false, null, 15000), `${g.label} shows "Waiting for the host's screen"`);
+    await shot(guestB, '11-waiting-for-host-screen');
+    await ev(guestA, () => {
+      window.__net.resume();
+      window.__match.resume();
+    });
+    await sleep(2500);
+    check((await stateOf(host)).running === false && (await stateOf(guestA)).running === false, 'a guest cannot resume while the host\'s window is hidden');
+    await ev(host, () => window.__net.hostScreen(false));
+    check(await until(guestA, () => !document.querySelector('[data-net=host-hidden]'), null, 15000), 'the waiting card goes when the host\'s window is back');
+    await ev(guestA, () => {
+      window.__net.resume();
+      window.__match.resume();
+    });
+    for (const d of all) {
+      await ev(d, () => window.__match.resume());
+      check(await until(d, () => window.__match.state().running === true, null, 20000), `${d.label}: carries on once the host's window is back`);
+    }
+  }
+
+  // Results on all three, then Play again from a guest takes everyone back to the lobby.
+  {
+    await ev(host, () => window.__match.setTimeLeft(1));
+    for (const d of all) check(await until(d, () => !!document.querySelector('.overlay.end'), null, 60000), `${d.label}: the results screen shows`);
+    await shot(guestB, '12-results-iphone');
+    await guestA.page.locator('.end-buttons .play').click();
+    for (const d of all) check(await until(d, () => !!document.querySelector('.overlay.lobby'), null, 30000), `${d.label}: Play again (from guest A) is back in the lobby`);
+    check((await netOf(host)).lobby.players.length === 3, 'the same three people are in the lobby');
+  }
+
+  // -------------------------------------------------------------------------------------------------------------
+  // Round 2: host only (the PC watches); a guest named like the host keeps that name
+  // -------------------------------------------------------------------------------------------------------------
+  {
+    await host.page.locator('[data-net=host-plays]').click();
+    check(await until(host, () => window.__net.inspect().lobby.players.find((p) => p.host)?.plays === false), 'unticking "Play on this computer too" takes the host off the teams');
+    const input = guestB.page.locator('.overlay.lobby .name-field input');
+    await input.fill('Jason');
+    await input.blur();
+    check(
+      await until(host, () => window.__net.inspect().lobby.players.some((p) => !p.host && p.name === 'Jason'), null, 20000),
+      `guest B renamed "Jason" keeps the name while the host doesn't play (${(await netOf(host)).lobby.players.map((p) => p.name).join(', ')})`,
+    );
+    await shot(host, '13-host-only-lobby');
+    await startRound('round 2 (host only)', all);
+    const s2 = await stateOf(host);
+    note(`roster: ${s2.roster.map((r) => `${r.index} ${r.name} ${r.team}`).join(' · ')}`);
+    check(s2.spectator === true && s2.me === -1 && s2.people.filter((p) => p.human).length === 2, `the host takes no place (${s2.people.filter((p) => p.human).length} people and ${s2.people.filter((p) => !p.human).length} paint-bots)`);
+    check(s2.roster.some((r) => r.name === 'Jason') && (await netOf(guestB)).me === s2.roster.find((r) => r.name === 'Jason').index, 'guest B plays as "Jason"');
+    check(await until(host, () => !!document.querySelector('[data-net=watching]'), null, 15000), 'the host shows the watching bar');
+    await host.page.locator('[data-net=watching] button').nth(1).click().catch(() => {});
+    await sleep(2500);
+    await shot(host, '14-host-watching');
+
+    // Guest A closes its page: its place waits (away) for the away timeout (shortened here), then a paint-bot plays.
+    await ev(host, () => window.__net.awayTimeout(4));
+    const placeBefore = (await netOf(guestA)).me;
+    await guestA.page.close();
+    check(await until(host, ([i]) => window.__net.inspect().drives.find((d) => d.index === i)?.connected === false, [placeBefore], 40000), 'host lets guest A\'s place go after the away timeout');
+    check(await until(host, ([i]) => window.__match.bots().find((b) => b.index === i)?.driven === false, [placeBefore], 10000), "a paint-bot plays guest A's place meanwhile");
+    const botFeet0 = (await stateOf(host)).people[placeBefore].feet;
+    await sleep(4000);
+    const botFeet1 = (await stateOf(host)).people[placeBefore].feet;
+    note(`the stand-in moved ${flat(botFeet1, botFeet0).toFixed(1)} m`);
+    await guestA.open('&join');
+    await guestA.page.locator('.overlay.lobby .play').click();
+    if (!check(await until(guestA, () => window.__match?.state().phase === 'playing' && window.__net.inspect().me >= 0, null, 180000), 'guest A opens the page again and its device token takes it straight into the round')) {
+      const n = await netOf(guestA);
+      note(`guest A: role ${n.role}, status ${n.status}, myId ${n.myId}, me ${n.me}, error ${n.error}, phase ${(await stateOf(guestA))?.phase}, lobby ${JSON.stringify(n.lobby?.players.map((p) => [p.id, p.name, p.slot, p.connected, p.away]))}`);
+      const h = await netOf(host);
+      note(`host: lobby ${JSON.stringify(h.lobby?.players.map((p) => [p.id, p.name, p.slot, p.connected, p.away]))}, drives ${JSON.stringify(h.drives)}`);
+      await shot(guestA, '15-rejoin-failed');
+    }
+    const placeAfter = (await netOf(guestA)).me;
+    check(placeAfter === placeBefore, `into the same place (${placeBefore} → ${placeAfter})`);
+    check(await until(host, ([i]) => window.__match.bots().find((b) => b.index === i)?.driven === true, [placeBefore], 90000), 'the host hands the place back to guest A');
+    await ev(guestA, () => window.__match.resume());
+    // The guest takes over at the host's spot once the hand-back reaches it (a slow page can take a few seconds).
+    const off = await hostSeesGuest(guestA, placeBefore, 1.5, 30000);
+    if (!check(off < 1.5, `guest A carries on where the bot left it (${off.toFixed(2)} m)`)) await diag(guestA, placeBefore);
+    await shot(guestA, '15-rejoined');
+  }
+
+  // The host closes: guests see "The host left".
+  {
+    await host.page.close();
+    for (const g of guests) check(await until(g, () => !!document.querySelector('[data-net=host-left]'), null, 30000), `${g.label} shows "The host left"`);
+    await shot(guestB, '16-host-left-iphone');
+    await guestB.page.locator('[data-net=host-left] .play').tap();
+    check(await until(guestB, () => !!document.querySelector('.overlay.start .together'), null, 10000), 'its button goes back to the start screen');
+  }
+} catch (e) {
+  check(false, `the script ran to the end (${e.message.split('\n')[0]})`);
+}
+
+check(problems.length === 0, `clean consoles${problems.length ? `:\n        ${problems.slice(0, 12).join('\n        ')}` : ''}`);
+const relayLines = serverLog.filter((l) => /^\[/.test(l));
+if (relayLines.length) note(`host server log (last lines): ${relayLines.slice(-6).join(' | ')}`);
+await browser.close();
+if (server) server.kill('SIGINT');
+console.log(failures.length ? `\n${failures.length} check(s) failed.` : '\nAll checks passed.');
+process.exit(failures.length ? 1 : 0);

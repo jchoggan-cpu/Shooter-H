@@ -29,7 +29,29 @@ function initialCharacter(): CharacterId {
   return DEFAULT_CHARACTER;
 }
 
+/** Step 3b: the remembered player name for home Wi-Fi games (localStorage, read in try/catch). */
+function initialName(): string {
+  try {
+    return globalThis.localStorage?.getItem('splat-squad:name') ?? '';
+  } catch {
+    return '';
+  }
+}
+
 export type GameMode = 'team' | 'practice';
+/**
+ * Step 3b home Wi-Fi game state the game loop needs (the lobby and connection live in net/netStore.ts): this device's
+ * role ('solo' = one device), whether the round has begun (after the synced countdown), who paused it (anyone may),
+ * and the countdown's seconds left (null when none).
+ */
+export interface NetState {
+  role: 'solo' | 'host' | 'guest';
+  started: boolean;
+  pausedBy: string | null;
+  countdown: number | null;
+  /** The host's game window is hidden (its browser stopped running the game): "Waiting for the host's screen". */
+  hostAway: boolean;
+}
 /** Team Splat flow: the start screen, a match in progress (paused whenever the mouse is free), the results screen. */
 export type MatchPhase = 'setup' | 'playing' | 'over';
 
@@ -150,6 +172,9 @@ export interface GameState {
   /** Step 3a: touch controls on now, and the setting (auto switches with the input used; on / off stay). */
   touchMode: boolean;
   touchPref: TouchPref;
+  /** Step 3b: the name shown to other players in a home Wi-Fi game (remembered on the device). */
+  playerName: string;
+  net: NetState;
 
   setPointerLocked: (locked: boolean) => void;
   setLockRefused: (refused: boolean) => void;
@@ -182,6 +207,8 @@ export interface GameState {
   /** The start screen's "Touch controls" choice (saved on the device), which also sets the mode now. */
   setTouchPref: (pref: TouchPref) => void;
   setTouchMode: (on: boolean) => void;
+  setPlayerName: (name: string) => void;
+  setNet: (net: Partial<NetState>) => void;
 }
 
 const freshMe = (hitsToOut: number): MyStatus => ({ splats: 0, hitsToOut, out: null, shielded: false, paintOuts: 0 });
@@ -219,6 +246,8 @@ export const useGameStore = create<GameState>()((set) => ({
   lowFx: initialQuality.lowfx,
   touchMode: initialTouch,
   touchPref: initialTouchPref,
+  playerName: initialName(),
+  net: { role: 'solo', started: false, pausedBy: null, countdown: null, hostAway: false },
   setPointerLocked: (pointerLocked) => set(pointerLocked ? { pointerLocked, lockRefused: false, matchLocked: true } : { pointerLocked }),
   setLockRefused: (lockRefused) => set({ lockRefused }),
   // A new map starts with a full tank and a fresh balloon count; picking the map already loaded changes nothing
@@ -277,13 +306,30 @@ export const useGameStore = create<GameState>()((set) => ({
     set({ touchPref, touchMode: detectTouchMode(touchPref, readDeviceHints()) });
   },
   setTouchMode: (touchMode) => set((s) => (s.touchMode === touchMode ? s : { touchMode })),
+  setPlayerName: (playerName) => {
+    try {
+      globalThis.localStorage?.setItem('splat-squad:name', playerName);
+    } catch {
+      // Not saved; it still holds for this visit.
+    }
+    set({ playerName });
+  },
+  setNet: (net) => set((s) => ({ net: { ...s.net, ...net } })),
 }));
 
 /** Step 3a: whether touch controls are on right now (read at event time; components subscribe to `touchMode`). */
 export const isTouchMode = (): boolean => useGameStore.getState().touchMode;
 
-/** Whether a Team Splat match should be running right now: playing, and the mouse is captured (Esc pauses it; in
- *  touch mode the Pause button or hiding the page does). */
-export function matchRunning(s: Pick<GameState, 'mode' | 'phase' | 'pointerLocked'> = useGameStore.getState()): boolean {
-  return s.mode === 'team' && s.phase === 'playing' && s.pointerLocked;
+/**
+ * Whether a Team Splat match should be running right now. On one device: playing, and the mouse is captured (Esc
+ * pauses it; in touch mode the Pause button or hiding the page does). In a Step 3b home Wi-Fi game the round is
+ * shared, so it runs for everyone once the countdown is done until somebody pauses it, whether or not this device
+ * has the controls right now (without them this player just stands still).
+ */
+export function matchRunning(s: Pick<GameState, 'mode' | 'phase' | 'pointerLocked' | 'net'> = useGameStore.getState()): boolean {
+  if (s.mode !== 'team' || s.phase !== 'playing') return false;
+  return s.net.role === 'solo' ? s.pointerLocked : s.net.started && s.net.pausedBy === null;
 }
+
+/** Step 3b: whether this device is in a home Wi-Fi game (hosting or joined). */
+export const isNetGame = (s: Pick<GameState, 'net'> = useGameStore.getState()): boolean => s.net.role !== 'solo';

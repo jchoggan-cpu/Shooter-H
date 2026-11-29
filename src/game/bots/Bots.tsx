@@ -2,13 +2,14 @@ import { useEffect, useLayoutEffect, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useBeforePhysicsStep, useRapier, type RapierCollider, type RapierRigidBody } from '@react-three/rapier';
 import { Vector3, type Sprite } from 'three';
-import { ANIM, BOT_LEVELS, BOTS, BRAIN, CHARACTER, GEAR, PAINT, PHYSICS, PLAYER, RAGDOLL, TEAM_COLORS, type BotLevel } from '../../config/constants';
+import { ANIM, BOT_LEVELS, BOTS, BRAIN, CHARACTER, GEAR, NET, PAINT, PHYSICS, PLAYER, RAGDOLL, TEAM_COLORS, type BotLevel } from '../../config/constants';
 import { balloonDef, blasterDef, mineDef } from '../gear/gearDefs';
 import { activeGear } from '../gear/inventory';
 import { choosePickup, extraUse, preferredSlot, steerAroundMines, wantsItem, type ExtraContext, type ItemSeen } from './botGear';
-import { botFace, botVariant, type BotVariant } from '../characters/botVariants';
+import { botFace, botVariant, characterVariant, nameSeed, type BotVariant } from '../characters/botVariants';
+import { getCharacter } from '../characters/characters';
 import { restInput, type CharacterRig, type RigInput } from '../characters/CharacterRig';
-import { makeBotRig } from '../characters/characterRigs';
+import { makeBotRig, makeCharacterRig } from '../characters/characterRigs';
 import { Ragdoll } from '../characters/ragdoll';
 import { endTumble, fallBackToFlop, startTumble, stepTumble } from '../characters/ragdollState';
 import { useCharacterKit } from '../characters/useCharacterKit';
@@ -45,17 +46,14 @@ import { accelerate, followPath, StuckWatch, strafeDirection, type PathCursor } 
 import { nearestNode } from './navGrid';
 import { NavSearch, smoothPath } from './navPath';
 import { BotBody } from './BotBody';
+import { net, type RemoteDrive } from '../../net/link';
+import { freshSample } from '../../net/interpolation';
+import { sanePitch } from '../../net/poseGuard';
 
 type CharacterController = ReturnType<ReturnType<typeof useRapier>['world']['createCharacterController']>;
 
 const THINK_EVERY = Math.max(1, Math.round(1 / PHYSICS.timeStep / BOTS.thinkRate));
 
-/** A name's own number, so a bot called "Wobbles" always gets the same body. */
-const nameSeed = (name: string) => {
-  let h = 2166136261;
-  for (let i = 0; i < name.length; i++) h = Math.imul(h ^ name.charCodeAt(i), 16777619);
-  return h >>> 0;
-};
 
 /** One bot's simulation (refs only; nothing here goes through React). */
 interface BotSim {
@@ -119,6 +117,15 @@ interface BotSim {
   stuckCount: number;
   planFails: number;
   rescues: number;
+  /**
+   * Step 3b (host): another device's player. Its own poses move it while that device is connected (`driven`); a
+   * paint-bot plays the place while it is gone. `pitch` is the pose's look up or down.
+   */
+  human: boolean;
+  drive: RemoteDrive | null;
+  driven: boolean;
+  pitch: number;
+  sample: ReturnType<typeof freshSample>;
 }
 
 /**
@@ -139,9 +146,13 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
   /** Items lying in the arena, as bots see them (refreshed when a bot thinks about gear). */
   const itemsSeen = useMemo<ItemSeen[]>(() => gear.items.map((it, index) => ({ index, gear: it.gear, amount: 0, x: 0, y: 0, z: 0 })), [gear]);
   // Bots decide swaps themselves when they walk over something better than a nearly dry blaster.
+  // Step 3b: another device's player swaps when that person presses Swap, unless a paint-bot plays the place.
   useEffect(() => {
-    for (const p of gear.people) if (p.index !== 0) p.swapRule = (inv, g, a) => wantsItem(inv, g, a) === 'swap';
-  }, [gear]);
+    for (const sim of sims) {
+      const gp = gear.people[sim.index];
+      if (gp) gp.swapRule = (inv, g, a) => !sim.driven && wantsItem(inv, g, a) === 'swap';
+    }
+  });
   const extraCtx = useMemo<ExtraContext>(() => ({ x: 0, y: 0, z: 0, hand: 0, seeing: false, tx: 0, ty: 0, tz: 0, lostFor: Infinity, holding: false, sinceSplat: Infinity }), []);
   const charKit = useCharacterKit();
   const search = useMemo(() => new NavSearch(match.nav), [match]);
@@ -149,7 +160,7 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
   const sims = useMemo<BotSim[]>(
     () =>
       match.participants
-        .filter((p) => !p.entry.isPlayer)
+        .filter((p) => p.entry.index !== match.me)
         .map((p, k) => {
           const level = BOT_LEVELS[p.entry.level];
           const sp = match.startSpawn(p.entry.index);
@@ -162,8 +173,12 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
             t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
             return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
           };
-          const variant = botVariant(nameSeed(p.entry.name));
-          const rig = makeBotRig(charKit, variant, p.entry.team);
+          // Step 3b: another device's player looks like the character it picked (a bot plays it only while it is gone).
+          const human = p.entry.isPlayer;
+          const def = human ? getCharacter(p.entry.character) : null;
+          const variant = def ? characterVariant(def) : botVariant(nameSeed(p.entry.name));
+          const rig = def ? makeCharacterRig(charKit, def.id, p.entry.team) : makeBotRig(charKit, variant, p.entry.team);
+          const drive = human ? (net.drives.get(p.entry.index) ?? null) : null;
           const tankCfg = { tankSize: PAINT.tankSize, fireRate: PAINT.fireRate * level.fireFraction, reloadTime: PAINT.reloadTime };
           const seen = Array.from({ length: enemies }, () => ({ index: -1, x: 0, y: 0, z: 0, vx: 0, vz: 0, h: BOTS.height, targetable: false }));
           const sim: BotSim = {
@@ -216,6 +231,11 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
             stuckCount: 0,
             planFails: 0,
             rescues: 0,
+            human,
+            drive,
+            driven: !!drive?.connected,
+            pitch: 0,
+            sample: freshSample(),
           };
           resetBrain(sim.mem, match.goals[p.entry.team], level, 0, rand);
           return sim;
@@ -341,6 +361,11 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
     sim.rig.resetTumble();
     sim.p.stunUntil = -Infinity;
     sim.p.knock.pending = false;
+    // Step 3b: another device's player starts over there (its poses from before are dropped by the spawn epoch).
+    if (sim.drive) {
+      sim.drive.buffer.clear();
+      sim.drive.guard.reset(sim.feet.x, sim.feet.y, sim.feet.z);
+    }
     const parts = sim.parts;
     if (parts) {
       parts.body.setTranslation(sim.feet, true);
@@ -660,10 +685,65 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
     d.backOff = false;
   };
 
+  /**
+   * Step 3b (host): another device's player. While that device plays it, its poses move it (already through the
+   * sanity guard as they arrived, blended a moment behind); a bot takes over while it is gone. Handing the place
+   * back (a new spawn epoch where the bot left it) is NetHost's, so it also happens while paused. Returns whether the
+   * pose did the step (the bot's own steering is skipped).
+   */
+  const updateDriven = (sim: BotSim): boolean => {
+    const drive = sim.drive;
+    const p = sim.p;
+    const driven = !!drive && drive.connected;
+    if (driven !== sim.driven) {
+      sim.driven = driven;
+      if (!driven) {
+        // Gone: a paint-bot plays the place from here.
+        resetBrain(sim.mem, match.goals[p.entry.team], sim.level, match.match.elapsed, sim.rand);
+        sim.path.count = sim.path.next = 0;
+        sim.pathSerial = -1;
+        sim.stuck.reset(sim.feet.x, sim.feet.z);
+      }
+    }
+    if (!driven || !drive) return false;
+    const parts = sim.parts!;
+    const s = sim.sample;
+    if (!isOut(p.state) && drive.buffer.sample(performance.now() / 1000 - NET.hostDelay, s) !== 'empty') {
+      sim.feet.set(s.x, s.y, s.z);
+      sim.vel.x = Number.isFinite(s.vx) ? Math.max(-NET.maxSpeed, Math.min(NET.maxSpeed, s.vx)) : 0;
+      sim.vel.z = Number.isFinite(s.vz) ? Math.max(-NET.maxSpeed, Math.min(NET.maxSpeed, s.vz)) : 0;
+      sim.vy = Number.isFinite(s.vy) ? Math.max(-40, Math.min(40, s.vy)) : 0;
+      sim.yaw = Number.isFinite(s.yaw) ? s.yaw : sim.yaw;
+      sim.pitch = sanePitch(s.pitch);
+      parts.body.setNextKinematicTranslation(sim.feet);
+    } else if (isOut(p.state)) sim.vel.x = sim.vel.z = 0;
+    sim.grounded = drive.grounded;
+    p.feet.copy(sim.feet);
+    p.vel.x = sim.vel.x;
+    p.vel.z = sim.vel.z;
+    p.yaw = sim.yaw;
+    p.height = sim.variant.height;
+    const look = p.look;
+    look.pitch = sim.pitch;
+    look.vy = sim.vy;
+    look.grounded = drive.grounded;
+    look.crouched = drive.crouched;
+    look.aiming = drive.aiming;
+    look.special = drive.special;
+    look.shots = drive.shots;
+    look.away = drive.away;
+    return true;
+  };
+
   useBeforePhysicsStep(() => {
     if (!match.running) {
-      // Paused or over: everyone stays exactly where they are (and the frame blend has nothing to blend).
-      for (const sim of sims) sim.prevFeet.copy(sim.feet);
+      // Paused or over: everyone stays exactly where they are (and the frame blend has nothing to blend), except
+      // other devices' players: their own poses keep moving them (a page held still by a test, a guest still
+      // walking in the moment before it hears of the pause).
+      for (const sim of sims) {
+        sim.prevFeet.copy(sim.feet);
+        if (sim.human && sim.parts) updateDriven(sim);
+      }
       return;
     }
     const t0 = performance.now();
@@ -677,7 +757,7 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
     let served = 0;
     for (let k = 0; k < count && served < BOTS.pathsPerStep; k++) {
       const sim = sims[(tmp.pathCursor + k) % count];
-      if (isOut(sim.p.state) || sim.mem.goalSerial === sim.pathSerial) continue;
+      if (sim.driven || isOut(sim.p.state) || sim.mem.goalSerial === sim.pathSerial) continue;
       const tp = performance.now();
       plan(sim);
       const pm = performance.now() - tp;
@@ -703,6 +783,7 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
         endRagdoll(sim);
       }
       sim.prevFeet.copy(sim.feet);
+      if (sim.human && updateDriven(sim)) continue;
       if (out) {
         sim.vel.x = sim.vel.z = 0;
         p.vel.x = p.vel.z = 0;
@@ -816,6 +897,16 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
       p.vel.z = sim.vel.z;
       p.yaw = sim.yaw;
       p.height = sim.variant.height;
+      // Step 3b: how it looks, for the host's snapshots.
+      const look = p.look;
+      look.pitch = d.hasAim ? Math.atan2(d.aimY - (sim.feet.y + BOTS.muzzle[1] * sim.variant.scale), Math.hypot(d.aimX - sim.feet.x, d.aimZ - sim.feet.z)) : 0;
+      look.vy = sim.vy;
+      look.grounded = sim.grounded;
+      look.crouched = false;
+      look.aiming = d.hasAim;
+      look.special = 'none';
+      look.shots = sim.shots;
+      look.away = false;
     }
     const ms = performance.now() - t0;
     match.botStepMs = match.botStepMs * 0.98 + ms * 0.02;
@@ -905,6 +996,8 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
       inp.shots = sim.shots;
       inp.aiming = d.hasAim && !out;
       inp.pitch = d.hasAim ? Math.atan2(d.aimY - (sim.feet.y + BOTS.muzzle[1] * sim.variant.scale), Math.hypot(d.aimX - sim.feet.x, d.aimZ - sim.feet.z)) : 0;
+      inp.crouched = false;
+      inp.special = 'none';
       inp.out = out;
       inp.shielded = isShielded(st);
       inp.stunned = match.match.elapsed < sim.p.stunUntil;
@@ -914,6 +1007,17 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
       if (d.hasAim) inp.lookAt = sim.lookAt.set(d.aimX, d.aimY, d.aimZ);
       else if (d.hasLook) inp.lookAt = sim.lookAt.set(d.lookX, sim.feet.y + sim.variant.eyeHeight, d.lookZ);
       else inp.lookAt = null;
+      if (sim.driven && sim.drive) {
+        // Step 3b: another device's player, as its poses say.
+        const look = sim.p.look;
+        inp.shots = look.shots;
+        inp.aiming = look.aiming && !out;
+        inp.pitch = look.pitch;
+        inp.crouched = look.crouched;
+        inp.special = out ? 'none' : look.special;
+        inp.lookAt = null;
+        inp.face = botFace({ out, stunned: inp.stunned, sinceSplat: match.match.elapsed - sim.splatAt, aiming: look.aiming });
+      }
       inp.groundAt = groundAt;
       sim.rig.holdGear(activeGear(gear.people[sim.index].inv), TEAM_COLORS[sim.p.entry.team]);
       sim.rig.update(inp);
@@ -927,12 +1031,28 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
     if (running && ms > match.botAnimMaxMs) match.botAnimMaxMs = ms;
   });
 
+  // Step 3b: where each one's blaster tip is drawn (paint fired for it elsewhere starts there).
+  useEffect(() => {
+    const byIndex = new Map(sims.map((s) => [s.index, s]));
+    runtime.muzzleOf = (index, out) => {
+      const sim = byIndex.get(index);
+      if (!sim) return false;
+      sim.rig.muzzleWorld(out);
+      return true;
+    };
+    return () => {
+      runtime.muzzleOf = null;
+    };
+  }, [runtime, sims]);
+
   // Test hooks: what each bot is doing (dev server with ?testhooks only).
   useEffect(() => {
     match.inspectBots = () =>
       sims.map((s) => ({
         index: s.index,
         name: s.p.entry.name,
+        human: s.human,
+        driven: s.driven,
         team: s.p.entry.team,
         feet: s.feet.toArray().map((x) => +x.toFixed(2)),
         yaw: +s.yaw.toFixed(2),
@@ -979,7 +1099,7 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
   return (
     <>
       {sims.map((s) => (
-        <BotBody key={s.index} rig={s.rig} team={s.p.entry.team} name={s.p.entry.name} friendly={s.p.entry.team === match.roster[0].team} tagRef={(t) => void (s.tag = t)} />
+        <BotBody key={s.index} rig={s.rig} team={s.p.entry.team} name={s.p.entry.name} friendly={s.p.entry.team === match.roster[match.me]?.team} tagRef={(t) => void (s.tag = t)} />
       ))}
     </>
   );

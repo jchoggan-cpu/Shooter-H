@@ -16,7 +16,45 @@ export interface SkillFx {
   padSquash: number;
 }
 
-const STOMP_TIME = 0.55;
+export const STOMP_TIME = 0.55;
+
+/** Ground Stomp's ring (lying flat, unit radius: scale it to the reach). */
+export function makeStompRing() {
+  const ringMat = new MeshStandardMaterial({ color: '#eaf6ff', emissive: '#bfe6ff', emissiveIntensity: 0.6, transparent: true, opacity: 0.8, depthWrite: false, side: DoubleSide });
+  const ring = new Mesh(new RingGeometry(0.82, 1, 48, 1), ringMat);
+  ring.rotation.x = -Math.PI / 2;
+  ring.visible = false;
+  ring.renderOrder = 2;
+  return { ring, ringMat, dispose: () => (ring.geometry.dispose(), ringMat.dispose()) };
+}
+
+/** Bloop's bounce pad: a drum on a coil (its top and coil squash on a bounce). */
+export function makeBouncePad() {
+  const pad = new Group();
+  const drumMat = new MeshStandardMaterial({ color: '#ffd84d', roughness: 0.35 });
+  const topMat = new MeshStandardMaterial({ color: '#ff5fa2', roughness: 0.3 });
+  const coilMat = new MeshStandardMaterial({ color: '#9aa7c7', roughness: 0.3, metalness: 0.6 });
+  const base = new Mesh(new CylinderGeometry(0.85, 0.9, 0.08, 28), drumMat);
+  base.position.y = 0.04;
+  const coil = new Mesh(new TorusGeometry(0.55, 0.05, 8, 24), coilMat);
+  coil.rotation.x = Math.PI / 2;
+  coil.position.y = 0.12;
+  const top = new Mesh(new CylinderGeometry(0.8, 0.8, 0.1, 28), topMat);
+  top.position.y = 0.22;
+  for (const m of [base, coil, top]) {
+    m.castShadow = true;
+    m.receiveShadow = true;
+  }
+  pad.add(base, coil, top);
+  pad.visible = false;
+  const dispose = () => {
+    for (const m of [base, coil, top]) {
+      m.geometry.dispose();
+      (m.material as MeshStandardMaterial).dispose();
+    }
+  };
+  return { pad, top, coil, dispose };
+}
 
 /**
  * Ground Stomp's snowy shockwave ring (spreading to the stomp's reach and fading) and Bloop's springy bounce pad
@@ -24,35 +62,9 @@ const STOMP_TIME = 0.55;
  */
 export function SkillEffects({ fx, running }: { fx: RefObject<SkillFx>; running: () => boolean }) {
   const parts = useMemo(() => {
-    const ringMat = new MeshStandardMaterial({ color: '#eaf6ff', emissive: '#bfe6ff', emissiveIntensity: 0.6, transparent: true, opacity: 0.8, depthWrite: false, side: DoubleSide });
-    const ring = new Mesh(new RingGeometry(0.82, 1, 48, 1), ringMat);
-    ring.rotation.x = -Math.PI / 2;
-    ring.visible = false;
-    ring.renderOrder = 2;
-    const pad = new Group();
-    const drumMat = new MeshStandardMaterial({ color: '#ffd84d', roughness: 0.35 });
-    const topMat = new MeshStandardMaterial({ color: '#ff5fa2', roughness: 0.3 });
-    const coilMat = new MeshStandardMaterial({ color: '#9aa7c7', roughness: 0.3, metalness: 0.6 });
-    const base = new Mesh(new CylinderGeometry(0.85, 0.9, 0.08, 28), drumMat);
-    base.position.y = 0.04;
-    const coil = new Mesh(new TorusGeometry(0.55, 0.05, 8, 24), coilMat);
-    coil.rotation.x = Math.PI / 2;
-    coil.position.y = 0.12;
-    const top = new Mesh(new CylinderGeometry(0.8, 0.8, 0.1, 28), topMat);
-    top.position.y = 0.22;
-    for (const m of [base, coil, top]) {
-      m.castShadow = true;
-      m.receiveShadow = true;
-    }
-    pad.add(base, coil, top);
-    pad.visible = false;
-    const dispose = () => {
-      for (const m of [ring, base, coil, top]) {
-        m.geometry.dispose();
-        (m.material as MeshStandardMaterial).dispose();
-      }
-    };
-    return { ring, ringMat, pad, top, coil, dispose };
+    const r = makeStompRing();
+    const p = makeBouncePad();
+    return { ring: r.ring, ringMat: r.ringMat, pad: p.pad, top: p.top, coil: p.coil, dispose: () => (r.dispose(), p.dispose()) };
   }, []);
   useEffect(() => () => parts.dispose(), [parts]);
 

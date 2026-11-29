@@ -154,7 +154,10 @@ export function Player({ spawn, eye, match = null, map }: { spawn: SpawnPoint; e
     [def],
   );
   const kit = useCharacterKit();
-  const rig = useMemo(() => makeCharacterRig(kit, def.id, 'pink'), [kit, def]);
+  // In a match, this device's place in it (0 on one device; Step 3b: the roster place in a home Wi-Fi game).
+  const me = match?.me ?? 0;
+  const team = match?.roster[me]?.team ?? 'pink';
+  const rig = useMemo(() => makeCharacterRig(kit, def.id, team), [kit, def, team]);
   useDeferredDispose(rig);
   const skill = useRef(freshSkill());
   const pad = useRef<BouncePad | null>(null);
@@ -199,7 +202,7 @@ export function Player({ spawn, eye, match = null, map }: { spawn: SpawnPoint; e
   // clean-up. Touching `world` after that would silently build a fresh World through the library's lazy proxy.
   useLayoutEffect(() => {
     const body = world.createRigidBody(rapier.RigidBodyDesc.kinematicPositionBased().setTranslation(spawnFeet.x, spawnFeet.y, spawnFeet.z));
-    body.userData = { role: 'player', participant: 0 };
+    body.userData = { role: 'player', participant: me };
     const collider = world.createCollider(
       rapier.ColliderDesc.capsule(STAND_HALF, dims.radius)
         .setTranslation(0, dims.radius + STAND_HALF, 0)
@@ -215,7 +218,7 @@ export function Player({ spawn, eye, match = null, map }: { spawn: SpawnPoint; e
     controller.setApplyImpulsesToDynamicBodies(true);
     controller.setCharacterMass(CHARACTER.mass);
     parts.current = { body, collider, controller };
-    const unregister = match?.register(0, collider.handle);
+    const unregister = match?.register(me, collider.handle);
     return () => {
       unregister?.();
       parts.current = null;
@@ -223,6 +226,7 @@ export function Player({ spawn, eye, match = null, map }: { spawn: SpawnPoint; e
       // When the whole map unmounts the world may already be gone (same guard as @react-three/rapier's own bodies).
       if (world.getRigidBody(body.handle)) world.removeRigidBody(body);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [world, rapier, spawnFeet, match, dims]);
 
   /** Puts the player at rest with its feet at `feet`, facing `yaw`. */
@@ -341,7 +345,7 @@ export function Player({ spawn, eye, match = null, map }: { spawn: SpawnPoint; e
         break;
       }
       case 'stomp':
-        match?.stomp(0, s.feet.x, s.feet.y, s.feet.z, stompKnock, stompClear);
+        match?.stomp(me, s.feet.x, s.feet.y, s.feet.z, stompKnock, stompClear);
         Object.assign(fx.current, { stompT: 0, stompX: s.feet.x, stompY: s.feet.y, stompZ: s.feet.z });
         s.special = 'stomp';
         break;
@@ -351,7 +355,7 @@ export function Player({ spawn, eye, match = null, map }: { spawn: SpawnPoint; e
         s.special = 'hover';
         break;
       case 'bubbleShield':
-        if (match) match.player.state.shield = Math.max(match.player.state.shield, SKILL_TUNING.shieldTime);
+        match?.grantShield(me, SKILL_TUNING.shieldTime);
         s.special = 'cast';
         break;
       case 'overclock':
@@ -361,6 +365,8 @@ export function Player({ spawn, eye, match = null, map }: { spawn: SpawnPoint; e
         // Dropped right underfoot: you bounce at once, and it stays a while for another go.
         pad.current = { x: s.feet.x, y: s.feet.y, z: s.feet.z, life: skillDef.duration };
         fx.current.pad = pad.current;
+        // Step 3b: the others see it too.
+        match?.placePad(me, s.feet.x, s.feet.y, s.feet.z, skillDef.duration);
         s.special = 'cast';
         break;
       case 'bellySlide':
@@ -419,7 +425,7 @@ export function Player({ spawn, eye, match = null, map }: { spawn: SpawnPoint; e
     // Painted out: stand still (no walking, jumping or crouching) until the match brings you back. Knocked off
     // balance by a stomp: no steering for a moment either.
     const out = !!match && isOut(match.player.state);
-    const stunned = !!match && match.stunned(0);
+    const stunned = !!match && match.stunned(me);
     // Keyboard keys plus the touch stick's run and crouch toggle (src/input/inputState.ts); the stick's own
     // direction is the analog axis below.
     const keys = out || stunned ? NO_KEYS : mergedMoveKeys(input.current);
@@ -510,7 +516,7 @@ export function Player({ spawn, eye, match = null, map }: { spawn: SpawnPoint; e
       s.prevFeet.y += steep;
     }
     if (s.feet.y < PLAYER.killY) {
-      if (match) spawnAt(match.startSpawn(0));
+      if (match) spawnAt(match.startSpawn(me));
       else respawn();
     } else p.body.setNextKinematicTranslation(s.feet);
     if (match) {
@@ -521,6 +527,15 @@ export function Player({ spawn, eye, match = null, map }: { spawn: SpawnPoint; e
       me.yaw = look.current.yaw;
       // The hit capsule's full height right now (crouching and sliding shrink it): bots aim at a share of it.
       me.height = 2 * ((s.crouched ? CROUCH_HALF : STAND_HALF) + dims.radius);
+      // Step 3b: the rest of the pose other devices draw.
+      const l = me.look;
+      l.pitch = look.current.pitch;
+      l.vy = s.vertical.vy;
+      l.grounded = s.grounded;
+      l.crouched = s.crouched && s.special !== 'slide';
+      l.special = sk.active > 0 || s.special === 'stomp' ? s.special : 'none';
+      l.shots = eye?.shots ?? 0;
+      l.aiming = true;
     }
     if (eye) {
       eye.position.set(s.feet.x, s.feet.y + view.current.eye, s.feet.z);
@@ -606,7 +621,7 @@ export function Player({ spawn, eye, match = null, map }: { spawn: SpawnPoint; e
     r.aiming = true;
     r.out = out;
     r.shielded = (!!match && isShielded(match.player.state)) || (def.skill === 'bubbleShield' && skill.current.active > 0 && !match);
-    r.stunned = !!match && match.stunned(0);
+    r.stunned = !!match && match.stunned(me);
     r.special = skill.current.active > 0 || s.special === 'stomp' ? s.special : 'none';
     // Expressions: dizzy while out or knocked off balance, surprised just after a splat, determined while firing.
     const now = match ? match.match.elapsed : 0;
@@ -664,7 +679,7 @@ export function Player({ spawn, eye, match = null, map }: { spawn: SpawnPoint; e
 
   useEffect(() => {
     // The DEV check is static, so production builds drop the hooks module entirely.
-    if (import.meta.env.DEV)
+    if (__SPLAT_TESTHOOKS__)
       return exposePlayerTestHooks({
         sim,
         view,

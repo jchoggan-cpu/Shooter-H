@@ -84,6 +84,35 @@ export function botVariant(seed: number): BotVariant {
   };
 }
 
+/** A name's own number, so a bot called "Wobbles" always gets the same body (on every device). */
+export const nameSeed = (name: string) => {
+  let h = 2166136261;
+  for (let i = 0; i < name.length; i++) h = Math.imul(h ^ name.charCodeAt(i), 16777619);
+  return h >>> 0;
+};
+
+/**
+ * Step 3b: a person's character as the bots' code sizes it (another device's player, moved by its poses or by a
+ * paint-bot while that device is gone): the character's own capsule, eyes and speed, no bot extras.
+ */
+export function characterVariant(c: { height: number; radius: number; eyeHeight: number; speed: number }): BotVariant {
+  return {
+    seed: 0,
+    size: 'medium',
+    scale: c.height / BOTS.height,
+    radius: c.radius,
+    height: c.height,
+    eyeHeight: c.eyeHeight,
+    speed: c.speed,
+    hat: 'none',
+    antenna: 'none',
+    backpack: 'none',
+    goggles: false,
+    visor: 0,
+    shade: 0,
+  };
+}
+
 /**
  * The face a bot shows: dizzy while painted out or knocked off balance, surprised right after a splat, determined
  * while it has someone to aim at, otherwise happy.

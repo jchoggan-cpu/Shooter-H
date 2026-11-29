@@ -28,6 +28,7 @@ import { canGrab, createItems, dropItem, holdItem, stepItems, useUpItem, type It
 import { hitShield, openShield, shieldBlocks, stepShield, type Shield } from './shields';
 import { BlastTally, drySoak, soakHit, splashVictims, type SplashPerson } from './splash';
 import { cancelTrigger, freshTrigger, resetTrigger, stepTrigger, type TriggerStep } from './trigger';
+import { seededRandom } from '../characters/botVariants';
 
 /** One player's or bot's gear: what they carry, their trigger and their extra item's cooldown. */
 export interface GearPerson {
@@ -50,6 +51,9 @@ export interface GearPerson {
   uses: number;
   /** Swap the main / extra item for the one underfoot (F, or a bot deciding to) on the next step. */
   wantSwap: boolean;
+  /** Step 3b: a guest's swap request (F) waits this long (s) for its body on the host to reach the item (the host
+   *  shows guests a moment behind where they see themselves). */
+  swapLatch: number;
   /** An item underfoot that a swap would take (-1 if none): the HUD's "F: swap" hint. */
   swapOffer: number;
   /** Bots: decides by itself whether to swap for an item walked over (botGear.ts wantsItem); null for the player. */
@@ -113,6 +117,15 @@ export class GearRuntime {
   /** The latest pickup toast for the player ("Got the Bloop Pump!"), with a serial so the same text shows again. */
   toast = { serial: 0, text: '' };
   time = 0;
+  /**
+   * Step 3b: whose gear the HUD shows (this device's player: 0 on one device, the roster place in a home Wi-Fi game).
+   */
+  local = 0;
+  /**
+   * Step 3b (guests): each shot of a pickup blaster this device fires, with the seed its pellets and spread came from,
+   * so the host can launch exactly the same paint.
+   */
+  onShoot: ((i: number, def: BlasterDef, charge: number, origin: Vec3Like, fwd: Vec3Like, seed: number) => void) | null = null;
   private nextId = 1;
   private blastSerial = 0;
   private victims: number[] = [];
@@ -142,6 +155,7 @@ export class GearRuntime {
       walkedTakes: 0,
       uses: 0,
       wantSwap: false,
+      swapLatch: 0,
       swapOffer: -1,
       swapRule: null,
     }));
@@ -184,6 +198,10 @@ export class GearRuntime {
     for (let k = 0; k < n; k++) {
       const p = this.people[(this.touchStart + k) % n];
       if (p.extraCooldown > 0) p.extraCooldown = Math.max(0, p.extraCooldown - dt);
+      if (p.swapLatch > 0) {
+        p.swapLatch = Math.max(0, p.swapLatch - dt);
+        p.wantSwap = true;
+      }
       this.touchItems(p);
     }
     if (n) this.touchStart = (this.touchStart + 1) % n;
@@ -206,7 +224,8 @@ export class GearRuntime {
     p.swapOffer = -1;
     if (!b || b.out) {
       p.wantSwap = false;
-      if (hadOffer !== -1 && p.index === 0) this.hudSerial++;
+      p.swapLatch = 0;
+      if (hadOffer !== -1 && p.index === this.local) this.hudSerial++;
       return;
     }
     for (const it of this.items) {
@@ -222,10 +241,11 @@ export class GearRuntime {
       if (!this.take(p, it, p.wantSwap)) continue;
       p.walkedTakes++;
       p.wantSwap = false;
+      p.swapLatch = 0;
       this.host.fx('pickup', it.x, it.y, it.z, p.index);
     }
     p.wantSwap = false;
-    if (p.index === 0 && p.swapOffer !== hadOffer) this.hudSerial++;
+    if (p.index === this.local && p.swapOffer !== hadOffer) this.hudSerial++;
   }
 
   /**
@@ -245,7 +265,7 @@ export class GearRuntime {
       if (r.dropped) dropItem(this.items[r.dropped.item], b.x, b.y, b.z, r.dropped.amount, p.index, RULES);
       if (isMainGear(it.gear)) resetTrigger(p.trig);
     }
-    if (p.index === 0) {
+    if (p.index === this.local) {
       this.toast.serial++;
       this.toast.text = r.action === 'topUp' ? `Topped up the ${GEAR_DEFS[it.gear].name}!` : `Got the ${GEAR_DEFS[it.gear].name}!`;
       this.hudSerial++;
@@ -296,7 +316,7 @@ export class GearRuntime {
     if (changed) {
       resetTrigger(p.trig);
       p.charge = 0;
-      if (i === 0) this.hudSerial++;
+      if (i === this.local) this.hudSerial++;
     }
     return changed;
   }
@@ -331,7 +351,7 @@ export class GearRuntime {
         p.charge = 0;
         this.host.fx('empty', origin.x, origin.y, origin.z, i);
       }
-      if (i === 0) this.hudSerial++;
+      if (i === this.local) this.hudSerial++;
     }
     return r;
   }
@@ -350,7 +370,7 @@ export class GearRuntime {
     const p = this.people[i];
     if (!p) return false;
     p.starterShots++;
-    if (i === 0) this.hudSerial++;
+    if (i === this.local) this.hudSerial++;
     return isLuckyShot(GEAR_DEFS.splatShot, p.starterShots);
   }
 
@@ -360,19 +380,24 @@ export class GearRuntime {
     return !!p && isLuckyShot(GEAR_DEFS.splatShot, p.starterShots + 1);
   }
 
-  /** Launches one shot of `def` (all its pellets) with `charge` (Long Drip). */
-  shoot(i: number, def: BlasterDef, charge: number, origin: Vec3Like, fwd: Vec3Like, offset: Vec3Like | null): void {
+  /**
+   * Launches one shot of `def` (all its pellets) with `charge` (Long Drip). Its spread and pellets come from `seed`
+   * (Step 3b: a guest's fire event carries it, so the host's copy of the shot is the very same paint).
+   */
+  shoot(i: number, def: BlasterDef, charge: number, origin: Vec3Like, fwd: Vec3Like, offset: Vec3Like | null, seed: number = Math.floor(this.rand() * 4294967296) >>> 0): void {
     const p = this.people[i];
     const v = this.v;
     const d = this.d;
+    const rand = seededRandom(seed);
+    this.onShoot?.(i, def, charge, origin, fwd, seed);
     p.shots++;
     if (def.mode === 'pump') {
       p.blasts++;
       const blast = ++this.blastSerial;
-      const twist = this.rand() * Math.PI * 2;
+      const twist = rand() * Math.PI * 2;
       for (let k = 0; k < def.pellets; k++) {
-        pelletDirection(fwd, def.spread, k, def.pellets, twist, this.rand(), this.rand(), d);
-        const s = def.speed * (0.92 + this.rand() * 0.16);
+        pelletDirection(fwd, def.spread, k, def.pellets, twist, rand(), rand(), d);
+        const s = def.speed * (0.92 + rand() * 0.16);
         v.x = d.x * s;
         v.y = d.y * s;
         v.z = d.z * s;
@@ -388,12 +413,32 @@ export class GearRuntime {
       speed = c.speed;
       spread = c.spread;
     }
-    spreadDirection(fwd, spread, this.rand(), this.rand(), d);
+    spreadDirection(fwd, spread, rand(), rand(), d);
     v.x = d.x * speed;
     v.y = d.y * speed;
     v.z = d.z * speed;
     // Streams: every droplet carries its number, so only every `splatEvery`-th leaves a splat on walls.
     this.host.spawn(origin, v, i, def.shot, def.mode === 'charge' ? charge : 1, p.shots, def.life, offset);
+  }
+
+  /**
+   * Step 3b (host): a guest fired a pickup blaster shot on its own device: launch the same shot here (from `seed`)
+   * and take the paint out of what the host knows they carry (running dry sends the item back as usual).
+   */
+  shootFor(i: number, gear: MainGearId, charge: number, origin: Vec3Like, fwd: Vec3Like, offset: Vec3Like | null, seed: number): void {
+    const p = this.people[i];
+    if (!p) return;
+    this.shoot(i, blasterDef(gear), charge, origin, fwd, offset, seed);
+    if (p.inv.main?.id !== gear) return;
+    const dry = spendMain(p.inv, 1);
+    if (dry >= 0) {
+      useUpItem(this.items[dry], RULES);
+      resetTrigger(p.trig);
+      p.moveScale = 1;
+      p.charge = 0;
+      this.host.fx('empty', origin.x, origin.y, origin.z, i);
+    }
+    if (i === this.local) this.hudSerial++;
   }
 
   // -------------------------------------------------------------------------------------------
@@ -425,7 +470,7 @@ export class GearRuntime {
     }
     const last = spendExtra(p.inv);
     if (last >= 0) useUpItem(this.items[last], RULES);
-    if (i === 0) this.hudSerial++;
+    if (i === this.local) this.hudSerial++;
     return true;
   }
 
@@ -606,7 +651,7 @@ export class GearRuntime {
       dropItem(this.items[d.item], b.x + Math.cos(a) * 0.45, b.y, b.z + Math.sin(a) * 0.45, d.amount, i, RULES);
       this.host.fx('drop', b.x, b.y, b.z, i);
     });
-    if (i === 0) this.hudSerial++;
+    if (i === this.local) this.hudSerial++;
   }
 
   // -------------------------------------------------------------------------------------------
@@ -627,7 +672,7 @@ export class GearRuntime {
       if (mine) mine.paint = fullAmount(gear);
       if (extra) extra.count = fullAmount(gear);
       if (mine) select(p.inv, 'main');
-      if (i === 0) this.hudSerial++;
+      if (i === this.local) this.hudSerial++;
       return true;
     }
     const it = this.items.find((x) => x.gear === gear && x.status !== 'held') ?? this.items.find((x) => x.gear === gear);
@@ -647,7 +692,7 @@ export class GearRuntime {
 
   /** What the player's gear card shows (a reused object). */
   playerHud(): GearHud {
-    const p = this.people[0];
+    const p = this.people[this.local];
     const h = this.hud;
     const inv = p.inv;
     h.active = inv.active;

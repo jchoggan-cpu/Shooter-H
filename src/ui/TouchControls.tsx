@@ -262,7 +262,7 @@ export function TouchControls() {
     };
     const onHidden = () => {
       releaseAll();
-      if (document.visibilityState === 'hidden') releaseCapture();
+      if (document.visibilityState === 'hidden') releaseCapture({ quiet: true });
     };
     layer.addEventListener('touchstart', onStart, { passive: false });
     layer.addEventListener('touchmove', onMove, { passive: false });

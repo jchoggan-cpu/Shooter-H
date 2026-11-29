@@ -113,7 +113,7 @@ function GrassField({ map, def, density }: { map: GameMap; def: GrassFieldDef; d
   );
 }
 
-/** Procedural grass carpets (map.grass, see grassMath.ts): one instanced mesh per cell and field. `density` is 0.5 with ?lowfx. */
+/** Procedural grass carpets (map.grass, see grassMath.ts): one instanced mesh per cell and field. `density` is the quality tier's decor share. */
 export function Grass({ map, density = 1 }: { map: GameMap; density?: number }) {
   return (
     <>

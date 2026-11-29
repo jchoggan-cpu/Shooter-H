@@ -1,4 +1,5 @@
 import { Vector3 } from 'three';
+import { releaseCapture } from '../../hooks/usePointerLock';
 import { BOTS, MATCH, type BotLevelId } from '../../config/constants';
 import { matchRunning, useGameStore, type AwardLine, type FeedLine } from '../../state/gameStore';
 import { buildTeamGoals, type TeamGoals } from '../bots/botGoals';
@@ -83,8 +84,8 @@ export class MatchRuntime {
   readonly byCollider = new Map<number, number>();
   /** Paintballs fired per participant. */
   readonly shots: number[];
-  /** Physics ragdoll slots for painted-out tumbles (the rest use the animated flop). */
-  readonly ragdolls = new RagdollBudget();
+  /** Physics ragdoll slots for painted-out tumbles (the rest use the animated flop); fewer on lower quality tiers. */
+  readonly ragdolls: RagdollBudget;
   /** Set by the bots while mounted: what each bot is doing (for the test hooks). */
   inspectBots: (() => unknown[]) | null = null;
   /** Bot logic time per physics step in ms (moving average, and the worst step), for the test hooks. */
@@ -102,9 +103,10 @@ export class MatchRuntime {
   constructor(
     readonly map: GameMap,
     /** `playerHits`: splats that paint the player out (the character's number with the handicap). */
-    opts: { teamSize: number; level: BotLevelId; playerHits: number },
+    opts: { teamSize: number; level: BotLevelId; playerHits: number; ragdollCap?: number },
     rand: () => number = Math.random,
   ) {
+    this.ragdolls = new RagdollBudget(opts.ragdollCap);
     this.roster = buildRoster(opts.teamSize, { level: opts.level, playerHits: opts.playerHits, botHits: MATCH.hitsToOut }, rand);
     this.spawns = { pink: teamSpawns(map, 'pink'), teal: teamSpawns(map, 'teal') };
     const nav = navGridFor(map);
@@ -351,6 +353,6 @@ export class MatchRuntime {
       awards: lines,
       mine: { paintOuts: s0.paintOuts, timesOut: s0.timesOut, splatsPlaced: s0.splatsPlaced },
     });
-    if (typeof document !== 'undefined' && document.pointerLockElement) document.exitPointerLock();
+    releaseCapture();
   }
 }

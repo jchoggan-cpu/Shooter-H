@@ -8,6 +8,7 @@ import type { GearRuntime } from '../gear/gearRuntime';
 import { activeGear } from '../gear/inventory';
 import type { PaintRuntime } from './paintRuntime';
 import { stylize } from './stylize';
+import { viewModelOffset } from './viewModel';
 import { refillProgress } from './tank';
 
 /** The blaster's depth is squeezed into the nearest 2% of the depth range (see stylize's viewDepth). */
@@ -203,8 +204,9 @@ export function Blaster({ runtime, gear }: { runtime: PaintRuntime; gear: GearRu
     const fill = held === 'splatShot' ? (refilling ? progress : runtime.tank.shots / PAINT.tankSize) : me.inv.main ? me.inv.main.paint / blasterDef(me.inv.main.id).paint : 0;
     s.fill = damp(s.fill, fill, 10, dt);
 
-    // Place at the camera, then offset in camera space.
-    const [ox, oy, oz] = BLASTER.offset;
+    // Place at the camera, then offset in camera space (moved in on tall portrait screens: viewModel.ts).
+    const pc = camera as { aspect?: number; fov?: number };
+    const [ox, oy, oz] = viewModelOffset(pc.aspect ?? 16 / 9, pc.fov ?? 75);
     const bobX = Math.cos(s.bobPhase * 0.5) * BLASTER.bob * s.bobAmp;
     const bobY = -Math.abs(Math.sin(s.bobPhase * 0.5)) * BLASTER.bob * s.bobAmp;
     const swapDip = (1 - s.swap) * (1 - s.swap) * 0.25;

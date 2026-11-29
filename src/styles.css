@@ -14,6 +14,43 @@ body,
   position: relative;
 }
 
+/* Step 3a phones and tablets: the page itself never scrolls, bounces, zooms, selects text or shows the long-press
+   menu; the game root is pinned to the screen (iOS Safari's toolbars resize it, the canvas follows). */
+/* Safe-area insets (the notch, the home bar) as variables, so a test hook (`?insets=` on the dev server) can fake
+   them in a desktop browser; everything below uses these, never env() directly. */
+:root {
+  --sat: env(safe-area-inset-top, 0px);
+  --sar: env(safe-area-inset-right, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --sal: env(safe-area-inset-left, 0px);
+}
+
+html,
+body {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 100%;
+  /* The visible height on iOS (the toolbars come and go); 100% where dvh is unknown. */
+  height: 100dvh;
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.game-root {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;
+}
+
+.game-root canvas {
+  touch-action: none;
+}
+
 .overlay {
   position: absolute;
   inset: 0;
@@ -22,12 +59,16 @@ body,
   align-items: center;
   justify-content: center;
   gap: 1rem;
-  padding: 1rem;
+  padding: max(1rem, var(--sat)) max(1rem, var(--sar)) max(1rem, var(--sab))
+    max(1rem, var(--sal));
   box-sizing: border-box;
   background: rgba(0, 0, 0, 0.55);
   color: #fff;
   user-select: none;
   overflow-y: auto;
+  /* Menus scroll up and down with a finger (the game root blocks every other gesture). */
+  touch-action: pan-y;
+  overscroll-behavior: contain;
 }
 
 /* The start screen has more on it than fits short windows: scroll from the top instead of clipping. */
@@ -88,7 +129,7 @@ body,
 
 .overlay h1 {
   margin: 0;
-  font-size: 3.4rem;
+  font-size: clamp(2.1rem, 9vw, 3.4rem);
   font-weight: 900;
   letter-spacing: 0.04em;
   text-shadow: 0 4px 0 rgba(0, 0, 0, 0.35);
@@ -553,7 +594,8 @@ body,
 
 /* End of round (src/ui/EndScreen.tsx). */
 .overlay.end h1.winner {
-  font-size: 4rem;
+  font-size: clamp(2.2rem, 10vw, 4rem);
+  text-align: center;
   text-shadow: 0 5px 0 rgba(0, 0, 0, 0.45);
 }
 
@@ -578,7 +620,7 @@ body,
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  min-width: 170px;
+  min-width: min(170px, 38vw);
   padding: 12px 16px;
   background: rgba(255, 255, 255, 0.1);
   border: 3px solid rgba(255, 255, 255, 0.3);
@@ -602,6 +644,8 @@ body,
 
 .end-buttons {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 1rem;
   align-items: center;
 }
@@ -979,4 +1023,461 @@ body,
 
 .lineup-stage:has(.gear-lineup) {
   height: 480px;
+}
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Step 3a: small screens (phone portrait and landscape) and touch mode (html.touch-mode, set in App.tsx).
+   --------------------------------------------------------------------------------------------------------------- */
+
+/* The start screen: its options scroll, and Play sits in a footer below them (never on top of a choice). */
+.overlay.start {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  justify-content: stretch;
+  align-items: stretch;
+}
+
+.start-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  gap: 0.8rem;
+  padding: max(1rem, var(--sat)) max(1rem, var(--sar)) 0.8rem max(1rem, var(--sal));
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+
+.start-scroll > * {
+  flex-shrink: 0;
+}
+
+.start-footer {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.6rem max(1rem, var(--sar)) max(0.8rem, var(--sab)) max(1rem, var(--sal));
+  background: rgba(0, 0, 0, 0.35);
+  border-top: 2px solid rgba(255, 255, 255, 0.12);
+}
+
+.start-footer .warn {
+  margin: 0;
+}
+
+.touch-help {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  width: min(700px, 100%);
+  text-align: center;
+}
+
+@media (max-width: 600px), (max-height: 500px) {
+  .overlay {
+    gap: 0.6rem;
+  }
+  .start-scroll {
+    gap: 0.55rem;
+  }
+  .start-footer {
+    padding-top: 0.45rem;
+  }
+  .mode-card {
+    padding: 0.55rem 0.7rem;
+  }
+  .mode-card strong {
+    font-size: 1.05rem;
+  }
+  .mode-card span,
+  .map-card span {
+    font-size: 0.78rem;
+  }
+  .map-picker {
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 0.5rem;
+  }
+  .map-card {
+    padding: 0.6rem;
+  }
+  .character-stage {
+    flex-basis: 160px;
+    height: 190px;
+  }
+  .character-name {
+    font-size: 1.2rem;
+  }
+  .stat-bars {
+    gap: 0.2rem 0.8rem;
+  }
+  .stat dt {
+    width: 3.8rem;
+    font-size: 0.78rem;
+  }
+  .stat dd i {
+    width: 13px;
+  }
+  .choice-options {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .pause-score,
+  .end-score {
+    font-size: 1.4rem;
+    gap: 0.8rem;
+  }
+  .painted-out-text {
+    padding: 12px 18px;
+    max-width: 86vw;
+  }
+  .painted-out-text strong {
+    font-size: 1.4rem;
+  }
+  .gear-toast {
+    font-size: 1.1rem;
+    padding: 8px 16px;
+  }
+}
+
+/* Landscape phones: the character card sits beside its preview, shorter. */
+@media (max-height: 500px) {
+  .character-detail {
+    flex-direction: row;
+  }
+  .character-stage {
+    height: 170px;
+  }
+  .overlay h1 {
+    font-size: 2rem;
+  }
+}
+
+/* Touch-mode HUD: the bottom of the screen belongs to the thumbs (joystick left, buttons right), so the HUD moves to
+   the top: score in the middle, paint tank top right, your splats and the feed top left under Pause, the gear card
+   under the score. Key hints are hidden (the buttons say what they do). */
+.touch-mode .hud kbd,
+.touch-mode .hud-card.skill-badge {
+  display: none;
+}
+
+.touch-mode .scoreboard {
+  top: calc(var(--sat) + 8px);
+  transform: translateX(-50%) scale(0.82);
+  transform-origin: top center;
+}
+
+.touch-mode .hud-card {
+  bottom: auto;
+  padding: 5px 11px;
+  gap: 7px;
+  border-width: 2px;
+  font-size: 0.82rem;
+}
+
+.touch-mode .hud-card strong {
+  font-size: 1.15rem;
+}
+
+.touch-mode .hud-card.tank {
+  top: calc(var(--sat) + 10px);
+  right: calc(var(--sar) + 10px);
+  min-width: 0;
+  box-sizing: border-box;
+  width: clamp(88px, 22vw, 210px);
+}
+
+.touch-mode .tank-label {
+  display: none;
+}
+
+.touch-mode .hud-card.me,
+.touch-mode .hud-card.balloons {
+  /* Below the Pause button: TouchControls sets --touch-hud-top from its layout. */
+  top: var(--touch-hud-top, calc(var(--sat) + 70px));
+  left: calc(var(--sal) + 10px);
+}
+
+.touch-mode .pip {
+  width: 13px;
+  height: 13px;
+}
+
+.touch-mode .hud-card.gear-card {
+  /* Under the paint tank on the right, so it never meets your splats card on the left (a portrait tablet is too
+     narrow for both side by side under the score). Phones put it under the score instead (below). */
+  top: calc(var(--sat) + 64px);
+  bottom: auto;
+  left: auto;
+  right: calc(var(--sar) + 10px);
+  transform: none;
+  padding: 3px 6px;
+}
+
+/* Landscape phones: the Swap button sits high on the right, so the gear card goes back under the score (the screen
+   is wide enough for it beside your splats card). */
+@media (max-height: 500px) and (min-width: 601px) {
+  .touch-mode .hud-card.gear-card {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+  }
+  /* Short labels off, so your splats card stays clear of the gear card beside a notch. */
+  .touch-mode .hud-card.me .me-label {
+    display: none;
+  }
+  /* The feed starts below the gear card's bottom edge, so long lines can pass under it (html. outranks the feed's
+     own touch rule further down). */
+  html.touch-mode .splat-feed {
+    top: calc(var(--touch-hud-top, calc(var(--sat) + 70px)) + 54px);
+  }
+}
+
+.touch-mode .gear-slot img,
+.touch-mode .gear-none {
+  width: 28px;
+  height: 28px;
+}
+
+.touch-mode .splat-feed {
+  top: calc(var(--touch-hud-top, calc(var(--sat) + 70px)) + 44px);
+  left: calc(var(--sal) + 10px);
+  right: auto;
+  align-items: flex-start;
+  font-size: 0.75rem;
+  max-width: 44vw;
+}
+
+.touch-mode .splat-feed li {
+  padding: 3px 9px;
+}
+
+@media (max-width: 600px) {
+  .touch-mode .scoreboard {
+    transform: translateX(-50%) scale(0.76);
+  }
+  .touch-mode .scoreboard .score span,
+  .touch-mode .scoreboard .clock span {
+    display: none;
+  }
+  .touch-mode .hud-card.me .me-label {
+    display: none;
+  }
+  .touch-mode .hud-card.gear-card {
+    /* Under your splats card (which sits under Pause), centred. */
+    top: calc(var(--touch-hud-top, calc(var(--sat) + 70px)) + 42px);
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+  }
+  .touch-mode .splat-feed {
+    top: calc(var(--touch-hud-top, calc(var(--sat) + 70px)) + 104px);
+  }
+}
+
+/* Touch gear card: icons, plus the name of the blaster in hand (short enough for a phone); the empty-slot circles
+   stay. The swap prompt shows (without its key) under the score, the Swap button does the swapping. */
+.touch-mode .gear-slot > span:not(.gear-none) {
+  display: none;
+}
+
+.touch-mode .gear-slot.on > span:not(.gear-none) {
+  display: inline;
+  max-width: 7.5em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.touch-mode .gear-swap {
+  /* Just below the crosshair, between the thumbs: the top of the screen is full on phones. */
+  display: block;
+  top: 58%;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+/* Touch controls (src/ui/TouchControls.tsx; positions from touchLayout.ts). Semi-transparent so the game shows. */
+.touch-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.touch-btn {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  color: #fff;
+  font-weight: 800;
+  line-height: 1.05;
+  text-align: center;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+  background: rgba(30, 20, 60, 0.4);
+  border: 3px solid rgba(255, 255, 255, 0.75);
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.22);
+  transition: transform 0.06s ease-out;
+}
+
+.touch-btn[hidden] {
+  display: none;
+}
+
+.touch-btn svg {
+  width: 44%;
+  height: 44%;
+  fill: #fff;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.5));
+  pointer-events: none;
+}
+
+.touch-btn img {
+  width: 50%;
+  height: 50%;
+  pointer-events: none;
+}
+
+.touch-btn span {
+  max-width: 92%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.touch-btn.fire {
+  background: rgba(255, 45, 149, 0.55);
+  border: 4px solid #fff;
+}
+
+.touch-btn.fire svg {
+  width: 52%;
+  height: 52%;
+}
+
+.touch-btn.jump {
+  background: rgba(20, 224, 200, 0.42);
+}
+
+.touch-btn.skill {
+  border-color: #ffd84d;
+}
+
+.touch-btn.skill svg {
+  fill: #ffd84d;
+}
+
+.touch-btn.pause {
+  background: rgba(30, 20, 60, 0.55);
+}
+
+.touch-btn.swap {
+  color: #0b1a10;
+  text-shadow: none;
+  background: rgba(255, 216, 77, 0.8);
+  border-color: #fff;
+  animation: swap-pulse 0.8s ease-in-out infinite alternate;
+}
+
+@keyframes swap-pulse {
+  to {
+    box-shadow: 0 0 0 6px rgba(255, 216, 77, 0.35);
+  }
+}
+
+.touch-btn.off {
+  opacity: 0.45;
+}
+
+.touch-btn.on {
+  background: rgba(20, 224, 200, 0.6);
+  border-color: #14e0c8;
+}
+
+.touch-btn.down {
+  transform: scale(0.9);
+  background-color: rgba(255, 255, 255, 0.35);
+}
+
+.touch-stick,
+.touch-stick-home {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.touch-stick {
+  left: 0;
+  top: 0;
+  opacity: 0;
+  border: 3px solid rgba(255, 255, 255, 0.65);
+  background: rgba(255, 255, 255, 0.12);
+  transition: opacity 0.12s;
+}
+
+.touch-knob {
+  width: 46%;
+  height: 46%;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.8);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+
+.touch-stick-home {
+  border: 3px dashed rgba(255, 255, 255, 0.4);
+  color: rgba(255, 255, 255, 0.7);
+  font-weight: 800;
+  font-size: 0.9rem;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+  transition: opacity 0.12s;
+}
+
+.touch-look-hint {
+  position: absolute;
+  right: 30%;
+  top: 42%;
+  padding: 6px 14px;
+  color: #fff;
+  font-weight: 800;
+  background: rgba(30, 20, 60, 0.45);
+  border-radius: 999px;
+  pointer-events: none;
+  animation: look-hint 7s ease-in forwards;
+}
+
+@keyframes look-hint {
+  0%,
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+/* Skill names can be two words ("Super Jump", "Ground Stomp"): two short lines instead of an ellipsis. */
+.touch-btn.skill span {
+  white-space: normal;
+  font-size: 0.82em;
+  line-height: 1;
 }

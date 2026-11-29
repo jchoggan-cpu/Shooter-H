@@ -3,8 +3,9 @@
  * on impact, a rubbery "boing-pop" for balloons and a silly slide-whistle when a practice buddy is painted out.
  *
  * Browsers only allow sound after the user has interacted with the page, so nothing is created until
- * `unlockPaintAudio()` runs from a click or key press (App wires it to the first pointer/key event). Before
- * that every play function quietly does nothing.
+ * `unlockPaintAudio()` runs from a click, tap or key press (App wires it to every gesture until the sound runs; iOS
+ * Safari only counts touchend and click, and plays nothing with the ring/silent switch on silent). Before that every
+ * play function quietly does nothing.
  */
 
 let ctx: AudioContext | null = null;
@@ -28,7 +29,16 @@ export function unlockPaintAudio(): void {
     const data = noise.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
   }
-  if (ctx.state === 'suspended') void ctx.resume();
+  // 'interrupted' is iOS Safari's state after a phone call or the app going to the background.
+  const state = ctx.state as AudioContextState | 'interrupted';
+  if (state === 'suspended' || state === 'interrupted') {
+    void ctx.resume().catch(() => undefined);
+    // iOS unlocks for good once a sound has started inside a gesture: play one silent sample.
+    const blip = ctx.createBufferSource();
+    blip.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+    blip.connect(ctx.destination);
+    blip.start(0);
+  }
 }
 
 const ready = () => (ctx && master && ctx.state === 'running' ? ctx : null);

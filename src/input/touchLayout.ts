@@ -1,0 +1,112 @@
+import { TOUCH } from '../config/constants';
+
+/** The touch buttons (TouchControls.tsx). `swap` is only shown while standing on an item, but its spot is kept. */
+export type TouchButtonId = 'fire' | 'jump' | 'skill' | 'extra' | 'crouch' | 'switch' | 'refill' | 'camera' | 'swap' | 'pause';
+
+export interface Insets {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+export const NO_INSETS: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
+
+/** A round button: centre and diameter, CSS px from the top left of the screen. */
+export interface ButtonSpot {
+  id: TouchButtonId;
+  x: number;
+  y: number;
+  size: number;
+}
+
+export interface TouchLayout {
+  buttons: ButtonSpot[];
+  /** Where the joystick hint rests when no thumb holds it (centre), and the stick's travel (px). */
+  stickHome: { x: number; y: number };
+  stickRadius: number;
+  /** The top edge of the button cluster (px): HUD cards must stay above it on the right side. */
+  clusterTop: number;
+  /** The left edge of the button cluster (px). */
+  clusterLeft: number;
+}
+
+type Sized = { share: number; min: number; max: number };
+const sized = (s: number, k: Sized) => Math.min(k.max, Math.max(k.min, s * k.share));
+
+/** First ring round Fire, from its left going up: the three most used after Fire itself. */
+const RING_ONE: TouchButtonId[] = ['jump', 'skill', 'extra'];
+/** Second ring, smaller buttons, ending straight above Fire; Swap (only while standing on an item) goes on top. */
+const RING_TWO: TouchButtonId[] = ['crouch', 'switch', 'refill', 'camera'];
+
+/**
+ * Step 3a: where each touch button goes for a screen of `width` x `height` CSS px with the given safe-area insets
+ * (the iPhone notch and home bar). Fire sits in the bottom-right corner under the right thumb; the other buttons
+ * sit on two arcs round it (from left of Fire up to straight above it), spaced so neighbours never touch, with Swap
+ * above them; Pause sits in the top-left corner. The left side stays free for the floating joystick. Sizes scale with the short
+ * side of the screen (TOUCH in constants), so the same layout works in portrait and landscape, phone and tablet.
+ */
+export function touchLayout(width: number, height: number, insets: Insets = NO_INSETS): TouchLayout {
+  const s = Math.min(width, height);
+  const fire = sized(s, TOUCH.fireSize);
+  const big = sized(s, TOUCH.buttonSize);
+  const small = sized(s, TOUCH.smallSize);
+  const gap = sized(s, TOUCH.gap);
+  const margin = sized(s, TOUCH.margin);
+  const fx = width - insets.right - margin - fire / 2;
+  const fy = height - insets.bottom - margin - fire / 2;
+  const buttons: ButtonSpot[] = [{ id: 'fire', x: fx, y: fy, size: fire }];
+
+  const ring = (ids: TouchButtonId[], radius: number, size: number, start: number) => {
+    // The angle between neighbours whose centres are (size + gap) apart on this circle.
+    const step = 2 * Math.asin(Math.min(1, (size + gap) / (2 * radius)));
+    ids.forEach((id, i) => {
+      const a = start + i * step; // screen angles: π is left of Fire, 3π/2 straight above it
+      buttons.push({ id, x: fx + Math.cos(a) * radius, y: fy + Math.sin(a) * radius, size });
+    });
+    return step;
+  };
+  const r1 = fire / 2 + gap + big / 2;
+  ring(RING_ONE, r1, big, Math.PI);
+  const r2 = r1 + big / 2 + gap + small / 2;
+  const step2 = 2 * Math.asin(Math.min(1, (small + gap) / (2 * r2)));
+  ring(RING_TWO, r2, small, (3 * Math.PI) / 2 - (RING_TWO.length - 1) * step2);
+  buttons.push({ id: 'swap', x: fx, y: fy - r2 - small - gap, size: small });
+
+  buttons.push({ id: 'pause', x: insets.left + margin + small / 2, y: insets.top + margin + small / 2, size: small });
+
+  const cluster = buttons.filter((b) => b.id !== 'pause');
+  const clusterTop = Math.min(...cluster.map((b) => b.y - b.size / 2));
+  const clusterLeft = Math.min(...cluster.map((b) => b.x - b.size / 2));
+  const travel = sized(s, TOUCH.stickRadius);
+  const stickHome = {
+    x: insets.left + margin + travel + gap,
+    y: height - insets.bottom - margin - travel - gap,
+  };
+  return { buttons, stickHome, stickRadius: travel, clusterTop, clusterLeft };
+}
+
+/** Whether two round buttons overlap (touching counts as overlapping when `gap` > 0 is asked for). */
+export function buttonsOverlap(a: ButtonSpot, b: ButtonSpot, gap = 0): boolean {
+  return Math.hypot(a.x - b.x, a.y - b.y) < (a.size + b.size) / 2 + gap - 1e-6;
+}
+
+/** Whether a button lies wholly inside the screen less its safe-area insets. */
+export function buttonInside(b: ButtonSpot, width: number, height: number, insets: Insets = NO_INSETS): boolean {
+  const r = b.size / 2;
+  return b.x - r >= insets.left - 1e-6 && b.x + r <= width - insets.right + 1e-6 && b.y - r >= insets.top - 1e-6 && b.y + r <= height - insets.bottom + 1e-6;
+}
+
+/** Axis-aligned rectangles (DOM rects): overlap test, shared with the smoke script's idea of "nothing overlaps". */
+export interface Box {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+export function boxesOverlap(a: Box, b: Box): boolean {
+  return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+}
+
+export const boxOf = (b: ButtonSpot): Box => ({ left: b.x - b.size / 2, top: b.y - b.size / 2, right: b.x + b.size / 2, bottom: b.y + b.size / 2 });

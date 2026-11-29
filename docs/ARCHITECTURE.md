@@ -29,9 +29,16 @@ src/
   state/gameStore.ts      Zustand store: pointer lock, selected map and mode, picked character, third-person camera,
                           Team Splat options (team size, bot level, handicap), match phase, the skill badge, HUD values (paint left, balloons popped, hit marker, scores,
                           clock, splat feed, your splats / paint-outs, edge splotch, end-of-round result)
-  hooks/                  input + camera hooks: usePointerLock, useMouseLook, lookMath (pure, tested),
-                          useMoveInput (keyboard into a ref, E skill presses, V camera toggle), useFireInput
-                          (trigger + R into a ref), keyBindings (pure, tested)
+  hooks/                  input + camera hooks: usePointerLock (and releaseCapture; touch mode needs no lock),
+                          useMouseLook (mouse, plus the touch look turns, smoothed), lookMath (pure, tested),
+                          useMoveInput (keyboard into the shared control state, E skill presses, V camera toggle),
+                          useFireInput (trigger, R and gear keys into it), keyBindings (pure, tested)
+  input/                  Step 3a (section 4): inputState.ts (the one control-state shape every input source writes:
+                          keyboard / mouse, touch, later the network; pure helpers tested), touchMode.ts (detection),
+                          touchMath.ts (stick, look and smoothing maths), touchTracker.ts (multi-touch by identifier),
+                          touchLayout.ts (button spots for any screen), quality.ts (tier pick, adaptive step-down), touchMode.ts
+                          (Auto / On / Off, iPad detection, live switching);
+                          all pure and tested
   game/
     Game.tsx              <Canvas> + <Physics> root; composes everything below
     PerfStats.tsx         `?stats` overlay: FPS, draw calls, triangles, GPU resource counts
@@ -141,12 +148,14 @@ src/
                           `?lineup` shows everyone side by side, `?lineup=bots` the bots), TeamHud.tsx (scores, clock, splat feed,
                           your splats, edge splotch, painted-out splash), EndScreen.tsx (winner, awards), HudParts.tsx
                           (crosshair with hit marker, paint tank meter, skill badge, gear card and pickup toast); GearLineup.tsx
-                          (`?lineup=gear`); Practice shows balloons popped
+                          (`?lineup=gear`); Practice shows balloons popped; TouchControls.tsx (Step 3a: joystick,
+                          look area and buttons on phones and tablets)
   net/         (later)    useSocket, useNetworkSync, message types
 public/textures, public/models   downloaded CC0 assets (see section 6); public/models/ual_mannequin.glb is the character rig
 assets/manifests, assets/lock     which assets each map uses; checksums and credits per asset
 scripts/assets/                   fetch and registry scripts
 scripts/smoke/team-splat.mjs      Team Splat smoke test in headless Chromium (by hand, dev server running; not in CI)
+scripts/smoke/touch.mjs           Step 3a touch smoke test: iPhone portrait / landscape, iPad Mini, a notched phone, desktop and hybrid checks (by hand; not in CI)
 ```
 
 ## 3. How a frame runs
@@ -521,6 +530,101 @@ so none dominates.
   (the toys' rounded parts), still well under the 1.5M budget. Bots' positions differ between the two runs, so the
   numbers are a guide, not exact.
 
+### Splat Squad Step 3a: phones and tablets (touch)
+
+Goal: the whole game is playable with touch on an iPhone or iPad (and touch laptops), in portrait and landscape,
+adapting live to rotation, and light enough for a phone. Step 3b (home Wi-Fi multiplayer) builds on it.
+
+- **One control state** (`src/input/inputState.ts`): `localControls` holds `move` (keyboard keys, the analog
+  `stick`, the touch `crouchToggle`, jump / skill press counters), `fire` (trigger held, press counters, refill
+  presses, the gear-press queue) and `look` (turns in radians not yet applied). Keyboard / mouse hooks, the touch
+  controls and the test hooks all write into it; Player.tsx, PaintSystem.tsx and useMouseLook read it in the physics
+  step and frame loop. A network source for a remote player can fill a `createControlState()` of its own. The hooks
+  start the counters afresh when the player or paint system mounts. `mergedMoveKeys` adds the stick's run and the
+  crouch toggle to the keys; the stick's direction reaches `wishDirection` as an analog axis (its length scales the
+  speed, so a gentle push walks slowly).
+- **Touch mode** (`touchMode.ts`, the store's `touchMode` / `touchPref`): the start screen's **Touch controls**
+  choice is Auto / On / Off (remembered in localStorage, read and written in try/catch; `?touch` / `?touch=0` win for
+  one visit). Auto starts in touch mode when `(pointer: coarse)` matches or the device is an iPad, including an iPad
+  with a trackpad that reports a fine pointer and a Mac user agent (`maxTouchPoints > 1`). Under Auto it also
+  switches live (App.tsx): the first real touchstart turns touch mode on (leaving any pointer lock), and a mouse
+  pointerdown turns it off again, so hybrids and touch laptops work with whichever they use. There is no pointer
+  lock in touch mode: Play / Resume / Tap to start set the store's `pointerLocked` ("the game has the controls")
+  directly and `releaseCapture()` clears it (the Pause button, Esc, the page being hidden, the round ending), so
+  match pausing, the HUD and input gating work unchanged. Mouse look and mouse fire are ignored only while in touch
+  mode (checked per event, so a mouse click flips back to mouse controls); a tablet keyboard still works, and Esc
+  pauses (with the mouse captured the browser's own Esc releases the lock as before).
+- **Touch controls** (`ui/TouchControls.tsx`, mounted over the HUD while playing): a pure `TouchTracker` follows each
+  touch by identifier from start to end. A touch landing on a button belongs to it (it never looks); one landing in
+  the left 45 % grabs the floating joystick (its base appears under the thumb, nudged in from the edge only within
+  the dead zone, and is dragged along past the rim; pushed past 90 % it runs); any other touch looks (separate yaw
+  and pitch sensitivity, light per-frame smoothing in `useMouseLook`, glitch steps ignored). Dragging Fire also aims.
+  Buttons: Fire (hold: the same trigger path as the mouse, so the Buzz Blaster spins up and the Long Drip charges
+  and releases), Jump, Skill (shows its cooldown), Extra (G), Switch (cycles the blasters), Crouch (toggle), Refill,
+  View (first / third person), Swap (only while standing on an item) and Pause. touchcancel with no touches left,
+  window blur, the page hiding (which also pauses) and unmounting let go of everything. The stick is drawn by
+  writing styles directly, never a React render per move. The layout is measured from the touch layer's own box
+  (`getBoundingClientRect`, a ResizeObserver and `visualViewport` resizes; touches are taken relative to it), and
+  html / body use `100dvh`. Pressed buttons are kept in a ref that the className includes, so a React render never
+  wipes the highlight; the Crouch label is polled from the shared toggle each frame, so the blur / unlock release
+  resets both. The pause button's bottom edge is published as `--touch-hud-top` for the HUD rows below it.
+  Dragging Fire to aim (at 0.8 of the look speed) is a deliberate extra: thumbs on phones often want to fire and
+  fine-tune at once. Glyphs are inline SVG (a splat, arrows, a star, a drop,
+  an eye; no gun shapes) or the gear icons.
+- **Layout** (`touchLayout.ts`): Fire in the bottom-right corner, two arcs of buttons round it from its left up to
+  straight above it (spaced by the chord their size needs), Swap above them, Pause top left; sizes are shares of the
+  short screen side, clamped (TOUCH in constants), and safe-area insets are respected. styles.css reads
+  `env(safe-area-inset-*)` once into `--sat` / `--sar` / `--sab` / `--sal` and everything else (the overlays, the HUD,
+  the layout probe) uses those; the dev-only `?insets=t,r,b,l` overrides them to fake a notched phone. Unit tests lay it out for seven phone and tablet screens in both orientations: on screen, clear of the
+  notch, no two buttons touching, the joystick's home clear. In touch mode the HUD moves to the top (score centre,
+  tank right, your splats and the feed left under Pause, the gear card under the score; key hints and the skill
+  badge hidden; the gear card shows the held blaster's short name and the swap prompt shows without its key).
+  Rotation and resizes re-lay the buttons (again after 350 ms: iOS reports the size late); the canvas follows by
+  itself.
+- **Page behaviour**: `index.html` has `viewport-fit=cover` and no user scaling; html / body are fixed with no
+  overscroll; the game root has `touch-action: none`, no text selection or long-press callout; menus scroll with
+  `touch-action: pan-y`; `gesturestart` / `gesturechange` / `dblclick` are cancelled in touch mode. Every screen
+  (start, picker, get ready, pause, results, painted out, gear card) uses clamp() sizes and small-screen media
+  queries. The start screen is a scroll area plus a fixed footer holding Play, so Play is always in reach and never
+  covers an option (the smoke script scrolls every control into view and checks it).
+- **First-person blaster on tall screens** (`paint/viewModel.ts`): the camera's vertical field of view is fixed at
+  75°, so a portrait phone sees little to the sides. The blaster's sideways offset is capped at
+  `BLASTER.maxScreenShare` (0.45) of the visible half-width at its depth, so it stays fully on screen in portrait;
+  16:9 and wider are unchanged.
+- **Paint near the camera** (`paint/nearFade.ts`): paintballs and droplets within `NEAR_FADE` (0.25–0.45 m) of the
+  camera shrink to nothing instead of filling the screen, and droplets age by the physics' 0.5 s frame clamp rather
+  than 0.1 s. The cause of the big pink blobs in the first landscape screenshot: point-blank splats on a wall fling
+  droplets back at the eye, and at 2 frames a second a 0.1 s clamp kept each droplet alive five times too long while
+  bursts kept coming at the physics rate.
+- **Quality tiers** (`quality.ts`, QUALITY in constants): `high` (desktop: pixel ratio up to 2, all effects, 4096
+  shadows), `medium` (the phone default: pixel ratio capped at 1.5, no ambient occlusion or painterly pass, 2048
+  shadows, 60 % scatter and grass, 60 % weather, 3 ragdolls) and `low` (ratio 1.25, no bloom either, 1024 shadows,
+  40 %, 2 ragdolls). Every tier keeps the colour look (saturation, AgX tone mapping, vignette, SMAA), so a step
+  down never shifts the colours mid-round. `?quality=high|medium|low` overrides. `?lowfx` keeps its Step 2 meaning
+  (no effect chain, the renderer anti-aliases and tone-maps with ACES itself, 2048 shadows, half scatter, grass and
+  weather, the usual pixel ratio) and never adapts. When the tier came from a touch device, `FrameWatch` steps it
+  down once a 4 s window after a 6 s warm-up averages over 30 ms a frame; only frames of real play count (it starts
+  over on a new map or round and whenever paused or in menus). A step changes only what differs: the pixel ratio,
+  the sun's shadow map (its render target is freed and rebuilt at the new size), scatter, grass and weather counts,
+  and the effect chain (keyed by level); the environment map, sky and physics stay as they are. The dev-only
+  `window.__quality` sets a tier and reads the environment map id, shadow size and pixel ratio. `?stats` shows the
+  tier, pixel ratio and drawing size.
+- **Sound on iOS**: the AudioContext is resumed (and a silent sample played) on every pointer / touchend / click /
+  key gesture until it runs, also after iOS interrupts it; Web Audio on iPhone is silent with the ring switch on silent.
+- **Tests**: touch detection, stick maths (dead zone, rescale, clamp, sprint, floating base), look maths and
+  smoothing, the tracker's zones and multi-touch life cycle, the layout on every screen, quality picking, the lowfx
+  profile, the colour look on every tier and the step-down watch (including its resets), the control state's merge
+  and release, analog `wishDirection`, `applyLookTurn`, touch-mode detection and Auto switching, the blaster offset
+  for any aspect, the near-camera fade and droplet ageing. `scripts/smoke/touch.mjs` drives the whole journey with
+  real (emulated) touch events in Chromium as an iPhone 13 in portrait and landscape, a short journey as an iPad
+  Mini both ways and as a notched landscape phone, and desktop checks (a short window, a touch laptop, an iPad with
+  a trackpad, the Touch controls option).
+- **Cost**: `?stats` on village 4v4 Buddy, 25 s into a round, in headless SwiftShader (CPU rendering, so only the
+  ratios mean anything; a real phone GPU is far faster): desktop 1280x720 high about 1.0–1.3 s a frame, 303–325
+  draw calls, 930k triangles; iPhone 13 portrait medium (585x1266 drawn) 340–390 ms, 227–237 calls, 750–800k
+  triangles; low (487x1055) 230–270 ms, 209–223 calls; the same phone forced to high (780x1688) 1.05–1.14 s. The
+  phone tier draws about 3x faster than high on the same screen. Bundle: +about 6 kB gzipped.
+
 ### Phase 3: Weapons and HUD (original plan, superseded by Splat Squad above)
 - Weapon view-model (boxes) parented to the camera; recoil kick and simple muzzle flash.
 - **Hitscan rifle:** on fire, Rapier `castRay` from the screen centre along the camera direction; first collider
@@ -564,8 +668,8 @@ light, up to 8 accent lights, optional stars and physical sky, effect settings) 
   image-based light and reflections, a shadow-casting sun with 4K soft shadows sized to the map, optional
   physical sky dome and up to 8 accent lights.
 - **Screen effects** (`MapEffects.tsx`): ambient occlusion (N8AO), bloom, saturation, AgX tone mapping, the
-  painterly look (section 4, Step 1), vignette and SMAA anti-aliasing, tunable per map. `?lowfx` turns them off
-  for slow machines; `?nopaint` turns off only the painterly look.
+  painterly look (section 4, Step 1), vignette and SMAA anti-aliasing, tunable per map. The quality tier drops the
+  costly ones (Step 3a); `?lowfx` turns them all off for slow machines; `?nopaint` turns off only the painterly look.
 - **Textures:** a material can name a photo texture set (colour, normal, roughness). Textures are
   box-mapped in world space, so a brick is the same size on a kerb and a tower however the solid is scaled.
 - **Models:** `shape: 'model'` places a detailed glTF model; static copies are instanced per mesh part.
@@ -625,4 +729,6 @@ npm run dev      # http://localhost:5173
 ```
 Pick a character and a map and press Play to capture the mouse; Esc releases it. Click to shoot paint, R to refill,
 E for the character's skill, V to switch between first and third person.
+`npm run dev:lan` (vite --host) also serves the game to phones and tablets on the same network (touch controls;
+docs/GETTING_STARTED.md section 6). `?touch` / `?touch=0` force the touch controls on or off; `?quality=` picks a tier.
 Add `?debug` to the URL to see physics colliders.

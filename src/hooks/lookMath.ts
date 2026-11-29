@@ -26,3 +26,9 @@ export function applyLookDelta(
     pitch: Math.max(-maxPitch, Math.min(maxPitch, pitch)),
   };
 }
+
+/** Applies a turn already in radians (Step 3a touch look): yaw free, pitch clamped like the mouse's. */
+export function applyLookTurn(angles: LookAngles, yaw: number, pitch: number, maxPitch: number = LOOK.maxPitch): LookAngles {
+  if (!Number.isFinite(yaw) || !Number.isFinite(pitch)) return angles;
+  return { yaw: angles.yaw + yaw, pitch: Math.max(-maxPitch, Math.min(maxPitch, angles.pitch + pitch)) };
+}

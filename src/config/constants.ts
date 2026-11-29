@@ -155,6 +155,14 @@ export const SPLATS = {
 } as const;
 
 /** Paint droplets bursting from a splat or a popped balloon. */
+/**
+ * Step 3a: paintballs and droplets closer to the camera than `hide` (m) are not drawn, and they grow back to full
+ * size by `full` (nearFade.ts). A ball a few centimetres across right in front of the eye would otherwise fill the
+ * screen (point-blank splats on a wall fling droplets back at the player). The player's own shots leave the muzzle
+ * further away than `full`, so they are unaffected.
+ */
+export const NEAR_FADE = { hide: 0.25, full: 0.45 } as const;
+
 export const DROPLETS = {
   pool: 320,
   perSplat: 9,
@@ -189,6 +197,12 @@ export const TARGETS = {
 /** The first-person paint blaster (view model). Offsets are in camera space: +x right, +y up, -z forward (m). */
 export const BLASTER = {
   offset: [0.25, -0.25, -0.52] as [number, number, number],
+  /**
+   * Step 3a: the blaster's sideways offset is at most this share of the visible half-width at its depth
+   * (viewModel.ts), so on a tall portrait phone it moves in towards the middle and stays fully on screen. On a
+   * 16:9 screen the share allows more than offset[0], so desktop is unchanged.
+   */
+  maxScreenShare: 0.45,
   /** Overall size of the blaster model (1 = as modelled, about 40 cm long). */
   scale: 0.8,
   /** Recoil per shot: how far it slides back (m) and tips up (radians); recovery rate (1/s). */
@@ -677,4 +691,80 @@ export const GEAR = {
   luckyScale: 1.35,
   /** The Paint Popper sputters (a sound and a dribble at the muzzle) this often (s) while the trigger is held as it refills. */
   sputterEvery: 0.22,
+} as const;
+
+/**
+ * Step 3a touch controls (phones and tablets; `src/input/`, `src/ui/TouchControls.tsx`). Sizes are shares of the
+ * short side of the screen, clamped to CSS pixels, so the buttons stay thumb-sized from a small phone to an iPad.
+ */
+export const TOUCH = {
+  /** A new touch in this left share of the screen grabs the floating joystick; anywhere else (off a button) looks. */
+  moveZone: 0.45,
+  /** Joystick: the knob's full travel (px) from where the thumb landed: share of the short screen side, clamped. */
+  stickRadius: { share: 0.15, min: 46, max: 66 },
+  /** Share of the travel that counts as no push at all (a resting thumb never creeps). */
+  deadZone: 0.16,
+  /** Pushed this far out (share of the travel, before the dead zone is taken off) runs (sprint). */
+  sprintAt: 0.9,
+  /** A push this far forward (stick y, 0..1) counts as "forward" for sprinting, so a sideways push never sprints. */
+  sprintForward: 0.35,
+  /** Pushing past the travel drags the stick's base along behind the thumb, so turning back is instant. */
+  followBase: true,
+  /** Look: radians per CSS pixel of drag, sideways (yaw) and up/down (pitch). */
+  yawSensitivity: 0.0085,
+  pitchSensitivity: 0.0065,
+  /** Look smoothing: time constant (s) the view catches up with the finger in; 0 = raw. Kept tiny (no lag feel). */
+  lookSmoothing: 0.025,
+  /** Dragging the Fire button aims too, at this share of the look sensitivity (0 turns it off). */
+  fireDragLook: 0.8,
+  /** One touch move bigger than this (px) is a glitch (a touch that jumped), not a drag: ignored. */
+  maxStep: 140,
+  /** Button sizes (diameter px): share of the short screen side, clamped. */
+  fireSize: { share: 0.24, min: 84, max: 124 },
+  buttonSize: { share: 0.135, min: 52, max: 74 },
+  smallSize: { share: 0.11, min: 46, max: 60 },
+  gap: { share: 0.022, min: 8, max: 16 },
+  margin: { share: 0.03, min: 12, max: 26 },
+} as const;
+
+export type QualityTier = 'high' | 'medium' | 'low';
+export type EffectsLevel = 'full' | 'light' | 'basic' | 'none';
+
+export interface QualitySettings {
+  /** Highest device pixel ratio drawn. */
+  maxDpr: number;
+  effects: EffectsLevel;
+  shadowMapSize: number;
+  /** Share of scatter and grass instances, and of weather particles. */
+  decorDensity: number;
+  weather: number;
+  /** Physics ragdolls at once. */
+  ragdolls: number;
+}
+
+/**
+ * Step 3a quality tiers (`src/input/quality.ts` picks one). `high` is the desktop look; `medium` is the phone and
+ * tablet default; `low` is the lightest. `?quality=high|medium|low` overrides. Effects: `full` = ambient occlusion,
+ * bloom, painterly, colour grading, vignette, SMAA; `light` = no ambient occlusion or painterly pass (the two
+ * expensive ones); `basic` = colour grading (saturation, AgX tone mapping), vignette and SMAA only, so every tier
+ * keeps the same colours and a step down never changes them; `none` = no effect chain at all (only `?lowfx`).
+ * `?lowfx` keeps its old meaning (`lowfx` below: no effect chain, the renderer's own ACES tone mapping and
+ * anti-aliasing, 2048 shadows, half scatter, grass and weather, no pixel ratio cap) and is never adapted.
+ */
+export const QUALITY = {
+  tiers: {
+    high: { maxDpr: 2, effects: 'full', shadowMapSize: 4096, decorDensity: 1, weather: 1, ragdolls: 4 },
+    medium: { maxDpr: 1.5, effects: 'light', shadowMapSize: 2048, decorDensity: 0.6, weather: 0.6, ragdolls: 3 },
+    low: { maxDpr: 1.25, effects: 'basic', shadowMapSize: 1024, decorDensity: 0.4, weather: 0.4, ragdolls: 2 },
+  } satisfies Record<QualityTier, QualitySettings>,
+  lowfx: { maxDpr: 2, effects: 'none', shadowMapSize: 2048, decorDensity: 0.5, weather: 0.5, ragdolls: 4 } satisfies QualitySettings,
+  touchDefault: 'medium' as QualityTier,
+  desktopDefault: 'high' as QualityTier,
+  /**
+   * Adaptive step-down (only when the tier was picked automatically on a touch device): only while a round is being
+   * played (menus, pauses and loading never count, and a new map or round starts over), after `warmup` seconds, if
+   * the average frame over `window` seconds stays above `stepDownMs`, drop one tier (and warm up again). Frames
+   * longer than `ignoreAbove` (s) are a tab switch or a load hitch, not a slow device: skipped.
+   */
+  adapt: { warmup: 6, window: 4, stepDownMs: 30, ignoreAbove: 0.5 },
 } as const;

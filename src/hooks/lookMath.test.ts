@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyLookDelta, MAX_MOUSE_DELTA } from './lookMath';
+import { applyLookDelta, applyLookTurn, MAX_MOUSE_DELTA } from './lookMath';
 
 describe('applyLookDelta', () => {
   it('turns left when the mouse moves left', () => {
@@ -23,5 +23,18 @@ describe('applyLookDelta', () => {
     const start = { yaw: 0.5, pitch: 0.2 };
     expect(applyLookDelta(start, MAX_MOUSE_DELTA + 1, 0)).toEqual(start);
     expect(applyLookDelta(start, 0, -(MAX_MOUSE_DELTA + 1))).toEqual(start);
+  });
+});
+
+describe('applyLookTurn (touch look, radians)', () => {
+  it('adds the turn, keeps yaw free and clamps pitch', () => {
+    expect(applyLookTurn({ yaw: 1, pitch: 0 }, 0.5, 0.25)).toEqual({ yaw: 1.5, pitch: 0.25 });
+    expect(applyLookTurn({ yaw: 0, pitch: 1.4 }, 0, 1, 1.5).pitch).toBe(1.5);
+    expect(applyLookTurn({ yaw: 0, pitch: -1.4 }, 0, -1, 1.5).pitch).toBe(-1.5);
+  });
+
+  it('ignores broken numbers', () => {
+    const a = { yaw: 0.2, pitch: 0.1 };
+    expect(applyLookTurn(a, Number.NaN, 0)).toBe(a);
   });
 });

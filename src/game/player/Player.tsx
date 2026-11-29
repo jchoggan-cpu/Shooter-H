@@ -5,6 +5,7 @@ import { Vector3 } from 'three';
 import { BOB, CAMERA, CHARACTER, MOVE, PHYSICS, PLAYER, RAGDOLL, SKILL_TUNING, THIRD_PERSON, TEAM_COLORS } from '../../config/constants';
 import { useMouseLook } from '../../hooks/useMouseLook';
 import { useMoveInput } from '../../hooks/useMoveInput';
+import { mergedMoveKeys, stickAxis } from '../../input/inputState';
 import { useGameStore } from '../../state/gameStore';
 import { restInput, type CharacterRig, type RigInput, type Special } from '../characters/CharacterRig';
 import { makeCharacterRig } from '../characters/characterRigs';
@@ -81,6 +82,8 @@ export interface PlayerSim {
   splatAt: number;
   shotSeen: number;
   shotAt: number;
+  /** Jumps that left the ground (the test hooks read it; a slow headless browser can miss the moment in the air). */
+  takeoffs: number;
 }
 
 /**
@@ -185,6 +188,7 @@ export function Player({ spawn, eye, match = null, map }: { spawn: SpawnPoint; e
     shotSeen: 0,
     shotAt: -Infinity,
     hitDirZ: -1,
+    takeoffs: 0,
   });
   // Per-frame camera state: time since the last physics step and the blend it gives, eye height, bob, landing dip.
   const view = useRef({ lastElapsed: 0, sinceStep: 0, alpha: 0, eye: def.eyeHeight, bob: REST_BOB, dip: 0, dipKick: 0, stepLag: 0, roll: 0, sink: 0 });
@@ -416,7 +420,10 @@ export function Player({ spawn, eye, match = null, map }: { spawn: SpawnPoint; e
     // balance by a stomp: no steering for a moment either.
     const out = !!match && isOut(match.player.state);
     const stunned = !!match && match.stunned(0);
-    const keys = out || stunned ? NO_KEYS : input.current.keys;
+    // Keyboard keys plus the touch stick's run and crouch toggle (src/input/inputState.ts); the stick's own
+    // direction is the analog axis below.
+    const keys = out || stunned ? NO_KEYS : mergedMoveKeys(input.current);
+    const axis = out || stunned ? null : stickAxis(input.current);
     const jumpPresses = input.current.jumpPresses;
     const jumpPressed = jumpPresses !== s.jumpSeen && !out && !stunned;
     s.jumpSeen = jumpPresses;
@@ -457,14 +464,16 @@ export function Player({ spawn, eye, match = null, map }: { spawn: SpawnPoint; e
       setCapsule(p.collider, s.crouched);
     }
 
-    const wish = wishDirection(keys, look.current.yaw);
+    const wish = wishDirection(keys, look.current.yaw, axis);
     if (sliding) {
       s.slideT += dt;
       const v = slideSpeed(s.slideT, skillDef.duration);
       s.vel = { x: -Math.sin(s.slideYaw) * v, z: -Math.cos(s.slideYaw) * v };
     } else s.vel = stepHorizontal(s.vel, wish, targetSpeed(s.crouched, isSprinting(keys, s.crouched), move) * (eye?.moveScale ?? 1), s.grounded, dt, move);
     const gravity = PHYSICS.gravity[1] * hoverGravityScale(def.skill === 'superJump' && sk.active > 0, s.vertical.vy);
+    const vyBefore = s.vertical.vy;
     s.vertical = stepVertical(s.vertical, { grounded: s.grounded, jumpPressed, hitCeiling: s.hitCeiling }, dt, gravity, move);
+    if (vyBefore <= 0 && s.vertical.vy > 0.5) s.takeoffs++;
     // A stomp from the other team throws you back.
     if (match?.player.knock.pending) {
       const k = match.player.knock;

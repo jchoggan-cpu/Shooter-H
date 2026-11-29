@@ -211,7 +211,7 @@ function addInstance(
 /**
  * Foliage and clutter without colliders (map.scatter): each entry is seeded-scattered over its areas
  * (see scatterMath.ts), then drawn instanced per spatial cell, model variant and mesh part, so cells off
- * screen or beyond the draw distance cost nothing. `density` is 0.5 with ?lowfx.
+ * screen or beyond the draw distance cost nothing. `density` is the quality tier's decor share.
  */
 export function Scatter({ map, density = 1 }: { map: GameMap; density?: number }) {
   return (

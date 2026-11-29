@@ -97,6 +97,56 @@ The gear card at the bottom of the screen shows what you have and how much paint
 **Leave the Command Prompt open while you play**: closing it stops the game. To stop it on purpose, click the
 Command Prompt and press **Ctrl + C**.
 
+## 6. Play on iPhone or iPad (touch controls)
+
+Splat Squad has touch controls for phones and tablets: they switch on by themselves on a phone or iPad (an iPad with
+a trackpad or keyboard case too). Proper
+phone play over your home Wi-Fi (several of you in one game) arrives in **Step 3b**. Until then you can already try
+the touch controls on a phone or tablet by opening the game that runs on your PC:
+
+1. The phone or iPad must be on the **same Wi-Fi** as the PC.
+2. On the PC, start the game with this command instead of `npm run dev` (it lets other devices on your Wi-Fi in):
+
+   ```
+   npm run dev:lan
+   ```
+
+   It prints two addresses. Use the one after **Network:**, for example `http://192.168.1.23:5173/`.
+3. The first time, Windows may ask whether Node.js may use the network: tick **Private networks** and click
+   **Allow**. (If you clicked Cancel by mistake, search the Start menu for "Allow an app through Windows Firewall"
+   and tick **Private** for Node.js.)
+4. On the iPhone or iPad, open **Safari** and type that address exactly, including `http://` and `:5173`.
+5. Tip: tap the **Share** button, then **Add to Home Screen**, to get a Splat Squad icon. You can play in
+   portrait or landscape and turn the device at any time.
+
+The touch controls:
+
+- **Move**: put your left thumb down anywhere on the left side and slide it (a little stick appears under your thumb).
+  Push all the way to the edge to run.
+- **Look**: drag your right thumb anywhere on the right side that isn't a button.
+- **Splat!** (the big pink button): hold it to keep shooting paint. You can slide your thumb on it to aim at the
+  same time (a little slower than a look drag, so you can fine-tune while shooting). For the Long Drip, hold to
+  charge and let go to shoot.
+- **Jump** is right next to Splat!. The **star** button is your character's skill (it shows the seconds while it
+  recharges). **Extra** throws a water balloon, drops a mine or opens a shield. **Switch** changes blaster.
+  **Crouch** stays on until you tap it again. **Refill** refills the paint. **Behind** puts the camera behind your
+  character (**Eyes** puts it back). **Swap** pops up when you stand on a piece of gear. **II** (top left) pauses;
+  on an iPad with a keyboard, **Esc** pauses too.
+
+Good to know:
+
+- **No sound on iPhone?** Tap the screen once (sound can only start after a tap), and check the ring/silent switch on
+  the side of the phone: with it on silent, Safari plays no game sounds.
+- Phones get a lighter graphics setting automatically, and it gets lighter still if the game runs slowly. You can
+  choose one yourself by adding `?quality=high`, `?quality=medium` or `?quality=low` to the address (for example
+  `http://192.168.1.23:5173/?quality=low`).
+- The start screen has a **Touch controls** choice: **Auto** (the default), **On** or **Off**. The game remembers it
+  on that device. On **Auto**, a touch-screen laptop switches to touch controls the moment you touch the screen and
+  back to mouse controls when you click with the mouse; a phone or iPad starts with touch controls. For a one-off
+  try you can also add `?touch` (on) or `?touch=0` (off) to the address.
+- Only use `npm run dev:lan` at home: it lets any device on your Wi-Fi open the game while it runs. Close the Command
+  Prompt (or press **Ctrl + C**) when you're done.
+
 ## When something goes wrong
 
 | What you see | What to do |
@@ -106,4 +156,5 @@ Command Prompt and press **Ctrl + C**.
 | `npm ERR! enoent ... package.json` | The Command Prompt isn't inside the game folder. Redo step 3. |
 | `Port 5173 is already in use` | The game is already running in another Command Prompt. Use that one, or close it first. |
 | The page is blank or black | Make sure you're on Chrome or Edge, and try refreshing the page. |
-| The game is slow or choppy | Add `?lowfx` to the end of the address (`http://localhost:5173/?lowfx`) to turn off the heavier effects. |
+| The game is slow or choppy | Add `?quality=low` to the end of the address (`http://localhost:5173/?quality=low`): fewer effects, smaller shadows, fewer plants and a lower resolution, with the same colours. The older `?lowfx` still works as before (no effects at all, full resolution). |
+| The phone or iPad can't open the Network address | Both must be on the same Wi-Fi, the game must be started with `npm run dev:lan`, and Windows must allow Node.js on private networks (section 6, step 3). Some guest or mesh Wi-Fi networks keep devices apart; try the main network. |

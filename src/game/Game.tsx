@@ -1,9 +1,9 @@
 import { Suspense, useEffect, useMemo } from 'react';
-import { Canvas } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { ACESFilmicToneMapping, NoToneMapping } from 'three';
 import { Physics } from '@react-three/rapier';
 import { PHYSICS } from '../config/constants';
-import { useGameStore } from '../state/gameStore';
+import { matchRunning, useGameStore } from '../state/gameStore';
 import { getMap } from './world/maps';
 import { MapEffects } from './world/MapEffects';
 import { MapDecorations } from './world/MapDecorations';
@@ -14,14 +14,23 @@ import { newPlayerEye, Player, SpawnView, type PlayerEye } from './player/Player
 import { PaintSystem } from './paint/PaintSystem';
 import { MatchDirector } from './match/MatchDirector';
 import { MatchRuntime, navGridFor } from './match/matchRuntime';
-import { exposeMatchTestHooks } from './player/testHooks';
+import { exposeMatchTestHooks, exposeQualityTestHooks } from './player/testHooks';
 import { getCharacter, playerHitsToOut } from './characters/characters';
+import { FrameWatch, tierBelow, tierSettings } from '../input/quality';
 
 const params = new URLSearchParams(window.location.search);
 /** `?debug` draws physics collider outlines. */
 const debugPhysics = params.has('debug');
-/** `?lowfx` turns off screen effects (ambient occlusion, bloom, the painterly look; `?nopaint` turns off only the last), halves shadow detail, scatter, grass and weather particles. */
-const lowFx = params.has('lowfx');
+/**
+ * Step 3a quality tiers (QUALITY in constants, picked in the store): `?quality=high|medium|low` overrides the device's
+ * default (phones and tablets: medium, which steps itself down when frames stay slow; computers: high). Every tier
+ * keeps the same colour look (the effect chain's AgX tone mapping, saturation, vignette and SMAA); tiers differ in
+ * ambient occlusion, bloom, the painterly pass, shadow size, decor density, weather and pixel ratio.
+ * `?lowfx` keeps its Step 2 meaning: no effect chain at all (the renderer anti-aliases and tone-maps itself with
+ * ACES), 2048 shadows, half scatter, grass and weather, and no pixel ratio change; it never adapts.
+ */
+/** `?lowfx` is fixed for the visit: a WebGL context's anti-aliasing is set when it is made. */
+const lowFxStart = useGameStore.getState().lowFx;
 /** `?stats` shows FPS, draw calls, triangles and GPU resource counts in a corner. */
 const showStats = params.has('stats');
 /** `?spawn=<n>` starts at the n-th spawn point (0-based) instead of the first. `?testhooks` (dev only): see player/testHooks.ts. */
@@ -31,6 +40,10 @@ export function Game() {
   const map = getMap(useGameStore((s) => s.mapId));
   const mode = useGameStore((s) => s.mode);
   const phase = useGameStore((s) => s.phase);
+  const tier = useGameStore((s) => s.quality);
+  const lowFx = useGameStore((s) => s.lowFx);
+  const quality = tierSettings(tier, lowFx);
+  const adaptive = useGameStore((s) => s.qualityAuto) && !lowFx;
   const matchId = useGameStore((s) => s.matchId);
   // Team Splat builds a fresh match (roster, bots, paint, player) for every round; its start screen shows the bare
   // map. Practice is Step 1's yard of balloons and buddies.
@@ -38,8 +51,8 @@ export function Game() {
   const sceneKey = teamScene ? `match-${matchId}` : `${mode}-menu`;
   const match = useMemo(() => {
     if (!teamScene) return null;
-    const { teamSize, botLevel, handicap, characterId } = useGameStore.getState();
-    return new MatchRuntime(map, { teamSize, level: botLevel, playerHits: playerHitsToOut(getCharacter(characterId), handicap) });
+    const { teamSize, botLevel, handicap, characterId, quality: q } = useGameStore.getState();
+    return new MatchRuntime(map, { teamSize, level: botLevel, playerHits: playerHitsToOut(getCharacter(characterId), handicap), ragdollCap: tierSettings(q, useGameStore.getState().lowFx).ragdolls });
     // A new match only when the scene key (match id) or the map changes, not when options change mid-round.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, sceneKey]);
@@ -61,12 +74,17 @@ export function Game() {
     <Canvas
       shadows="percentage"
       camera={{ fov: 75, near: 0.1, far: 600 }}
+      // The tier caps the pixel ratio (a phone's 3x screen at 1.5x draws a quarter of the pixels).
+      dpr={[1, quality.maxDpr]}
       // With effects on, tone mapping happens in the effect chain; the renderer must output linear colour.
-      gl={{ antialias: lowFx, toneMapping: lowFx ? ACESFilmicToneMapping : NoToneMapping }}
+      gl={{ antialias: lowFxStart, toneMapping: lowFxStart ? ACESFilmicToneMapping : NoToneMapping }}
     >
+      {import.meta.env.DEV && <QualityHooks />}
+      {adaptive && <QualityWatch mapId={map.id} sceneKey={sceneKey} />}
       {/* Keyed by map so switching maps builds a fresh scene and physics world. */}
       <group key={map.id}>
-        <MapEnvironment theme={map.theme} size={map.size} shadowMapSize={lowFx ? 2048 : 4096} lowFx={lowFx} />
+        {/* Not keyed by tier: a tier change only resizes the shadow map and thins the weather (no HDRI reload). */}
+        <MapEnvironment theme={map.theme} size={map.size} shadowMapSize={quality.shadowMapSize} weather={quality.weather} />
         {/* Rapier loads a WebAssembly module, so the physics world mounts inside Suspense. The player only
             appears once the map's colliders exist, so it can never fall through a floor that is still loading. */}
         <Suspense fallback={<SpawnView spawn={spawn} />}>
@@ -82,11 +100,41 @@ export function Game() {
         </Suspense>
         {/* Decorations load their own models; they have no colliders, so they live outside the physics world. */}
         <Suspense fallback={null}>
-          <MapDecorations map={map} lowFx={lowFx} />
+          <MapDecorations map={map} density={quality.decorDensity} />
         </Suspense>
       </group>
-      {!lowFx && <MapEffects key={`fx-${map.id}`} settings={map.theme.post} />}
+      {/* Keyed by level: the composer's pass list is built once, so a different level builds a fresh chain. */}
+      {quality.effects !== 'none' && <MapEffects key={`fx-${map.id}-${quality.effects}`} settings={map.theme.post} level={quality.effects} />}
       {showStats && <PerfStats />}
     </Canvas>
   );
+}
+
+/**
+ * Step 3a adaptive quality (only when the tier came from the device): when the frames stay slow for a few seconds
+ * after warming up, step one tier down. Never steps back up within a visit (that would hitch back and forth).
+ */
+function QualityWatch({ mapId, sceneKey }: { mapId: string; sceneKey: string }) {
+  const watch = useMemo(() => new FrameWatch(), []);
+  // A new map or round starts the watch over, so load hitches never count.
+  useEffect(() => watch.reset(), [watch, mapId, sceneKey]);
+  useFrame((_, dt) => {
+    // Only frames of real play count: menus, the get-ready and pause screens (and the frame after them) start it over.
+    const s = useGameStore.getState();
+    const playing = s.mode === 'team' ? matchRunning(s) : s.pointerLocked;
+    if (!watch.push(dt, playing)) return;
+    const { quality, setQuality } = useGameStore.getState();
+    const next = tierBelow(quality);
+    if (next) setQuality(next, tierBelow(next) !== null);
+    else setQuality(quality, false);
+  });
+  return null;
+}
+
+/** Dev-only `window.__quality` (see testHooks.ts). */
+function QualityHooks() {
+  const scene = useThree((s) => s.scene);
+  const gl = useThree((s) => s.gl);
+  useEffect(() => exposeQualityTestHooks(scene, gl), [scene, gl]);
+  return null;
 }

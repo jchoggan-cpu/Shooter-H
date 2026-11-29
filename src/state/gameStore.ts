@@ -1,13 +1,21 @@
 import { create } from 'zustand';
-import { MATCH, PAINT, type BotLevelId } from '../config/constants';
+import { MATCH, PAINT, type BotLevelId, type QualityTier } from '../config/constants';
 import { DEFAULT_CHARACTER, getCharacter, isCharacterId, playerHitsToOut, type CharacterId } from '../game/characters/characters';
 import type { MatchWinner } from '../game/match/matchState';
 import type { TeamId } from '../game/world/mapTypes';
 import { DEFAULT_MAP_ID, getMap } from '../game/world/maps';
+import { pickQuality } from '../input/quality';
+import { detectTouchMode, loadTouchPref, readDeviceHints, saveTouchPref, urlTouchPref, type TouchPref } from '../input/touchMode';
 
 /** `?map=<id>` in the URL picks the starting map (handy for sharing and screenshots). */
 const urlParams = new URLSearchParams(globalThis.location?.search ?? '');
 const initialMapId = getMap(urlParams.get('map') ?? DEFAULT_MAP_ID).id;
+/** Step 3a touch controls: `?touch` / `?touch=0` for this visit, else the start screen's choice saved on the device. */
+const urlTouch = urlTouchPref(globalThis.location?.search ?? '');
+const initialTouchPref: TouchPref = urlTouch ?? loadTouchPref();
+const initialTouch = detectTouchMode(initialTouchPref, readDeviceHints());
+/** Step 3a: `?quality=` / `?lowfx`, else the device (touch: the phone tier, adapting; computers: high). */
+const initialQuality = pickQuality(globalThis.location?.search ?? '', { touch: initialTouch });
 /** `?character=<id>` picks the starting character (screenshots); otherwise the last one picked on this device. */
 function initialCharacter(): CharacterId {
   const fromUrl = urlParams.get('character');
@@ -134,6 +142,14 @@ export interface GameState {
   /** Counts hits on targets and enemies; the crosshair flashes a hit marker each time it changes. */
   hitCount: number;
   gear: GearHudState;
+  /** Step 3a graphics quality tier, and whether the game may step it down by itself (picked from the device). */
+  quality: QualityTier;
+  qualityAuto: boolean;
+  /** `?lowfx`: its own old profile instead of a tier (QUALITY.lowfx). */
+  lowFx: boolean;
+  /** Step 3a: touch controls on now, and the setting (auto switches with the input used; on / off stay). */
+  touchMode: boolean;
+  touchPref: TouchPref;
 
   setPointerLocked: (locked: boolean) => void;
   setLockRefused: (refused: boolean) => void;
@@ -161,6 +177,11 @@ export interface GameState {
   addHit: () => void;
   /** The gear card: what changed (the toast keeps its own counter). */
   setGear: (gear: Partial<GearHudState>) => void;
+  /** A new tier: `auto` false stops any further automatic steps. */
+  setQuality: (quality: QualityTier, auto?: boolean) => void;
+  /** The start screen's "Touch controls" choice (saved on the device), which also sets the mode now. */
+  setTouchPref: (pref: TouchPref) => void;
+  setTouchMode: (on: boolean) => void;
 }
 
 const freshMe = (hitsToOut: number): MyStatus => ({ splats: 0, hitsToOut, out: null, shielded: false, paintOuts: 0 });
@@ -193,6 +214,11 @@ export const useGameStore = create<GameState>()((set) => ({
   balloonsPopped: 0,
   hitCount: 0,
   gear: freshGearHud(),
+  quality: initialQuality.tier,
+  qualityAuto: initialQuality.auto,
+  lowFx: initialQuality.lowfx,
+  touchMode: initialTouch,
+  touchPref: initialTouchPref,
   setPointerLocked: (pointerLocked) => set(pointerLocked ? { pointerLocked, lockRefused: false, matchLocked: true } : { pointerLocked }),
   setLockRefused: (lockRefused) => set({ lockRefused }),
   // A new map starts with a full tank and a fresh balloon count; picking the map already loaded changes nothing
@@ -245,9 +271,19 @@ export const useGameStore = create<GameState>()((set) => ({
   addBalloonPop: () => set((s) => ({ balloonsPopped: s.balloonsPopped + 1 })),
   addHit: () => set((s) => ({ hitCount: s.hitCount + 1 })),
   setGear: (gear) => set((s) => ({ gear: { ...s.gear, ...gear } })),
+  setQuality: (quality, auto) => set((s) => ({ quality, qualityAuto: auto ?? s.qualityAuto })),
+  setTouchPref: (touchPref) => {
+    saveTouchPref(touchPref);
+    set({ touchPref, touchMode: detectTouchMode(touchPref, readDeviceHints()) });
+  },
+  setTouchMode: (touchMode) => set((s) => (s.touchMode === touchMode ? s : { touchMode })),
 }));
 
-/** Whether a Team Splat match should be running right now: playing, and the mouse is captured (Esc pauses it). */
+/** Step 3a: whether touch controls are on right now (read at event time; components subscribe to `touchMode`). */
+export const isTouchMode = (): boolean => useGameStore.getState().touchMode;
+
+/** Whether a Team Splat match should be running right now: playing, and the mouse is captured (Esc pauses it; in
+ *  touch mode the Pause button or hiding the page does). */
 export function matchRunning(s: Pick<GameState, 'mode' | 'phase' | 'pointerLocked'> = useGameStore.getState()): boolean {
   return s.mode === 'team' && s.phase === 'playing' && s.pointerLocked;
 }

@@ -40,18 +40,25 @@ export function clampDt(dt: number, max: number = CAMERA.maxFrameDt): number {
   return Number.isFinite(dt) ? Math.min(max, Math.max(0, dt)) : 0;
 }
 
-/** Unit direction the keys ask for, relative to the camera's yaw; zero when nothing (or opposites) is held. */
-export function wishDirection(keys: MoveKeys, yaw: number): Vec2 {
-  const fwd = Number(keys.forward) - Number(keys.back);
-  const side = Number(keys.right) - Number(keys.left);
+/**
+ * Direction the keys ask for, relative to the camera's yaw; zero when nothing (or opposites) is held. Keys give a
+ * unit vector. An analog `axis` (Step 3a touch joystick: x right, y forward, length 0..1) replaces the keys when
+ * given: its direction is kept and its length (capped at 1) scales the speed, so a gentle push walks slowly.
+ */
+export function wishDirection(keys: MoveKeys, yaw: number, axis: { x: number; y: number } | null = null): Vec2 {
+  const analog = !!axis && (axis.x !== 0 || axis.y !== 0);
+  const fwd = analog ? axis.y : Number(keys.forward) - Number(keys.back);
+  const side = analog ? axis.x : Number(keys.right) - Number(keys.left);
   if (fwd === 0 && side === 0) return { x: 0, z: 0 };
   // Camera forward is (-sin yaw, -cos yaw) and right is (cos yaw, -sin yaw).
   const sin = Math.sin(yaw);
   const cos = Math.cos(yaw);
   const x = -sin * fwd + cos * side;
   const z = -cos * fwd - sin * side;
-  const len = Math.hypot(x, z); // diagonals are normalised so they are not faster
-  return { x: x / len, z: z / len };
+  const len = Math.hypot(x, z);
+  // Keys: diagonals are normalised so they are not faster. Analog: only pushes beyond the rim are cut back.
+  const k = analog ? 1 / Math.max(1, len) : 1 / len;
+  return { x: x * k, z: z * k };
 }
 
 /** Sprinting needs Shift plus forward (alone or with a strafe key), and not crouching. */

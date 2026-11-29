@@ -5,6 +5,7 @@ import { formatClock } from '../game/match/matchState';
 import { MAPS } from '../game/world/maps';
 import { useGameStore, type GameMode } from '../state/gameStore';
 import { CharacterPicker } from './CharacterPicker';
+import type { TouchPref } from '../input/touchMode';
 
 const CharacterLineup = lazy(() => import('./CharacterPreview').then((m) => ({ default: m.CharacterLineup })));
 /** `?lineup` shows the whole roster side by side on the start screen (screenshots, comparing sizes);
@@ -43,6 +44,8 @@ export function StartScreen({ onStart }: { onStart: () => void }) {
   const teamSize = useGameStore((s) => s.teamSize);
   const botLevel = useGameStore((s) => s.botLevel);
   const handicap = useGameStore((s) => s.handicap);
+  const touch = useGameStore((s) => s.touchMode);
+  const touchPref = useGameStore((s) => s.touchPref);
   const store = useGameStore.getState;
 
   const play = () => {
@@ -50,70 +53,93 @@ export function StartScreen({ onStart }: { onStart: () => void }) {
     onStart();
   };
 
+  // The options scroll; Play sits in a footer below them, so it never covers a choice on a short screen.
   return (
     <div className="overlay start">
-      <h1 className="title">
-        Splat <span>Squad</span>
-      </h1>
-      <div className="mode-picker" role="radiogroup" aria-label="Game mode">
-        {MODES.map((m) => (
-          <button
-            key={m.id}
-            type="button"
-            role="radio"
-            aria-checked={m.id === mode}
-            className={m.id === mode ? 'mode-card selected' : 'mode-card'}
-            onClick={() => store().setMode(m.id)}
-          >
-            <strong>{m.name}</strong>
-            <span>{m.blurb}</span>
-          </button>
-        ))}
-      </div>
-      {showLineup && (
-        <div className="lineup-stage">
-          <Suspense fallback={null}>
-            {lineupParam === 'gear' ? <GearLineup /> : <CharacterLineup bots={lineupParam === 'bots'} />}
-          </Suspense>
+      <div className="start-scroll">
+        <h1 className="title">
+          Splat <span>Squad</span>
+        </h1>
+        <div className="mode-picker" role="radiogroup" aria-label="Game mode">
+          {MODES.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              role="radio"
+              aria-checked={m.id === mode}
+              className={m.id === mode ? 'mode-card selected' : 'mode-card'}
+              onClick={() => store().setMode(m.id)}
+            >
+              <strong>{m.name}</strong>
+              <span>{m.blurb}</span>
+            </button>
+          ))}
         </div>
-      )}
-      <CharacterPicker />
-      <div className="map-picker" role="radiogroup" aria-label="Map">
-        {MAPS.map((m) => (
-          <button
-            key={m.id}
-            type="button"
-            role="radio"
-            aria-checked={m.id === mapId}
-            className={m.id === mapId ? 'map-card selected' : 'map-card'}
-            onClick={() => store().setMapId(m.id)}
-          >
-            <strong>{m.name}</strong>
-            <span>{m.description}</span>
-          </button>
-        ))}
-      </div>
-      {mode === 'team' && (
-        <div className="team-options">
-          <Choice label="Teams" options={MATCH.teamSizes.map((n) => ({ id: n, name: `${n} vs ${n}` }))} value={teamSize} onPick={(n) => store().setTeamSize(n)} />
-          <Choice
-            label="Paint-bots"
-            options={(Object.keys(BOT_LEVELS) as BotLevelId[]).map((id) => ({ id, name: BOT_LEVELS[id].label }))}
-            value={botLevel}
-            onPick={(id) => store().setBotLevel(id)}
-          />
-          <Choice
-            label="Splats to paint you out"
-            options={MATCH.handicaps.map((n) => ({ id: n, name: HANDICAP_LABEL[n] ?? String(n) }))}
-            value={handicap}
-            onPick={(n) => store().setHandicap(n)}
-          />
+        {showLineup && (
+          <div className="lineup-stage">
+            <Suspense fallback={null}>
+              {lineupParam === 'gear' ? <GearLineup /> : <CharacterLineup bots={lineupParam === 'bots'} />}
+            </Suspense>
+          </div>
+        )}
+        <CharacterPicker />
+        <div className="map-picker" role="radiogroup" aria-label="Map">
+          {MAPS.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              role="radio"
+              aria-checked={m.id === mapId}
+              className={m.id === mapId ? 'map-card selected' : 'map-card'}
+              onClick={() => store().setMapId(m.id)}
+            >
+              <strong>{m.name}</strong>
+              <span>{m.description}</span>
+            </button>
+          ))}
         </div>
-      )}
-      <button type="button" className="play" onClick={play}>
-        Play
-      </button>
-      {refused && <p className="warn">The browser didn't capture the mouse. Wait a second and click again.</p>}
+        {mode === 'team' && (
+          <div className="team-options">
+            <Choice label="Teams" options={MATCH.teamSizes.map((n) => ({ id: n, name: `${n} vs ${n}` }))} value={teamSize} onPick={(n) => store().setTeamSize(n)} />
+            <Choice
+              label="Paint-bots"
+              options={(Object.keys(BOT_LEVELS) as BotLevelId[]).map((id) => ({ id, name: BOT_LEVELS[id].label }))}
+              value={botLevel}
+              onPick={(id) => store().setBotLevel(id)}
+            />
+            <Choice
+              label="Splats to paint you out"
+              options={MATCH.handicaps.map((n) => ({ id: n, name: HANDICAP_LABEL[n] ?? String(n) }))}
+              value={handicap}
+              onPick={(n) => store().setHandicap(n)}
+            />
+          </div>
+        )}
+        <Choice<TouchPref>
+          label="Touch controls"
+          options={[
+            { id: 'auto', name: 'Auto' },
+            { id: 'on', name: 'On' },
+            { id: 'off', name: 'Off' },
+          ]}
+          value={touchPref}
+          onPick={(p) => store().setTouchPref(p)}
+        />
+        {touch ? <TouchHelp /> : <KeyboardHelp />}
+      </div>
+      <div className="start-footer">
+        <button type="button" className="play" onClick={play}>
+          Play
+        </button>
+        {refused && <p className="warn">The browser didn't capture the mouse. Wait a second and click again.</p>}
+      </div>
+    </div>
+  );
+}
+
+function KeyboardHelp() {
+  return (
+    <>
       <p className="hint">
         WASD to move · Mouse to look · Click to shoot paint · R to refill · Space to jump · Shift while moving forward
         to sprint · C to crouch · E for your skill · V to switch camera · Esc to pause
@@ -122,11 +148,33 @@ export function StartScreen({ onStart }: { onStart: () => void }) {
         Gear: walk over the glowing pads to pick up toys · 1 / 2 or the mouse wheel to switch blaster · Q for the last
         one · G or right-click to throw a balloon, drop a mine or open a shield · F to swap for what you're standing on
       </p>
-    </div>
+    </>
   );
 }
 
-/** Team Splat paused (Esc): the score so far, back in, or back to the menu. Bots and the clock wait. */
+/** Step 3a: the touch controls explained in a few friendly lines (phones and tablets). */
+function TouchHelp() {
+  return (
+    <ul className="hint touch-help">
+      <li>
+        <b>Move:</b> put your left thumb down anywhere on the left and slide it. Push all the way to run.
+      </li>
+      <li>
+        <b>Look:</b> drag your right thumb anywhere on the right.
+      </li>
+      <li>
+        <b>Splat!</b> hold the big button to shoot paint (slide it to aim too). <b>Jump</b> is next to it.
+      </li>
+      <li>
+        <b>Star:</b> your skill · <b>Extra:</b> balloon, mine or shield · <b>Switch:</b> change blaster · <b>Crouch</b> ·{' '}
+        <b>Refill</b> · <b>Behind:</b> camera behind you · <b>Swap</b> shows up when you stand on gear · <b>II</b> pauses. With a mouse? Just click: the game switches to
+        mouse controls (Touch controls: Auto).
+      </li>
+    </ul>
+  );
+}
+
+/** Team Splat paused (Esc, or the touch Pause button): the score so far, back in, or back to the menu. Bots and the clock wait. */
 export function PauseScreen({ onResume }: { onResume: () => void }) {
   const refused = useGameStore((s) => s.lockRefused);
   const scores = useGameStore((s) => s.scores);
@@ -153,11 +201,12 @@ export function PauseScreen({ onResume }: { onResume: () => void }) {
 /** Team Splat chosen but the mouse not captured yet (the browser is still granting it, or refused): click to start. */
 export function ReadyScreen({ onStart }: { onStart: () => void }) {
   const refused = useGameStore((s) => s.lockRefused);
+  const touch = useGameStore((s) => s.touchMode);
   return (
     <div className="overlay pause">
       <h1>Get ready!</h1>
       <button type="button" className="play" onClick={onStart}>
-        Click to start
+        {touch ? 'Tap to start' : 'Click to start'}
       </button>
       <button type="button" className="secondary" onClick={() => useGameStore.getState().backToMenu()}>
         Back to menu

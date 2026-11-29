@@ -9,6 +9,7 @@
   "packageManager": "npm@10.9.4",
   "scripts": {
     "dev": "vite",
+    "dev:lan": "vite --host",
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",

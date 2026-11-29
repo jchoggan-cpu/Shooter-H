@@ -9,6 +9,8 @@ never "kill", "damage", "die").
 
 - `npm ci` – install exact pinned versions from `package-lock.json`.
 - `npm run dev` – dev server on http://localhost:5173 (fixed port, below 49152).
+- `npm run dev:lan` – the same, also served on the local network (`vite --host`) so a phone or tablet on the same
+  Wi-Fi can open it (touch controls; `docs/GETTING_STARTED.md` section 6). Home networks only.
 - `npm run check` – asset checksums/registry + typecheck + unit tests + production build. CI runs exactly this.
 - `npm run assets:fetch` then `npm run assets:registry` – after adding ids to `assets/manifests/*.json`
   (needs network access to Poly Haven; see the ledger below). Never hand-edit `assetRegistry.generated.ts`,
@@ -39,6 +41,19 @@ never "kill", "damage", "die").
   `map.effects` (fire, hologram, lightShaft, screen); all documented in `mapTypes.ts` and checked by
   `validateMap`, including budgets (fire lights count toward the 8 point lights). Check performance with `?stats`.
 
+- Step 3a input: every input source (keyboard / mouse hooks, `TouchControls.tsx`, test hooks; later the network)
+  writes the one control-state shape in `src/input/inputState.ts` (`localControls`); game code reads that, never
+  DOM events. Press counts are counters, held things booleans released together by `releaseHeld`. Touch mode
+  (the start screen's Touch controls Auto / On / Off, remembered; Auto = `(pointer: coarse)` or an iPad, switching
+  live on the first touch or a mouse click; `?touch` / `?touch=0` for one visit) has no pointer lock: the store's `pointerLocked` means "the game has
+  the controls" and `releaseCapture()` gives them back. Touch tuning and button sizes are `TOUCH` in constants;
+  button spots come from `touchLayout.ts` (tested on phone and tablet screens in both orientations).
+- Quality tiers are `QUALITY` in constants (`high` desktop, `medium` phone default with adaptive step-down, `low`);
+  `?quality=high|medium|low` overrides. Every tier keeps the same colour look (AgX, saturation, vignette, SMAA); a
+  step changes only what differs (pixel ratio, shadow map size, decor / weather counts, the costly effects), never
+  remounting the environment. `?lowfx` keeps its old meaning (`QUALITY.lowfx`: no effect chain, 2048 shadows).
+  New heavy features should read the tier settings, not `?lowfx`.
+
 - The browser console shows two harmless upstream deprecation warnings (`THREE.Clock` from R3F 9.8.2 on
   three 0.186, and Rapier's WASM init parameters from @react-three/rapier 2.2.0). They go away when those
   libraries catch up; don't "fix" them by unpinning versions.
@@ -47,7 +62,14 @@ never "kill", "damage", "die").
 
 - **What unit tests cover:** pure logic only.
   - Maps: structure and validation, kit pieces, surface heights, scatter and grass placement and budgets, target placement.
-  - Player: look math, movement math, key bindings (including ignoring Ctrl/Cmd/Alt shortcuts).
+  - Player: look math, movement math (including the analog stick axis), key bindings (including ignoring
+    Ctrl/Cmd/Alt shortcuts).
+  - Touch and quality (Step 3a): touch-mode detection, joystick maths (dead zone, rescale, clamp, sprint, the
+    floating base), touch-to-look and smoothing maths, the multi-touch tracker (zones, buttons never look, Fire
+    aims, one stick thumb, cancel, reused ids, resize), the button layout on seven phone / tablet screens in both
+    orientations with safe areas, the control state's merge and release, quality tier picking, the lowfx profile,
+    the colour look on every tier and the step-down watch with its resets, touch-mode detection (iPad with a
+    trackpad) and Auto switching, the blaster offset for any aspect ratio, the near-camera paint fade and droplet ageing.
   - Paint: paintball flight, fire rate / paint tank / refill, the splat ring buffer, the target hit / painted-out /
     respawn state machine with balloon timing, paint collision groups, the segment-near-sphere pre-test, the
     painted-out wobble, and the HUD store's map reset.
@@ -110,6 +132,22 @@ never "kill", "damage", "die").
     component test would need a renderer the project doesn't have).
   - The balance model samples 4, 5, 6, 8, 10, 20 and 35 m only; nothing checks the ranges in between, and the
     real game (aim, cover, movement) differs from the model.
+- **Touch glue not covered (Step 3a):** nothing automatically proves `TouchControls.tsx` (DOM touch listeners,
+  drawing the stick, reading safe areas, measuring the layer, the pressed highlight, the crouch label poll,
+  `--touch-hud-top`), the touch / pointer-lock switch in `usePointerLock.ts` and the Auto switching and Esc pause in
+  `App.tsx`, the smoothed look in `useMouseLook`, the CSS layouts of the screens and touch HUD, the quality tiers as
+  rendered (`Game.tsx`, `QualityWatch`, the effect levels, the shadow map resize in `MapEnvironment`), the blaster's
+  offset as drawn or the near-camera fade in `PaintSystem.tsx`; the touch smoke script exercises them.
+  - The fake safe-area insets (`?insets=`) override the CSS variables, not Safari's env() values; the smoke's "iPad
+    with a trackpad" is a Mac user agent with `maxTouchPoints` patched to 5, not a real iPadOS.
+  - **Real iOS Safari and real touch hardware are not tested** (the cloud has neither). The touch smoke script uses
+    Chromium's iPhone emulation: Chromium's touch events, `(pointer: coarse)`, an iOS user agent and an emulated
+    viewport, not WebKit. Untested on real devices: Safari's own gesture handling (pinch, double-tap, edge swipes,
+    the toolbars resizing the page), safe-area values on a real notch, audio unlocking (and the silent switch),
+    `visibilitychange` when switching apps, real multi-finger timing, how the controls feel, and real phone frame
+    rates (SwiftShader numbers say nothing about an iPhone GPU).
+  - The smoke script checks the journey, not that the controls are comfortable or the layout pretty; screenshots
+    are judged by eye.
 - **Rendering not covered:** nothing proves the game renders, that maps look right or are fun to play, that the
   physics world runs, or that pointer lock works in a real browser.
   - Nor that any shader compiles and looks right: cover, sway, flames, holograms, grass, light shafts, screens,
@@ -135,6 +173,29 @@ never "kill", "damage", "die").
     (about 70 minutes in SwiftShader; run nothing else meanwhile, or Chromium can run out of memory). It checks that
     bots walk over and take gear themselves, counted by `GearRuntime` (that check found bots and the paint system
     using two different gear runtimes on the dev server, now fixed).
+  - Step 3a has a touch smoke script, run by hand and not in CI: `scripts/smoke/touch.mjs`. With `npm run dev`
+    running, `NODE_PATH=$(npm root -g) node scripts/smoke/touch.mjs --shots <folder>` (options `--map`, `--size`,
+    `--level`, `--scale`, `--quality`, `--only <case>,...` with cases portrait, landscape, tablet-portrait,
+    tablet-landscape, notched-landscape, desktop). As an emulated iPhone 13 it starts in portrait, then again in
+    landscape; then a short journey as an iPad Mini both ways and as a notched landscape phone (fake insets), then the
+    desktop checks (a 1280x560 window, a touch laptop switching, an iPad with a trackpad, the Touch controls option).
+    It checks touch mode and touch help, every start-screen control scrolled into view clear of the Play footer,
+    tapping through the start screen, every button on screen /
+    clear of the safe area / of each other / of the HUD, stick move and run, look, Fire held while moving and
+    looking (three touches), touchcancel, a drag from a button not looking, Jump, Skill, Crouch toggle, View,
+    the Crouch label resetting on blur, Fire staying lit while held, Refill, Extra, Switch, Swap (shown only on an
+    item, with the swap prompt), a quality step keeping the environment map and resizing the shadow map, Pause /
+    Resume, Esc pausing in touch mode, rotating (layout again, canvas follows),
+    painted out, the results screen, a clean console; it prints the `?stats` line. Do not run it alongside
+    `npm run check` or the Team Splat script (memory). Last run (Step 3a fixes): village 2v2 Rookie as Pip at
+    --scale 3, all checks passed for portrait and landscape (about 25 minutes each in SwiftShader), and in earlier
+    runs of the same round of fixes for tablet portrait / landscape, notched landscape and desktop (the last CSS
+    change after those only moved landscape-phone HUD rows). The emulated phone sits against a painted wall after
+    the stick run, so frames there take 2–4 s (full-screen splat overdraw in SwiftShader); polls allow for that.
+  - After the Step 3a fixes the Team Splat script was run on village 4v4 Buddy as Whiskers, --seconds 40, --scale 1,
+    three times: one failed "pause freezes bot animation", one failed "E uses pounce" (and the badge check after
+    it), the third passed every check; each failing check passed in the other runs. Those checks, and "dropped
+    gear goes back to a pickup spot", can be flaky at SwiftShader frame rates.
   - Decision: accepted for now; a browser smoke test that runs automatically in CI is still to come.
 
 ## Manual steps ledger

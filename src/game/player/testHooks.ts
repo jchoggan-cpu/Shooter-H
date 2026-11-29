@@ -1,9 +1,10 @@
 import type { RefObject } from 'react';
-import { Vector3, type Camera } from 'three';
+import { Vector3, type Camera, type DirectionalLight, type Scene, type WebGLRenderer } from 'three';
 import type { LookAngles } from '../../hooks/lookMath';
 import type { MoveInput } from '../../hooks/useMoveInput';
 import { useGameStore } from '../../state/gameStore';
-import { PHYSICS } from '../../config/constants';
+import { localControls } from '../../input/inputState';
+import { PHYSICS, type QualityTier } from '../../config/constants';
 import { NO_KEYS, type MoveKeys } from './movementMath';
 import type { PlayerSim } from './Player';
 import type { FireInput } from '../../hooks/useFireInput';
@@ -60,6 +61,9 @@ export function exposePlayerTestHooks({ sim, view, input, look, respawn, placeAt
         alpha: view.current.alpha,
         camera: camera.position.toArray(),
         yaw: look.current.yaw,
+        /** Jump presses the physics step has taken (Step 3a: a touch Jump reached the player). */
+        jumps: s.jumpSeen,
+        takeoffs: s.takeoffs,
       };
     },
     /** Holds exactly these keys (the rest are released). */
@@ -77,6 +81,8 @@ export function exposePlayerTestHooks({ sim, view, input, look, respawn, placeAt
     look: (yaw: number, pitch = 0) => (look.current = { yaw, pitch }),
     respawn,
     teleport: (x: number, y: number, z: number, yaw = look.current.yaw) => placeAt(new Vector3(x, y, z), yaw),
+    /** Step 3a: a copy of the shared control state (keys, touch stick, crouch toggle, press counts, trigger). */
+    controls: () => JSON.parse(JSON.stringify(localControls)),
     /** Hides the start screen as if the mouse were captured, for screenshots. */
     fakeLock: () => useGameStore.getState().setPointerLocked(true),
   };
@@ -276,5 +282,29 @@ export function exposeMatchTestHooks(match: MatchRuntime | null): (() => void) |
   (window as unknown as { __match?: typeof hooks }).__match = hooks;
   return () => {
     delete (window as unknown as { __match?: typeof hooks }).__match;
+  };
+}
+
+/**
+ * Step 3a: `window.__quality` (`?testhooks`, dev only). `set(tier)` changes the quality tier as a step down would;
+ * `state()` returns the tier, the scene's environment map id (it must stay the same across a tier change: no HDRI
+ * reload), the sun's shadow map size and the pixel ratio.
+ */
+export function exposeQualityTestHooks(scene: Scene, gl: WebGLRenderer): (() => void) | undefined {
+  if (!enabled) return;
+  const hooks = {
+    set: (tier: QualityTier) => useGameStore.getState().setQuality(tier, false),
+    state: () => {
+      let shadow = 0;
+      scene.traverse((o) => {
+        const l = o as DirectionalLight;
+        if (l.isDirectionalLight && l.castShadow) shadow = l.shadow.map?.width ?? l.shadow.mapSize.x;
+      });
+      return { tier: useGameStore.getState().quality, environment: scene.environment?.uuid ?? null, shadow, dpr: gl.getPixelRatio() };
+    },
+  };
+  (window as unknown as { __quality?: typeof hooks }).__quality = hooks;
+  return () => {
+    delete (window as unknown as { __quality?: typeof hooks }).__quality;
   };
 }

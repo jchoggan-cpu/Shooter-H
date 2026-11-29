@@ -74,6 +74,22 @@ describe('wishDirection', () => {
     expect(d.x).toBeCloseTo(-Math.SQRT1_2);
     expect(d.z).toBeCloseTo(-Math.SQRT1_2);
   });
+
+  it('takes an analog stick axis (Step 3a) instead of the keys, keeping its length as the speed share', () => {
+    const half = wishDirection(keys({ back: true }), 0, { x: 0, y: 0.5 });
+    expect(half.x).toBeCloseTo(0);
+    expect(half.z).toBeCloseTo(-0.5);
+    const turned = wishDirection(NO_KEYS, Math.PI / 2, { x: 0, y: 1 });
+    expect(turned.x).toBeCloseTo(-1);
+    const right = wishDirection(NO_KEYS, 0, { x: 0.3, y: 0 });
+    expect(right.x).toBeCloseTo(0.3);
+  });
+
+  it('caps an analog push at full speed and falls back to the keys when the stick rests', () => {
+    expect(len(wishDirection(NO_KEYS, 1, { x: 1, y: 1 }))).toBeCloseTo(1);
+    expect(wishDirection(keys({ right: true }), 0, { x: 0, y: 0 }).x).toBeCloseTo(1);
+    expect(wishDirection(keys({ right: true }), 0, null).x).toBeCloseTo(1);
+  });
 });
 
 describe('sprint and target speed', () => {

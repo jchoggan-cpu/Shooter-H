@@ -1,5 +1,6 @@
 import { Bloom, EffectComposer, EffectGroup, HueSaturation, N8AO, SMAA, ToneMapping, Vignette, wrapEffect } from '@react-three/postprocessing';
 import { ToneMappingMode } from 'postprocessing';
+import type { EffectsLevel } from '../../config/constants';
 import type { PostSettings } from './mapTypes';
 import { PainterlyEffect } from './PainterlyEffect';
 
@@ -24,7 +25,9 @@ const noPaint = new URLSearchParams(window.location.search).has('nopaint');
 
 /**
  * Screen-space effects drawn after the 3D scene: ambient occlusion, glow, filmic tone mapping, the painterly
- * look, vignette and anti-aliasing. `?lowfx` in the URL turns them all off for slow machines (Game.tsx).
+ * look, vignette and anti-aliasing. The quality tier picks the level (Game.tsx): `full`, `light` (no ambient occlusion
+ * or painterly pass) or `basic` (no glow either). Every level keeps the colour look: saturation, AgX tone mapping,
+ * vignette and SMAA, so a step down mid-round never shifts the colours. `?lowfx` drops the whole chain.
  *
  * Order: the painterly effect comes after tone mapping, because its brush smoothing compares colours and its
  * warm/cool split grades brightness, both of which need display-range colours rather than unbounded HDR. It
@@ -32,14 +35,17 @@ const noPaint = new URLSearchParams(window.location.search).has('nopaint');
  * neighbour samples would read the scene before tone mapping. Vignette joins it (it only darkens the corners),
  * and SMAA stays last so it smooths the final edges, the ink lines included.
  */
-export function MapEffects({ settings }: { settings?: Partial<PostSettings> }) {
+export function MapEffects({ settings, level = 'full' }: { settings?: Partial<PostSettings>; level?: Exclude<EffectsLevel, 'none'> }) {
   const s = { ...POST_DEFAULTS, ...settings };
-  const paint = !noPaint && s.paintStrength > 0;
+  const full = level === 'full';
+  const bloom = level !== 'basic';
+  const paint = full && !noPaint && s.paintStrength > 0;
   return (
     <EffectComposer multisampling={0}>
-      {/* N8AO needs a real depth buffer, so it runs first; halfRes keeps it cheap. */}
-      <N8AO intensity={s.aoIntensity} aoRadius={s.aoRadius} distanceFalloff={1} halfRes quality="medium" />
-      <Bloom intensity={s.bloomIntensity} luminanceThreshold={s.bloomThreshold} luminanceSmoothing={0.2} mipmapBlur />
+      {/* N8AO needs a real depth buffer, so it runs first; halfRes keeps it cheap. The phone tier ('light') drops it
+          and the painterly pass, the two that read many neighbouring pixels. */}
+      <>{full && <N8AO intensity={s.aoIntensity} aoRadius={s.aoRadius} distanceFalloff={1} halfRes quality="medium" />}</>
+      <>{bloom && <Bloom intensity={s.bloomIntensity} luminanceThreshold={s.bloomThreshold} luminanceSmoothing={0.2} mipmapBlur />}</>
       <HueSaturation saturation={s.saturation} />
       <ToneMapping mode={ToneMappingMode.AGX} />
       {paint ? (

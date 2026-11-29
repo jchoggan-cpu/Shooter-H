@@ -44,6 +44,7 @@ import { paintSurfaces } from './paintSurfaces';
 import { PaintRuntime } from './paintRuntime';
 import { RingSlots } from './ringBuffer';
 import { makeSplatAtlas, SPLAT_VARIANTS, stylize } from './stylize';
+import { dropletStep, nearCameraScale } from './nearFade';
 import { fullTank, sputterDue, stepTank } from './tank';
 import { getCharacter, tankConfig } from '../characters/characters';
 import { Targets } from './Targets';
@@ -804,6 +805,11 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
     sinceStep.current = (sinceStep.current + Math.min(Math.max(rawDt, 0), 0.5)) % PHYSICS.timeStep;
     const alpha = sinceStep.current / PHYSICS.timeStep;
     const dt = Math.min(rawDt, 0.1);
+    // Droplets age by the physics' clamp (bursts arrive per physics step), or slow frames pile them up (nearFade.ts).
+    const dropDt = dropletStep(rawDt);
+    const cx = camera.position.x;
+    const cy = camera.position.y;
+    const cz = camera.position.z;
 
     // The player's character holds the blaster in hand (third person); the Long Drip's charge zooms the view in.
     const held = activeGear(gear.people[0].inv);
@@ -843,6 +849,9 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
           const k2 = sc * (0.6 + 0.6 * pool.power[i]);
           tmp.m.makeScale(k2, k2 * 1.25, k2);
         } else tmp.m.makeScale(sc, sc, sc);
+        // Never drawn right in front of the eye (a ball passing the camera would fill the screen).
+        const near = nearCameraScale(Math.hypot(tmp.p.x - cx, tmp.p.y - cy, tmp.p.z - cz));
+        if (near < 1) tmp.m.scale(tmp.s.setScalar(near));
         tmp.m.setPosition(tmp.p.x, tmp.p.y, tmp.p.z);
         ballMesh.setMatrixAt(i, tmp.m);
       }
@@ -855,18 +864,19 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
       d.live = 0;
       for (let i = 0; i < DROPLETS.pool; i++) {
         if (d.life[i] <= 0) continue;
-        d.life[i] -= dt;
+        d.life[i] -= dropDt;
         if (d.life[i] <= 0) {
           d.mesh.setMatrixAt(i, ZERO);
           continue;
         }
         d.live++;
         const o = i * 3;
-        d.vel[o + 1] -= PAINT.gravity * dt;
-        d.pos[o] += d.vel[o] * dt;
-        d.pos[o + 1] += d.vel[o + 1] * dt;
-        d.pos[o + 2] += d.vel[o + 2] * dt;
-        const s = d.size[i] * Math.min(1, d.life[i] / (DROPLETS.life * 0.5));
+        d.vel[o + 1] -= PAINT.gravity * dropDt;
+        d.pos[o] += d.vel[o] * dropDt;
+        d.pos[o + 1] += d.vel[o + 1] * dropDt;
+        d.pos[o + 2] += d.vel[o + 2] * dropDt;
+        const near = nearCameraScale(Math.hypot(d.pos[o] - cx, d.pos[o + 1] - cy, d.pos[o + 2] - cz));
+        const s = d.size[i] * Math.min(1, d.life[i] / (DROPLETS.life * 0.5)) * near;
         tmp.m.makeScale(s, s, s).setPosition(d.pos[o], d.pos[o + 1], d.pos[o + 2]);
         d.mesh.setMatrixAt(i, tmp.m);
       }

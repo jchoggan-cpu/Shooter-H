@@ -73,6 +73,12 @@ never "kill", "damage", "die").
   `net`. Releases of the controls the game makes itself use `releaseCapture({ quiet: true })` so they don't pause
   everyone. The relay passes frames only; it never runs game code.
 
+- Builds target Safari 15 (`build.target` in `vite.config.ts`) so older iPhones and iPads can parse the code (three.js's
+  class static blocks need Safari 16.4); the game needs iOS 15.4 or newer at run time (`Object.hasOwn`). `index.html`
+  has a plain-JavaScript boot card ("Loading Splat Squad…") that shows start-up errors and the browser on screen
+  instead of a white page, and `ShowErrors` in `src/main.tsx` sends any screen-drawing error to it. Untested on a
+  real old iPhone; the cloud only checked that the build parses as ES2022 with no static blocks or lookbehinds.
+
 - The browser console shows two harmless upstream deprecation warnings (`THREE.Clock` from R3F 9.8.2 on
   three 0.186, and Rapier's WASM init parameters from @react-three/rapier 2.2.0). They go away when those
   libraries catch up; don't "fix" them by unpinning versions.

@@ -1,4 +1,4 @@
-import { StrictMode } from 'react';
+import { Component, StrictMode, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import './styles.css';
@@ -17,8 +17,38 @@ if (import.meta.env.DEV) {
   }
 }
 
+declare global {
+  interface Window {
+    __bootStarted?: boolean;
+    __bootDone?: () => void;
+    __bootError?: (text: string) => void;
+  }
+}
+
+window.__bootStarted = true;
+
+/** Any error while drawing the screens shows on the boot card (index.html) instead of a blank white page. */
+class ShowErrors extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(error: unknown) {
+    const text = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+    window.__bootError?.(text);
+  }
+  componentDidMount() {
+    window.__bootDone?.();
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <ShowErrors>
+      <App />
+    </ShowErrors>
   </StrictMode>,
 );

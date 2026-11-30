@@ -28,6 +28,9 @@ export default defineConfig(({ command }) => ({
   server: { port: 5173, strictPort: true },
   build: {
     outDir: testHooksBuild ? 'dist-testhooks' : 'dist',
+    // Older iPhones and iPads: Safari before 16.4 cannot parse class static blocks (three.js has some), and a
+    // script that fails to parse leaves a white screen. Build for Safari 15 so those devices still start.
+    target: ['es2020', 'safari15', 'chrome100', 'firefox100', 'edge100'],
     rolldownOptions: {
       output: {
         // Split the big, rarely-changing engines out of the app code so browsers cache them.

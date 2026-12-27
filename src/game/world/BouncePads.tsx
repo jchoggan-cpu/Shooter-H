@@ -7,7 +7,7 @@ const RIM_COLORS = ['#ff4fa3', '#16b8b0', '#ffcf3a', '#8f4dff'];
 
 /**
  * The map's bounce pads (map.bouncePads) drawn as in-ground trampolines: a padded rim, a dark springy mat and a
- * bright ring on it. Drawing only: the bounce itself is in Player.tsx (bouncePads.ts), and the ground under the pad
+ * bright ring on it. Drawing only: the bounce itself is in Player.tsx (bouncePadRules.ts), and the ground under the pad
  * is the map's own walkable solid, so there is no collider here.
  */
 export function BouncePads({ pads }: { pads: BouncePadDef[] }) {

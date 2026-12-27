@@ -22,7 +22,7 @@ import { CAPSULE_GROUPS, MOVE_QUERY_GROUPS } from '../paint/paintGroups';
 import { paintSurfaces } from '../paint/paintSurfaces';
 import type { GameMap, SpawnPoint } from '../world/mapTypes';
 import { surfaceHeightAt } from '../world/surface';
-import { bouncePadUnder, padLaunchSpeed } from '../world/bouncePads';
+import { bouncePadUnder, padLaunchSpeed } from '../world/bouncePadRules';
 import { SkillEffects, type SkillFx } from './SkillEffects';
 import { exposePlayerTestHooks } from './testHooks';
 import {

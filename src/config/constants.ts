@@ -480,7 +480,7 @@ export const NAV = {
 } as const;
 
 /**
- * Map bounce pads (map.bouncePads, trampolines set into the ground): the pure rules are in world/bouncePads.ts.
+ * Map bounce pads (map.bouncePads, trampolines set into the ground): the pure rules are in world/bouncePadRules.ts.
  * Launch heights stay low enough that the take-off speed is far under the host's pose limit (NET.maxSpeed).
  */
 export const BOUNCE_PADS = {

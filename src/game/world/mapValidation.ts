@@ -5,7 +5,7 @@ import { isModelId, scatterVariants, worldAabb } from './mapGeometry';
 import { hasCollider, type EffectDef, type GameMap, type Vec3 } from './mapTypes';
 import { grassBudget } from './grassMath';
 import { scatterBudget } from './scatterMath';
-import { bouncePadProblems } from './bouncePads';
+import { bouncePadProblems } from './bouncePadRules';
 import { flagSpotProblems, pickupProblems } from './pickupPlacement';
 import { targetProblems } from './targetPlacement';
 import { isTextureSet } from './textures';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BOUNCE_PADS, PHYSICS } from '../../config/constants';
-import { bouncePadProblems, bouncePadUnder, padLaunchSpeed } from './bouncePads';
+import { bouncePadProblems, bouncePadUnder, padLaunchSpeed } from './bouncePadRules';
 import { boundary, boxAt, groundSlab } from './mapBuilders';
 import type { BouncePadDef, GameMap } from './mapTypes';
 import { validateMap } from './mapValidation';

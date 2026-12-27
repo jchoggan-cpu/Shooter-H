@@ -48,6 +48,11 @@ never "kill", "damage", "die").
 - Map looks are data too: `theme.cover` / `particles` / `skyBody` / `fog.density`, `map.scatter`, `map.grass`,
   `map.effects` (fire, hologram, lightShaft, screen); all documented in `mapTypes.ts` and checked by
   `validateMap`, including budgets (fire lights count toward the 8 point lights). Check performance with `?stats`.
+- Bounce pads are map data too (`map.bouncePads`: position on a walkable surface, radius, `launch` = peak height in
+  metres; `BOUNCE_PADS` in constants). The rules are pure in `src/game/world/bouncePadRules.ts` (which pad is under the
+  feet, the take-off speed, `bouncePadProblems` run by `validateMap`); `Player.tsx` bounces only the local player
+  (guests move themselves, so they bounce too), crouching stays down, bots walk over pads, and `BouncePads.tsx`
+  draws them (no collider: they lie on the map's own ground). Rainbow Park (`maps/park.ts`) is the first map with them.
 
 - Step 3a input: every input source (keyboard / mouse hooks, `TouchControls.tsx`, test hooks; later the network)
   writes the one control-state shape in `src/input/inputState.ts` (`localControls`); game code reads that, never
@@ -174,6 +179,11 @@ never "kill", "damage", "die").
     component test would need a renderer the project doesn't have).
   - The balance model samples 4, 5, 6, 8, 10, 20 and 35 m only; nothing checks the ranges in between, and the
     real game (aim, cover, movement) differs from the model.
+- **Bounce pad glue not covered:** nothing automatically proves the bounce in `Player.tsx` (it was checked once in
+  headless Chromium on Rainbow Park: feet reached 6.4 m on the 6.5 m pad, none just outside the radius), how
+  `BouncePads.tsx` looks, that a run-up lands where the map intends (onto the ship's decks), or how a guest's
+  bounce looks on the host (the pose limit `NET.maxSpeed` is far above the take-off speed, by a unit test only).
+  Bots never bounce and don't plan routes over pads.
 - **Touch glue not covered (Step 3a):** nothing automatically proves `TouchControls.tsx` (DOM touch listeners,
   drawing the stick, reading safe areas, measuring the layer, the pressed highlight, the crouch label poll,
   `--touch-hud-top`), the touch / pointer-lock switch in `usePointerLock.ts` and the Auto switching and Esc pause in

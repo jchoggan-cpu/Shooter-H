@@ -421,7 +421,9 @@ never "kill", "damage", "die").
     Whiskers, --seconds 40, --scale 1: all 43 checks passed; stuck 0, plan failures 0, rescues 0 for every bot; nav
     grid 7768 reachable nodes in 47 ms. `?stats` at `?quality=medium` in the same headless SwiftShader setup: park
     about 2 fps (415-428 ms a frame, 273-286 draw calls, 565-594k triangles), village about 1 fps (713-718 ms, 252-274
-    calls, 757-761k triangles); says nothing about a real phone GPU.
+    calls, 757-761k triangles); says nothing about a real phone GPU. After the review fixes (merged with Starlight
+    Mall and Step 3c; hollow crawl tubes, new pad rules) one more run: 42 ok, 1 FAIL ("pause freezes bot animation",
+    one of the known SwiftShader-flaky checks above); stuck 0, plan failures 0, rescues 0; 7768 nav nodes in 55 ms.
   - Decision: accepted for now; a browser smoke test that runs automatically in CI is still to come.
 
 ## Manual steps ledger

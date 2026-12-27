@@ -280,6 +280,16 @@ never "kill", "damage", "die").
     (about 70 minutes in SwiftShader; run nothing else meanwhile, or Chromium can run out of memory). It checks that
     bots walk over and take gear themselves, counted by `GearRuntime` (that check found bots and the paint system
     using two different gear runtimes on the dev server, now fixed).
+    `--mode flag` (Capture the Flag) skips the character and gear look checks and instead checks: the round starts
+    in flag mode with both flags home, the flag chips and pause screen, the player grabs the enemy flag (slower,
+    banner, pointer home), carries it home and captures (score 1), a painted-out carrier drops it, a dropped flag
+    goes home by itself when its timer runs out, a painted-out bot carrier drops it and the player returns it,
+    the feed lines, bots grabbing on their own, and the results screen's mode and flag awards. A bot carrying a
+    flag towards home is a soft check (reported, not failed). Last run (Capture the Flag): village 4v4 at
+    --scale 2, --seconds 60, all checks passed; soft: bots grabbed 3 times but no bot carried a flag nearer home.
+    The plain Team Splat run after it (village, --scale 1, --seconds 40) failed one check, "pause freezes bot
+    animation", on two runs; the commit before Capture the Flag fails it the same way at --scale 1, so it is older
+    than this work and still open.
   - Step 3a has a touch smoke script, run by hand and not in CI: `scripts/smoke/touch.mjs`. With `npm run dev`
     running, `NODE_PATH=$(npm root -g) node scripts/smoke/touch.mjs --shots <folder>` (options `--map`, `--size`,
     `--level`, `--scale`, `--quality`, `--only <case>,...` with cases portrait, landscape, tablet-portrait,

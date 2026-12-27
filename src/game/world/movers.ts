@@ -5,7 +5,7 @@ import { surfaceHeightAt } from './surface';
 /**
  * Moving platforms (map.movers), pure: the elevator timetable (where the cabin floor is at any time), the space its
  * shaft takes, how a rider is carried, and the map checks. No three.js scene or Rapier here; moverRuntime.ts and
- * Movers.tsx are the glue that moves the kinematic body and draws the cabin.
+ * MoverCabins.tsx are the glue that moves the kinematic body and draws the cabin.
  */
 
 /** Movers a map may have (each is a kinematic body and a few draws). */

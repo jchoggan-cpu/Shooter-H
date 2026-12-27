@@ -14,7 +14,7 @@ import { newPlayerEye, Player, SpawnView, type PlayerEye } from './player/Player
 import { PaintSystem } from './paint/PaintSystem';
 import { MatchDirector } from './match/MatchDirector';
 import { MoverRuntime } from './world/moverRuntime';
-import { Movers } from './world/Movers';
+import { MoverCabins } from './world/MoverCabins';
 import { MatchRuntime, navGridFor } from './match/matchRuntime';
 import { exposeMatchTestHooks, exposeQualityTestHooks } from './player/testHooks';
 import { getCharacter, playerHitsToOut } from './characters/characters';
@@ -107,7 +107,7 @@ export function Game() {
           <Physics gravity={PHYSICS.gravity} timeStep={PHYSICS.timeStep} updatePriority={-1} debug={debugPhysics}>
             <MapRenderer map={map} />
             {/* Before the player: each step the cabins move first, then the player rides them. */}
-            {movers && <Movers map={map} runtime={movers} />}
+            {movers && <MoverCabins map={map} runtime={movers} />}
             {/* Keyed by spawn and match so each builds a fresh player there (body, velocity, look). */}
             {/* Step 3b: a host that only runs the game has no player here, only a camera that watches. */}
             {match?.spectator ? <Spectator match={match} /> : <Player key={`${sceneKey}-${spawn.id}-${characterId}`} spawn={spawn} eye={eye} match={match} map={map} movers={movers} />}

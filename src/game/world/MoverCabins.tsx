@@ -59,7 +59,7 @@ function cabinParts(def: MoverDef): Part[] {
  * physics step, and the drawn cabin, placed between the last two steps with the same blend as the player's camera so
  * a rider and the cabin never drift apart on screen.
  */
-export function Movers({ map, runtime }: { map: GameMap; runtime: MoverRuntime }) {
+export function MoverCabins({ map, runtime }: { map: GameMap; runtime: MoverRuntime }) {
   const { world, rapier } = useRapier();
   const groups = useRef<(Group | null)[]>([]);
   const own = useRef({ sinceStep: 0 });

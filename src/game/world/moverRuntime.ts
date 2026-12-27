@@ -10,13 +10,13 @@ interface WorldLike {
 
 /**
  * The map's moving platforms during play (glue between the pure timetable in movers.ts and Rapier). One per map
- * scene, made in Game.tsx; Movers.tsx owns the kinematic bodies and draws the cabins; Player.tsx asks it how to
+ * scene, made in Game.tsx; MoverCabins.tsx owns the kinematic bodies and draws the cabins; Player.tsx asks it how to
  * carry the player.
  *
  * Each physics step, before anyone moves, `prepare` puts every cabin at its timetable height for this step (the
  * body teleported, not eased by the solver, so the floor collider is already where it will be when the player's
  * character controller runs); `prevTop` keeps last step's height so riders move by exactly the same amount.
- * Whoever runs first in the step (Movers' step callback or the player's) prepares; `endStep` re-arms it.
+ * Whoever runs first in the step (MoverCabins' step callback or the player's) prepares; `endStep` re-arms it.
  *
  * The clock: the match clock in Team Splat (`match.match.elapsed`: it stands still while paused, and on a home
  * Wi-Fi guest it follows the host's clock, so every device draws the cabin in the same place); outside a match,
@@ -26,9 +26,9 @@ export class MoverRuntime {
   readonly defs: MoverDef[];
   readonly prevTop: number[];
   readonly curTop: number[];
-  /** Kinematic bodies by mover (Movers.tsx sets and clears them). */
+  /** Kinematic bodies by mover (MoverCabins.tsx sets and clears them). */
   readonly bodies: (RapierRigidBody | null)[];
-  /** The player's camera blend for this frame (Player.tsx writes it before Movers.tsx draws), if a player is mounted. */
+  /** The player's camera blend for this frame (Player.tsx writes it before MoverCabins.tsx draws), if a player is mounted. */
   playerAlpha: number | null = null;
   /** The latest step's carry of the local player, for the test hooks. */
   lastCarry: Carry | null = null;

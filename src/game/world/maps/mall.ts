@@ -1008,7 +1008,7 @@ const MATERIALS: Record<string, MaterialDef> = {
   boundary: { color: '#000000' },
   outside: { color: '#3a3446', roughness: 0.9 },
   // Polished cream floor tiles that pick up the neon and lights (also the ceilings, seen from below).
-  floorTile: { color: '#d6c2b6', roughness: 0.16, metalness: 0.02 },
+  floorTile: { color: '#d9d1db', roughness: 0.28, metalness: 0.02 },
   hallFloor: { color: '#8a8f99', roughness: 0.7, texture: { set: 'concrete_pavement', tile: 2 } },
   ceiling: { color: '#e8e0f0', roughness: 0.8 },
   outerWall: { color: '#e9dccb', roughness: 0.75 },
@@ -1124,10 +1124,10 @@ const pointLights: PointLightDef[] = [
   { position: [35, 3.8, 0], color: '#d4fff8', intensity: 60, distance: 18 },
   { position: [-35, 8.8, 0], color: '#ffd9ec', intensity: 50, distance: 16 },
   { position: [35, 8.8, 0], color: '#d4fff8', intensity: 50, distance: 16 },
-  { position: [0, 4.2, -9.5], color: '#ffe2b8', intensity: 90, distance: 24 },
-  { position: [0, 4.2, 9.5], color: '#ffe2b8', intensity: 90, distance: 24 },
-  { position: [0, 13.6, -12], color: '#e6d0ff', intensity: 90, distance: 24 },
-  { position: [0, 13.6, 12], color: '#ffd8b0', intensity: 90, distance: 24 },
+  { position: [0, 4.2, -9.5], color: '#ffe2b8', intensity: 70, distance: 24 },
+  { position: [0, 4.2, 9.5], color: '#ffe2b8', intensity: 70, distance: 24 },
+  { position: [0, 13.6, -12], color: '#e6d0ff', intensity: 70, distance: 24 },
+  { position: [0, 13.6, 12], color: '#ffd8b0', intensity: 70, distance: 24 },
 ];
 
 /** Soft light shafts down through the skylight. */
@@ -1155,14 +1155,14 @@ export const mallMap: GameMap = {
     // An evening sky (seen through the skylight), the mall lit warm from inside.
     sky: '#3a2466',
     fog: { color: '#2a1d44', near: 70, far: 220 },
-    hemisphere: { sky: '#ffeedd', ground: '#5a3f70', intensity: 0.55 },
+    hemisphere: { sky: '#ffeedd', ground: '#5a3f70', intensity: 0.42 },
     // Evening light from high over the skylight: it lights the atrium and casts the bridges' and ribs' shadows.
     sun: { position: [10, 80, 18], color: '#e8d8ff', intensity: 0.9 },
     rimLight: { color: '#b8a0ff', intensity: 0.12 },
     pointLights,
     stars: { count: 600, radius: 300, color: '#ffffff' },
-    environment: { hdri: 'lobby', intensity: 0.45 },
-    post: { aoIntensity: 1.6, aoRadius: 1.2, bloomIntensity: 0.7, bloomThreshold: 0.9, vignette: 0.35, saturation: 0.22 },
+    environment: { hdri: 'lobby', intensity: 0.35 },
+    post: { aoIntensity: 1.8, aoRadius: 1.2, bloomIntensity: 0.45, bloomThreshold: 0.92, vignette: 0.35, saturation: 0.3 },
   },
   solids: coloured,
   effects,

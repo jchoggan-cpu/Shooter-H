@@ -605,7 +605,7 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
     // timeStep (not "vary"), never paused, updateLoop "follow". Change any of those and this blend must change too.
     v.sinceStep = (v.sinceStep + Math.min(Math.max(rawDt, 0), 0.5)) % PHYSICS.timeStep;
     v.alpha = v.sinceStep / PHYSICS.timeStep;
-    // The elevator cabins draw with this same blend (Movers.tsx runs later in the frame).
+    // The elevator cabins draw with this same blend (MoverCabins.tsx runs later in the frame).
     if (movers) movers.playerAlpha = v.alpha;
     pos.lerpVectors(s.prevFeet, s.feet, v.alpha);
 

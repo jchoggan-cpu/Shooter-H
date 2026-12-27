@@ -28,6 +28,12 @@ const SAIL_YAW = 0.7;
 const PAV_Y = 0.15; // pavilion floor top
 /** Crawl tube: inner radius (its centre is this high, so the inside meets the lawn), stave ring radius, stave thickness and width. */
 const TUBE = { inner: 0.85, mid: 0.925, thick: 0.15, stave: 0.5 };
+/** The crawl tubes on the south half: id, centre x / z, length, the axis they lie along. */
+const TUBES: [string, number, number, number, 'x' | 'z'][] = [
+  ['tube-a', -15, 12, 3.2, 'x'],
+  ['tube-b', -11, 14.2, 3.2, 'z'],
+  ['tube-c', -18.8, 14.8, 2.4, 'z'],
+];
 
 // Flat decor layers sit just above the lawn at distinct heights so they never z-fight.
 const Y_PATH = 0.012;
@@ -242,7 +248,7 @@ function splashPad(): Solid[] {
     disc('splash', 'splash', sx, sz, SPLASH_R, Y_PAD),
     disc('splash-sun', 'rubberYellow', sx, sz, 2.6, Y_SAND),
   ];
-  // The mushroom fountain: a solid stem, a pink cap and a curtain of water falling from its rim.
+  // The mushroom fountain: a solid stem, a purple cap and a curtain of water falling from its rim.
   out.push(cylinderAt('splash-stem', 'structure', 'white', sx, sz, 0.45, 2.5));
   out.push(coneAt('splash-cap', 'decor', 'capPurple', sx, sz, 2.3, 1.0, 2.4, { castShadow: true }));
   out.push({ id: 'splash-cap-top', role: 'decor', shape: 'sphere', material: 'white', position: [sx, 3.35, sz], radius: 0.3 });
@@ -287,7 +293,7 @@ function sandbox(): Solid[] {
       rotation: [0, -t, 0],
     });
   }
-  // The sandcastle fort: four towers with pink roofs, walls between them with a gate to the north and south.
+  // The sandcastle fort: four towers with purple roofs, walls between them with a gate to the north and south.
   const fx = cx + 1;
   const w = 2.4;
   for (const [i, [dx, dz]] of [[-w, -w], [w, -w], [-w, w], [w, w]].entries()) {
@@ -317,7 +323,7 @@ function sandHalf(): Solid[] {
   dune('dune-b', 38.6, 5.8, 3.4, 0.9, 2.0);
   // Sand toys (decor).
   out.push(cylinderAt('sand-bucket', 'decor', 'pinkBucket', 31.2, 9.0, 0.28, 0.42, Y_SAND));
-  out.push({ id: 'sand-spade', role: 'decor', shape: 'box', material: 'pillarYellow', position: [35.6, 0.12, 8.6], size: [0.25, 0.04, 0.9], rotation: [0, 0.6, 0.2] });
+  out.push({ id: 'sand-spade', role: 'decor', shape: 'box', material: 'pillarYellow', position: [35.6, Y_SAND + 0.015, 8.6], size: [0.25, 0.04, 0.9], rotation: [0, 0.6, 0] });
   return out;
 }
 
@@ -344,7 +350,7 @@ function pavilion(): Solid[] {
     out.push({ id: `pav-roof-${sz > 0 ? 's' : 'n'}`, role: 'structure', shape: 'box', material: 'pinkRoof', position: [0, 3.7, cz + sz * 2], size: [19, 0.18, 4.35], rotation: [sz * tilt, 0, 0] });
   out.push(lying('pav-ridge', 'decor', 'white', 0, 4.36, cz, 0.12, 19.2, 'x'));
   // Team banner behind the flag.
-  out.push(boxAt('pav-banner', 'decor', 'pinkTrim', 0, 41.25, [5.6, 1.1, 0.06], 1.8));
+  out.push(boxAt('pav-banner', 'decor', 'pinkTrim', 0, 41.25, [5.72, 1.1, 0.06], 1.8)); // reaches the posts at x ±3 (radius 0.14)
   // Picnic tables.
   for (const tx of [-5, 5]) {
     out.push(boxAt(`pav-table${tx}`, 'prop', 'table', tx, 39, [2, 0.08, 0.85], PAV_Y + 0.72));
@@ -376,12 +382,14 @@ function playground(): Solid[] {
   // walk through. The bots' nav grid sees no headroom inside, so bots go round them.
   const tube = (id: string, x: number, z: number, len: number, axis: 'x' | 'z') => {
     const n = 12;
-    for (let k = -4; k <= 4; k++) {
-      const t = (k / n) * Math.PI * 2; // 0 = the top stave; |t| up to 120°, the lower ones would be underground
+    for (let k = -5; k <= 5; k++) {
+      // 0 = the top stave; the ±150° staves reach into the lawn (the ring meets it at about ±157°), closing the
+      // sides down to the ground; the ones below would be underground.
+      const t = (k / n) * Math.PI * 2;
       const dy = TUBE.mid * Math.cos(t);
       const ds = TUBE.mid * Math.sin(t);
       out.push({
-        id: `${id}-stave${k + 4}`,
+        id: `${id}-stave${k + 5}`,
         role: 'cover',
         shape: 'box',
         material: k % 2 ? 'pipe' : 'pipeStripe',
@@ -391,9 +399,7 @@ function playground(): Solid[] {
       });
     }
   };
-  tube('tube-a', -15, 12, 3.2, 'x');
-  tube('tube-b', -11, 14.2, 3.2, 'z');
-  tube('tube-c', -18.8, 14.8, 2.4, 'z');
+  for (const [id, x, z, len, axis] of TUBES) tube(id, x, z, len, axis);
 
   // --- Centre: merry-go-round on its rubber pad, flower planters ------------------------------
   const mg = { x: 0, z: 21 };
@@ -409,7 +415,7 @@ function playground(): Solid[] {
     out.push(boxAt(id, 'cover', 'planter', x, z, [2.2, 0.8, 1.0]));
     out.push(boxAt(`${id}-soil`, 'decor', 'soil', x, z, [2.0, 0.02, 0.8], 0.8));
     const flowers = ['rainbowRed', 'rainbowYellow', 'rainbowPurple', 'white', 'rainbowOrange'];
-    flowers.forEach((m, i) => out.push({ id: `${id}-f${i}`, role: 'decor', shape: 'sphere', material: m, position: [x - 0.8 + i * 0.4, 0.95 + (i % 2) * 0.08, z + (i % 2 ? 0.18 : -0.18)], radius: 0.17 }));
+    flowers.forEach((m, i) => out.push({ id: `${id}-f${i}`, role: 'decor', shape: 'sphere', material: m, position: [x - 0.8 + i * 0.4, 0.95 + (i % 2) * 0.01, z + (i % 2 ? 0.18 : -0.18)], radius: 0.17 }));
   };
   planter('planter-w', -8, 16.5);
   planter('planter-e', 8, 15.5);
@@ -574,6 +580,12 @@ const NO_GRASS: Rect[] = [
   [SPLASH[0] - SPLASH_R - 0.5, -SPLASH_R - 0.5, SPLASH[0] + SPLASH_R + 0.5, SPLASH_R + 0.5],
   [SAND[0] - SAND_R - 0.4, -SAND_R - 0.4, SAND[0] + SAND_R + 0.4, SAND_R + 0.4],
   ...bothHalves([-4.3, 16.7, 4.3, 25.3]),
+  // No grass growing inside the crawl tubes.
+  ...TUBES.flatMap(([, x, z, len, axis]): Rect[] => {
+    const hx = (axis === 'x' ? len / 2 : TUBE.inner + TUBE.thick) + 0.2;
+    const hz = (axis === 'z' ? len / 2 : TUBE.inner + TUBE.thick) + 0.2;
+    return bothHalves([x - hx, z - hz, x + hx, z + hz]);
+  }),
   ...bouncePads.map(({ position: [x, , z], radius: r }): Rect => [x - r - 0.2, z - r - 0.2, x + r + 0.2, z + r + 0.2]),
 ];
 

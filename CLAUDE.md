@@ -388,7 +388,9 @@ never "kill", "damage", "die").
     removed) the Team Splat script on mall 4v4 Buddy as Whiskers, --seconds 40, --scale 1 passed all 43 checks, with
     stuck counts 2, 1, 1, 0, 0, 0, 0, 0 plan failures and 0 rescues; nav grid 7851 reachable nodes in 77 ms. A separate
     probe (not in the repo) watched a 4v4 round for about 200 s of game time: 0 stuck events, all 7 bots reached all
-    three floors. `?stats` was last measured on the mall's first version (`?quality=medium`, 800x450, first spawn,
+    three floors. After the last fixes (carried bots skip the cabin slab, 1363 solids): 42 ok, 1 FAIL, the known flaky
+    "dropped gear goes back to a pickup spot" (dropped after 21 s); stuck 0, 0, 0, 1, 0, 0, 0, no plan failures or
+    rescues; the elevator smoke 14 ok, 0 FAIL. `?stats` was last measured on the mall's first version (`?quality=medium`, 800x450, first spawn,
     SwiftShader: mall median 4 fps, village 3 fps; says nothing about real GPUs), not after this round's changes.
   - Step 3b has a multiplayer smoke script, run by hand and not in CI: `scripts/smoke/multiplayer.mjs`.
     `NODE_PATH=$(npm root -g) node scripts/smoke/multiplayer.mjs --shots <folder>` starts the real host server itself

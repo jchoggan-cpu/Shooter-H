@@ -220,6 +220,10 @@ export function exposeMatchTestHooks(match: MatchRuntime | null): (() => void) |
     protect: (on = true) => {
       match?.setTestProtection(on);
     },
+    /** Paint-bots stand still and hold their fire (on the device that runs them: one device, or the host). */
+    holdBots: (on = true) => {
+      match?.setTestBotsHeld(on);
+    },
     resume: () => store().setPointerLocked(true),
     state: () => {
       const s = store();
@@ -288,6 +292,14 @@ export function exposeMatchTestHooks(match: MatchRuntime | null): (() => void) |
         carrying: match.carrying(match.me),
         speedScale: match.carrierScale(match.me),
         hud: store().flags,
+        // Per team: whether its carried flag hangs (shown) on the carrier's drawn body on this device.
+        onBack: Object.fromEntries(
+          (['pink', 'teal'] as const).map((t) => {
+            const x = f.flags[t];
+            const body = x.status === 'carried' ? match.participants[x.carrier]?.body : null;
+            return [t, !!body?.children.some((c) => c.userData.carriedFlag === t && c.visible)];
+          }),
+        ),
       };
     },
     /** Capture the Flag: participant `index` carries `team`'s flag at once (as if they had walked into it). */

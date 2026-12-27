@@ -2,7 +2,8 @@ import type { ReactElement } from 'react';
 import { formatClock } from '../game/match/matchState';
 import { net } from '../net/link';
 import { session, useNetUi } from '../net/session';
-import { useGameStore } from '../state/gameStore';
+import { modeRules, useGameStore } from '../state/gameStore';
+import { FlagHelp } from './StartScreen';
 import { TeamHud } from './TeamHud';
 
 /**
@@ -18,6 +19,7 @@ export function NetPlaying({ onStart, hud }: { onStart: () => void; hud: ReactEl
   const refused = useGameStore((s) => s.lockRefused);
   const scores = useGameStore((s) => s.scores);
   const clock = useGameStore((s) => s.clock);
+  const roundMode = useGameStore((s) => s.roundMode);
   const leaveLabel = net.role === 'host' ? 'Stop hosting' : 'Leave';
   const warn = refused && <p className="warn">The browser didn't capture the mouse. Wait a second and click again.</p>;
   const score = (
@@ -45,6 +47,7 @@ export function NetPlaying({ onStart, hud }: { onStart: () => void; hud: ReactEl
     return (
       <div className="overlay pause" data-net="paused">
         <h1>Paused</h1>
+        <p className="round-mode">{modeRules(roundMode).name}</p>
         <p className="paused-by">Paused by {net.pausedBy}</p>
         {score}
         <button
@@ -81,6 +84,8 @@ export function NetPlaying({ onStart, hud }: { onStart: () => void; hud: ReactEl
     return (
       <div className="overlay pause" data-net="ready">
         <h1>Get ready!</h1>
+        <p className="round-mode">{modeRules(roundMode).name}</p>
+        {roundMode === 'flag' && <FlagHelp short />}
         <p className="countdown-inline" aria-live="assertive">
           {net.countdown !== null ? `Starting in ${net.countdown}…` : 'Waiting for everyone to load the map…'}
         </p>

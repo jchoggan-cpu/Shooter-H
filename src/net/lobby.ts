@@ -1,6 +1,7 @@
 import { MATCH, NET, type BotLevelId } from '../config/constants';
 import { getCharacter, isCharacterId, playerHitsToOut, DEFAULT_CHARACTER, type CharacterId } from '../game/characters/characters';
 import { BOT_NAMES, type RosterEntry, type TeamId } from '../game/match/teams';
+import { isMatchMode } from '../state/gameStore';
 import type { LobbyMsg, LobbyOptionsMsg, LobbyPlayerMsg, RosterMsg } from './protocol';
 
 /**
@@ -76,7 +77,7 @@ export function fitTeamSize(lobby: Lobby, wanted: number = lobby.options.teamSiz
 }
 
 export function createLobby(host: { name: string; character: CharacterId }, options: LobbyOptionsMsg): Lobby {
-  const lobby: Lobby = { phase: 'lobby', options: { ...options }, players: [] };
+  const lobby: Lobby = { phase: 'lobby', options: { ...options, mode: isMatchMode(options.mode) ? options.mode : 'splat' }, players: [] };
   lobby.players.push({
     id: HOST_ID,
     name: cleanName(host.name),
@@ -220,11 +221,12 @@ export function setHandicap(lobby: Lobby, id: number, handicap: number): void {
   if (p && MATCH.handicaps.includes(handicap)) p.handicap = handicap;
 }
 
-/** Map, team size (never smaller than the people need) and bot level. */
+/** Map, team size (never smaller than the people need), bot level and game mode (an unknown mode is ignored). */
 export function setOptions(lobby: Lobby, o: Partial<LobbyOptionsMsg>): void {
   if (lobby.phase !== 'lobby') return;
   if (o.mapId) lobby.options.mapId = o.mapId;
   if (o.level) lobby.options.level = o.level;
+  if (isMatchMode(o.mode)) lobby.options.mode = o.mode;
   if (o.teamSize !== undefined) lobby.options.teamSize = fitTeamSize(lobby, MATCH.teamSizes.includes(o.teamSize) ? o.teamSize : lobby.options.teamSize);
 }
 

@@ -6,14 +6,14 @@ import { TEAM_NAMES, TEAMS } from '../game/match/teams';
 import { MAPS } from '../game/world/maps';
 import type { LobbyPlayerMsg } from '../net/protocol';
 import { session, useNetUi } from '../net/session';
-import { useGameStore } from '../state/gameStore';
+import { modeRules, useGameStore } from '../state/gameStore';
 import { CharacterPicker } from './CharacterPicker';
-import { Choice, HANDICAP_LABEL } from './StartScreen';
+import { Choice, FlagHelp, HANDICAP_LABEL, MODES } from './StartScreen';
 
 /**
  * Step 3b, the home Wi-Fi screens before a round: the host's lobby (the address to type on the phones, with a QR
- * code for the iPhone / iPad Camera app, who joined, teams, handicaps, map and bots, Play), the join form, and a
- * guest's view of the lobby while it waits for Play.
+ * code for the iPhone / iPad Camera app, who joined, teams, handicaps, game mode, map and bots, Play), the join
+ * form, and a guest's view of the lobby while it waits for Play.
  */
 export function Lobby() {
   const mode = useNetUi((s) => s.mode);
@@ -165,6 +165,23 @@ function HostLobby() {
         </p>
         {o && (
           <>
+            <div className="mode-picker lobby-modes" role="radiogroup" aria-label="Game mode">
+              {MODES.filter((m) => m.matchMode).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  role="radio"
+                  data-lobby-mode={m.matchMode}
+                  aria-checked={m.matchMode === o.mode}
+                  className={m.matchMode === o.mode ? 'mode-card selected' : 'mode-card'}
+                  onClick={() => session.setOptions({ mode: m.matchMode })}
+                >
+                  <strong>{m.name}</strong>
+                  <span>{m.blurb}</span>
+                </button>
+              ))}
+            </div>
+            {o.mode === 'flag' && <FlagHelp short />}
             <div className="map-picker" role="radiogroup" aria-label="Map">
               {MAPS.map((m) => (
                 <button key={m.id} type="button" role="radio" aria-checked={m.id === o.mapId} className={m.id === o.mapId ? 'map-card selected' : 'map-card'} onClick={() => session.setOptions({ mapId: m.id })}>
@@ -259,9 +276,11 @@ function GuestLobby() {
             ? `A round is on right now: you'll play in the next one.`
             : `Waiting for ${host?.name ?? 'the host'} to press Play.`}
         </p>
-        <p className="hint">
-          {map?.name ?? 'Map'} · {lobby.options.teamSize} vs {lobby.options.teamSize} · {BOT_LEVELS[lobby.options.level as BotLevelId]?.label ?? ''} paint-bots
+        <p className="hint" data-testid="guest-options">
+          <b className="lobby-mode">{modeRules(lobby.options.mode ?? 'splat').name}</b> · {map?.name ?? 'Map'} · {lobby.options.teamSize} vs {lobby.options.teamSize} ·{' '}
+          {BOT_LEVELS[lobby.options.level as BotLevelId]?.label ?? ''} paint-bots
         </p>
+        {lobby.options.mode === 'flag' && <FlagHelp short />}
         <Teams players={lobby.players} myId={myId} host={false} round={lobby.phase === 'round'} />
         <p className="hint">Tap your own name to switch team.</p>
         <NameField onDone={() => session.guestProfile()} />

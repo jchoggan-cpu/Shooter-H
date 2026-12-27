@@ -8,8 +8,8 @@ import { isOut } from '../game/match/splatState';
 import { invMessage, invSignature, worldMessage, worldSignature } from './gearSync';
 import { PositionHistory } from './hostRules';
 import { net } from './link';
-import { ByteWriter, encodeEvents, encodeShots, encodeSnapshot, freshEntity, type Snapshot } from './protocol';
-import { entityOf } from './snapshot';
+import { ByteWriter, encodeEvents, encodeShots, encodeSnapshot, freshEntity, freshSnapshot, type Snapshot } from './protocol';
+import { entityOf, feedTuple, flagsOf } from './snapshot';
 import { session } from './session';
 
 const r2 = (x: number) => Math.round(x * 100) / 100;
@@ -18,7 +18,7 @@ const r2 = (x: number) => Math.round(x * 100) / 100;
  * Step 3b, the host's side of a round (inside the PaintSystem, in the physics world). Its match decides everything;
  * this tells the guests: a snapshot of everyone 20 times a second, the paint launched (so guests fly it too), and
  * in order, the things that happened (splats, the score, respawns, knocks, inventories, the gear world, gear
- * moments, skills showing). Guests away (page hidden, connection dropped) stand still behind a shield. It keeps
+ * moments, skills showing, flag moments; Capture the Flag's flag state rides in the snapshots). Guests away (page hidden, connection dropped) stand still behind a shield. It keeps
  * everyone's recent positions for judging guests' shots where they saw people (lag compensation), and hands a
  * place back to a guest that came back. Nothing goes out on one device.
  */
@@ -28,7 +28,7 @@ export function NetHost({ match, runtime }: { match: MatchRuntime; runtime: Pain
     () => ({
       step: 0,
       seq: 0,
-      snap: { seq: 0, time: 0, timeLeft: 0, pink: 0, teal: 0, running: false, entities: match.participants.map(() => freshEntity()) } as Snapshot,
+      snap: { ...freshSnapshot(), entities: match.participants.map(() => freshEntity()) } as Snapshot,
       writer: new ByteWriter(64 + match.participants.length * 32),
       shotWriter: new ByteWriter(4096),
       frames: [] as Uint8Array[],
@@ -61,7 +61,7 @@ export function NetHost({ match, runtime }: { match: MatchRuntime; runtime: Pain
       },
       score: () => {
         const m = match.match;
-        net.eventsOut.push({ k: 'score', pink: m.scores.pink, teal: m.scores.teal, feed: m.feed.map((f) => [f.id, f.by, f.victim]) });
+        net.eventsOut.push({ k: 'score', pink: m.scores.pink, teal: m.scores.teal, feed: m.feed.map(feedTuple) });
       },
       respawned: (index, sp) => {
         const p = match.participants[index];
@@ -73,9 +73,9 @@ export function NetHost({ match, runtime }: { match: MatchRuntime; runtime: Pain
         }
         net.eventsOut.push({ k: 'spawn', i: index, e: p.epoch, x: sp.position[0], y: sp.position[1], z: sp.position[2], yaw: r2(sp.yaw) });
       },
-      finished: (result, stats) => {
+      finished: (result, stats, flagStats) => {
         flush();
-        session.finished(result, stats);
+        session.finished(result, stats, flagStats);
       },
       skill: (kind, index, x, y, z, life) => {
         net.eventsOut.push({ k: 'skill', s: kind, i: index, x: r2(x), y: r2(y), z: r2(z), life: r2(life) });
@@ -95,11 +95,14 @@ export function NetHost({ match, runtime }: { match: MatchRuntime; runtime: Pain
       net.eventsOut.push({ k: 'spawn', i: index, e: p.epoch, x: r2(p.feet.x), y: r2(p.feet.y), z: r2(p.feet.z), yaw: r2(p.yaw) });
       flush();
     };
+    // Capture the Flag: each flag moment goes to the guests in order (for the sounds; the state rides in snapshots).
+    match.flagListener = (kind, team, by) => net.eventsOut.push({ k: 'flag', e: kind, t: team, i: by });
     net.history = new PositionHistory(match.participants.length, NET.historySize);
     const setup = net.setup;
     if (setup) session.localLoaded(setup.round);
     return () => {
       match.netHooks = null;
+      match.flagListener = null;
       net.handBack = null;
       net.history = null;
     };
@@ -172,6 +175,7 @@ export function NetHost({ match, runtime }: { match: MatchRuntime; runtime: Pain
       const d = net.drives.get(i);
       entityOf(match.participants[i], elapsed, activeGear(gear.people[i].inv), d ? d.connected : true, s.entities[i]);
     }
+    flagsOf(match.flags, s.flags);
     net.sendGuests(encodeSnapshot(s, st.writer));
   });
   return null;

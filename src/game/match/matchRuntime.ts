@@ -5,7 +5,7 @@ import { matchRunning, modeRules, useGameStore, type AwardLine, type FeedLine, t
 import { buildTeamGoals, type TeamGoals } from '../bots/botGoals';
 import { yawToward, wrapAngle } from '../bots/botBrain';
 import { buildNavGrid, type NavGrid } from '../bots/navGrid';
-import { playPaintedOut } from '../paint/paintAudio';
+import { playFlag, playPaintedOut } from '../paint/paintAudio';
 import { RagdollBudget } from '../characters/ragdollState';
 import type { GameMap, SpawnPoint } from '../world/mapTypes';
 import type { Special } from '../characters/CharacterRig';
@@ -87,7 +87,8 @@ export interface MatchNetHooks {
   hit(victim: number, shooter: number, point: Vector3, dirX: number, dirZ: number, result: SplatResult): void;
   score(): void;
   respawned(index: number, sp: SpawnPoint): void;
-  finished(result: MatchResult, stats: [number, number, number][]): void;
+  /** `flagStats`: Capture the Flag only, per participant: grabs, captures, returns. */
+  finished(result: MatchResult, stats: [number, number, number][], flagStats?: [number, number, number][]): void;
   /** Someone's skill showing in the world (a stomp's ring, a bounce pad), for every device to draw. */
   skill(kind: SkillShowKind, index: number, x: number, y: number, z: number, life: number): void;
 }
@@ -301,6 +302,18 @@ export class MatchRuntime {
   /** See `protectPlayer`: called only from the `?testhooks` hooks on the dev server. */
   setTestProtection(on: boolean): void {
     if (__SPLAT_TESTHOOKS__) this.protectPlayer = on;
+  }
+
+  /**
+   * Test hooks only: paint-bots stand still and hold their fire (Bots.tsx), so the multiplayer smoke's Capture the
+   * Flag checks are not undone by a bot grabbing or capturing meanwhile. Only `setTestBotsHeld` sets it (behind
+   * `?testhooks`); a production build never sets or reads it.
+   */
+  botsHeld = false;
+
+  /** See `botsHeld`: called only from the `?testhooks` hooks. */
+  setTestBotsHeld(on: boolean): void {
+    if (__SPLAT_TESTHOOKS__) this.botsHeld = on;
   }
 
   get running(): boolean {
@@ -551,6 +564,7 @@ export class MatchRuntime {
       this.showScores();
       this.netHooks?.score();
     }
+    playFlag(kind);
     this.flagListener?.(kind, team, by);
   };
   private flagWon = false;
@@ -712,6 +726,7 @@ export class MatchRuntime {
     this.netHooks?.finished(
       result,
       m.stats.map((x) => [x.paintOuts, x.timesOut, x.splatsPlaced]),
+      this.flags?.stats.map((x) => [x.grabs, x.captures, x.returns]),
     );
     releaseCapture({ quiet: true });
   }

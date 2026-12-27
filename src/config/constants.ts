@@ -829,7 +829,7 @@ export const NET = {
   /** WebSocket path on the same port as the game. */
   path: '/net',
   /** Bumped when messages change shape: an old page and a new host refuse each other politely. */
-  version: 1,
+  version: 2,
   /** Everyone in one game, the host included (two teams of four). */
   maxPlayers: 8,
   /** Longest name a player can pick (characters). */

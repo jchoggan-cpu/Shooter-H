@@ -112,7 +112,8 @@ The gear card at the bottom of the screen shows what you have and how much paint
 - At the end there are prizes for the **Flag Hero** (most captures) and the **Best Defender** (most flags returned
   and flag carriers stopped).
 
-Capture the Flag is for one computer, phone or tablet for now; playing together on home Wi-Fi is Team Splat.
+You can play Capture the Flag on one computer, phone or tablet, or all together on home Wi-Fi (section 7: the
+host picks it in the lobby).
 
 **Leave the Command Prompt open while you play**: closing it stops the game. To stop it on purpose, click the
 Command Prompt and press **Ctrl + C**.
@@ -168,7 +169,7 @@ Good to know:
 
 ## 7. Play together on home Wi-Fi
 
-Everyone in the house in one Team Splat round: the PC hosts, and each phone, iPad or other computer joins with
+Everyone in the house in one round of Team Splat or Capture the Flag: the PC hosts, and each phone, iPad or other computer joins with
 Safari (or Chrome / Edge). Paint-bots fill any empty places. Up to 8 people.
 
 **Once:** do sections 1 to 4 (install Node.js, get the code, open a Command Prompt in the game folder, `npm ci`).
@@ -203,7 +204,8 @@ Safari (or Chrome / Edge). Paint-bots fill any empty places. Up to 8 people.
 
    Type a name (the device remembers it), pick a character and tap **Join**. Another computer does the same in its
    browser.
-6. On the PC, choose the map, the team size and the paint-bots. Names go to Pink or Teal by themselves: tap a name
+6. On the PC, choose the game, **Team Splat** or **Capture the Flag** (the PC remembers it for next time; every phone
+   shows which one it is while it waits), then the map, the team size and the paint-bots. Names go to Pink or Teal by themselves: tap a name
    to move it to the other team (or **Balance teams**). Each person has their own "splats to paint you out": 2 (Dad
    mode), 3, or 4 (Kid mode). Press **Play**.
 7. Everyone sees **Get ready!** and a 3-2-1 countdown, then the round starts on every screen at once. Click (or tap

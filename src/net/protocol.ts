@@ -3,7 +3,9 @@ import type { CharacterId } from '../game/characters/characters';
 import type { Special } from '../game/characters/CharacterRig';
 import type { GearFx } from '../game/gear/gearRuntime';
 import type { GearId } from '../game/gear/gearDefs';
+import type { FlagEventKind, FlagStatus } from '../game/match/flagState';
 import type { TeamId } from '../game/world/mapTypes';
+import type { MatchMode } from '../state/gameStore';
 
 /**
  * Step 3b: every message between the relay, the host's browser and the guests, defined once.
@@ -19,6 +21,11 @@ import type { TeamId } from '../game/world/mapTypes';
  *
  * Quantisation: positions to 1 cm (±327 m), speeds to 1 cm/s (±327 m/s), yaw to 1/65536 of a turn, pitch to 0.1 mrad,
  * directions to 1/32767. Everything is clamped into range first, so a bad number never wraps round.
+ *
+ * Capture the Flag: the mode travels in the lobby options and the round start; the flag state (each flag's status,
+ * carrier, where it is, its return timer) rides in every snapshot (9 bytes a flag), so a guest that missed something
+ * (a reconnect, a late join) is right again within one snapshot; what happened to a flag (grab, capture, return, drop,
+ * home) also goes as an ordered event for the sounds, and the flag feed lines travel with the score event.
  */
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -103,6 +110,8 @@ export interface LobbyOptionsMsg {
   mapId: string;
   teamSize: number;
   level: BotLevelId;
+  /** The game mode the next round is played in (Team Splat or Capture the Flag). */
+  mode: MatchMode;
 }
 
 export interface LobbyMsg {
@@ -131,6 +140,8 @@ export interface StartMsg {
   roster: RosterMsg[];
   /** Late (re)join: the round is already under way, no countdown. */
   started: boolean;
+  /** The round's game mode. */
+  mode: MatchMode;
 }
 
 export interface CountdownMsg {
@@ -151,6 +162,9 @@ export interface OverMsg {
   awards: { title: string; detail: string; name: string | null; team: TeamId | null; value: number }[];
   /** Per roster index: paint-outs, times painted out, splats placed. */
   stats: [number, number, number][];
+  /** The round's game mode, and in Capture the Flag per roster index: grabs, captures, returns. */
+  mode: MatchMode;
+  flagStats?: [number, number, number][];
 }
 
 export interface NoticeMsg {
@@ -217,8 +231,12 @@ export interface GearWorldMsg {
 export type NetEvent =
   /** Paint that counted on someone (r: splat, out or shielded), travelling along (dx, dz). */
   | { k: 'hit'; v: number; s: number; x: number; y: number; z: number; dx: number; dz: number; r: 'splat' | 'out' | 'shielded' }
-  /** The score and the splat feed: [id, by, victim]. */
-  | { k: 'score'; pink: number; teal: number; feed: [number, number, number][] }
+  /** The score and the feed: [id, by, victim] for a paint-out, [id, by, -1, flag line code] for a Capture the Flag line
+   *  (`flagFeedCode`). */
+  | { k: 'score'; pink: number; teal: number; feed: FeedTuple[] }
+  /** Capture the Flag: something happened to the `t` team's flag, by participant `i` (-1: nobody), for the sounds. The
+   *  flag state itself comes in the snapshots. */
+  | { k: 'flag'; e: FlagEventKind; t: TeamId; i: number }
   /** Someone was put somewhere new (respawn, rescue): `e` is their new spawn epoch. */
   | { k: 'spawn'; i: number; e: number; x: number; y: number; z: number; yaw: number }
   /** Someone was knocked (a stomp, a hose push): a push (m/s) and how long they are off balance. */
@@ -231,9 +249,23 @@ export type NetEvent =
   /** Someone's skill showing in the world: a Ground Stomp's ring, or a bounce pad lying there for `life` s. */
   | { k: 'skill'; s: 'stomp' | 'pad'; i: number; x: number; y: number; z: number; life: number };
 
+/** One feed line in a score event: [id, by, victim] or, for a Capture the Flag line, [id, by, -1, code]. */
+export type FeedTuple = [number, number, number] | [number, number, number, number];
+
 // ---------------------------------------------------------------------------------------------------------------
 // Enumerations shared by the binary layouts
 // ---------------------------------------------------------------------------------------------------------------
+
+export const FLAG_FEED_KINDS = ['grab', 'capture', 'return', 'home'] as const;
+export type FlagFeedKindMsg = (typeof FLAG_FEED_KINDS)[number];
+/** A flag feed line's kind and flag team as one small number (1..8; 0 is never used, so a code is always truthy). */
+export const flagFeedCode = (kind: FlagFeedKindMsg, flag: TeamId) => 1 + Math.max(0, FLAG_FEED_KINDS.indexOf(kind)) * 2 + (flag === 'teal' ? 1 : 0);
+export function flagFeedOf(code: number): { kind: FlagFeedKindMsg; flag: TeamId } | null {
+  const n = Math.floor(code) - 1;
+  const kind = FLAG_FEED_KINDS[n >> 1];
+  return n >= 0 && kind ? { kind, flag: n & 1 ? 'teal' : 'pink' } : null;
+}
+export const FLAG_STATUSES: readonly FlagStatus[] = ['home', 'carried', 'dropped'];
 
 export const SPECIALS: readonly Special[] = ['none', 'pounce', 'slide', 'hover', 'dance', 'stomp', 'cast'];
 export const GEAR_IDS: readonly GearId[] = ['splatShot', 'bloopPump', 'rapidSplatter', 'hoseSprayer', 'longDrip', 'waterBalloons', 'splatMine', 'popShield'];
@@ -475,6 +507,19 @@ export interface EntityState {
   epoch: number;
 }
 
+/** Capture the Flag: one flag in a snapshot (pink first, then teal). */
+export interface FlagWire {
+  status: FlagStatus;
+  /** Roster index carrying it, or -1. */
+  carrier: number;
+  /** Where it is (its home spot, the carrier's feet, or where it lies). */
+  x: number;
+  y: number;
+  z: number;
+  /** Seconds until a dropped flag goes home by itself (tenths, up to 25.5 s). */
+  returnIn: number;
+}
+
 export interface Snapshot {
   seq: number;
   /** Match time (s) on the host: it stands still while paused. */
@@ -484,7 +529,12 @@ export interface Snapshot {
   teal: number;
   running: boolean;
   entities: EntityState[];
+  /** Capture the Flag: both flags (pink, teal); empty in Team Splat. */
+  flags: FlagWire[];
 }
+
+export const freshFlagWire = (): FlagWire => ({ status: 'home', carrier: -1, x: 0, y: 0, z: 0, returnIn: 0 });
+export const freshSnapshot = (): Snapshot => ({ seq: 0, time: 0, timeLeft: 0, pink: 0, teal: 0, running: false, entities: [], flags: [] });
 
 export const freshEntity = (): EntityState => ({
   x: 0,
@@ -562,6 +612,31 @@ function readEntity(r: ByteReader, e: EntityState): EntityState {
 
 /** Bytes per entity in a snapshot (for the bandwidth sums). */
 export const ENTITY_BYTES = 24;
+/** Bytes per flag in a snapshot (status, carrier, position, return timer), after a one-byte flag count. */
+export const FLAG_BYTES = 9;
+const NO_CARRIER = 0xff;
+
+function writeFlag(w: ByteWriter, f: FlagWire) {
+  w.u8(Math.max(0, FLAG_STATUSES.indexOf(f.status)));
+  w.u8(f.status === 'carried' && f.carrier >= 0 && f.carrier < NO_CARRIER ? f.carrier : NO_CARRIER);
+  w.i16(qCm(f.x));
+  w.i16(qCm(f.y));
+  w.i16(qCm(f.z));
+  w.u8(f.status === 'dropped' ? qTenth(f.returnIn) : 0);
+}
+
+function readFlag(r: ByteReader, f: FlagWire): FlagWire {
+  f.status = FLAG_STATUSES[r.u8()] ?? 'home';
+  const c = r.u8();
+  f.carrier = c === NO_CARRIER ? -1 : c;
+  // A carried flag with no carrier is a garbled one: treat it as at home.
+  if (f.status === 'carried' && f.carrier < 0) f.status = 'home';
+  f.x = dqCm(r.i16());
+  f.y = dqCm(r.i16());
+  f.z = dqCm(r.i16());
+  f.returnIn = dqTenth(r.u8());
+  return f;
+}
 
 export function encodeSnapshot(s: Snapshot, w: ByteWriter = new ByteWriter()): Uint8Array {
   w.reset();
@@ -574,6 +649,9 @@ export function encodeSnapshot(s: Snapshot, w: ByteWriter = new ByteWriter()): U
   w.u8(s.running ? 1 : 0);
   w.u8(s.entities.length);
   for (const e of s.entities) writeEntity(w, e);
+  const nf = Math.min(2, s.flags.length);
+  w.u8(nf);
+  for (let i = 0; i < nf; i++) writeFlag(w, s.flags[i]);
   return w.done();
 }
 
@@ -581,7 +659,7 @@ export function encodeSnapshot(s: Snapshot, w: ByteWriter = new ByteWriter()): U
 export function decodeSnapshot(bytes: Uint8Array, into?: Snapshot): Snapshot {
   const r = new ByteReader(bytes);
   if (r.u8() !== MSG.snapshot) throw new Error('not a snapshot');
-  const s = into ?? { seq: 0, time: 0, timeLeft: 0, pink: 0, teal: 0, running: false, entities: [] };
+  const s = into ?? freshSnapshot();
   s.seq = r.u16();
   s.time = r.f32();
   s.timeLeft = r.u16() / 10;
@@ -592,6 +670,10 @@ export function decodeSnapshot(bytes: Uint8Array, into?: Snapshot): Snapshot {
   while (s.entities.length < n) s.entities.push(freshEntity());
   s.entities.length = n;
   for (let i = 0; i < n; i++) readEntity(r, s.entities[i]);
+  const nf = Math.min(2, r.u8());
+  while (s.flags.length < nf) s.flags.push(freshFlagWire());
+  s.flags.length = nf;
+  for (let i = 0; i < nf; i++) readFlag(r, s.flags[i]);
   return s;
 }
 

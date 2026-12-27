@@ -15,7 +15,7 @@ const lineupParam = new URLSearchParams(globalThis.location?.search ?? '').get('
 const showLineup = lineupParam !== null;
 
 /** The mode cards: a team round in one of its match modes (Team Splat, Capture the Flag), or Practice. */
-const MODES: { id: string; mode: GameMode; matchMode?: MatchMode; name: string; blurb: string }[] = [
+export const MODES: { id: string; mode: GameMode; matchMode?: MatchMode; name: string; blurb: string }[] = [
   { id: 'splat', mode: 'team', matchMode: 'splat', name: 'Team Splat', blurb: `Pink vs Teal with paint-bots. First team to ${MATCH.scoreToWin} paint-outs wins!` },
   { id: 'flag', mode: 'team', matchMode: 'flag', name: 'Capture the Flag', blurb: `Grab the other team's flag and bring it home. ${CTF.capturesToWin} captures win!` },
   { id: 'practice', mode: 'practice', name: 'Practice', blurb: 'Pop balloons and paint the practice buddies at your own pace.' },

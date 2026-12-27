@@ -659,7 +659,18 @@ The carrier walks at 0.9 of their speed (Player and Bots). No new buttons: every
   flag). Carrying, returning their own dropped flag and stopping the enemy carrier are urgent (walked while firing);
   escorting and defending give way to fights. Holding goals stay out of the enemy base like every other goal.
 - HUD: a flag in each score pill (its state on phones), flag chips under the score on bigger screens, the carrier's
-  banner, an arrow on an oval round the crosshair towards the goal. Home Wi-Fi rounds are Team Splat for now.
+  banner, an arrow on an oval round the crosshair towards the goal. Short synthesised sounds for grab, capture,
+  return / home and drop (`playFlag`), on every device.
+- Home Wi-Fi: the host picks the mode in its lobby (`LobbyOptionsMsg.mode`, remembered on the host like its other
+  options); the round start carries it (`StartMsg.mode`, `net.setup.mode`) and the results carry it back with each
+  place's flag numbers (`OverMsg.mode`, `flagStats`). Only the host runs the flag rules: a guest's walking into a flag
+  is judged from its checked poses (the drive moves its place on the host), and an away guest or a paint-bot taking
+  a place drops a carried flag (`leftPlace`). Both flags ride in every snapshot (status, carrier, position to 1 cm,
+  return timer in tenths: 9 bytes a flag, about 360 B/s per guest at 20 snapshots a second; Team Splat adds one byte),
+  so a guest that reconnects is right again within one snapshot; flag moments also go as ordered `flag` events (the
+  sounds), and flag feed lines travel in the score event (`[id, by, -1, code]`). A guest's mirror puts the flags in
+  place (`applyFlags`), which drives its HUD, its own slower walk as a carrier (PoseGuard's speed cap is far above
+  either speed, so a carrier is never held back) and the drawn flags, on puppets' backs too.
 
 ### Phase 3: Weapons and HUD (original plan, superseded by Splat Squad above)
 - Weapon view-model (boxes) parented to the camera; recoil kick and simple muzzle flash.

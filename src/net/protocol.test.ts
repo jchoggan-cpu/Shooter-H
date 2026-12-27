@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { CTF } from '../config/constants';
 import { MAPS } from '../game/world/maps';
+import { flagSpots } from '../game/world/flagPlacement';
+import { TEAMS } from '../game/match/teams';
 import {
   ByteReader,
   ByteWriter,
@@ -21,8 +24,14 @@ import {
   encodeSnapshot,
   ENTITY_BYTES,
   FIRE_BYTES,
+  FLAG_BYTES,
+  FLAG_FEED_KINDS,
+  flagFeedCode,
+  flagFeedOf,
   freshEntity,
+  freshFlagWire,
   freshPose,
+  freshSnapshot,
   GEAR_IDS,
   gearCode,
   gearOf,
@@ -42,6 +51,7 @@ import {
   specialOf,
   unrouted,
   type EntityState,
+  type FlagWire,
   type NetEvent,
   type ShotMsg,
 } from './protocol';
@@ -129,8 +139,8 @@ describe('snapshot', () => {
   it('round-trips everyone within the quantisation, flags and small numbers exactly', () => {
     const a = entity({ x: 12.34, y: 1.02, z: -40.5, yaw: 2.5, pitch: -0.4, vx: 5.5, vy: -9.81, vz: 0, grounded: false, out: true, stunned: true, away: true, connected: false, special: 'stomp', shots: 300, held: 'longDrip', hits: 2, respawnIn: 2.4, shield: 0, epoch: 257 });
     const b = entity({ crouched: true, shielded: true, aiming: true, connected: true, shield: 1.5, held: 'waterBalloons' });
-    const bytes = encodeSnapshot({ seq: 70000, time: 123.456, timeLeft: 299.95, pink: 7, teal: 300, running: true, entities: [a, b] });
-    expect(bytes.length).toBe(13 + 2 * ENTITY_BYTES);
+    const bytes = encodeSnapshot({ seq: 70000, time: 123.456, timeLeft: 299.95, pink: 7, teal: 300, running: true, entities: [a, b], flags: [] });
+    expect(bytes.length).toBe(14 + 2 * ENTITY_BYTES);
     const s = decodeSnapshot(bytes);
     expect(s.seq).toBe(70000 & 0xffff);
     expect(s.time).toBeCloseTo(123.456, 3);
@@ -147,22 +157,110 @@ describe('snapshot', () => {
     expect({ c: rb.crouched, s: rb.shielded, a: rb.aiming, sh: rb.shield, h: rb.held }).toEqual({ c: true, s: true, a: true, sh: 1.5, h: 'waterBalloons' });
   });
   it('decodes into the same objects (no garbage per snapshot) and follows the entity count', () => {
-    const into = { seq: 0, time: 0, timeLeft: 0, pink: 0, teal: 0, running: false, entities: [] as EntityState[] };
-    decodeSnapshot(encodeSnapshot({ seq: 1, time: 1, timeLeft: 1, pink: 0, teal: 0, running: false, entities: [entity(), entity(), entity()] }), into);
+    const into = freshSnapshot();
+    decodeSnapshot(encodeSnapshot({ seq: 1, time: 1, timeLeft: 1, pink: 0, teal: 0, running: false, entities: [entity(), entity(), entity()], flags: [] }), into);
     const first = into.entities[0];
-    decodeSnapshot(encodeSnapshot({ seq: 2, time: 2, timeLeft: 1, pink: 0, teal: 0, running: false, entities: [entity({ x: 3 })] }), into);
+    decodeSnapshot(encodeSnapshot({ seq: 2, time: 2, timeLeft: 1, pink: 0, teal: 0, running: false, entities: [entity({ x: 3 })], flags: [] }), into);
     expect(into.entities.length).toBe(1);
     expect(into.entities[0]).toBe(first);
     expect(into.entities[0].x).toBe(3);
   });
   it('a cut-off snapshot throws instead of reading garbage', () => {
-    const bytes = encodeSnapshot({ seq: 1, time: 1, timeLeft: 1, pink: 0, teal: 0, running: true, entities: [entity(), entity()] });
+    const bytes = encodeSnapshot({ seq: 1, time: 1, timeLeft: 1, pink: 0, teal: 0, running: true, entities: [entity(), entity()], flags: [] });
     expect(() => decodeSnapshot(bytes.subarray(0, bytes.length - 3))).toThrow(RangeError);
     expect(() => decodeSnapshot(encodeJson(MSG.pause, {}))).toThrow();
   });
   it('8 people at 20 a second stay well under 5 kB/s per guest', () => {
-    const bytes = encodeSnapshot({ seq: 1, time: 1, timeLeft: 1, pink: 0, teal: 0, running: true, entities: Array.from({ length: 8 }, () => entity()) });
+    const bytes = encodeSnapshot({ seq: 1, time: 1, timeLeft: 1, pink: 0, teal: 0, running: true, entities: Array.from({ length: 8 }, () => entity()), flags: [] });
     expect(bytes.length * 20).toBeLessThan(5000);
+  });
+});
+
+const wire = (over: Partial<FlagWire> = {}): FlagWire => ({ ...freshFlagWire(), ...over });
+
+describe('Capture the Flag in snapshots', () => {
+  it('both flags round-trip: status, carrier, where (to 1 cm) and the return timer (to 0.1 s)', () => {
+    const pink = wire({ status: 'carried', carrier: 5, x: -31.237, y: 2.5, z: 40.004 });
+    const teal = wire({ status: 'dropped', x: 3.33, y: -0.5, z: -12.5, returnIn: 17.34 });
+    const bytes = encodeSnapshot({ ...freshSnapshot(), seq: 3, running: true, entities: [entity(), entity()], flags: [pink, teal] });
+    expect(bytes.length).toBe(14 + 2 * ENTITY_BYTES + 2 * FLAG_BYTES);
+    const s = decodeSnapshot(bytes);
+    const [p, t] = s.flags;
+    expect({ status: p.status, carrier: p.carrier, returnIn: p.returnIn }).toEqual({ status: 'carried', carrier: 5, returnIn: 0 });
+    expect(Math.abs(p.x - pink.x)).toBeLessThanOrEqual(0.005 + 1e-9);
+    expect(Math.abs(p.z - pink.z)).toBeLessThanOrEqual(0.005 + 1e-9);
+    expect({ status: t.status, carrier: t.carrier }).toEqual({ status: 'dropped', carrier: -1 });
+    expect(Math.abs(t.returnIn - 17.34)).toBeLessThanOrEqual(0.05 + 1e-9);
+    expect(t.y).toBeCloseTo(-0.5, 2);
+  });
+  it('Team Splat sends no flags (one byte saying so)', () => {
+    const s = decodeSnapshot(encodeSnapshot({ ...freshSnapshot(), entities: [entity()] }));
+    expect(s.flags).toEqual([]);
+  });
+  it('a carrier only travels with a carried flag; a carried flag with no carrier, or an unknown status, is at home', () => {
+    const bytes = encodeSnapshot({ ...freshSnapshot(), flags: [wire({ status: 'home', carrier: 3 }), wire({ status: 'carried', carrier: -1 })] });
+    const [a, b] = decodeSnapshot(bytes).flags;
+    expect(a.carrier).toBe(-1);
+    expect(b.status).toBe('home');
+    // Status byte of the first flag (after the header and the flag count) set to an unknown code.
+    const bad = bytes.slice();
+    bad[14] = 9;
+    expect(decodeSnapshot(bad).flags[0].status).toBe('home');
+  });
+  it('decodes into the same flag objects, and a cut-off flag field throws', () => {
+    const into = freshSnapshot();
+    decodeSnapshot(encodeSnapshot({ ...freshSnapshot(), flags: [wire(), wire()] }), into);
+    const first = into.flags[0];
+    decodeSnapshot(encodeSnapshot({ ...freshSnapshot(), flags: [wire({ status: 'dropped', returnIn: 4 }), wire()] }), into);
+    expect(into.flags[0]).toBe(first);
+    expect(into.flags[0].status).toBe('dropped');
+    const bytes = encodeSnapshot({ ...freshSnapshot(), flags: [wire(), wire()] });
+    expect(() => decodeSnapshot(bytes.subarray(0, bytes.length - 2))).toThrow(RangeError);
+  });
+  it('every map\'s flag spots fit the position range and survive the 1 cm quantisation', () => {
+    for (const m of MAPS) {
+      const spots = flagSpots(m);
+      for (const team of TEAMS) {
+        const [x, y, z] = spots[team];
+        const s = decodeSnapshot(encodeSnapshot({ ...freshSnapshot(), flags: [wire({ status: 'dropped', x, y, z, returnIn: 1 }), wire()] }));
+        for (const [got, want] of [
+          [s.flags[0].x, x],
+          [s.flags[0].y, y],
+          [s.flags[0].z, z],
+        ])
+          expect(Math.abs(got - want), `${m.id} ${team}`).toBeLessThanOrEqual(0.005 + 1e-9);
+      }
+    }
+  });
+  it('the whole return timer fits its byte (tenths up to 25.5 s)', () => {
+    expect(CTF.returnTime).toBeLessThanOrEqual(25.5);
+    expect(dqTenth(qTenth(CTF.returnTime))).toBeCloseTo(CTF.returnTime, 9);
+  });
+  it('8 people and both flags at 20 a second still stay well under 5 kB/s per guest', () => {
+    const bytes = encodeSnapshot({ ...freshSnapshot(), running: true, entities: Array.from({ length: 8 }, () => entity()), flags: [wire(), wire()] });
+    expect(bytes.length).toBe(14 + 8 * ENTITY_BYTES + 2 * FLAG_BYTES);
+    expect(bytes.length * 20).toBeLessThan(5000);
+  });
+  it('flag feed lines have a small code for each kind and team, and nothing else decodes as one', () => {
+    const seen = new Set<number>();
+    for (const kind of FLAG_FEED_KINDS)
+      for (const team of TEAMS) {
+        const code = flagFeedCode(kind, team);
+        expect(code).toBeGreaterThan(0);
+        seen.add(code);
+        expect(flagFeedOf(code)).toEqual({ kind, flag: team });
+      }
+    expect(seen.size).toBe(FLAG_FEED_KINDS.length * 2);
+    expect(flagFeedOf(0)).toBeNull();
+    expect(flagFeedOf(99)).toBeNull();
+    expect(flagFeedOf(-3)).toBeNull();
+  });
+  it('flag events and flag feed lines round-trip as JSON', () => {
+    const events: NetEvent[] = [
+      { k: 'flag', e: 'grab', t: 'teal', i: 2 },
+      { k: 'score', pink: 1, teal: 0, feed: [[4, 1, 3], [5, 2, -1, flagFeedCode('capture', 'teal')]] },
+    ];
+    expect(decodeJson<NetEvent[]>(encodeJson(MSG.events, events))).toEqual(events);
   });
 });
 

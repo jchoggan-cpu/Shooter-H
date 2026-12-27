@@ -23,7 +23,7 @@ import {
   updateProfile,
 } from './lobby';
 
-const fresh = () => createLobby({ name: 'Jason', character: 'bigBonk' }, { mapId: 'village', teamSize: 2, level: 'rookie' });
+const fresh = () => createLobby({ name: 'Jason', character: 'bigBonk' }, { mapId: 'village', teamSize: 2, level: 'rookie', mode: 'splat' });
 
 describe('names', () => {
   it('are tidied, kept short, and never empty', () => {
@@ -189,7 +189,29 @@ describe('teams and options', () => {
     expect(l.players[1].handicap).toBe(4);
     for (let i = 2; i <= 5; i++) joinLobby(l, i, `P${i}`, 'pip');
     setOptions(l, { teamSize: 2, mapId: 'yard', level: 'tricky' });
-    expect(l.options).toEqual({ mapId: 'yard', teamSize: 3, level: 'tricky' });
+    expect(l.options).toEqual({ mapId: 'yard', teamSize: 3, level: 'tricky', mode: 'splat' });
+  });
+  it('the game mode: Team Splat by default, Capture the Flag when the host picks it, sent to everyone, only in the lobby', () => {
+    const l = fresh();
+    expect(l.options.mode).toBe('splat');
+    setOptions(l, { mode: 'flag' });
+    expect(l.options.mode).toBe('flag');
+    expect(lobbyMessage(l).options.mode).toBe('flag');
+    // Something that is not a mode (an old or garbled message) changes nothing; nor does leaving it out.
+    setOptions(l, { mode: 'hide-and-seek' as never });
+    setOptions(l, { mapId: 'yard' });
+    expect(l.options.mode).toBe('flag');
+    startRound(l);
+    setOptions(l, { mode: 'splat' });
+    expect(l.options.mode).toBe('flag');
+    backToLobby(l);
+    expect(l.options.mode).toBe('flag');
+    setOptions(l, { mode: 'splat' });
+    expect(l.options.mode).toBe('splat');
+  });
+  it('a lobby made with an unknown mode starts as Team Splat', () => {
+    const l = createLobby({ name: 'Jason', character: 'bigBonk' }, { mapId: 'village', teamSize: 2, level: 'rookie', mode: 'tag' as never });
+    expect(l.options.mode).toBe('splat');
   });
   it('profile changes in the lobby, not for someone playing a round', () => {
     const l = fresh();

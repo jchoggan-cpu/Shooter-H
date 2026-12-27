@@ -211,8 +211,8 @@ export interface GameState {
   /** Whole seconds left on the match clock. */
   clock: number;
   feed: FeedLine[];
-  /** The mode of the round being played (set by startMatch from `matchMode`, then by the match itself: a home Wi-Fi
-   *  round is Team Splat for now). The HUD, get-ready, pause and results screens read this, not `matchMode`. */
+  /** The mode of the round being played (set by startMatch from `matchMode`, then by the match itself; a home Wi-Fi
+   *  round takes the host's lobby pick). The HUD, get-ready, pause and results screens read this, not `matchMode`. */
   roundMode: MatchMode;
   /** Capture the Flag only: both flags and the player's part (written on changes). */
   flags: FlagHud;

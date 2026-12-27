@@ -50,15 +50,18 @@ never "kill", "damage", "die").
   (`splat-squad:matchMode`, `?matchMode=` for one visit); `startMatch` copies it into `roundMode`, which the HUD,
   get-ready, pause and results screens read, and `MatchRuntime` takes it as `opts.mode` (its score to win, round
   length and whether paint-outs score come from `modeRules`). A new mode adds an id there and its own pure rules
-  file, like `match/flagState.ts`. Home Wi-Fi rounds are always Team Splat for now (`Game.tsx`; the mode does not
-  travel in the lobby options yet). Capture the Flag numbers are `CTF` in constants; its rules are pure and tested
+  file, like `match/flagState.ts`. In home Wi-Fi play the host picks the mode in its lobby (`LobbyOptionsMsg.mode`,
+  remembered like its other options), the round start carries it (`StartMsg.mode` → `net.setup.mode` → `Game.tsx`)
+  and the results carry it back (`OverMsg.mode`, with each place's flag numbers). Capture the Flag numbers are `CTF` in constants; its rules are pure and tested
   (`flagState.ts`: grab / capture / return / drop / auto-return / win, no allocation per step), bots' flag goals are
   `bots/botFlag.ts` (tested), flag spots are map data (`map.flags`, optional: without it each spot is derived from
   the team spawns by `world/flagPlacement.ts`; given spots are checked by `validateMap`, and maps.test.ts checks the
   spots in use and the derived ones on every map). Flags are drawn procedurally (`match/flagModels.ts`,
   `FlagWorld.tsx`): a carried flag hangs on the carrier's drawn body (`Participant.body`, set by the Player, Bots and
   Puppets). MatchRuntime exposes the flag state (`flags`), events (`flagListener`) and `leftPlace` / `dropCarried`
-  as the seams for home Wi-Fi.
+  as the seams for home Wi-Fi: only the host steps the flag rules (from guests' checked poses); both flags ride in
+  every snapshot (`FlagWire`, 9 bytes each, put into a guest's mirror by `applyFlags` in `net/snapshot.ts`), flag
+  moments go as ordered `flag` events (sounds, `playFlag`) and flag feed lines in the score event (`flagFeedCode`).
 - Map looks are data too: `theme.cover` / `particles` / `skyBody` / `fog.density`, `map.scatter`, `map.grass`,
   `map.effects` (fire, hologram, lightShaft, screen); all documented in `mapTypes.ts` and checked by
   `validateMap`, including budgets (fire lights count toward the 8 point lights). Check performance with `?stats`.
@@ -161,6 +164,14 @@ never "kill", "damage", "die").
     from guest id 4), the test-hook scan (every hook the source exposes is one it looks for), LAN
     address ranking with real Windows adapter names (Wi-Fi, Ethernet, vEthernet External, Mobile Hotspot, WSL,
     Hyper-V, VirtualBox, VPNs) and formatting, and the terminal QR code (read back, light on dark).
+    Capture the Flag on home Wi-Fi: the mode in the lobby options (Team Splat by default, picked, sent out, an
+    unknown mode ignored, changed only in the lobby, kept after a round), both flags in snapshots (round trip within
+    1 cm / 0.1 s, every map's flag spots in range, the return timer fitting its byte, no flags in Team Splat, a
+    carried flag without a carrier or an unknown status read as home, objects reused, a cut-off field, the bandwidth
+    with flags), the flag feed codes and flag events, the host's flags put into a guest's mirror step by step (a grab,
+    carrying it, a drop with its timer, the chip changing only on whole seconds, a capture with the flag home and the
+    captures, a flag at home on the guest's own home spot, a carrier outside the roster), a guest's results with its
+    flag numbers, and a carrier's slower walk (or a full-speed one before it knows) never held back by the pose guard.
 - **Paint glue not covered:** nothing automatically proves the glue code in `PaintSystem.tsx`, `Targets.tsx`,
   `Blaster.tsx` and `paintSurfaces.ts` (Rapier ray casts, drawn-mesh ray casts, splat placement, target bodies).
   - Nor that shooting feels right, splats sit on the surface they hit without floating or flickering, the
@@ -184,8 +195,14 @@ never "kill", "damage", "die").
   - Nor that Capture the Flag is fun or fair: bots grab flags in the smoke runs but rarely capture (defenders
     respawn at their flag); the flag spots are judged by eye in screenshots only (village, station and training use
     the derived spots, downtown has its own because the derived ones hid behind the plaza dumpsters).
-  - Home Wi-Fi Capture the Flag is not built yet: a home Wi-Fi round is always Team Splat, and nothing sends the
-    mode or the flag state to guests (task 2). `Puppets.tsx` already sets `Participant.body`, untested.
+  - Home Wi-Fi Capture the Flag: nothing automatically proves the flag glue in `NetHost.tsx` (the snapshot's flags,
+    the `flag` events, the feed tuples) or `NetGuest.tsx` (applying them, the guest's HUD and pointer), the lobby's
+    mode cards, the mode on the guests' get-ready and pause cards, or the flag sounds (`playFlag`, heard by nobody in
+    the cloud); the multiplayer smoke's flag round checks the journey (see below), only as a host-only round with two
+    guests, so a playing host's own player carrying a flag as seen from a guest is not checked (it is drawn by the
+    same Puppets path as the bots and guests). A guest that drops away while carrying (away / a paint-bot taking
+    over) relies on task 1's `leftPlace` and the away check in `matchRuntime.ts`, reasoned about, not run in a
+    browser with a flag.
 - **Character glue not covered:** nothing automatically proves `CharacterRig.ts` (clip blending on the real rig,
   procedural layers, foot planting, springs, faces, blobs), `ragdoll.ts` (Rapier bodies and joints), how the looks
   render (face decals, merged accessories), the skills as applied in `Player.tsx`, the third-person camera, or the picker preview.
@@ -262,7 +279,10 @@ never "kill", "damage", "die").
     connection, away timeout, rewind cap, the host's screen hidden, the device token, `inspect()` with traffic,
     round trip and shot checks) on the dev server and in `npm run host -- --testhooks` (never a normal build), so a
     headless browser can fire shots, read counts and the last hit, start / pause a Team Splat round, read the
-    bots, land splats and fast-forward the clock.
+    bots, land splats and fast-forward the clock. Capture the Flag adds `__match.flags()` (both flags, captures, the
+    HUD, and `onBack`: whether a carried flag hangs on the carrier's drawn body on that device), `giveFlag`,
+    `sendHome`, `setReturnIn` and `holdBots` (paint-bots stand still and hold their fire, for the multiplayer
+    smoke's flag round).
   - `?nopaint` compares with and without the painterly effect.
 - **No end-to-end test:** nothing automatically proves the main journey (spawn, move, shoot paint, see the splat).
   - Step 1 was smoke-tested by hand in headless Chromium with `window.__paint`: wall, ground, tree, model and

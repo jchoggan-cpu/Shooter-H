@@ -59,11 +59,11 @@ export function Game() {
     const ragdollCap = tierSettings(q, useGameStore.getState().lowFx).ragdolls;
     // Step 3b: a home Wi-Fi round uses the host's line-up (the host's lobby), this device playing its own place.
     const setup = net.setup;
-    // A home Wi-Fi round is Team Splat for now: the mode does not travel in the lobby options yet.
+    // Its mode is the host's lobby pick (in the round start), not this device's own start-screen one.
     if (netState.role !== 'solo' && setup && setup.mapId === map.id) {
       const roster = rosterEntries(setup.roster);
       const mine = roster[setup.me];
-      return new MatchRuntime(map, { teamSize: setup.teamSize, level: botLevel, playerHits: mine?.hitsToOut ?? MATCH.hitsToOut, ragdollCap, roster, me: setup.me, authority: netState.role === 'host' });
+      return new MatchRuntime(map, { teamSize: setup.teamSize, level: botLevel, playerHits: mine?.hitsToOut ?? MATCH.hitsToOut, ragdollCap, roster, me: setup.me, authority: netState.role === 'host', mode: setup.mode });
     }
     return new MatchRuntime(map, { teamSize, level: botLevel, playerHits: playerHitsToOut(getCharacter(characterId), handicap), ragdollCap, mode: matchMode });
     // A new match only when the scene key (match id) or the map changes, not when options change mid-round.

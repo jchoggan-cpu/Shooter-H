@@ -823,6 +823,12 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
         p.vel.x = p.vel.z = 0;
         continue;
       }
+      // Test hooks only (`__match.holdBots`): paint-bots stand still and hold their fire.
+      if (__SPLAT_TESTHOOKS__ && match.botsHeld) {
+        sim.vel.x = sim.vel.z = 0;
+        p.vel.x = p.vel.z = 0;
+        continue;
+      }
 
       if ((step + sim.thinkPhase) % THINK_EVERY === 0) perceiveAndThink(sim);
       const d = sim.mem.out;

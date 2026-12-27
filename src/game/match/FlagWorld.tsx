@@ -45,6 +45,8 @@ export function FlagWorld({ match }: { match: MatchRuntime }) {
       beam.scale.set(0.6, 0.7, 0.6);
       root.add(beam);
       const carried = makeFlagModel(color, CARRIED_POLE, own);
+      // Marked, so the test hooks can tell a flag hung on someone's drawn body.
+      carried.group.userData.carriedFlag = team;
       const ring = returnRing(color, own);
       root.add(ring.mesh);
       return { team, free, beam, carried, ring };

@@ -773,6 +773,68 @@ export const TOUCH = {
   smallSize: { share: 0.11, min: 46, max: 60 },
   gap: { share: 0.022, min: 8, max: 16 },
   margin: { share: 0.03, min: 12, max: 26 },
+  /** Step 3c, Thumbs controls: the classic layout with a smaller Fire button (auto-splat does most of the firing). */
+  thumbsFireSize: { share: 0.19, min: 70, max: 100 },
+  /** Step 3c, Tilt controls: a smaller, reduced button set (no stick, so the thumbs only look and press). */
+  tiltFireSize: { share: 0.17, min: 64, max: 88 },
+  tiltButtonSize: { share: 0.12, min: 46, max: 62 },
+  tiltSmallSize: { share: 0.1, min: 44, max: 54 },
+  /** Two taps on an empty spot within this long (s) and this close (px) re-centre the tilt. */
+  doubleTapTime: 0.3,
+  doubleTapDistance: 40,
+  /** A tap is a touch that lasted at most this long (s) and moved at most `doubleTapDistance` px. */
+  tapTime: 0.25,
+} as const;
+
+/**
+ * Step 3c tilt to move (`src/input/tiltMath.ts`, `tiltInput.ts`): the angle the phone is held at, compared with the
+ * neutral angle taken when tilt starts (and on Re-centre or a double tap), steers like the joystick. Angles in degrees.
+ */
+export const TILT = {
+  /** Tilts smaller than this count as no tilt (a resting hand never creeps). */
+  deadZone: 4,
+  /** Full walking speed at this tilt. */
+  maxTilt: 20,
+  /** Tipped forward this far runs (sprint; only when mostly forward, like the stick: TOUCH.sprintForward). */
+  sprintAt: 27,
+  /** Low-pass time constant (s) for the gravity direction: smooths hand shake without feeling laggy. */
+  smoothing: 0.06,
+  /** After the screen rotates, the stick rests this long (s), then the new holding angle becomes neutral. */
+  rotateSettle: 0.5,
+  /** Gravity's part in the screen's plane (0..1) needed at the neutral moment to check which way the device reports tilt (`holdingCorrection`): about 24° from flat. */
+  correctionLean: 0.4,
+  /** No orientation reading this long (s) after tilt starts: fall back to Thumbs with a note. */
+  noDataAfter: 2.5,
+  /** Readings further apart than this (s) restart the smoothing instead of blending across the gap. */
+  maxGap: 0.5,
+  /**
+   * Rolling a leaning phone sideways also moves gravity a little "backwards" (a second-order effect: about 5° at a
+   * 35° roll held at 50°): the forward tilt is reduced by this share of the sideways tilt, so a strafe stays a strafe.
+   */
+  crossTalk: 0.3,
+} as const;
+
+/**
+ * Step 3c auto-splat (`src/input/autoSplat.ts`, touch only, on by default in Tilt and Thumbs): while the crosshair is
+ * on a visible other-team player or paint-bot in reach of the blaster in hand, the trigger is held for you.
+ */
+export const AUTO_SPLAT = {
+  /** Extra angle (radians) round a target's body that still counts as on it (about 2.3°). */
+  cone: 0.04,
+  /** Body radius (m) used for the on-target test and the aim point's height share of the body. */
+  bodyRadius: 0.42,
+  aimHeight: 0.6,
+  /** Fires only within this share of the blaster's reach (paint drops and slows near its end). */
+  reachShare: 0.85,
+  /** Never further than this (m), whatever the blaster. */
+  maxRange: 32,
+  /** Keeps holding this long (s) after the crosshair slips off (no stutter for spin-up blasters). */
+  keepFor: 0.15,
+  /** Long Drip: releases at this charge when on target; a charge held off target is let go after `lostGrace` s. */
+  releaseAt: 0.98,
+  lostGrace: 0.6,
+  /** Look turns while the crosshair is on a target are scaled by this (light aim magnetism; 1 = none). */
+  magnetSlow: 0.65,
 } as const;
 
 export type QualityTier = 'high' | 'medium' | 'low';
@@ -826,6 +888,8 @@ export const QUALITY = {
 export const NET = {
   /** The relay's port (`npm run host`); below 49152 so Windows' dynamic port ranges never claim it. */
   port: 4173,
+  /** Step 3c: the secure (https / wss) address `npm run host` serves too, for phones (tilt needs a secure page). */
+  securePort: 4443,
   /** WebSocket path on the same port as the game. */
   path: '/net',
   /** Bumped when messages change shape: an old page and a new host refuse each other politely. */

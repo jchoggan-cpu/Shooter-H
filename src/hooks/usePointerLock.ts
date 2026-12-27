@@ -1,5 +1,6 @@
 import { useCallback, useEffect, type RefObject } from 'react';
 import { localControls, releaseHeld } from '../input/inputState';
+import { askTiltPermission } from '../input/tiltInput';
 import { isTouchMode, useGameStore } from '../state/gameStore';
 
 /**
@@ -29,6 +30,8 @@ export function usePointerLock(targetRef: RefObject<HTMLElement | null>) {
     const { setLockRefused, setPointerLocked } = useGameStore.getState();
     setLockRefused(false);
     if (isTouchMode()) {
+      // Step 3c: this is a tap, the only moment iOS lets the game ask for the motion permission (Tilt controls).
+      askTiltPermission();
       setPointerLocked(true);
       return;
     }

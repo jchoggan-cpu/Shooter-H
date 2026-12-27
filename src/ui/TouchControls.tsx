@@ -4,8 +4,12 @@ import { gearIconUrl } from '../game/gear/gearIcons';
 import { getCharacter, SKILLS } from '../game/characters/characters';
 import { releaseCapture } from '../hooks/usePointerLock';
 import { localControls, queueGear } from '../input/inputState';
-import { touchLayout, NO_INSETS, type Insets, type TouchButtonId } from '../input/touchLayout';
-import { TouchTracker } from '../input/touchTracker';
+import { controlsFeatures } from '../input/controlsMode';
+import { askTiltPermission, recentreTilt, startTilt, tiltCalibrated, useTiltUi } from '../input/tiltInput';
+import { isTap, TapWatch } from '../input/tiltMath';
+import { tiltReadiness } from '../input/tiltStatus';
+import { touchLayout, MODE_BUTTONS, NO_INSETS, type Insets, type TouchButtonId } from '../input/touchLayout';
+import { TouchTracker, TRACKER_TUNING } from '../input/touchTracker';
 import { useGameStore } from '../state/gameStore';
 
 interface Screen {
@@ -83,6 +87,10 @@ function press(id: TouchButtonId): void {
     case 'pause':
       releaseCapture();
       break;
+    case 'recentre':
+      // Step 3c: this holding angle becomes "still". (Turning tilt on needs the touch to end: see onEnd.)
+      if (useTiltUi.getState().status !== 'needs-permission') recentreTilt();
+      break;
   }
 }
 
@@ -101,6 +109,10 @@ const GLYPHS: Partial<Record<TouchButtonId, ReactNode>> = {
     <path d="M12 6c4.6 0 8 4 9 6-1 2-4.4 6-9 6s-8-4-9-6c1-2 4.4-6 9-6zm0 2.5a3.5 3.5 0 100 7 3.5 3.5 0 000-7zm0 2a1.5 1.5 0 110 3 1.5 1.5 0 010-3z" fillRule="evenodd" />
   ),
   pause: <path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" />,
+  // Two arrows chasing round a dot: "back to the middle".
+  recentre: (
+    <path d="M12 4a8 8 0 017.7 5.9l1.8-.6-1.3 4.4-3.9-2.5 1.6-.5A6 6 0 006.1 9.6L4.3 8.9A8 8 0 0112 4zm-7.7 9.5l3.9 2.5-1.6.5a6 6 0 0011.3 1.9l1.8.7A8 8 0 014.3 14l-1.8.6zM12 10a2 2 0 110 4 2 2 0 010-4z" />
+  ),
 };
 
 /**
@@ -120,12 +132,26 @@ const GLYPHS: Partial<Record<TouchButtonId, ReactNode>> = {
  * The pause button's bottom edge is published as `--touch-hud-top`, so the HUD rows start below it.
  */
 export function TouchControls() {
+  // Step 3c: the Controls choice (Tilt falls back to Thumbs by itself when tilt can't work, and has the thumb stick
+  // too until its readings come).
+  const controls = useGameStore((s) => s.controls);
+  const autoSplat = useGameStore((s) => s.autoSplat);
+  const tiltStatus = useTiltUi((s) => s.status);
+  const tiltNoteText = useTiltUi((s) => s.note);
+  const features = controlsFeatures(controls, autoSplat, tiltReadiness(tiltStatus));
+  const mode = features.layout;
   const [screen, setScreen] = useState<Screen>(() => measure(null));
-  const layout = useMemo(() => touchLayout(screen.w, screen.h, screen.insets), [screen]);
+  const layout = useMemo(() => touchLayout(screen.w, screen.h, screen.insets, mode), [screen, mode]);
   const screenRef = useRef(screen);
   screenRef.current = screen;
   const downRef = useRef(new Set<TouchButtonId>());
-  const tracker = useMemo(() => new TouchTracker(screen.w, screen.h), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Tilt has no stick once readings come (every touch that isn't on a button looks); while it starts it has one.
+  const withStick = features.stick;
+  // One tracker for the round: the stick zone changes in place (no touch dropped when tilt's first reading comes).
+  const tracker = useMemo(() => new TouchTracker(screen.w, screen.h, TRACKER_TUNING), []); // eslint-disable-line react-hooks/exhaustive-deps
+  tracker.setMoveZone(withStick ? TRACKER_TUNING.moveZone : 0);
+  const tiltRef = useRef(features.tilt);
+  tiltRef.current = features.tilt;
   const layerRef = useRef<HTMLDivElement>(null);
   const baseRef = useRef<HTMLDivElement>(null);
   const knobRef = useRef<HTMLDivElement>(null);
@@ -137,6 +163,9 @@ export function TouchControls() {
   const third = useGameStore((s) => s.thirdPerson);
 
   useEffect(() => tracker.resize(screen.w, screen.h, layout.stickRadius), [tracker, screen, layout]);
+
+  // Step 3c: tilt to move while Tilt is the choice (it stops when another choice is picked or the round pauses).
+  useEffect(() => (controls === 'tilt' ? startTilt() : undefined), [controls]);
 
   // Rotation, window and visual-viewport resizes: lay the buttons out again (iOS reports the new size a moment after
   // rotating, so measure once more shortly after).
@@ -197,6 +226,7 @@ export function TouchControls() {
       const v = tracker.stickView;
       const base = baseRef.current;
       const knob = knobRef.current;
+      if (tiltRef.current) return; // the tilt indicator is drawn by its own frame loop
       if (base && knob) {
         base.style.opacity = v.active ? '1' : '0';
         base.style.transform = `translate(${v.baseX}px, ${v.baseY}px)`;
@@ -205,7 +235,8 @@ export function TouchControls() {
       if (homeRef.current) homeRef.current.style.opacity = v.active ? '0' : '';
     };
     const sync = () => {
-      c.move.stick = tracker.stick;
+      // Tilt writes the stick itself (tiltInput.ts).
+      if (!tiltRef.current) c.move.stick = tracker.stick;
       const turn = tracker.takeLook();
       c.look.yaw += turn.yaw;
       c.look.pitch += turn.pitch;
@@ -222,11 +253,15 @@ export function TouchControls() {
       layer.querySelector(`[data-touch="${id}"]`)?.classList.toggle('down', on);
     };
     const at = (t: Touch) => ({ x: t.clientX - screenRef.current.x, y: t.clientY - screenRef.current.y });
+    // Step 3c: where and when each touch off the buttons began, for the double tap that re-centres the tilt.
+    const began = new Map<number, { x: number; y: number; at: number; moved: number }>();
+    const taps = new TapWatch();
     const onStart = (e: TouchEvent) => {
       e.preventDefault(); // no scrolling, zooming, mouse emulation or text selection
       for (const t of Array.from(e.changedTouches)) {
         const id = buttonOf(t);
         const p = at(t);
+        if (!id) began.set(t.identifier, { ...p, at: e.timeStamp / 1000, moved: 0 });
         tracker.begin(t.identifier, p.x, p.y, id);
         if (id) {
           lit(id, true);
@@ -239,6 +274,8 @@ export function TouchControls() {
       e.preventDefault();
       for (const t of Array.from(e.changedTouches)) {
         const p = at(t);
+        const b = began.get(t.identifier);
+        if (b) b.moved = Math.max(b.moved, Math.hypot(p.x - b.x, p.y - b.y));
         tracker.move(t.identifier, p.x, p.y);
       }
       sync();
@@ -247,15 +284,24 @@ export function TouchControls() {
       for (const t of Array.from(e.changedTouches)) {
         const id = tracker.end(t.identifier);
         if (id && !tracker.held(id)) lit(id as TouchButtonId, false);
+        // iOS asks for the motion permission only from a touch that ends (a user gesture), not from touchstart.
+        if (id === 'recentre' && e.type === 'touchend' && useTiltUi.getState().status === 'needs-permission') askTiltPermission();
+        const b = began.get(t.identifier);
+        began.delete(t.identifier);
+        if (b && tiltRef.current && e.type === 'touchend' && isTap(e.timeStamp / 1000 - b.at, b.moved)) {
+          const p = at(t);
+          if (taps.tap(p.x, p.y, e.timeStamp / 1000)) recentreTilt();
+        }
       }
       // A cancel with nothing left down (the system took the touches: a call, a gesture): let go of everything.
       if (e.type === 'touchcancel' && e.touches.length === 0) releaseAll();
       sync();
     };
     const releaseAll = () => {
+      began.clear();
       for (const id of tracker.cancelAll()) lit(id as TouchButtonId, false);
       for (const id of [...downRef.current]) lit(id, false);
-      c.move.stick = tracker.stick;
+      if (!tiltRef.current) c.move.stick = tracker.stick;
       c.fire.triggerHeld = false;
       c.look.yaw = c.look.pitch = 0;
       draw();
@@ -282,6 +328,26 @@ export function TouchControls() {
     };
   }, [tracker]);
 
+  // Step 3c: the tilt indicator (the stick's base and knob at its home spot, the knob following the tilt).
+  useEffect(() => {
+    if (!features.tilt) return;
+    let raf = 0;
+    const loop = () => {
+      const base = baseRef.current;
+      const knob = knobRef.current;
+      if (base && knob) {
+        const st = localControls.move.stick;
+        const r = layout.stickRadius * 0.6;
+        base.style.opacity = tiltCalibrated() ? '0.55' : '0.25';
+        base.style.transform = `translate(${layout.stickHome.x}px, ${layout.stickHome.y}px) scale(0.6)`;
+        knob.style.transform = `translate(${(st.x * r) / 0.6}px, ${(-st.y * r) / 0.6}px)`;
+      }
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [features.tilt, layout]);
+
   const stickSize = layout.stickRadius * 2;
   const ready = skill.cooldown <= 0;
   const other = gear.active === 'main' ? 'splatShot' : gear.main;
@@ -296,6 +362,7 @@ export function TouchControls() {
     camera: third ? 'Eyes' : 'Behind',
     swap: 'Swap',
     pause: null,
+    recentre: tiltStatus === 'needs-permission' ? 'Tilt on' : 'Centre',
   };
   const iconFor = (id: TouchButtonId): ReactNode => {
     if (id === 'extra' && gear.extra) return <img src={gearIconUrl(gear.extra as GearId)} alt="" />;
@@ -318,20 +385,29 @@ export function TouchControls() {
     camera: third ? 'Look through your eyes' : 'Camera behind you',
     swap: gear.swap ? `Swap for the ${GEAR_DEFS[gear.swap as GearId].name}` : 'Swap',
     pause: 'Pause',
+    recentre: tiltStatus === 'needs-permission' ? 'Turn on tilt' : 'Re-centre tilt: the way you hold the phone now is standing still',
   };
+  const shownIds = MODE_BUTTONS[mode];
 
   return (
-    <div ref={layerRef} className="touch-layer" data-testid="touch-layer">
-      <div ref={homeRef} className="touch-stick-home" style={{ left: layout.stickHome.x - layout.stickRadius, top: layout.stickHome.y - layout.stickRadius, width: stickSize, height: stickSize }} aria-hidden>
-        <span>Move</span>
-      </div>
+    <div ref={layerRef} className={`touch-layer mode-${mode}`} data-testid="touch-layer" data-controls={mode} data-tilt={tiltStatus} data-stick={withStick ? 'on' : 'off'} data-auto={features.autoSplat ? 'on' : 'off'}>
+      {withStick && (
+        <div ref={homeRef} className="touch-stick-home" style={{ left: layout.stickHome.x - layout.stickRadius, top: layout.stickHome.y - layout.stickRadius, width: stickSize, height: stickSize }} aria-hidden>
+          <span>Move</span>
+        </div>
+      )}
       <div ref={baseRef} className="touch-stick" style={{ width: stickSize, height: stickSize, margin: `${-layout.stickRadius}px 0 0 ${-layout.stickRadius}px` }} aria-hidden>
         <div ref={knobRef} className="touch-knob" />
       </div>
       <div className="touch-look-hint" aria-hidden>
-        Drag here to look
+        {features.tilt ? 'Tilt to move · drag to look' : 'Drag here to look'}
       </div>
-      {layout.buttons.map((b) => {
+      {tiltNoteText && (
+        <p key={tiltNoteText} className="touch-note" role="status">
+          {tiltNoteText}
+        </p>
+      )}
+      {layout.buttons.filter((b) => shownIds.includes(b.id)).map((b) => {
         const off = (b.id === 'extra' && !gear.extra) || (b.id === 'switch' && !gear.main) || (b.id === 'skill' && !ready);
         const hidden = b.id === 'swap' && !gear.swap;
         const on = (b.id === 'crouch' && crouched) || (b.id === 'camera' && third) || (b.id === 'skill' && skill.active);

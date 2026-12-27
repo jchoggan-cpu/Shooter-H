@@ -5,6 +5,7 @@ import type { MatchWinner } from '../game/match/matchState';
 import type { TeamId } from '../game/world/mapTypes';
 import { DEFAULT_MAP_ID, getMap } from '../game/world/maps';
 import { pickQuality } from '../input/quality';
+import { loadAutoSplat, loadControls, saveAutoSplat, saveControls, urlControls, type ControlsMode } from '../input/controlsMode';
 import { detectTouchMode, loadTouchPref, readDeviceHints, saveTouchPref, urlTouchPref, type TouchPref } from '../input/touchMode';
 
 /** `?map=<id>` in the URL picks the starting map (handy for sharing and screenshots). */
@@ -14,6 +15,8 @@ const initialMapId = getMap(urlParams.get('map') ?? DEFAULT_MAP_ID).id;
 const urlTouch = urlTouchPref(globalThis.location?.search ?? '');
 const initialTouchPref: TouchPref = urlTouch ?? loadTouchPref();
 const initialTouch = detectTouchMode(initialTouchPref, readDeviceHints());
+/** Step 3c: `?controls=tilt|thumbs|classic` for this visit, else the Controls choice saved on the device. */
+const urlControlsMode = urlControls(globalThis.location?.search ?? '');
 /** Step 3a: `?quality=` / `?lowfx`, else the device (touch: the phone tier, adapting; computers: high). */
 const initialQuality = pickQuality(globalThis.location?.search ?? '', { touch: initialTouch });
 /** `?character=<id>` picks the starting character (screenshots); otherwise the last one picked on this device. */
@@ -237,6 +240,9 @@ export interface GameState {
   /** Step 3a: touch controls on now, and the setting (auto switches with the input used; on / off stay). */
   touchMode: boolean;
   touchPref: TouchPref;
+  /** Step 3c: the touch Controls choice (Tilt / Thumbs / Classic) and the Auto-splat choice, both remembered. */
+  controls: ControlsMode;
+  autoSplat: boolean;
   /** Step 3b: the name shown to other players in a home Wi-Fi game (remembered on the device). */
   playerName: string;
   net: NetState;
@@ -275,6 +281,9 @@ export interface GameState {
   /** The start screen's "Touch controls" choice (saved on the device), which also sets the mode now. */
   setTouchPref: (pref: TouchPref) => void;
   setTouchMode: (on: boolean) => void;
+  /** Step 3c: the Controls choice (saved unless `save` is false) and the Auto-splat choice (saved). */
+  setControls: (mode: ControlsMode, save?: boolean) => void;
+  setAutoSplat: (on: boolean) => void;
   setPlayerName: (name: string) => void;
   setNet: (net: Partial<NetState>) => void;
 }
@@ -317,6 +326,8 @@ export const useGameStore = create<GameState>()((set) => ({
   lowFx: initialQuality.lowfx,
   touchMode: initialTouch,
   touchPref: initialTouchPref,
+  controls: urlControlsMode ?? loadControls(),
+  autoSplat: loadAutoSplat(),
   playerName: initialName(),
   net: { role: 'solo', started: false, pausedBy: null, countdown: null, hostAway: false },
   setPointerLocked: (pointerLocked) => set(pointerLocked ? { pointerLocked, lockRefused: false, matchLocked: true } : { pointerLocked }),
@@ -390,6 +401,14 @@ export const useGameStore = create<GameState>()((set) => ({
     set({ touchPref, touchMode: detectTouchMode(touchPref, readDeviceHints()) });
   },
   setTouchMode: (touchMode) => set((s) => (s.touchMode === touchMode ? s : { touchMode })),
+  setControls: (controls, save = true) => {
+    if (save) saveControls(controls);
+    set({ controls });
+  },
+  setAutoSplat: (autoSplat) => {
+    saveAutoSplat(autoSplat);
+    set({ autoSplat });
+  },
   setPlayerName: (playerName) => {
     try {
       globalThis.localStorage?.setItem('splat-squad:name', playerName);

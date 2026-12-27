@@ -70,9 +70,17 @@ export class TouchTracker {
   constructor(
     private width: number,
     private height: number,
-    private readonly t: TrackerTuning = TRACKER_TUNING,
+    private t: TrackerTuning = TRACKER_TUNING,
   ) {
     this.radius = t.radius;
+  }
+
+  /**
+   * Step 3c: change the stick zone in place (Tilt's first reading takes the stick away), so touches already down,
+   * a held Fire for one, carry on. A thumb already on the stick keeps it until it lifts.
+   */
+  setMoveZone(zone: number): void {
+    if (zone !== this.t.moveZone) this.t = { ...this.t, moveZone: zone };
   }
 
   /** The screen changed size (rotation, a resized window); `radius` is the stick travel for that size. */

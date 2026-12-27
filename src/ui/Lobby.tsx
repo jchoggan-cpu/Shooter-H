@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { encode } from 'uqr';
+import { askTiltPermission } from '../input/tiltInput';
 import { BOT_LEVELS, MATCH, NET, TEAM_COLORS, type BotLevelId } from '../config/constants';
 import { getCharacter } from '../game/characters/characters';
 import { TEAM_NAMES, TEAMS } from '../game/match/teams';
@@ -115,14 +116,18 @@ function Teams({ players, myId, host, round }: { players: LobbyPlayerMsg[]; myId
 
 function HostLobby() {
   const lobby = useNetUi((s) => s.lobby);
-  const addresses = useNetUi((s) => s.addresses);
+  const plain = useNetUi((s) => s.addresses);
+  const secure = useNetUi((s) => s.secureAddresses);
+  // Step 3c: phones should use the secure (https) address when there is one: tilt to move needs it.
+  const addresses = secure.length ? secure : plain;
   const status = useNetUi((s) => s.status);
   const error = useNetUi((s) => s.error);
   const characterId = useGameStore((s) => s.characterId);
   // The host's own pick shows in its lobby too.
   useEffect(() => session.hostProfile(), [characterId]);
   const best = addresses[0];
-  const shown = best ? best.url.replace(/^http:\/\//, '').replace(/\/$/, '') : null;
+  const bare = (u: string) => u.replace(/^https?:\/\//, '').replace(/\/$/, '');
+  const shown = best ? (secure.length ? best.url.replace(/\/$/, '') : bare(best.url)) : null;
   const o = lobby?.options;
   const hostPlays = lobby?.players.find((p) => p.host)?.plays !== false;
   return (
@@ -142,7 +147,12 @@ function HostLobby() {
               </p>
               <QrCode text={`${best.url}?join`} />
               <p className="hint">Or point the Camera app at the code.</p>
-              {addresses.length > 1 && <p className="hint">Not working? Try {addresses.slice(1, 3).map((a) => a.url.replace(/^http:\/\//, '').replace(/\/$/, '')).join(' or ')}</p>}
+              {secure.length > 0 && (
+                <p className="hint" data-testid="secure-hint">
+                  The first time, the phone warns that the connection is not private: that is expected (this computer made its own certificate). iPhone: Show Details, then "visit this website". Android: Advanced, then Proceed.
+                </p>
+              )}
+              {addresses.length > 1 && <p className="hint">Not working? Try {addresses.slice(1, 3).map((a) => (secure.length ? a.url.replace(/\/$/, '') : bare(a.url))).join(' or ')}</p>}
             </>
           ) : (
             <p className="hint">Couldn't find this computer's Wi-Fi address. Is it on Wi-Fi? (The window where you typed "npm run host" shows it too.)</p>
@@ -240,7 +250,10 @@ function JoinForm() {
         {busy && <p className="hint">Connecting…</p>}
       </div>
       <div className="start-footer">
-        <button type="button" className="play" disabled={busy} onClick={() => session.join(address)}>
+        <button type="button" className="play" disabled={busy} onClick={() => {
+            askTiltPermission(); // Step 3c: a tap, so iOS may ask for the motion permission now (Tilt controls)
+            session.join(address);
+          }}>
           Join
         </button>
         <div className="lobby-buttons">

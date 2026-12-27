@@ -15,10 +15,12 @@ import { RelayRoom, skipForBacklog } from './room.mjs';
 export const RELAY_VERSION = 2;
 
 /**
- * @param {import('node:http').Server} server
+ * @param {import('node:http').Server | import('node:http').Server[]} servers one server, or several sharing ONE room
+ *   (Step 3c: `npm run host` serves http for the computer and https for the phones; everyone meets in the same game)
  * @param {{ path?: string, pingEvery?: number, maxFrame?: number, log?: (line: string) => void }} [opts]
  */
-export function attachRelay(server, opts = {}) {
+export function attachRelay(servers, opts = {}) {
+  const list = Array.isArray(servers) ? servers : [servers];
   const path = opts.path ?? '/net';
   const log = opts.log ?? (() => {});
   const room = new RelayRoom({ version: RELAY_VERSION, maxFrame: opts.maxFrame ?? 65536 });
@@ -29,7 +31,7 @@ export function attachRelay(server, opts = {}) {
     if (url !== path && !url.startsWith(`${path}?`)) return; // someone else's (Vite's hot reload)
     wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
   };
-  server.on('upgrade', onUpgrade);
+  for (const server of list) server.on('upgrade', onUpgrade);
 
   wss.on('connection', (ws, req) => {
     const from = req.socket.remoteAddress ?? '?';
@@ -81,7 +83,7 @@ export function attachRelay(server, opts = {}) {
   return {
     room,
     close: () => {
-      server.off('upgrade', onUpgrade);
+      for (const server of list) server.off('upgrade', onUpgrade);
       for (const ws of wss.clients) ws.terminate();
       wss.close();
     },
@@ -90,13 +92,18 @@ export function attachRelay(server, opts = {}) {
 
 /**
  * GET /net-info: the addresses other devices can open the game at (the host's lobby shows the first one big, with a
- * QR code). Browsers can't see the computer's network addresses themselves.
+ * QR code). Browsers can't see the computer's network addresses themselves. Step 3c: with `securePort` (`npm run
+ * host`'s https port) it also lists the secure addresses, which the lobby shows to phones instead (tilt needs them).
  * @param {import('node:http').IncomingMessage} req
  * @param {import('node:http').ServerResponse} res
+ * @param {{ port?: number, securePort?: number | null }} [opts]
  */
-export function netInfo(req, res) {
-  const port = req.socket.localPort ?? 4173;
-  const body = JSON.stringify({ version: RELAY_VERSION, port, addresses: lanAddresses(networkInterfaces(), port) });
+export function netInfo(req, res, opts = {}) {
+  const port = opts.port ?? req.socket.localPort ?? 4173;
+  const ifaces = networkInterfaces();
+  const info = { version: RELAY_VERSION, port, addresses: lanAddresses(ifaces, port) };
+  if (opts.securePort) info.secure = { port: opts.securePort, addresses: lanAddresses(ifaces, opts.securePort, 'https') };
+  const body = JSON.stringify(info);
   res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(body);
 }

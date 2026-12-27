@@ -12,6 +12,9 @@
  *          http://localhost:5173 for `npm run dev`)  --map training  --level rookie  --shots <folder>  --scale 1
  *          --guest-quality low (the iPhone guest's ?quality)  --only flag (just the lobby, the Capture the Flag round
  *          and "The host left")
+ *          --secure (Step 3c: the guests open the secure address https://localhost:<secure port> and play over wss;
+ *          the host stays on http; --secure-port 4443). Guest B plays with ?controls=classic either way, so its
+ *          checks are the Step 3b ones (auto-splat would fire at people on its own).
  *
  * The host is a desktop window, guest A a desktop window (playing Bloop, whose skill is the bounce pad), guest B an
  * emulated iPhone 13 (touch, iOS user agent, a coarse pointer; Chromium, not WebKit).
@@ -51,6 +54,9 @@ const scale = Number(args.scale ?? 1);
 const guestQuality = args['guest-quality'] ?? 'low';
 /** `--only flag`: skip rounds 1 and 2. */
 const only = args.only ?? null;
+const secure = 'secure' in args;
+const securePort = Number(args['secure-port'] ?? 4443);
+const guestBase = secure ? `https://localhost:${securePort}` : base;
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 let playwright;
@@ -79,7 +85,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let server = null;
 const serverLog = [];
 if (!args.url) {
-  server = spawn(process.execPath, [join(root, 'scripts/host/host.mjs'), '--testhooks', '--port', String(port)], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
+  server = spawn(process.execPath, [join(root, 'scripts/host/host.mjs'), '--testhooks', '--port', String(port), '--https-port', String(securePort)], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
   process.on('exit', () => server?.kill('SIGINT'));
   const ready = await new Promise((res) => {
     let out = '';
@@ -111,7 +117,7 @@ const problems = [];
 
 /** A device: its own context (storage, so its own reconnect token), a page with test hooks, a remembered name. */
 async function device(label, name, ctxOpts, query, character = null) {
-  const ctx = await browser.newContext(ctxOpts);
+  const ctx = await browser.newContext({ ...ctxOpts, ignoreHTTPSErrors: true });
   // Remembers whether the get-ready countdown ever showed (it lasts 3 s, between two polls of a slow page).
   await ctx.addInitScript(() => {
     window.__sawCountdown = [];
@@ -144,7 +150,7 @@ async function device(label, name, ctxOpts, query, character = null) {
       problems.push(`${label} ${m.type()}: ${text.slice(0, 300)}`);
     });
     page.on('pageerror', (e) => problems.push(`${label} page error: ${e.message}`));
-    await page.goto(`${base}/?testhooks${query}${extra}`, { waitUntil: 'load', timeout: 180000 });
+    await page.goto(`${label === 'host' ? base : guestBase}/?testhooks${query}${extra}`, { waitUntil: 'load', timeout: 180000 });
     d.page = page;
     return page;
   };
@@ -154,7 +160,7 @@ async function device(label, name, ctxOpts, query, character = null) {
 const desktop = { viewport: { width: 800, height: 450 }, deviceScaleFactor: scale };
 const host = await device('host', 'Jason', desktop, '');
 const guestA = await device('guest A', 'Camryn', desktop, '', 'bloop');
-const guestB = await device('guest B (iPhone)', 'Piper', { ...devices['iPhone 13'], deviceScaleFactor: scale }, `&quality=${guestQuality}`);
+const guestB = await device('guest B (iPhone)', 'Piper', { ...devices['iPhone 13'], deviceScaleFactor: scale }, `&quality=${guestQuality}&controls=classic`);
 const all = [host, guestA, guestB];
 const guests = [guestA, guestB];
 
@@ -529,6 +535,7 @@ try {
   check(await until(host, () => !!document.querySelector('.join-address') && !!document.querySelector('svg.qr path')), 'host lobby shows the address to type and a QR code');
   const addressShown = await host.page.locator('.join-address').textContent().catch(() => '');
   note(`address shown: ${addressShown}`);
+  if (secure) check(/^https:\/\//.test(addressShown ?? '') && !!(await host.page.$('[data-testid=secure-hint]')), `the lobby shows the secure address for the phones, with the warning explained (${addressShown})`);
   check(await until(host, () => !!document.querySelector('[data-net=host-plays]')?.checked), '"Play on this computer too" is on by default');
   await ev(host, (m) => window.__net.options({ mapId: m.map, level: m.level, teamSize: 2 }), { map, level });
 
@@ -539,6 +546,7 @@ try {
     if (g === guestB) await g.page.locator('.overlay.lobby .play').tap();
     else await g.page.locator('.overlay.lobby .play').click();
     check(await until(g, () => window.__net?.inspect().role === 'guest' && !!window.__net.inspect().lobby), `${g.label}: joined and sees the lobby`);
+    if (secure) check((await ev(g, () => location.protocol)) === 'https:', `${g.label}: on the secure page (so its relay socket is wss)`);
   }
   check(await until(host, () => window.__net.inspect().lobby?.players.length === 3), 'host lobby lists the three people');
   const lobby = (await netOf(host)).lobby;

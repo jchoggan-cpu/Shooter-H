@@ -5,6 +5,7 @@ import { session, useNetUi } from '../net/session';
 import { modeRules, useGameStore } from '../state/gameStore';
 import { FlagHelp } from './StartScreen';
 import { TeamHud } from './TeamHud';
+import { ControlsChoice } from './StartScreen';
 
 /**
  * Step 3b, the cards of a home Wi-Fi round: the synced get-ready countdown, "Paused by Piper" (anyone can resume),
@@ -63,6 +64,7 @@ export function NetPlaying({ onStart, hud }: { onStart: () => void; hud: ReactEl
         <button type="button" className="secondary" onClick={() => session.leave()}>
           {leaveLabel}
         </button>
+        {touch && <ControlsChoice />}
         {warn}
       </div>
     );
@@ -115,6 +117,7 @@ export function NetPlaying({ onStart, hud }: { onStart: () => void; hud: ReactEl
       <button type="button" className="secondary" onClick={() => session.leave()}>
         {leaveLabel}
       </button>
+      {touch && <ControlsChoice />}
       {warn}
     </div>
   );

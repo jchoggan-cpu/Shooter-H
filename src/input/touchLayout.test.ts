@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TOUCH } from '../config/constants';
-import { boxesOverlap, boxOf, buttonInside, buttonsOverlap, touchLayout, type Insets } from './touchLayout';
+import { boxesOverlap, boxOf, buttonInside, buttonsOverlap, MODE_BUTTONS, touchLayout, type Insets } from './touchLayout';
 
 /** Phones and tablets in both orientations, with the iPhone's notch and home bar where they fall. */
 const SCREENS: { name: string; w: number; h: number; insets: Insets }[] = [
@@ -44,6 +44,54 @@ describe('touchLayout', () => {
       expect(l.clusterLeft).toBeGreaterThan(s.w * 0.35);
     });
   }
+
+  // Step 3c: Tilt (the reduced, smaller set) and Thumbs (a smaller Fire).
+  for (const s of SCREENS) {
+    it(`${s.name}: Tilt shows the reduced set, smaller, on screen, apart, and nothing over the centre`, () => {
+      const l = touchLayout(s.w, s.h, s.insets, 'tilt');
+      const classic = touchLayout(s.w, s.h, s.insets, 'classic');
+      expect(l.buttons.map((b) => b.id).sort()).toEqual([...MODE_BUTTONS.tilt].sort());
+      expect(l.buttons.map((b) => b.id).sort()).toEqual(['camera', 'extra', 'fire', 'jump', 'pause', 'recentre', 'skill', 'swap', 'switch']);
+      for (const b of l.buttons) {
+        expect(buttonInside(b, s.w, s.h, s.insets), `${b.id} inside`).toBe(true);
+        // Still a comfortable touch target (Apple's 44 pt).
+        expect(b.size).toBeGreaterThanOrEqual(44);
+        const same = classic.buttons.find((c) => c.id === b.id);
+        if (same && b.id !== 'pause' && b.id !== 'swap') expect(b.size, b.id).toBeLessThanOrEqual(same.size);
+      }
+      for (let i = 0; i < l.buttons.length; i++)
+        for (let j = i + 1; j < l.buttons.length; j++) expect(buttonsOverlap(l.buttons[i], l.buttons[j], 4), `${l.buttons[i].id} / ${l.buttons[j].id}`).toBe(false);
+      // The middle of the screen (where the crosshair and the action are) stays clear: a box of 40 % of each side.
+      const centre = { left: s.w * 0.3, right: s.w * 0.7, top: s.h * 0.3, bottom: s.h * 0.7 };
+      for (const b of l.buttons) expect(boxesOverlap(centre, boxOf(b)), `${b.id} over the centre`).toBe(false);
+      // Fire is smaller than in Classic and Thumbs, and the cluster takes less room than Classic's.
+      const fire = (m: 'tilt' | 'thumbs' | 'classic') => touchLayout(s.w, s.h, s.insets, m).buttons.find((b) => b.id === 'fire')!.size;
+      expect(fire('tilt')).toBeLessThan(fire('thumbs'));
+      expect(fire('thumbs')).toBeLessThan(fire('classic'));
+      expect(l.clusterTop).toBeGreaterThan(classic.clusterTop);
+      // While tilt starts the thumb stick works in this layout too: its home and travel stay clear of every button,
+      // and the left part of the screen is left to it.
+      const stick = { left: l.stickHome.x - l.stickRadius, right: l.stickHome.x + l.stickRadius, top: l.stickHome.y - l.stickRadius, bottom: l.stickHome.y + l.stickRadius };
+      for (const b of l.buttons) expect(boxesOverlap(stick, boxOf(b)), `${b.id} over the stick`).toBe(false);
+      expect(l.stickHome.x).toBeLessThan(s.w * TOUCH.moveZone);
+      expect(l.clusterLeft).toBeGreaterThan(s.w * 0.35);
+    });
+
+    it(`${s.name}: Thumbs keeps the Classic set and stick, with a smaller Fire, all apart`, () => {
+      const l = touchLayout(s.w, s.h, s.insets, 'thumbs');
+      expect(l.buttons.map((b) => b.id).sort()).toEqual([...MODE_BUTTONS.thumbs].sort());
+      for (const b of l.buttons) expect(buttonInside(b, s.w, s.h, s.insets), `${b.id} inside`).toBe(true);
+      for (let i = 0; i < l.buttons.length; i++)
+        for (let j = i + 1; j < l.buttons.length; j++) expect(buttonsOverlap(l.buttons[i], l.buttons[j], 4), `${l.buttons[i].id} / ${l.buttons[j].id}`).toBe(false);
+      const r = l.stickRadius;
+      const home = { left: l.stickHome.x - r, right: l.stickHome.x + r, top: l.stickHome.y - r, bottom: l.stickHome.y + r };
+      for (const b of l.buttons) expect(boxesOverlap(home, boxOf(b)), b.id).toBe(false);
+    });
+  }
+
+  it('Classic is exactly the Step 3a layout', () => {
+    for (const s of SCREENS) expect(touchLayout(s.w, s.h, s.insets, 'classic')).toEqual(touchLayout(s.w, s.h, s.insets));
+  });
 
   it('puts Fire in the bottom-right corner and Jump straight to its left', () => {
     const l = touchLayout(844, 390);

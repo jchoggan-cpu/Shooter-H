@@ -20,13 +20,13 @@ import {
   Vector3,
 } from 'three';
 import { DecalGeometry } from 'three/examples/jsm/geometries/DecalGeometry.js';
-import { DROPLETS, GEAR, NET, PAINT, PHYSICS, PLAYER, SKILL_TUNING, SPLATS, TEAM_COLORS } from '../../config/constants';
+import { AUTO_SPLAT, DROPLETS, GEAR, NET, PAINT, PHYSICS, PLAYER, SKILL_TUNING, SPLATS, TEAM_COLORS } from '../../config/constants';
 import { stompKnock } from '../characters/skills';
 import type { GearFx } from '../gear/gearRuntime';
 import { useFireInput } from '../../hooks/useFireInput';
 import { useGameStore } from '../../state/gameStore';
 import type { MatchRuntime } from '../match/matchRuntime';
-import { isOut } from '../match/splatState';
+import { isOut, isTargetable } from '../match/splatState';
 import type { TeamId } from '../match/teams';
 import type { GameMap } from '../world/mapTypes';
 import type { PlayerEye } from '../player/Player';
@@ -42,6 +42,10 @@ import { Bots } from '../bots/Bots';
 import { Blaster } from './Blaster';
 import { playBalloonPop, playCharge, playFire, playGearFx, playGearShot, playRefill, playSplat } from './paintAudio';
 import { keepsPaint, PAINT_RAY_GROUPS } from './paintGroups';
+import { autoReach, autoTrigger, freshAutoTrigger, pickAutoTarget, type AutoCandidate } from '../../input/autoSplat';
+import { autoAim } from '../../input/autoAim';
+import { controlsFeatures } from '../../input/controlsMode';
+import { triggerDown } from '../../input/inputState';
 import { paintSurfaces } from './paintSurfaces';
 import { PaintRuntime } from './paintRuntime';
 import { RingSlots } from './ringBuffer';
@@ -55,7 +59,7 @@ import { cosmeticSplatSize, stepMirror } from '../../net/gearSync';
 import { NetGuest } from '../../net/NetGuest';
 import { NetHost } from '../../net/NetHost';
 import { Puppets } from '../../net/Puppets';
-import { isMainGear, balloonDef, blasterDef, mineDef, type MainGearId } from '../gear/gearDefs';
+import { isMainGear, balloonDef, blasterDef, blasterReach, GEAR_DEFS, mineDef, type MainGearId } from '../gear/gearDefs';
 import { nearBody, pausedFire, rewindFor, segmentHitsCapsule, type PastBody } from '../../net/hostRules';
 import { SkillShows } from '../../net/SkillShows';
 import type { ActMsg, FireMsg } from '../../net/protocol';
@@ -944,6 +948,11 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
     // getting ready or over: a charge or spin-up is lost and gear keys pressed meanwhile are dropped, so nothing goes
     // off on resume. (A test script holding the match still keeps its presses for when it lets it run, like Player.)
     if (paused) {
+      inp.autoHeld = false;
+      autoAim.onTarget = false;
+      // Forget the last target too, so Resume can't fire a stray ball within keepFor.
+      auto.trigger.held = false;
+      auto.trigger.lostFor = Infinity;
       if (!match.frozen) {
         inp.gear.length = 0;
         if (!spectator) gear.cancel(me);
@@ -951,8 +960,75 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
       return;
     }
     if (!spectator) playerStep(dt, inp, canFire, tapped, reloadPressed);
+    else {
+      // A spectator has no trigger to hold and no crosshair to slow.
+      inp.autoHeld = false;
+      autoAim.onTarget = false;
+      auto.trigger.held = false;
+      auto.trigger.lostFor = Infinity;
+    }
     gearWorldStep(dt);
   });
+
+  // Step 3c auto-splat (touch only): who the crosshair is on, checked each physics step (one sight ray for the pick).
+  // Pooled, so a physics step allocates nothing: `pool` keeps one candidate object per participant seen so far,
+  // `candidates` is this step's list of them.
+  const auto = useMemo(() => ({ trigger: freshAutoTrigger(), pool: [] as AutoCandidate[], candidates: [] as AutoCandidate[], ray: new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }), fwd: new Vector3() }), [rapier]);
+  // Nothing keeps the crosshair slowed after the round's paint system is gone.
+  useEffect(
+    () => () => {
+      autoAim.onTarget = false;
+      input.current.autoHeld = false;
+    },
+    [input],
+  );
+  const autoStep = (dt: number, inp: typeof input.current, canFire: boolean, usingMain: boolean, mine: (typeof gear.people)[number]) => {
+    const s = useGameStore.getState();
+    const enabled = !!match && !spectator && canFire && s.touchMode && s.pointerLocked && controlsFeatures(s.controls, s.autoSplat).autoSplat;
+    let onTarget = false;
+    const def = usingMain && mine.inv.main ? blasterDef(mine.inv.main.id) : GEAR_DEFS.splatShot;
+    if (enabled && match) {
+      const myTeam = teamOf(me);
+      const list = auto.candidates;
+      list.length = 0;
+      for (const p of match.participants) {
+        if (p.entry.index === me) continue;
+        let c = auto.pool[list.length];
+        if (!c) {
+          c = { index: 0, enemy: false, targetable: false, x: 0, y: 0, z: 0, radius: AUTO_SPLAT.bodyRadius };
+          auto.pool.push(c);
+        }
+        c.index = p.entry.index;
+        c.enemy = p.entry.team !== myTeam;
+        c.targetable = isTargetable(p.state) && !p.look.away;
+        c.x = p.feet.x;
+        c.y = p.feet.y + p.height * AUTO_SPLAT.aimHeight;
+        c.z = p.feet.z;
+        c.radius = AUTO_SPLAT.bodyRadius;
+        list.push(c);
+      }
+      const fwd = auto.fwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
+      const pick = pickAutoTarget(camera.position, fwd, list, autoReach(blasterReach(def)));
+      let c: AutoCandidate | null = null;
+      if (pick) for (const x of list) if (x.index === pick.index) c = x;
+      if (pick && c) {
+        const len = pick.distance;
+        const r = auto.ray;
+        r.origin.x = camera.position.x;
+        r.origin.y = camera.position.y;
+        r.origin.z = camera.position.z;
+        r.dir.x = (c.x - camera.position.x) / len;
+        r.dir.y = (c.y - camera.position.y) / len;
+        r.dir.z = (c.z - camera.position.z) / len;
+        const clear = len - c.radius;
+        const hit = world.castRay(r, clear, true, rapier.QueryFilterFlags.EXCLUDE_SENSORS, PAINT_RAY_GROUPS, undefined, undefined, peopleFilter);
+        onTarget = (!hit || hit.timeOfImpact >= clear - 0.05) && !paintSurfaces.blocked(r.origin, r.dir, clear);
+      }
+    }
+    const ready = usingMain ? (mine.inv.main?.paint ?? 0) > 0 : runtime.tank.shots > 0 && runtime.tank.reloading === 0;
+    inp.autoHeld = autoTrigger(auto.trigger, { onTarget, mode: def.mode, charge: mine.charge, ready, enabled, dt });
+    autoAim.onTarget = enabled && onTarget;
+  };
 
   /** This device's player's part of a physics step: gear keys, the tank, firing. */
   const playerStep = (dt: number, inp: typeof input.current, canFire: boolean, tapped: boolean, reloadPressed: boolean) => {
@@ -980,11 +1056,13 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
     inp.gear.length = 0;
     const third = useGameStore.getState().thirdPerson && !!eye.rig;
     const usingMain = mine.inv.active === 'main' && !!mine.inv.main;
+    autoStep(dt, inp, canFire, usingMain, mine);
+    const pull = triggerDown(inp) || tapped;
     const before = runtime.tank;
     // The Paint Popper's tank keeps refilling while a pickup blaster is in hand (but only fires when it is held).
     const r = stepTank(
       before,
-      { triggerHeld: !usingMain && canFire && (inp.triggerHeld || tapped), reloadPressed, pulses: usingMain ? 0 : inp.pulses },
+      { triggerHeld: !usingMain && canFire && pull, reloadPressed, pulses: usingMain ? 0 : inp.pulses },
       dt,
       tanks.get(eye.fireBoost),
     );
@@ -992,7 +1070,7 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
     inp.pulses -= r.pulsesUsed;
     if (r.refilled) playRefill();
     // Holding the trigger while the Paint Popper refills: it sputters (a cough and a dribble at the muzzle).
-    if (sputterDue(sputter, !usingMain && canFire && (inp.triggerHeld || tapped) && r.state.reloading > 0, dt, GEAR.sputterEvery)) {
+    if (sputterDue(sputter, !usingMain && canFire && pull && r.state.reloading > 0, dt, GEAR.sputterEvery)) {
       playGearFx('sputter');
       tmp.hp.set(origin.x + runtime.muzzleOffset.x, origin.y + runtime.muzzleOffset.y, origin.z + runtime.muzzleOffset.z);
       tmp.hn.set(0, -1, 0);
@@ -1010,7 +1088,7 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
       // Painted out or knocked off balance: the charge or spin-up is lost and nothing fires (not even a release).
       if (!canFire) gear.cancel(me);
       else {
-        const t = gear.trigger(me, inp.triggerHeld || tapped, inp.pulses, dt, origin, tmp.fwd, offset);
+        const t = gear.trigger(me, pull, inp.pulses, dt, origin, tmp.fwd, offset);
         inp.pulses -= t.pulsesUsed;
         if (t.fired > 0) {
           runtime.shotsFired += t.fired;

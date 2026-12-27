@@ -6,7 +6,11 @@
  *    `--no-build` never).
  * 2. Serves dist/ to every device on the network (0.0.0.0, port 4173; `--port` to change) and runs the relay at /net
  *    on the same port (relay.mjs).
- * 3. Prints the address to type on the phones and tablets, with a QR code for the iPhone / iPad Camera app.
+ * 3. Step 3c: serves the same on a secure address too (https and wss, port 4443; `--https-port` to change,
+ *    `--no-https` to leave it out) with a certificate made on this computer the first time (cert.mjs; kept in
+ *    ~/.splat-squad/https/, `--cert-dir` to change). Phones should use it: browsers only let a secure page read the
+ *    phone's tilt. Both addresses share one relay room, so the computer (http) and the phones (https) play together.
+ * 4. Prints the address to type on the phones and tablets, with a QR code for the iPhone / iPad Camera app.
  *
  * The game itself runs in the browser that presses "Host a game" (open the address on this computer). Stop with
  * Ctrl + C. Only static files from dist/ are served, nothing else on this computer.
@@ -17,11 +21,13 @@
 import { spawnSync } from 'node:child_process';
 import { createReadStream, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { networkInterfaces } from 'node:os';
+import { createServer as createSecureServer } from 'node:https';
+import { homedir, hostname, networkInterfaces } from 'node:os';
 import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { encode } from 'uqr';
+import { certNames, loadOrMakeCert } from './cert.mjs';
 import { addressBanner, lanAddresses } from './lanAddress.mjs';
 import { attachRelay, netInfo } from './relay.mjs';
 import { terminalQr } from './terminalQr.mjs';
@@ -38,6 +44,8 @@ const opt = (name, fallback) => {
   return i >= 0 && argv[i + 1] ? argv[i + 1] : fallback;
 };
 const port = Number(opt('port', 4173));
+const securePort = flag('no-https') ? null : Number(opt('https-port', 4443));
+const certDir = resolve(opt('cert-dir', join(homedir(), '.splat-squad', 'https')));
 const say = (line = '') => console.log(line);
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -159,7 +167,7 @@ function serve(req, res) {
     return;
   }
   if ((req.url ?? '').split('?')[0] === '/net-info') {
-    netInfo(req, res);
+    netInfo(req, res, { port, securePort: secureListening ? securePort : null });
     return;
   }
   const file = fileFor(req.url ?? '/');
@@ -204,18 +212,43 @@ function serve(req, res) {
   stream.pipe(res);
 }
 
-const server = createServer((req, res) => {
+const handle = (req, res) => {
   try {
     serve(req, res);
   } catch {
     if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end();
   }
-});
+};
+const server = createServer(handle);
 server.on('clientError', (_e, socket) => socket.destroy());
 
+// Step 3c: the secure address for the phones (the same files and the same relay).
+let secureServer = null;
+/** Advertised (/net-info) only once it is really listening. */
+let secureListening = false;
+const otherPort = port === 4443 ? 4444 : 4443;
+if (securePort !== null && !(Number.isInteger(securePort) && securePort > 0 && securePort < 65536)) {
+  say(`"--https-port ${opt('https-port', '')}" is not a port number, so the secure address is left out (tilt to move won't work on phones). Try: npm run host -- --https-port ${otherPort}`);
+} else if (securePort && securePort === port) {
+  say(`The secure address can't use port ${port}: the game already uses it. Playing without it (tilt to move won't work on phones). Pick another: npm run host -- --https-port ${otherPort}`);
+} else if (securePort) {
+  try {
+    const names = certNames(lanAddresses(networkInterfaces(), securePort, 'https'), hostname());
+    const c = loadOrMakeCert(certDir, names);
+    if (c.made) say(`Made a new certificate for the secure address (${c.why}). Each phone will warn once more.`);
+    secureServer = createSecureServer({ key: c.key, cert: c.cert }, handle);
+    // A phone that hasn't accepted the certificate yet hangs up during the handshake: nothing to report.
+    secureServer.on('tlsClientError', (_e, socket) => socket.destroy());
+    secureServer.on('clientError', (_e, socket) => socket.destroy());
+  } catch (e) {
+    say(`The secure address could not start (${e.message}). Playing without it: tilt to move won't work on phones.`);
+    secureServer = null;
+  }
+}
+
 const stamp = () => new Date().toLocaleTimeString();
-const relay = attachRelay(server, { log: (line) => say(`[${stamp()}] ${line}`) });
+const relay = attachRelay(secureServer ? [server, secureServer] : server, { log: (line) => say(`[${stamp()}] ${line}`) });
 
 server.on('error', (e) => {
   if (e.code === 'EADDRINUSE') say(`Port ${port} is already in use: is "npm run host" (or "npm run preview") already running in another window? Close it first.`);
@@ -223,31 +256,76 @@ server.on('error', (e) => {
   process.exit(1);
 });
 
-server.listen(port, '0.0.0.0', () => {
-  const addresses = lanAddresses(networkInterfaces(), port);
+/**
+ * Starts the secure address. If it can't (its port busy, not allowed), the game carries on over http alone: the
+ * secure server is closed and no longer advertised (/net-info, the lobby, this window).
+ */
+const listenSecure = (srv, p) =>
+  new Promise((res) => {
+    const fail = (e) => {
+      if (e.code === 'EADDRINUSE') say(`Port ${p} for the secure address is already in use (another "npm run host" window?). Playing without it: tilt to move won't work on phones. Or pick another port: npm run host -- --https-port ${port === 4444 ? 4445 : 4444}`);
+      else say(`The secure address could not start (${e.message}). Playing without it: tilt to move won't work on phones.`);
+      try {
+        srv.close();
+      } catch {
+        // never listened
+      }
+      res(false);
+    };
+    srv.once('error', fail);
+    srv.listen(p, '0.0.0.0', () => {
+      srv.off('error', fail);
+      // A later error on the secure server (rare) is reported, never stops the game.
+      srv.on('error', (e) => say(`[${stamp()}] Secure address problem: ${e.message}`));
+      res(true);
+    });
+  });
+
+await new Promise((res) => server.listen(port, '0.0.0.0', res));
+if (secureServer) {
+  if (await listenSecure(secureServer, securePort)) secureListening = true;
+  else secureServer = null;
+}
+{
+  const qrLines = (url) => {
+    // Light modules drawn as blocks, white on black: the right way round on a black Command Prompt (terminalQr.mjs).
+    const qr = encode(`${url}?join`, { ecc: 'M', border: 0 });
+    return terminalQr(qr.data, { color: !!process.stdout.isTTY && !process.env.NO_COLOR });
+  };
+  const plain = lanAddresses(networkInterfaces(), port);
+  const secure = secureServer ? lanAddresses(networkInterfaces(), securePort, 'https') : [];
+  const phones = secureServer ? secure : plain;
   say('');
   say('Splat Squad is ready to play together!');
   say('');
   say(`1. On THIS computer, open  http://localhost:${port}/  and click "Host a game".`);
-  say('2. On each phone or tablet (same Wi-Fi), open Safari and type:');
-  for (const line of addressBanner(addresses, port)) say(`     ${line}`);
-  if (addresses[0]) {
+  say(`2. On each phone or tablet (same Wi-Fi), open Safari (or Chrome) and type the whole address${secureServer ? ', https:// too' : ''}:`);
+  for (const line of addressBanner(phones, secureServer ? securePort : port, secureServer ? 'https' : 'http')) say(`     ${line}`);
+  if (phones[0]) {
     say('   or point the Camera app at this code:');
     say('');
-    // Light modules drawn as blocks, white on black: the right way round on a black Command Prompt (terminalQr.mjs).
-    const qr = encode(`${addresses[0].url}?join`, { ecc: 'M', border: 0 });
-    for (const line of terminalQr(qr.data, { color: !!process.stdout.isTTY && !process.env.NO_COLOR })) say(`     ${line}`);
+    for (const line of qrLines(phones[0].url)) say(`     ${line}`);
   }
   say('');
+  if (secureServer) {
+    say('   The first time, each phone warns that the connection is not private. That is expected: this computer');
+    say('   made its own certificate for the game. To carry on:');
+    say('     iPhone / iPad (Safari): tap "Show Details", then "visit this website", then "Visit Website".');
+    say('     Android (Chrome): tap "Advanced", then "Proceed to ... (unsafe)".');
+    say('   The secure address lets phones move by tilting. Without tilt, phones can also use:');
+    say(`     ${plain[0]?.url ?? `http://localhost:${port}/`}`);
+    say('');
+  }
   say('Windows may ask whether Node.js may use the network: tick "Private networks" and click Allow.');
   say('Leave this window open while you play. Press Ctrl + C to stop.');
   say('');
-});
+}
 
 const stop = () => {
   say('Stopping. Thanks for playing!');
   relay.close();
   server.close();
+  secureServer?.close();
   setTimeout(() => process.exit(0), 300).unref();
 };
 process.on('SIGINT', stop);

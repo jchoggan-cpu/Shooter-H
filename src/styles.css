@@ -1482,6 +1482,98 @@ body {
   line-height: 1;
 }
 
+/* Step 3c: Tilt controls draw smaller, more see-through buttons (no stick: the screen stays clear); Thumbs only a
+   lighter Fire button, as auto-splat does most of the firing. */
+.touch-layer.mode-tilt .touch-btn {
+  background: rgba(30, 20, 60, 0.22);
+  border-width: 2px;
+  border-color: rgba(255, 255, 255, 0.55);
+  box-shadow: none;
+  opacity: 0.85;
+}
+
+.touch-layer.mode-tilt .touch-btn.fire,
+.touch-layer.mode-thumbs .touch-btn.fire {
+  background: rgba(255, 45, 149, 0.32);
+  border: 3px solid rgba(255, 255, 255, 0.75);
+}
+
+.touch-layer.mode-tilt .touch-btn.jump {
+  background: rgba(20, 224, 200, 0.25);
+}
+
+.touch-layer.mode-tilt .touch-btn.skill {
+  border-color: rgba(255, 216, 77, 0.8);
+}
+
+.touch-layer.mode-tilt .touch-btn.swap {
+  background: rgba(255, 216, 77, 0.75);
+  opacity: 1;
+}
+
+.touch-layer.mode-tilt .touch-btn.off {
+  opacity: 0.4;
+}
+
+.touch-layer.mode-tilt .touch-btn.down {
+  background-color: rgba(255, 255, 255, 0.35);
+}
+
+.touch-layer.mode-tilt .touch-stick {
+  transition: none;
+}
+
+.touch-layer.mode-tilt .touch-look-hint {
+  top: auto;
+  right: auto;
+  bottom: 24%;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+/* Why tilt is not moving you (insecure page, no permission, no sensor): a short note that fades away. */
+.touch-note {
+  position: absolute;
+  left: 50%;
+  bottom: 34%;
+  transform: translateX(-50%);
+  width: min(30rem, calc(100% - 32px));
+  margin: 0;
+  padding: 6px 12px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  color: #fff;
+  background: rgba(30, 20, 60, 0.7);
+  border-radius: 12px;
+  pointer-events: none;
+  animation: look-hint 9s ease-in forwards;
+}
+
+.controls-choice {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.6rem 1.4rem;
+  max-width: 100%;
+}
+
+/* Pause cards carry the Controls choice in touch mode: on a short landscape phone they scroll from the top. */
+.overlay.pause {
+  justify-content: safe center;
+}
+
+.controls-note {
+  flex-basis: 100%;
+  max-width: 34rem;
+  margin: 0.25rem auto;
+  color: #ffd84d;
+  font-size: 0.85rem;
+  text-align: center;
+}
+
 /* Step 3b: home Wi-Fi games (src/ui/Lobby.tsx, NetScreens.tsx, the start screen's Host / Join cards). */
 .together {
   display: grid;

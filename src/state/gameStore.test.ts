@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { getCharacter, playerHitsToOut } from '../game/characters/characters';
-import { matchRunning, useGameStore } from './gameStore';
+import { CTF, MATCH } from '../config/constants';
+import { freshFlagHud, isMatchMode, MATCH_MODES, matchRunning, modeRules, useGameStore } from './gameStore';
 
 describe('game store', () => {
   it('keeps the HUD numbers when the map already loaded is picked again', () => {
@@ -139,5 +140,37 @@ describe('game store: gear (Step 2.6)', () => {
     useGameStore.getState().setMapId(other);
     expect(useGameStore.getState().gear.extra).toBeNull();
     useGameStore.getState().backToMenu();
+  });
+});
+
+describe('game store: match modes', () => {
+  it('defaults to Team Splat and remembers a picked mode on the device', () => {
+    expect(useGameStore.getState().matchMode).toBe('splat');
+    useGameStore.getState().setMatchMode('flag');
+    expect(useGameStore.getState().matchMode).toBe('flag');
+    expect(globalThis.localStorage?.getItem('splat-squad:matchMode') ?? 'flag').toBe('flag');
+    useGameStore.getState().setMatchMode('nonsense' as never);
+    expect(useGameStore.getState().matchMode).toBe('flag');
+  });
+
+  it('starts a Capture the Flag round with its own clock and fresh flags, and Team Splat with its own', () => {
+    const s = useGameStore.getState();
+    s.setMatchMode('flag');
+    s.setFlags({ ...freshFlagHud(), carrying: true });
+    s.startMatch();
+    expect(useGameStore.getState()).toMatchObject({ phase: 'playing', clock: CTF.duration, matchMode: 'flag', roundMode: 'flag' });
+    expect(useGameStore.getState().flags).toEqual(freshFlagHud());
+    s.setMatchMode('splat');
+    s.startMatch();
+    expect(useGameStore.getState().clock).toBe(MATCH.duration);
+    useGameStore.getState().backToMenu();
+  });
+
+  it('gives each mode its score to win, length and words', () => {
+    expect(modeRules('splat')).toMatchObject({ scoreToWin: MATCH.scoreToWin, duration: MATCH.duration, scoreWord: 'paint-outs' });
+    expect(modeRules('flag')).toMatchObject({ scoreToWin: CTF.capturesToWin, duration: CTF.duration, scoreWord: 'captures', name: 'Capture the Flag' });
+    expect(MATCH_MODES).toEqual(['splat', 'flag']);
+    expect(isMatchMode('flag')).toBe(true);
+    expect(isMatchMode('team')).toBe(false);
   });
 });

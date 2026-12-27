@@ -275,7 +275,7 @@ body {
 /* Start screen: game mode, Team Splat options (src/ui/StartScreen.tsx). */
 .mode-picker {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 0.75rem;
   width: min(700px, 100%);
 }
@@ -1729,4 +1729,244 @@ body {
 .host-plays input {
   width: 20px;
   height: 20px;
+}
+
+/* Capture the Flag HUD (src/ui/FlagHud.tsx): a flag in each score pill, the flag chips under the score (bigger
+   screens), the carrier's banner and the edge pointer towards the goal. */
+.flag-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.flag-glyph {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.35));
+}
+
+.flag-icon em {
+  font-style: normal;
+  font-size: 0.85rem;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: rgba(30, 20, 60, 0.75);
+}
+
+.flag-icon.carried .flag-glyph {
+  animation: flag-pulse 0.8s ease-in-out infinite alternate;
+}
+
+.flag-icon.dropped .flag-glyph {
+  transform: rotate(-35deg);
+}
+
+@keyframes flag-pulse {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.25);
+  }
+}
+
+.flag-chips {
+  position: absolute;
+  top: 74px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+  white-space: nowrap;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.flag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px 3px 6px;
+  background: rgba(30, 20, 60, 0.6);
+  border: 2px solid var(--team);
+  border-radius: 999px;
+}
+
+.flag-chip .flag-glyph {
+  width: 18px;
+  height: 18px;
+}
+
+.flag-chip b {
+  color: var(--team);
+}
+
+.flag-chip.carried {
+  background: rgba(120, 30, 60, 0.75);
+}
+
+.flag-chip.dropped {
+  background: rgba(110, 90, 10, 0.7);
+}
+
+.flag-banner {
+  position: absolute;
+  z-index: 2;
+  bottom: 96px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 18px;
+  border-radius: 999px;
+  border: 3px solid #fff;
+  background: var(--team);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.25);
+  font-weight: 800;
+  font-size: 1.05rem;
+  white-space: nowrap;
+  animation: flag-banner-in 0.3s ease-out;
+}
+
+@keyframes flag-banner-in {
+  from {
+    transform: translateX(-50%) scale(0.6);
+    opacity: 0;
+  }
+}
+
+.flag-pointer {
+  /* Over the banner when they meet: the arrow matters more. */
+  z-index: 3;
+  --x: 0;
+  --y: -1;
+  --turn: 0rad;
+  --team: #fff;
+  --rx: 36vw;
+  --ry: 31vh;
+  position: absolute;
+  left: calc(50% + var(--x) * var(--rx));
+  /* Kept below the score pills and flag chips when it points straight ahead. */
+  top: max(8rem, calc(50% + var(--y) * var(--ry)));
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  pointer-events: none;
+}
+
+.flag-pointer-arrow {
+  width: 30px;
+  height: 30px;
+  background: var(--team);
+  clip-path: polygon(50% 0, 100% 85%, 50% 65%, 0 85%);
+  transform: rotate(var(--turn));
+  filter: drop-shadow(0 0 3px rgba(0, 0, 0, 0.6));
+  opacity: 0.95;
+}
+
+.flag-pointer-label {
+  font-size: 0.75rem;
+  font-weight: 800;
+  white-space: nowrap;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(30, 20, 60, 0.6);
+}
+
+.splat-feed li.flag-line.capture {
+  background: rgba(255, 200, 40, 0.75);
+  color: #2a1840;
+}
+
+/* Touch screens: the flag chips go (the score pills show each flag's state), the banner sits above the crosshair
+   between the thumbs, and the pointer's oval is smaller so it stays off the button cluster. */
+.touch-mode .flag-chips {
+  display: none;
+}
+
+.touch-mode .flag-banner {
+  bottom: auto;
+  top: 36%;
+  font-size: 0.85rem;
+  padding: 5px 12px;
+  border-width: 2px;
+}
+
+.touch-mode .flag-pointer {
+  --rx: 26vw;
+  --ry: 22vh;
+}
+
+.touch-mode .flag-pointer-arrow {
+  width: 24px;
+  height: 24px;
+}
+
+.touch-mode .flag-pointer-label {
+  font-size: 0.65rem;
+}
+
+.touch-mode .flag-glyph {
+  width: 18px;
+  height: 18px;
+}
+
+@media (max-width: 600px) {
+  /* Portrait phones hide the score pills' labels; the flag (and its state) stays. */
+  .touch-mode .scoreboard .score .flag-icon {
+    display: inline-flex;
+  }
+  .touch-mode .scoreboard .score .flag-icon em {
+    display: inline;
+    font-size: 0.7rem;
+    padding: 1px 4px;
+  }
+  /* Narrow: the pills shrink so the score stays clear of Pause and the paint tank (a taken flag pulses instead of
+     showing "!"). */
+  .touch-mode .flag-mode .scoreboard {
+    transform: translateX(-50%) scale(0.68);
+  }
+  .touch-mode .flag-mode .scoreboard .score {
+    gap: 3px;
+    padding: 6px 9px;
+  }
+  .touch-mode .flag-mode .flag-glyph {
+    width: 15px;
+    height: 15px;
+  }
+  .touch-mode .scoreboard .score .flag-icon.carried em {
+    display: none;
+  }
+  /* Below the crosshair: the top half belongs to the HUD cards and the feed. */
+  .touch-mode .flag-banner {
+    top: 59%;
+    white-space: normal;
+    text-align: center;
+    max-width: 64vw;
+  }
+}
+
+/* The mode name on the get-ready and pause screens, and the Capture the Flag help (StartScreen.tsx). */
+.round-mode {
+  margin: -0.4rem 0 0.2rem;
+  font-weight: 800;
+  font-size: 1.1rem;
+  color: #ffe14d;
+}
+
+.flag-help {
+  max-width: 640px;
+  text-align: left;
+}
+
+.overlay.pause .flag-help {
+  text-align: center;
+  max-width: min(520px, 90vw);
+}
+
+ul.flag-help {
+  margin: 0;
+  padding-left: 1.2rem;
 }

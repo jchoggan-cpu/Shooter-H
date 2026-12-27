@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { validateMap } from '../mapValidation';
 import { spotsNeeded } from '../pickupPlacement';
+import { derivedFlagSpot, flagProblems, flagSpots } from '../flagPlacement';
+import { navOf } from '../pickupPlacement';
 import { DEFAULT_MAP_ID, getMap, MAPS } from './index';
 
 describe('map registry', () => {
@@ -22,5 +24,16 @@ describe.each(MAPS.map((m) => [m.id, m] as const))('map "%s"', (_id, map) => {
 
   it('has pickup spots for the arena\'s gear (Step 2.6), checked by validateMap', () => {
     expect(map.pickups?.length ?? 0).toBeGreaterThanOrEqual(spotsNeeded());
+  });
+
+  it('has Capture the Flag spots (its own or derived from the team spawns) that pass the flag checks', () => {
+    expect(flagProblems(map, flagSpots(map))).toEqual([]);
+  });
+
+  it('derives flag spots the bots can reach inside the map even without flag data', () => {
+    const nav = navOf(map);
+    const derived = { pink: derivedFlagSpot(map, 'pink', nav), teal: derivedFlagSpot(map, 'teal', nav) };
+    // Explicit spots exist for maps where a derived one looks poor; the derived ones must still be usable places.
+    expect(flagProblems(map, derived).filter((p) => /reach|walked|outside|non-finite|apart/.test(p))).toEqual([]);
   });
 });

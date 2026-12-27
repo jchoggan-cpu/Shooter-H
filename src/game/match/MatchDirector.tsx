@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useAfterPhysicsStep, useBeforePhysicsStep } from '@react-three/rapier';
 import { PHYSICS } from '../../config/constants';
-import { useGameStore } from '../../state/gameStore';
+import { freshFlagHud, useGameStore } from '../../state/gameStore';
 import type { MatchRuntime } from './matchRuntime';
 
 /**
@@ -15,8 +15,11 @@ export function MatchDirector({ match }: { match: MatchRuntime }) {
     const s = useGameStore.getState();
     s.setScores({ ...match.match.scores });
     s.setFeed([]);
+    s.setFlags(freshFlagHud());
+    s.setRoundMode(match.mode);
     s.setMe({ splats: 0, hitsToOut: match.player.rules.hitsToOut, out: null, paintOuts: 0 });
     match.syncHud();
+    match.syncFlagHud();
   }, [match]);
 
   useBeforePhysicsStep(() => {

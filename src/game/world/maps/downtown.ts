@@ -1196,4 +1196,7 @@ export const downtownMap: GameMap = {
     { id: 'north-4', position: [-34, 0, -49], yaw: Math.PI, team: 'teal' },
   ],
   pickups,
+  // Capture the Flag: the spawns' centre is behind the plaza dumpsters against the back walls (hidden); in front of
+  // them the flags stand in the open.
+  flags: { pink: [0, 0, 43], teal: [0, 0, -43] },
 };

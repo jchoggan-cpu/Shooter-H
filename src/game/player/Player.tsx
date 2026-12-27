@@ -475,7 +475,7 @@ export function Player({ spawn, eye, match = null, map }: { spawn: SpawnPoint; e
       s.slideT += dt;
       const v = slideSpeed(s.slideT, skillDef.duration);
       s.vel = { x: -Math.sin(s.slideYaw) * v, z: -Math.cos(s.slideYaw) * v };
-    } else s.vel = stepHorizontal(s.vel, wish, targetSpeed(s.crouched, isSprinting(keys, s.crouched), move) * (eye?.moveScale ?? 1), s.grounded, dt, move);
+    } else s.vel = stepHorizontal(s.vel, wish, targetSpeed(s.crouched, isSprinting(keys, s.crouched), move) * (eye?.moveScale ?? 1) * (match ? match.carrierScale(me) : 1), s.grounded, dt, move);
     const gravity = PHYSICS.gravity[1] * hoverGravityScale(def.skill === 'superJump' && sk.active > 0, s.vertical.vy);
     const vyBefore = s.vertical.vy;
     s.vertical = stepVertical(s.vertical, { grounded: s.grounded, jumpPressed, hitCeiling: s.hitCeiling }, dt, gravity, move);
@@ -564,6 +564,15 @@ export function Player({ spawn, eye, match = null, map }: { spawn: SpawnPoint; e
       if (eye.rig === rig) eye.rig = null;
     };
   }, [eye, rig]);
+  // Capture the Flag: a carried flag hangs on the drawn character (seen in third person; hidden with it in first).
+  useEffect(() => {
+    const p = match?.player;
+    if (!p || match?.spectator) return;
+    p.body = rig.root;
+    return () => {
+      if (p.body === rig.root) p.body = null;
+    };
+  }, [match, rig]);
   const groundAt = useMemo(() => (map ? (x: number, z: number, ceiling: number) => surfaceHeightAt(map, x, z, ceiling) : null), [map]);
 
   useFrame((_, rawDt) => {

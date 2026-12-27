@@ -64,10 +64,11 @@ npm run dev
 
 After a few seconds it prints a line like `Local: http://localhost:5173/`. Open that address in Chrome or
 Edge. Pick a mode: **Team Splat** (Pink against Teal with paint-bots; first team to 25 paint-outs, or the higher
-score after 5 minutes) or **Practice** (balloons and practice buddies on Mountain Pass and Training Ground). Pick a
+score after 5 minutes), **Capture the Flag** (see below) or **Practice** (balloons and practice buddies on Mountain
+Pass and Training Ground). The game remembers the mode you picked last. Pick a
 character: click the names to see each one turn round in the preview, with bars for size, speed, jump, how sturdy
 they are, how much paint they carry and how fast they fire, and their special skill. Then pick a
-map, and for Team Splat the team size, how tricky the paint-bots are, and how many splats paint you out
+map, and for Team Splat and Capture the Flag the team size, how tricky the paint-bots are, and how many splats paint you out
 (2 "Dad mode", 3, or 4 "Kid mode"). Then click **Play**. The controls:
 
 - **W A S D**: move (forward, left, back, right)
@@ -93,6 +94,25 @@ grab.
 - **F**: swap what you carry for the item you are standing on
 
 The gear card at the bottom of the screen shows what you have and how much paint or how many uses are left.
+
+**Capture the Flag** (Pink against Teal with paint-bots, no extra buttons: everything happens by walking into things):
+
+- Each team has a flag standing on a glowing pad at its base. A beam of light shows where it is.
+- **Grab** the other team's flag by walking into it. It goes on your back, and you walk a little slower.
+- **Capture** it by carrying it to your own pad while your own flag is at home. Your team gets a point. The first
+  team to 3 captures wins, or the team with more captures after 5 minutes ("It's a tie!" when it's level).
+- If your own flag has been taken, you can't capture: get it back first!
+- Painted out while carrying? You drop the flag where you were. Walk into **your own** dropped flag to send it home
+  straight away, or walk into the **other team's** dropped flag to pick it up again. A dropped flag nobody touches
+  goes home by itself after 20 seconds (the ring round it counts down).
+- Paint-outs don't score points in this mode, but they stop the flag carrier!
+- At the top of the screen the two flag badges show where each flag is: home, who has it, or dropped (and how many
+  seconds until it goes home). An arrow round the middle of the screen points where to go next: the other team's
+  flag, home when you carry it, or your own flag when it's away.
+- At the end there are prizes for the **Flag Hero** (most captures) and the **Best Defender** (most flags returned
+  and flag carriers stopped).
+
+Capture the Flag is for one computer, phone or tablet for now; playing together on home Wi-Fi is Team Splat.
 
 **Leave the Command Prompt open while you play**: closing it stops the game. To stop it on purpose, click the
 Command Prompt and press **Ctrl + C**.

@@ -9,6 +9,11 @@ export interface MatchRules {
   /** Round length (s). */
   duration: number;
   feedSize: number;
+  /**
+   * Whether a paint-out scores a point for the shooter's team (Team Splat). False in Capture the Flag, where only
+   * captures score (`recordCapture`); paint-outs still count in the stats, awards and feed. Default true.
+   */
+  paintOutsScore?: boolean;
 }
 
 export interface ParticipantStats {
@@ -22,11 +27,19 @@ export interface ParticipantStats {
   splatsLanded: number;
 }
 
+/** Capture the Flag feed lines: someone grabbed, captured or returned a flag, or a dropped flag went home by itself. */
+export type FlagFeedKind = 'grab' | 'capture' | 'return' | 'home';
+
 export interface FeedEntry {
   /** Increasing id, so the HUD can key and fade each line. */
   id: number;
+  /** Who did it (-1 for a flag going home by itself). */
   by: number;
+  /** Who was painted out (-1 on flag lines). */
   victim: number;
+  /** Absent: a paint-out. Otherwise a Capture the Flag line about the `flag` team's flag. */
+  kind?: FlagFeedKind;
+  flag?: TeamId;
   /** Match time it happened (s since the start). */
   at: number;
 }
@@ -94,16 +107,40 @@ export function recordHit(m: MatchState, shooter: number): void {
 export function recordPaintOut(m: MatchState, shooter: number, victim: number, roster: readonly RosterEntry[], rules: MatchRules): boolean {
   if (m.over) return false;
   const team = roster[shooter].team;
-  m.scores[team]++;
   m.stats[shooter].paintOuts++;
   m.stats[victim].timesOut++;
-  m.feed.push({ id: ++m.feedSerial, by: shooter, victim, at: m.elapsed });
+  pushFeed(m, { id: ++m.feedSerial, by: shooter, victim, at: m.elapsed }, rules);
+  if (rules.paintOutsScore === false) return false;
+  m.scores[team]++;
+  return reachedScore(m, team, rules);
+}
+
+/** Adds a line to the feed, keeping only the newest `rules.feedSize`. */
+function pushFeed(m: MatchState, entry: FeedEntry, rules: MatchRules): void {
+  m.feed.push(entry);
   if (m.feed.length > rules.feedSize) m.feed.splice(0, m.feed.length - rules.feedSize);
+}
+
+/** Ends the match when `team` has reached the target score; returns whether it did. */
+function reachedScore(m: MatchState, team: TeamId, rules: MatchRules): boolean {
   if (m.scores[team] < rules.scoreToWin) return false;
   m.over = true;
   m.winner = team;
   m.endReason = 'score';
   return true;
+}
+
+/** Capture the Flag: `team` captured a flag (+1). Returns true when that wins the match. Ignored once it is over. */
+export function recordCapture(m: MatchState, team: TeamId, rules: MatchRules): boolean {
+  if (m.over) return false;
+  m.scores[team]++;
+  return reachedScore(m, team, rules);
+}
+
+/** Capture the Flag: a feed line about the `flag` team's flag (`by` -1 when it went home by itself). */
+export function recordFlagFeed(m: MatchState, kind: FlagFeedKind, by: number, flag: TeamId, rules: MatchRules): void {
+  if (m.over && kind !== 'capture') return;
+  pushFeed(m, { id: ++m.feedSerial, by, victim: -1, kind, flag, at: m.elapsed }, rules);
 }
 
 export interface Award {
@@ -116,29 +153,38 @@ export interface Award {
 }
 
 /**
+ * The index (0..count-1) with the best score list, compared item by item (the first difference decides); full
+ * ties go to the lower index, so the player wins a tie with a bot.
+ */
+export function bestOf(count: number, score: (i: number) => number[]): number {
+  let a = 0;
+  for (let b = 1; b < count; b++) {
+    const sa = score(a);
+    const sb = score(b);
+    for (let k = 0; k < sa.length; k++)
+      if (sb[k] !== sa[k]) {
+        if (sb[k] > sa[k]) a = b;
+        break;
+      }
+  }
+  return a;
+}
+
+/**
  * End-of-round awards: Most Paint-Outs, Most Paint Spread (splats placed anywhere) and Best Teammate (painted out
  * the fewest times among those who painted someone out; ties go to more paint-outs, then to the lower index so the
  * player wins a tie with a bot). An award nobody has earned (a 0, or nobody painted out) has winner -1.
  */
 export function awards(m: MatchState): Award[] {
-  const idx = m.stats.map((_, i) => i);
-  const best = (score: (i: number) => number[]) =>
-    idx.reduce((a, b) => {
-      const sa = score(a);
-      const sb = score(b);
-      for (let k = 0; k < sa.length; k++) if (sb[k] !== sa[k]) return sb[k] > sa[k] ? b : a;
-      return a;
-    });
+  const best = (score: (i: number) => number[]) => bestOf(m.stats.length, score);
   const outs = best((i) => [m.stats[i].paintOuts, m.stats[i].splatsLanded]);
-  const spread = best((i) => [m.stats[i].splatsPlaced]);
   // Best Teammate only counts players who painted someone out (otherwise standing still would win it).
   const mate = best((i) => [m.stats[i].paintOuts > 0 ? 1 : 0, -m.stats[i].timesOut, m.stats[i].paintOuts]);
   const outsValue = m.stats[outs].paintOuts;
-  const spreadValue = m.stats[spread].splatsPlaced;
   const mateValue = m.stats[mate].timesOut;
   return [
     { title: 'Most Paint-Outs', detail: plural(outsValue, 'paint-out', 'paint-outs'), winner: outsValue > 0 ? outs : -1, value: outsValue },
-    { title: 'Most Paint Spread', detail: plural(spreadValue, 'splat placed', 'splats placed'), winner: spreadValue > 0 ? spread : -1, value: spreadValue },
+    spreadAward(m),
     {
       title: 'Best Teammate',
       detail: `${plural(mateValue, 'time', 'times')} painted out`,
@@ -146,6 +192,13 @@ export function awards(m: MatchState): Award[] {
       value: mateValue,
     },
   ];
+}
+
+/** Most Paint Spread: the most splats placed anywhere (shared by every game mode's awards). */
+export function spreadAward(m: MatchState): Award {
+  const spread = bestOf(m.stats.length, (i) => [m.stats[i].splatsPlaced]);
+  const value = m.stats[spread]?.splatsPlaced ?? 0;
+  return { title: 'Most Paint Spread', detail: plural(value, 'splat placed', 'splats placed'), winner: value > 0 ? spread : -1, value };
 }
 
 /** The word for a count, without the number: plural(1, 'splat', 'splats') is 'splat'. */

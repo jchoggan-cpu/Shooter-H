@@ -8,7 +8,8 @@ import { surfaceHeightAt } from './surface';
 export const PICKUP_BOX = { halfWidth: 0.45, height: 1.6 } as const;
 
 const navCache = new WeakMap<GameMap, NavGrid>();
-const navOf = (map: GameMap) => {
+/** The map's nav grid for the map checks (built once per map). */
+export const navOf = (map: GameMap) => {
   let g = navCache.get(map);
   if (!g) navCache.set(map, (g = buildNavGrid(map)));
   return g;

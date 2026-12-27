@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MATCH } from '../../config/constants';
-import { addSkillShow, awards, createMatch, formatClock, leader, plural, recordHit, recordPaintOut, recordSplat, tickMatch, type MatchRules } from './matchState';
+import { addSkillShow, awards, bestOf, createMatch, recordCapture, recordFlagFeed, spreadAward, formatClock, leader, plural, recordHit, recordPaintOut, recordSplat, tickMatch, type MatchRules } from './matchState';
 import { buildRoster } from './teams';
 
 const RULES: MatchRules = { scoreToWin: MATCH.scoreToWin, duration: MATCH.duration, feedSize: MATCH.feedSize };
@@ -116,5 +116,71 @@ describe('addSkillShow', () => {
     const list = [show('pad', 1, 0), show('pad', 2, 1), show('stomp', 1, 2)];
     addSkillShow(list, show('pad', 1, 3), 24);
     expect(list.map((s) => `${s.kind}${s.index}@${s.at}`)).toEqual(['pad2@1', 'stomp1@2', 'pad1@3']);
+  });
+});
+
+describe('Capture the Flag scoring (matchState)', () => {
+  const FLAG_RULES: MatchRules = { scoreToWin: 3, duration: 300, feedSize: MATCH.feedSize, paintOutsScore: false };
+
+  it('counts paint-outs in the stats and feed but never scores them', () => {
+    const m = createMatch(8, FLAG_RULES);
+    for (let i = 0; i < 10; i++) expect(recordPaintOut(m, 0, 5, roster, FLAG_RULES)).toBe(false);
+    expect(m.scores).toEqual({ pink: 0, teal: 0 });
+    expect(m.stats[0].paintOuts).toBe(10);
+    expect(m.over).toBe(false);
+    expect(m.feed.at(-1)).toMatchObject({ by: 0, victim: 5 });
+  });
+
+  it('scores captures and ends at the target', () => {
+    const m = createMatch(8, FLAG_RULES);
+    expect(recordCapture(m, 'teal', FLAG_RULES)).toBe(false);
+    expect(recordCapture(m, 'teal', FLAG_RULES)).toBe(false);
+    expect(recordCapture(m, 'teal', FLAG_RULES)).toBe(true);
+    expect(m).toMatchObject({ over: true, winner: 'teal', endReason: 'score', scores: { pink: 0, teal: 3 } });
+    expect(recordCapture(m, 'pink', FLAG_RULES)).toBe(false);
+    expect(m.scores.pink).toBe(0);
+  });
+
+  it('a level score when time runs out is a tie', () => {
+    const m = createMatch(8, FLAG_RULES);
+    recordCapture(m, 'pink', FLAG_RULES);
+    recordCapture(m, 'teal', FLAG_RULES);
+    expect(tickMatch(m, 301)).toBe(true);
+    expect(m.winner).toBe('tie');
+  });
+
+  it('adds flag lines to the same feed, with their kind and flag', () => {
+    const m = createMatch(8, FLAG_RULES);
+    recordFlagFeed(m, 'grab', 4, 'pink', FLAG_RULES);
+    recordFlagFeed(m, 'home', -1, 'pink', FLAG_RULES);
+    expect(m.feed.map((f) => [f.kind, f.by, f.flag, f.victim])).toEqual([
+      ['grab', 4, 'pink', -1],
+      ['home', -1, 'pink', -1],
+    ]);
+  });
+
+  it('Team Splat rules without paintOutsScore still score paint-outs', () => {
+    const m = createMatch(8, RULES);
+    recordPaintOut(m, 0, 5, roster, RULES);
+    expect(m.scores.pink).toBe(1);
+  });
+});
+
+describe('bestOf and spreadAward', () => {
+  it('compares item by item and gives full ties to the lower index', () => {
+    const scores = [
+      [1, 5],
+      [2, 0],
+      [2, 0],
+    ];
+    expect(bestOf(3, (i) => scores[i])).toBe(1);
+    expect(bestOf(1, () => [0])).toBe(0);
+  });
+
+  it('Most Paint Spread goes to nobody at 0', () => {
+    const m = createMatch(4, RULES);
+    expect(spreadAward(m).winner).toBe(-1);
+    recordSplat(m, 2);
+    expect(spreadAward(m)).toMatchObject({ winner: 2, value: 1, detail: 'splat placed' });
   });
 });

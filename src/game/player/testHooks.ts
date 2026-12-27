@@ -195,8 +195,9 @@ export function exposeMatchTestHooks(match: MatchRuntime | null): (() => void) |
   if (!enabled) return;
   const store = useGameStore.getState;
   const hooks = {
-    start: (opts: { teamSize?: number; level?: 'rookie' | 'buddy' | 'tricky'; handicap?: number } = {}) => {
+    start: (opts: { teamSize?: number; level?: 'rookie' | 'buddy' | 'tricky'; handicap?: number; matchMode?: 'splat' | 'flag' } = {}) => {
       const s = store();
+      if (opts.matchMode) s.setMatchMode(opts.matchMode);
       if (opts.teamSize) s.setTeamSize(opts.teamSize);
       if (opts.level) s.setBotLevel(opts.level);
       if (opts.handicap) s.setHandicap(opts.handicap);
@@ -234,7 +235,8 @@ export function exposeMatchTestHooks(match: MatchRuntime | null): (() => void) |
         elapsed: m.elapsed,
         over: m.over,
         winner: m.winner,
-        feed: m.feed.map((f) => `${match.roster[f.by].name} painted out ${match.roster[f.victim].name}`),
+        feed: m.feed.map((f) => (f.kind ? `${match.roster[f.by]?.name ?? '-'} ${f.kind} ${f.flag}` : `${match.roster[f.by].name} painted out ${match.roster[f.victim].name}`)),
+        matchMode: match.mode,
         player: { feet: me.feet.toArray(), status: me.state.target.status, hits: me.state.target.hits, shield: me.state.shield, hitsToOut: me.rules.hitsToOut },
         roster: match.roster.map((r) => ({ index: r.index, name: r.name, team: r.team })),
         // Step 3b: this device's place and everyone as this device sees them.
@@ -265,6 +267,59 @@ export function exposeMatchTestHooks(match: MatchRuntime | null): (() => void) |
     },
     setTimeLeft: (seconds: number) => {
       if (match) match.match.timeLeft = seconds;
+    },
+    /**
+     * Capture the Flag: both flags (status, carrier, where, home, seconds to return), captures, everyone's flag
+     * numbers, the winner and what the HUD shows; null in Team Splat.
+     */
+    flags: () => {
+      const f = match?.flags;
+      if (!match || !f) return null;
+      const one = (t: 'pink' | 'teal') => {
+        const x = f.flags[t];
+        return { status: x.status, carrier: x.carrier, at: [x.x, x.y, x.z].map((v) => +v.toFixed(2)), home: [x.homeX, x.homeY, x.homeZ], returnIn: +x.returnIn.toFixed(2) };
+      };
+      return {
+        pink: one('pink'),
+        teal: one('teal'),
+        captures: { ...f.captures },
+        stats: f.stats.map((x) => ({ ...x })),
+        winner: f.winner,
+        carrying: match.carrying(match.me),
+        speedScale: match.carrierScale(match.me),
+        hud: store().flags,
+      };
+    },
+    /** Capture the Flag: participant `index` carries `team`'s flag at once (as if they had walked into it). */
+    giveFlag: (team: 'pink' | 'teal', index: number) => {
+      const f = match?.flags?.flags[team];
+      const p = match?.participants[index];
+      if (!f || !p || p.entry.team === team) return false;
+      f.status = 'carried';
+      f.carrier = index;
+      f.returnIn = 0;
+      f.x = p.feet.x;
+      f.y = p.feet.y;
+      f.z = p.feet.z;
+      match!.syncFlagHud();
+      return true;
+    },
+    /** Capture the Flag: puts `team`'s flag back on its pad at once (wherever it was). */
+    sendHome: (team: 'pink' | 'teal') => {
+      const f = match?.flags?.flags[team];
+      if (!f) return;
+      f.status = 'home';
+      f.carrier = -1;
+      f.returnIn = 0;
+      f.x = f.homeX;
+      f.y = f.homeY;
+      f.z = f.homeZ;
+      match!.syncFlagHud();
+    },
+    /** Capture the Flag: fast-forwards a dropped flag's return timer to `seconds` left. */
+    setReturnIn: (team: 'pink' | 'teal', seconds: number) => {
+      const f = match?.flags?.flags[team];
+      if (f && f.status === 'dropped') f.returnIn = seconds;
     },
     /** (dirX, dirZ): the way the paint travels (default: from the shooter towards the victim). */
     splat: (victim: number, by: number, dirX?: number, dirZ?: number) => {

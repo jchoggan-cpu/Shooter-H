@@ -449,6 +449,15 @@ export interface GameMap {
   targets?: TargetDef[];
   /** Where gear appears (Step 2.6). */
   pickups?: PickupSpot[];
+  /**
+   * Capture the Flag: each team's flag spot (feet position of the flag's base pad). Optional: without it each spot is
+   * the centre of the team's spawns snapped to the nearest walkable nav node (`flagSpots` in flagPlacement.ts), so a
+   * new map works with no extra data; give spots when that lands somewhere poor (judge it in a screenshot). Given
+   * spots are checked by validateMap (`flagProblems`): inside the playable area, standing on a walkable surface,
+   * clear of solids, reachable on the nav grid from both teams' spawns, clear of spawns and pickups (CTF.fromSpawn,
+   * CTF.fromPickup) and at least CTF.minApart apart.
+   */
+  flags?: Record<TeamId, Vec3>;
 }
 
 export const hasCollider = (s: Solid) => s.role === 'boundary' || (s.collider ?? s.role !== 'decor');

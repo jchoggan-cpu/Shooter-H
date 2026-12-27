@@ -249,6 +249,48 @@ export const MATCH = {
   feedTime: 6,
 } as const;
 
+/**
+ * Capture the Flag (the `'flag'` game mode; rules in match/flagState.ts, flag spots in world/flagPlacement.ts). Each
+ * team's flag stands on a base pad at home; walk into the other team's flag to grab it, carry it to your own pad
+ * while your own flag is home to capture it. Paint-outs count in the stats but never score.
+ */
+export const CTF = {
+  /** First team to this many captures wins; otherwise the higher count when the clock runs out (equal: a tie). */
+  capturesToWin: 3,
+  /** Round length (s). */
+  duration: 300,
+  /** Walk within this distance (m, horizontally; and within `reachHeight` up or down) of a flag to grab or return it. */
+  grabRadius: 1.4,
+  /** A carrier within this distance (m) of their own flag's home spot captures (while their own flag is home). */
+  captureRadius: 2.2,
+  reachHeight: 1.8,
+  /** A dropped flag nobody touches goes home by itself after this long (s). */
+  returnTime: 20,
+  /** The carrier walks at this share of their speed, so defenders can catch them. */
+  carrierSpeedScale: 0.9,
+  /** A dropped flag lands on the nav grid: the nearest walkable node within this many cells of the carrier's feet
+   *  (horizontally further than `dropKeep` m away: the flag is moved onto that node); none at all, it goes home. */
+  dropRing: 30,
+  dropKeep: 1.2,
+  /** Map checks: flag spots at least this far apart (m) and this far from every spawn point and pickup spot. */
+  minApart: 24,
+  fromSpawn: 1.5,
+  fromPickup: 2,
+  /** Drawn base pad radius (m) and the flag's pole height (m). */
+  padRadius: 1.25,
+  poleHeight: 2.3,
+  /** Bots in flag mode (botFlag.ts): defenders hold spots this far (m) from their flag towards the enemy; anyone
+   *  within `chaseRange` m of the enemy carrier chases it (defenders always); anyone within `returnRange` m of their
+   *  own dropped flag runs to return it (defenders always); goals that move further than `replan` m get a new path. */
+  defendDistance: 7,
+  chaseRange: 22,
+  returnRange: 30,
+  replan: 2.5,
+  /** Attackers first go through their lane point when the enemy flag is further than this (m), so they come by
+   *  different routes. */
+  laneFirst: 30,
+} as const;
+
 /** Paint-bots: body, movement and thinking. Per-level numbers are in BOT_LEVELS. */
 export const BOTS = {
   /** Capsule radius and total height (m) of a medium bot: a little slimmer and shorter than the player (a chunky
@@ -345,6 +387,8 @@ export const BRAIN = {
   /** Goals count as reached within this distance (m); a chase ends within `chaseReach`. */
   arriveRadius: 2,
   chaseReach: 1.5,
+  /** Capture the Flag: a flag goal (grab, return, carry home) counts as reached only this close (m). */
+  flagArrive: 0.5,
   /** Seconds held at a guard spot (min + random) and at a push point on the enemy half. */
   guardHoldMin: 3,
   guardHoldRandom: 4,

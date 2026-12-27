@@ -13,6 +13,7 @@ import { PerfStats } from './PerfStats';
 import { newPlayerEye, Player, SpawnView, type PlayerEye } from './player/Player';
 import { PaintSystem } from './paint/PaintSystem';
 import { MatchDirector } from './match/MatchDirector';
+import { FlagWorld } from './match/FlagWorld';
 import { MatchRuntime, navGridFor } from './match/matchRuntime';
 import { exposeMatchTestHooks, exposeQualityTestHooks } from './player/testHooks';
 import { getCharacter, playerHitsToOut } from './characters/characters';
@@ -54,16 +55,17 @@ export function Game() {
   const sceneKey = teamScene ? `match-${matchId}` : `${mode}-menu`;
   const match = useMemo(() => {
     if (!teamScene) return null;
-    const { teamSize, botLevel, handicap, characterId, quality: q, net: netState } = useGameStore.getState();
+    const { teamSize, botLevel, handicap, characterId, quality: q, net: netState, matchMode } = useGameStore.getState();
     const ragdollCap = tierSettings(q, useGameStore.getState().lowFx).ragdolls;
     // Step 3b: a home Wi-Fi round uses the host's line-up (the host's lobby), this device playing its own place.
     const setup = net.setup;
+    // A home Wi-Fi round is Team Splat for now: the mode does not travel in the lobby options yet.
     if (netState.role !== 'solo' && setup && setup.mapId === map.id) {
       const roster = rosterEntries(setup.roster);
       const mine = roster[setup.me];
       return new MatchRuntime(map, { teamSize: setup.teamSize, level: botLevel, playerHits: mine?.hitsToOut ?? MATCH.hitsToOut, ragdollCap, roster, me: setup.me, authority: netState.role === 'host' });
     }
-    return new MatchRuntime(map, { teamSize, level: botLevel, playerHits: playerHitsToOut(getCharacter(characterId), handicap), ragdollCap });
+    return new MatchRuntime(map, { teamSize, level: botLevel, playerHits: playerHitsToOut(getCharacter(characterId), handicap), ragdollCap, mode: matchMode });
     // A new match only when the scene key (match id) or the map changes, not when options change mid-round.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, sceneKey]);
@@ -108,6 +110,7 @@ export function Game() {
             {/* The blaster, paintballs, splats, targets and bots: paintballs ray-cast this physics world. */}
             <PaintSystem key={`${sceneKey}-${characterId}`} map={map} eye={eye} match={match} />
             {match && <MatchDirector key={`${sceneKey}-director`} match={match} />}
+            {match?.flags && <FlagWorld key={`${sceneKey}-flags`} match={match} />}
           </Physics>
         </Suspense>
         {/* Decorations load their own models; they have no colliders, so they live outside the physics world. */}

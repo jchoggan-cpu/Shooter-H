@@ -45,6 +45,20 @@ never "kill", "damage", "die").
 - Step 2.6 gear is procedural (`src/game/gear/gearModels.ts`): no downloaded models, sounds or icons. Gear numbers
   live in the `GEAR_DEFS` table (`gearDefs.ts`, balance-tested) and `GEAR` in constants; pickup spots are map data
   (`map.pickups`, checked by `validateMap`).
+- Game modes: a team round is played in one match mode (`MatchMode` in `gameStore.ts`: `'splat'` Team Splat, the
+  default, or `'flag'` Capture the Flag), picked on the start screen's mode cards and remembered on the device
+  (`splat-squad:matchMode`, `?matchMode=` for one visit); `startMatch` copies it into `roundMode`, which the HUD,
+  get-ready, pause and results screens read, and `MatchRuntime` takes it as `opts.mode` (its score to win, round
+  length and whether paint-outs score come from `modeRules`). A new mode adds an id there and its own pure rules
+  file, like `match/flagState.ts`. Home Wi-Fi rounds are always Team Splat for now (`Game.tsx`; the mode does not
+  travel in the lobby options yet). Capture the Flag numbers are `CTF` in constants; its rules are pure and tested
+  (`flagState.ts`: grab / capture / return / drop / auto-return / win, no allocation per step), bots' flag goals are
+  `bots/botFlag.ts` (tested), flag spots are map data (`map.flags`, optional: without it each spot is derived from
+  the team spawns by `world/flagPlacement.ts`; given spots are checked by `validateMap`, and maps.test.ts checks the
+  spots in use and the derived ones on every map). Flags are drawn procedurally (`match/flagModels.ts`,
+  `FlagWorld.tsx`): a carried flag hangs on the carrier's drawn body (`Participant.body`, set by the Player, Bots and
+  Puppets). MatchRuntime exposes the flag state (`flags`), events (`flagListener`) and `leftPlace` / `dropCarried`
+  as the seams for home Wi-Fi.
 - Map looks are data too: `theme.cover` / `particles` / `skyBody` / `fog.density`, `map.scatter`, `map.grass`,
   `map.effects` (fire, hologram, lightShaft, screen); all documented in `mapTypes.ts` and checked by
   `validateMap`, including budgets (fire lights count toward the 8 point lights). Check performance with `?stats`.
@@ -100,6 +114,16 @@ never "kill", "damage", "die").
     painted-out wobble, and the HUD store's map reset.
   - Team Splat: teams, roster, names and spawn picking, the splat / painted-out / shield rules, scores, clock,
     win and tie, awards, the store's match options and phases, and team spawn validation on every map.
+  - Capture the Flag: the flag rules (grab, reach up and down, the lower index winning a tie, painted-out people
+    not grabbing, the flag following its carrier, capture only while your own flag is home, drops, returns,
+    re-grabbing a dropped flag, auto-return and its timer stopping at dt 0, a carrier no longer in play dropping it,
+    the win and nothing after it), paint-outs not scoring, captures and flag feed lines, the awards (Flag Hero, Best
+    Defender, ties, friendly words), the store's match mode (default, remembered, each mode's clock and score), flag
+    spots (derived from the spawns and moved off a crate, given ones used and checked: outside, in a wall, floating,
+    too close, near a spawn, unreachable from one team), every map's flag spots (in use and derived), where a dropped
+    flag lands (on open ground, off a box, back inside the map, giving up), and the bots' roles and flag goals
+    (grab, carry home and wait, return, stop the carrier, escort outside the enemy base, defend spots, the lane first,
+    walking urgent goals while firing, new paths only past `CTF.replan`, Team Splat thinking unchanged).
   - Characters (Step 2.5): roster ranges and balance (size against sturdiness and speed, the balance band,
     handicap clamping, friendly wording), skills (cooldowns, each skill's maths, timers stopping at dt 0),
     locomotion blend weights, play rate and stride phase, hip twist and turn in place, springs and hit sway, two-bone
@@ -151,6 +175,17 @@ never "kill", "damage", "die").
   - Nor that bots get round every map without sticking (the smoke script reports it for one map per run), are fun
     to play against, or that Rookie is beatable.
   - `botGoals.ts` has no test file of its own; one brain test builds goals on a real map and uses them.
+- **Capture the Flag glue not covered:** nothing automatically proves the flag parts of `matchRuntime.ts` (stepping
+  the rules from everyone's feet, drops moved onto the nav grid, captures into the score, the flag HUD and pointer),
+  `FlagWorld.tsx` / `flagModels.ts` (the drawn flags, pads, beams, the return ring, a carried flag hung on the
+  drawn body), the carrier's slower walk in `Player.tsx` and `Bots.tsx`, the bots' flag glue in `Bots.tsx`, or the
+  flag HUD (`FlagHud.tsx`, its touch CSS), the mode cards, get-ready / pause / results text. The smoke script's
+  `--mode flag` checks the journey (see below); looks are judged by eye in screenshots.
+  - Nor that Capture the Flag is fun or fair: bots grab flags in the smoke runs but rarely capture (defenders
+    respawn at their flag); the flag spots are judged by eye in screenshots only (village, station and training use
+    the derived spots, downtown has its own because the derived ones hid behind the plaza dumpsters).
+  - Home Wi-Fi Capture the Flag is not built yet: a home Wi-Fi round is always Team Splat, and nothing sends the
+    mode or the flag state to guests (task 2). `Puppets.tsx` already sets `Participant.body`, untested.
 - **Character glue not covered:** nothing automatically proves `CharacterRig.ts` (clip blending on the real rig,
   procedural layers, foot planting, springs, faces, blobs), `ragdoll.ts` (Rapier bodies and joints), how the looks
   render (face decals, merged accessories), the skills as applied in `Player.tsx`, the third-person camera, or the picker preview.

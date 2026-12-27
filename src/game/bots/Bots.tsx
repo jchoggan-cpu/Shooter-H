@@ -46,6 +46,7 @@ import { accelerate, followPath, StuckWatch, strafeDirection, type PathCursor } 
 import { nearestNode } from './navGrid';
 import { NavSearch, smoothPath } from './navPath';
 import { BotBody } from './BotBody';
+import { chooseFlagGoal, flagRoles, freshFlagGoal, type FlagView } from './botFlag';
 import { net, type RemoteDrive } from '../../net/link';
 import { freshSample } from '../../net/interpolation';
 import { sanePitch } from '../../net/poseGuard';
@@ -242,6 +243,21 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
         }),
     [match, charKit],
   );
+  // Capture the Flag: each bot's role (attack or defend), and the flag goal reused every decision.
+  const flagBits = useMemo(() => {
+    const flags = match.flags;
+    const view: FlagView | null = flags
+      ? { index: -1, team: 'pink', role: 'attacker', x: 0, z: 0, own: flags.flags.pink, enemy: flags.flags.teal, slot: 0, slots: 1 }
+      : null;
+    return { roles: flagRoles(match.roster), goal: freshFlagGoal(), view };
+  }, [match]);
+  // Their drawn bodies carry a flag on their backs (FlagWorld hangs it on the rig's root).
+  useEffect(() => {
+    for (const sim of sims) sim.p.body = sim.rig.root;
+    return () => {
+      for (const sim of sims) if (sim.p.body === sim.rig.root) sim.p.body = null;
+    };
+  }, [sims]);
   // The rigs go when the match does (deferred a tick: StrictMode mounts effects twice in development).
   useDeferredDispose(useMemo(() => ({ dispose: () => sims.forEach((sim) => sim.rig.dispose()) }), [sims]));
 
@@ -553,7 +569,24 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
       e.targetable = targetable;
     }
     inp.seenCount = n;
-    const d = think(sim.mem, inp, match.goals[sim.p.entry.team], lvl, brainCfg, sim.rand);
+    // Capture the Flag: the flag goal for this decision (botFlag.ts), which the brain follows.
+    let flagGoal = null;
+    const flags = match.flags;
+    const v = flagBits.view;
+    if (flags && v) {
+      const team = sim.p.entry.team;
+      v.index = sim.index;
+      v.team = team;
+      v.role = flagBits.roles[sim.index] ?? 'attacker';
+      v.x = sim.feet.x;
+      v.z = sim.feet.z;
+      v.own = flags.flags[team];
+      v.enemy = flags.flags[team === 'pink' ? 'teal' : 'pink'];
+      v.slot = sim.mem.lane;
+      v.slots = match.goals[team].lanes.length;
+      flagGoal = chooseFlagGoal(v, match.goals[team], flagBits.goal);
+    }
+    const d = think(sim.mem, inp, match.goals[sim.p.entry.team], lvl, brainCfg, sim.rand, flagGoal);
     if (d.reload) sim.reloadQueued = true;
     if (time >= sim.gearAt) {
       sim.gearAt = time + GEAR.botGearEvery;
@@ -698,7 +731,8 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
     if (driven !== sim.driven) {
       sim.driven = driven;
       if (!driven) {
-        // Gone: a paint-bot plays the place from here.
+        // Gone: a paint-bot plays the place from here (a flag the person carried drops where they were).
+        match.leftPlace(sim.index);
         resetBrain(sim.mem, match.goals[p.entry.team], sim.level, match.match.elapsed, sim.rand);
         sim.path.count = sim.path.next = 0;
         sim.pathSerial = -1;
@@ -835,7 +869,7 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
       }
       // Walk round enemy mines it has noticed; heavy gear slows it while firing.
       if (sim.mineCount > 0 && (sim.wish.x !== 0 || sim.wish.z !== 0)) steerAroundMines(sim.feet.x, sim.feet.z, sim.wish, sim.mines, sim.mineCount, mineDef().triggerRadius + 0.8);
-      speed *= gear.people[sim.index].moveScale;
+      speed *= gear.people[sim.index].moveScale * match.carrierScale(sim.index);
       accelerate(sim.vel, sim.wish.x, sim.wish.z, speed, stunned ? BOTS.accel * 0.15 : BOTS.accel, dt);
       sim.vy = sim.grounded && sim.vy <= 0 ? -1 : Math.max(sim.vy + PHYSICS.gravity[1] * dt, -40);
       const desired = tmp.desired;
@@ -1058,6 +1092,7 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
         yaw: +s.yaw.toFixed(2),
         mode: s.mem.mode,
         role: s.mem.role,
+        flagRole: match.flags ? (flagBits.roles[s.index] ?? null) : null,
         goal: s.mem.goalKind,
         target: s.mem.target,
         hits: s.p.state.target.hits,
@@ -1094,7 +1129,7 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
     return () => {
       match.inspectBots = null;
     };
-  }, [match, sims, gear]);
+  }, [match, sims, gear, flagBits]);
 
   return (
     <>

@@ -52,6 +52,8 @@ src/
       mapValidation.ts    structural and budget checks every map must pass (run by the unit tests)
       pickupPlacement.ts  checks map pickup spots: count, bounds, surface, solids, spawns, spacing, reachable, spread
                           over halves and lanes (pure, tested)
+      flagPlacement.ts    Capture the Flag spots: derived from the team spawns when a map gives none, where a dropped
+                          flag lands, and the map checks for flag spots (pure, tested)
       targetPlacement.ts  checks map targets: inside the map, clear of solids, spawns and each other, balloons at a
                           reachable height over a walkable surface, buddies standing on one (pure, tested)
       MapRenderer.tsx     instanced meshes and models + one fixed physics body for all static colliders
@@ -98,6 +100,9 @@ src/
       matchState.ts       scores, clock, feed, per-player stats, win / time-up, awards (pure, tested)
       matchRuntime.ts     one round: participants (player + bots), splat routing, respawns, HUD sync (glue)
       MatchDirector.tsx   steps the match each physics step while it is running
+      flagState.ts        Capture the Flag rules: grab, capture, return, drop, auto-return, win, awards (pure, tested)
+      flagModels.ts       procedural flags, base pads, beams and the return ring; FlagWorld.tsx draws them from the
+                          flag state (a carried flag hangs on the carrier's drawn body); flagPointer.ts: the HUD pointer
     bots/                 paint-bots (Step 2)
       navGrid.ts          multi-layer walkable grid built from the map data, flood fill from spawns (pure, tested)
       navPath.ts          A* on the grid with a reusable heap, string-pulling path smoothing (pure, tested)
@@ -106,6 +111,8 @@ src/
       botMotion.ts        path following, strafing, acceleration, stuck detector (pure, tested)
       botGear.ts          gear choices: blaster by range, items worth walking to, balloons, mines, shields, mine
                           avoidance (pure, tested)
+      botFlag.ts          Capture the Flag roles (attack / defend) and goals: grab, carry home, return, stop the
+                          carrier, escort, defend (pure, tested)
       nameTag.ts          name-tag textures
       BotBody.tsx         one bot as drawn: its CharacterRig and name tag
       Bots.tsx            per-bot Rapier kinematic body + character controller, sight rays, path queue, firing,
@@ -636,6 +643,23 @@ adapting live to rotation, and light enough for a phone. Step 3b (home Wi-Fi mul
   draw calls, 930k triangles; iPhone 13 portrait medium (585x1266 drawn) 340–390 ms, 227–237 calls, 750–800k
   triangles; low (487x1055) 230–270 ms, 209–223 calls; the same phone forced to high (780x1688) 1.05–1.14 s. The
   phone tier draws about 3x faster than high on the same screen. Bundle: +about 6 kB gzipped.
+
+### Splat Squad: Capture the Flag (game mode)
+A second match mode next to Team Splat (`MatchMode` 'splat' | 'flag' in the store, picked on the start screen and
+remembered; numbers in `CTF`). Each team's flag stands on a base pad at its home (`map.flags`, or the centre of its
+team spawns snapped to the nav grid). Walking within `CTF.grabRadius` of the other team's flag picks it up; carrying it
+to your own pad while your own flag is home captures it (+1; 3 wins, else more captures after 5 minutes). A carrier
+painted out drops the flag on the nav grid; touched by its own team a dropped flag goes home, by the other team it is
+picked up again, untouched for 20 s it goes home by itself. Paint-outs count in the stats and feed but don't score.
+The carrier walks at 0.9 of their speed (Player and Bots). No new buttons: everything is walking into things.
+- `MatchRuntime` steps the pure rules (`flagState.ts`) every physics step from everyone's feet, mirrors captures into
+  the match score (`recordCapture`), adds feed lines (`recordFlagFeed`), writes the flag chips to the store on changes
+  and the HUD pointer (`flagPointer.ts`) every step; awards are Flag Hero, Best Defender and Most Paint Spread.
+- Bots (`botFlag.ts`): one in three bots on a team defends; the rest attack (through their lane first, then to the
+  flag). Carrying, returning their own dropped flag and stopping the enemy carrier are urgent (walked while firing);
+  escorting and defending give way to fights. Holding goals stay out of the enemy base like every other goal.
+- HUD: a flag in each score pill (its state on phones), flag chips under the score on bigger screens, the carrier's
+  banner, an arrow on an oval round the crosshair towards the goal. Home Wi-Fi rounds are Team Splat for now.
 
 ### Phase 3: Weapons and HUD (original plan, superseded by Splat Squad above)
 - Weapon view-model (boxes) parented to the camera; recoil kick and simple muzzle flash.

@@ -61,6 +61,13 @@ export function Puppets({ match, runtime }: { match: MatchRuntime; runtime: Pain
     [match, kit],
   );
   useDeferredDispose(useMemo(() => ({ dispose: () => puppets.forEach((s) => s.rig.dispose()) }), [puppets]));
+  // Capture the Flag: a flag someone carries hangs on their drawn body (match/FlagWorld.tsx).
+  useEffect(() => {
+    for (const pp of puppets) pp.p.body = pp.rig.root;
+    return () => {
+      for (const pp of puppets) if (pp.p.body === pp.rig.root) pp.p.body = null;
+    };
+  }, [puppets]);
 
   useLayoutEffect(() => {
     const cleanups: (() => void)[] = [];

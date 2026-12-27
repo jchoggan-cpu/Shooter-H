@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { MATCH, TEAM_COLORS } from '../config/constants';
 import { formatClock } from '../game/match/matchState';
-import { useGameStore } from '../state/gameStore';
+import { TEAM_NAMES } from '../game/match/teams';
+import { modeRules, useGameStore, type FeedLine } from '../state/gameStore';
 import { Crosshair, GearCard, SkillBadge, TankMeter } from './HudParts';
+import { FlagBanner, FlagChips, FlagIcon, FlagPointer } from './FlagHud';
 
 /**
  * Team Splat HUD: team scores and the clock at the top centre, the splat feed in the top right, your splats and
@@ -13,25 +15,33 @@ import { Crosshair, GearCard, SkillBadge, TankMeter } from './HudParts';
 export function TeamHud({ watching = false }: { watching?: boolean }) {
   const scores = useGameStore((s) => s.scores);
   const clock = useGameStore((s) => s.clock);
+  const mode = useGameStore((s) => s.roundMode);
+  const flag = mode === 'flag';
+  const rules = modeRules(mode);
   return (
-    <div className="hud team-hud">
+    <div className={flag ? 'hud team-hud flag-mode' : 'hud team-hud'}>
       {!watching && <Crosshair />}
       <div className="scoreboard" aria-live="polite">
         <div className="score pink">
           <span>Pink</span>
+          {flag && <FlagIcon team="pink" />}
           <strong>{scores.pink}</strong>
         </div>
         <div className="clock">
           <strong>{formatClock(clock)}</strong>
-          <span>first to {MATCH.scoreToWin}</span>
+          <span>first to {rules.scoreToWin}</span>
         </div>
         <div className="score teal">
           <strong>{scores.teal}</strong>
+          {flag && <FlagIcon team="teal" />}
           <span>Teal</span>
         </div>
       </div>
+      {flag && <FlagChips />}
       <SplatFeed />
       {!watching && <MyHud />}
+      {!watching && flag && <FlagBanner />}
+      {!watching && flag && <FlagPointer />}
     </div>
   );
 }
@@ -61,18 +71,52 @@ function MyHud() {
   );
 }
 
-/** The latest paint-outs, newest at the bottom; each line fades after MATCH.feedTime seconds. */
+/** The latest paint-outs (and in Capture the Flag, grabs, captures and returns), newest at the bottom; each line
+ *  fades after MATCH.feedTime seconds. */
 function SplatFeed() {
   const feed = useGameStore((s) => s.feed);
   return (
     <ul className="splat-feed">
       {feed.map((f) => (
-        <li key={f.id} style={{ animationDuration: `${MATCH.feedTime}s` }}>
-          <b style={{ color: TEAM_COLORS[f.byTeam] }}>{f.by}</b> painted out <b style={{ color: TEAM_COLORS[f.victimTeam] }}>{f.victim}</b>
+        <li key={f.id} className={f.kind ? `flag-line ${f.kind}` : undefined} style={{ animationDuration: `${MATCH.feedTime}s` }}>
+          <FeedText f={f} />
         </li>
       ))}
     </ul>
   );
+}
+
+function FeedText({ f }: { f: FeedLine }) {
+  const who = <b style={{ color: TEAM_COLORS[f.byTeam] }}>{f.by}</b>;
+  const flag = f.flag ? <b style={{ color: TEAM_COLORS[f.flag] }}>{TEAM_NAMES[f.flag]}</b> : null;
+  switch (f.kind) {
+    case 'grab':
+      return (
+        <>
+          {who} grabbed the {flag} flag!
+        </>
+      );
+    case 'capture':
+      return (
+        <>
+          {who} captured the {flag} flag!
+        </>
+      );
+    case 'return':
+      return (
+        <>
+          {who} returned the {flag} flag
+        </>
+      );
+    case 'home':
+      return <>The {flag} flag went home</>;
+    default:
+      return (
+        <>
+          {who} painted out <b style={{ color: TEAM_COLORS[f.victimTeam] }}>{f.victim}</b>
+        </>
+      );
+  }
 }
 
 /** A paint splotch at the screen edge, in the direction the splat came from. */

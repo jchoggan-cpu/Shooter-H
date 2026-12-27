@@ -1,7 +1,7 @@
-import { Vector3 } from 'three';
+import { Vector3, type Object3D } from 'three';
 import { releaseCapture } from '../../hooks/usePointerLock';
-import { BOTS, MATCH, type BotLevelId } from '../../config/constants';
-import { matchRunning, useGameStore, type AwardLine, type FeedLine } from '../../state/gameStore';
+import { BOTS, CTF, MATCH, TEAM_COLORS, type BotLevelId } from '../../config/constants';
+import { matchRunning, modeRules, useGameStore, type AwardLine, type FeedLine, type FlagChip, type MatchMode } from '../../state/gameStore';
 import { buildTeamGoals, type TeamGoals } from '../bots/botGoals';
 import { yawToward, wrapAngle } from '../bots/botBrain';
 import { buildNavGrid, type NavGrid } from '../bots/navGrid';
@@ -10,7 +10,10 @@ import { RagdollBudget } from '../characters/ragdollState';
 import type { GameMap, SpawnPoint } from '../world/mapTypes';
 import type { Special } from '../characters/CharacterRig';
 import type { MatchResult } from '../../state/gameStore';
-import { addSkillShow, awards, createMatch, recordHit, recordPaintOut, recordSplat, tickMatch, type MatchRules, type MatchState } from './matchState';
+import { addSkillShow, awards, createMatch, recordCapture, recordFlagFeed, recordHit, recordPaintOut, recordSplat, tickMatch, type FeedEntry, type MatchRules, type MatchState } from './matchState';
+import { carriedBy, createFlags, dropFlag, flagAwards, stepFlags, type FlagEventKind, type FlagListener, type FlagMatchState, type FlagPerson, type FlagRules } from './flagState';
+import { flagDropSpot, flagSpots } from '../world/flagPlacement';
+import { flagPointer } from './flagPointer';
 import {
   dropShield,
   freshParticipant,
@@ -22,7 +25,7 @@ import {
   type ParticipantState,
   type SplatResult,
 } from './splatState';
-import { buildRoster, pickSpawn, teamColor, teamSpawns, type RosterEntry, type TeamId } from './teams';
+import { buildRoster, otherTeam, pickSpawn, TEAM_NAMES, teamColor, teamSpawns, type RosterEntry, type TeamId } from './teams';
 
 /** One player or bot in the match: rules, paint state and where it is (written by the Player / Bots each step). */
 export interface Participant {
@@ -57,6 +60,12 @@ export interface Participant {
   epoch: number;
   /** Step 3b: what a snapshot needs besides feet, speed and yaw (written by the Player / Bots / guests' poses). */
   look: ParticipantLook;
+  /**
+   * Its drawn body's root (feet at its origin, facing its +z), set by whoever draws it (the Player, Bots, a guest's
+   * Puppets) and null while not drawn. Capture the Flag hangs a carried flag on it, so the flag moves with the body
+   * as drawn (and hides with it in first person).
+   */
+  body: Object3D | null;
 }
 
 /** Step 3b: the rest of how someone looks right now, for snapshots and drawing them on other devices. */
@@ -118,7 +127,24 @@ export function navGridFor(map: GameMap): { grid: NavGrid; ms: number } {
 export class MatchRuntime {
   readonly roster: RosterEntry[];
   readonly participants: Participant[];
-  readonly rules: MatchRules = { scoreToWin: MATCH.scoreToWin, duration: MATCH.duration, feedSize: MATCH.feedSize };
+  readonly rules: MatchRules;
+  /** The game mode: Team Splat, or Capture the Flag (`flags` set). */
+  readonly mode: MatchMode;
+  /**
+   * Capture the Flag state (null in Team Splat): both flags, captures and everyone's flag numbers. Stepped here on
+   * the device that decides (one device, the host); a Step 3b guest's copy is for drawing and is not stepped.
+   */
+  readonly flags: FlagMatchState | null;
+  readonly flagRules: FlagRules = {
+    grabRadius: CTF.grabRadius,
+    captureRadius: CTF.captureRadius,
+    reachHeight: CTF.reachHeight,
+    returnTime: CTF.returnTime,
+    capturesToWin: CTF.capturesToWin,
+  };
+  /** Told about every flag event (grab, capture, return, home, drop) after the match has handled it (net seam). */
+  flagListener: FlagListener | null = null;
+  private readonly flagPeople: FlagPerson[];
   readonly match: MatchState;
   readonly spawns: Record<TeamId, SpawnPoint[]>;
   readonly nav: NavGrid;
@@ -166,9 +192,12 @@ export class MatchRuntime {
      * (from the host's lobby) replaces the one-device line-up, `me` is this device's place in it and `authority`
      * false makes it a guest's mirror.
      */
-    opts: { teamSize: number; level: BotLevelId; playerHits: number; ragdollCap?: number; roster?: RosterEntry[]; me?: number; authority?: boolean },
+    opts: { teamSize: number; level: BotLevelId; playerHits: number; ragdollCap?: number; roster?: RosterEntry[]; me?: number; authority?: boolean; mode?: MatchMode },
     rand: () => number = Math.random,
   ) {
+    this.mode = opts.mode ?? 'splat';
+    const mr = modeRules(this.mode);
+    this.rules = { scoreToWin: mr.scoreToWin, duration: mr.duration, feedSize: MATCH.feedSize, ...(this.mode === 'flag' ? { paintOutsScore: false } : {}) };
     this.ragdolls = new RagdollBudget(opts.ragdollCap);
     this.me = opts.me ?? 0;
     this.spectator = this.me < 0;
@@ -211,8 +240,11 @@ export class MatchRuntime {
         hitTime: -Infinity,
         epoch: 0,
         look: { pitch: 0, vy: 0, grounded: true, crouched: false, aiming: false, special: 'none', shots: 0, away: false },
+        body: null,
       };
     });
+    this.flags = this.mode === 'flag' ? createFlags(flagSpots(map, this.nav), this.roster.length) : null;
+    this.flagPeople = this.participants.map((p) => ({ team: p.entry.team, x: p.feet.x, y: p.feet.y, z: p.feet.z, inPlay: true }));
     const watchRules: ParticipantRules = { hitsToOut: MATCH.hitsToOut, respawnTime: MATCH.respawnTime, shieldTime: MATCH.shieldTime };
     this.watcher = {
       ...this.participants[0],
@@ -223,6 +255,7 @@ export class MatchRuntime {
       vel: { x: 0, z: 0 },
       knock: { x: 0, y: 0, z: 0, pending: false },
       look: { pitch: 0, vy: 0, grounded: true, crouched: false, aiming: false, special: 'none', shots: 0, away: false },
+      body: null,
     };
   }
 
@@ -338,6 +371,8 @@ export class MatchRuntime {
     }
     if (r.result === 'out') {
       v.outBy = shooter;
+      // Capture the Flag: a carrier painted out drops the flag at their feet (before the score line).
+      this.dropCarried(victim, shooter);
       const won = recordPaintOut(this.match, shooter, victim, this.roster, this.rules);
       playPaintedOut(victim === this.me ? 0 : v.feet.distanceTo(this.player.feet));
       this.showScores();
@@ -389,7 +424,7 @@ export class MatchRuntime {
   showScores(): void {
     const store = useGameStore.getState();
     store.setScores({ ...this.match.scores });
-    store.setFeed(this.match.feed.map((f) => this.feedLine(f.id, f.by, f.victim)));
+    store.setFeed(this.match.feed.map((f) => this.feedLine(f)));
   }
 
   /**
@@ -449,10 +484,154 @@ export class MatchRuntime {
     return n;
   }
 
-  private feedLine(id: number, by: number, victim: number): FeedLine {
-    const b = this.roster[by];
-    const v = this.roster[victim];
-    return { id, by: b.name, byTeam: b.team, victim: v.name, victimTeam: v.team };
+  private feedLine(f: Pick<FeedEntry, 'id' | 'by' | 'victim' | 'kind' | 'flag'>): FeedLine {
+    const b = this.roster[f.by];
+    const v = this.roster[f.victim];
+    if (f.kind) {
+      const flag = f.flag ?? 'pink';
+      return { id: f.id, by: b?.name ?? '', byTeam: b?.team ?? flag, victim: '', victimTeam: flag, kind: f.kind, flag };
+    }
+    return { id: f.id, by: b?.name ?? '?', byTeam: b?.team ?? 'pink', victim: v?.name ?? '?', victimTeam: v?.team ?? 'teal' };
+  }
+
+  // ------------------------------------------------------------------------------------------
+  // Capture the Flag
+  // ------------------------------------------------------------------------------------------
+
+  /** The team whose flag participant `index` carries, or null (always null in Team Splat). */
+  carrying(index: number): TeamId | null {
+    return this.flags ? carriedBy(this.flags, index) : null;
+  }
+
+  /** Share of their walking speed participant `index` moves at: `CTF.carrierSpeedScale` while carrying a flag, else 1. */
+  carrierScale(index: number): number {
+    return this.carrying(index) ? CTF.carrierSpeedScale : 1;
+  }
+
+  /**
+   * Participant `index` carrying a flag drops it at their feet, moved onto the nav grid (flagPlacement.ts; with no
+   * walkable spot near it goes home). `by`: who painted them out (-1: nobody, e.g. they left). Only where the match
+   * decides. Returns whether a flag dropped.
+   */
+  dropCarried(index: number, by = -1): boolean {
+    const f = this.flags;
+    const p = this.participants[index];
+    if (!f || !p || !this.authority) return false;
+    const team = carriedBy(f, index);
+    if (!team) return false;
+    const at = flagDropSpot(this.nav, p.feet.x, p.feet.y, p.feet.z);
+    const fs = f.flags[team];
+    dropFlag(f, index, at ? at[0] : fs.homeX, at ? at[1] : fs.homeY, at ? at[2] : fs.homeZ, by, this.flagRules, this.onFlag);
+    if (!at) {
+      // Nowhere to land: it goes home at once.
+      fs.status = 'home';
+      fs.returnIn = 0;
+      this.onFlag('home', team, -1);
+    }
+    this.syncFlagHud();
+    return true;
+  }
+
+  /**
+   * Someone left their place (a guest's page went away, or a paint-bot took over a person's place): a flag they
+   * carry drops where they are. Called by the bots' glue when a place changes hands; `step` drops it for an away guest.
+   */
+  leftPlace(index: number): void {
+    this.dropCarried(index, -1);
+  }
+
+  /** A flag event, as the rules tell it: feed lines, captures (and the win), the HUD, then the listener. */
+  private readonly onFlag: FlagListener = (kind: FlagEventKind, team: TeamId, by: number) => {
+    if (kind === 'capture') {
+      const scorer = otherTeam(team);
+      recordFlagFeed(this.match, 'capture', by, team, this.rules);
+      if (recordCapture(this.match, scorer, this.rules)) this.flagWon = true;
+    } else if (kind !== 'drop') recordFlagFeed(this.match, kind, by, team, this.rules);
+    if (kind !== 'drop') {
+      this.showScores();
+      this.netHooks?.score();
+    }
+    this.flagListener?.(kind, team, by);
+  };
+  private flagWon = false;
+
+  /** One step of the flag rules from everyone's feet (in play: not painted out and not away). */
+  private stepFlagRules(dt: number): void {
+    const f = this.flags;
+    if (!f) return;
+    for (let i = 0; i < this.participants.length; i++) {
+      const p = this.participants[i];
+      const q = this.flagPeople[i];
+      q.x = p.feet.x;
+      q.y = p.feet.y;
+      q.z = p.feet.z;
+      q.inPlay = !isOut(p.state) && !p.look.away;
+      // An away carrier (or one painted out some other way) drops the flag on the nav grid.
+      if (!q.inPlay && f.flags[otherTeam(p.entry.team)].carrier === i) this.dropCarried(i, -1);
+    }
+    stepFlags(f, this.flagPeople, dt, this.flagRules, this.onFlag);
+    if (this.flagWon) {
+      this.flagWon = false;
+      if (this.match.over) this.finish();
+    }
+  }
+
+  /** Shown flag values last written to the store (a signature), and the pointer's goal. */
+  private flagShown = '';
+
+  /** Capture the Flag HUD: the flag chips and the carrier banner (store, on changes) and the edge pointer (each step). */
+  syncFlagHud(): void {
+    const f = this.flags;
+    if (!f) return;
+    const me = this.player;
+    const team = me.entry.team;
+    const chip = (t: TeamId): FlagChip => {
+      const x = f.flags[t];
+      return { status: x.status, by: x.status === 'carried' ? (this.roster[x.carrier]?.name ?? null) : null, returnIn: x.status === 'dropped' ? Math.ceil(x.returnIn - 1e-9) : 0 };
+    };
+    const pink = chip('pink');
+    const teal = chip('teal');
+    const carrying = carriedBy(f, this.me) !== null;
+    const ownHome = f.flags[team].status === 'home';
+    const sig = `${team}|${pink.status}|${pink.by}|${pink.returnIn}|${teal.status}|${teal.by}|${teal.returnIn}|${carrying}|${ownHome}`;
+    if (sig !== this.flagShown) {
+      this.flagShown = sig;
+      useGameStore.getState().setFlags({ pink, teal, team, carrying, ownHome });
+    }
+    // The pointer: home while carrying; their own flag while it is away; otherwise the other team's flag.
+    const own = f.flags[team];
+    const enemy = f.flags[otherTeam(team)];
+    let gx: number;
+    let gz: number;
+    let label: string;
+    let color: string;
+    if (carrying) {
+      gx = own.homeX;
+      gz = own.homeZ;
+      label = ownHome ? 'Home' : 'Your flag';
+      color = TEAM_COLORS[team];
+      if (!ownHome) {
+        gx = own.x;
+        gz = own.z;
+      }
+    } else if (own.status !== 'home') {
+      gx = own.x;
+      gz = own.z;
+      label = 'Your flag';
+      color = TEAM_COLORS[team];
+    } else {
+      gx = enemy.x;
+      gz = enemy.z;
+      label = `${TEAM_NAMES[enemy.team]} flag`;
+      color = TEAM_COLORS[enemy.team];
+    }
+    const dx = gx - me.feet.x;
+    const dz = gz - me.feet.z;
+    flagPointer.show = !this.spectator && !isOut(me.state) && !this.match.over;
+    flagPointer.dist = Math.hypot(dx, dz);
+    flagPointer.angle = -wrapAngle(yawToward(dx, dz) - me.yaw);
+    flagPointer.label = label;
+    flagPointer.color = color;
   }
 
   /** One physics step of match time: respawns, shields, the clock and the HUD. Only call while running. */
@@ -472,8 +651,13 @@ export class MatchRuntime {
         this.netHooks?.respawned(i, sp);
       }
     }
+    if (this.flags) {
+      this.stepFlagRules(dt);
+      if (this.match.over) return;
+    }
     const ended = tickMatch(this.match, dt);
     this.syncHud();
+    this.syncFlagHud();
     if (ended) this.finish();
   }
 
@@ -506,7 +690,7 @@ export class MatchRuntime {
     if (this.shown.ended) return;
     this.shown.ended = true;
     const m = this.match;
-    const lines: AwardLine[] = awards(m).map((a) => {
+    const lines: AwardLine[] = (this.flags ? flagAwards(m, this.flags) : awards(m)).map((a) => {
       const who = a.winner >= 0 ? this.roster[a.winner] : null;
       return { title: a.title, detail: a.detail, name: who?.name ?? null, team: who?.team ?? null, value: a.value };
     });
@@ -518,6 +702,12 @@ export class MatchRuntime {
       awards: lines,
       mine: { paintOuts: s0.paintOuts, timesOut: s0.timesOut, splatsPlaced: s0.splatsPlaced },
     };
+    if (this.flags) {
+      const f0 = this.flags.stats[this.me] ?? { grabs: 0, captures: 0, returns: 0 };
+      result.mode = 'flag';
+      result.flagMine = { grabs: f0.grabs, captures: f0.captures, returns: f0.returns };
+      flagPointer.show = false;
+    }
     useGameStore.getState().endMatch(result);
     this.netHooks?.finished(
       result,

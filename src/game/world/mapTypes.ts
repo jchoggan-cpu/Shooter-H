@@ -449,6 +449,11 @@ export interface GameMap {
   targets?: TargetDef[];
   /** Where gear appears (Step 2.6). */
   pickups?: PickupSpot[];
+  /**
+   * Where each team's flag stands for capture the flag: the base of the pole, on a walkable surface the bots can
+   * reach, inside the team's own half. validateMap checks them (flagSpotProblems in pickupPlacement.ts).
+   */
+  flagSpots?: { pink: Vec3; teal: Vec3 };
 }
 
 export const hasCollider = (s: Solid) => s.role === 'boundary' || (s.collider ?? s.role !== 'decor');

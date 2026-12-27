@@ -101,12 +101,12 @@ export function pickupProblems(map: GameMap): string[] {
  */
 export function flagSpotProblems(map: GameMap): string[] {
   const out: string[] = [];
-  if (!map.flagSpots) return out;
+  if (!map.flags) return out;
   const half = map.size / 2;
   const nav = navOf(map);
   for (const team of ['pink', 'teal'] as const) {
-    const at = `flagSpots.${team}`;
-    const [x, y, z] = map.flagSpots[team];
+    const at = `flags.${team}`;
+    const [x, y, z] = map.flags[team];
     if (![x, y, z].every(Number.isFinite)) {
       out.push(`${at} has a non-finite position`);
       continue;

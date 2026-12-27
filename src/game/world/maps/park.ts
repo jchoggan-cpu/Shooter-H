@@ -745,5 +745,5 @@ export const parkMap: GameMap = {
   targets,
   pickups,
   bouncePads,
-  flagSpots: { pink: [0, PAV_Y, 40.4], teal: [0, PAV_Y, -40.4] },
+  flags: { pink: [0, PAV_Y, 40.4], teal: [0, PAV_Y, -40.4] },
 };

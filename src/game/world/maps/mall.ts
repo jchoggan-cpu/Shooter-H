@@ -1169,6 +1169,6 @@ export const mallMap: GameMap = {
   spawnPoints,
   targets,
   pickups,
-  flagSpots: { pink: [-35.5, 5, 0], teal: [35.5, 5, 0] },
+  flags: { pink: [-35.5, 5, 0], teal: [35.5, 5, 0] },
   movers: [elevator],
 };

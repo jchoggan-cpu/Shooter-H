@@ -57,13 +57,13 @@ describe('validateMap', () => {
       ...Array.from({ length: 4 }, (_, i) => ({ id: `t${i}`, position: [-6 + i * 3, 0, -8] as Vec3, yaw: Math.PI, team: 'teal' as const })),
     ];
     const ok = { pink: [0, 0, 6] as Vec3, teal: [0, 0, -6] as Vec3 };
-    expect(validateMap(baseMap({ spawnPoints: teamed, flagSpots: ok }))).toEqual([]);
+    expect(validateMap(baseMap({ spawnPoints: teamed, flags: ok }))).toEqual([]);
     const swapped = { pink: ok.teal, teal: ok.pink };
-    expect(validateMap(baseMap({ spawnPoints: teamed, flagSpots: swapped })).join()).toMatch(/flagSpots.pink is not in the pink half/);
+    expect(validateMap(baseMap({ spawnPoints: teamed, flags: swapped })).join()).toMatch(/flags.pink is not in the pink half/);
     const floating = { pink: [0, 2, 6] as Vec3, teal: ok.teal };
-    expect(validateMap(baseMap({ spawnPoints: teamed, flagSpots: floating })).join()).toMatch(/flagSpots.pink is not standing on a walkable surface/);
+    expect(validateMap(baseMap({ spawnPoints: teamed, flags: floating })).join()).toMatch(/flags.pink is not standing on a walkable surface/);
     const outside = { pink: ok.pink, teal: [0, 0, -9.5] as Vec3 };
-    expect(validateMap(baseMap({ spawnPoints: teamed, flagSpots: outside })).join()).toMatch(/flagSpots.teal is outside the playable area/);
+    expect(validateMap(baseMap({ spawnPoints: teamed, flags: outside })).join()).toMatch(/flags.teal is outside the playable area/);
   });
 
   it('catches a missing boundary side', () => {

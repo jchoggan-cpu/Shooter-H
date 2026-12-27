@@ -221,8 +221,8 @@ export function moverProblems(map: GameMap): string[] {
     for (const sp of map.spawnPoints) if (inShaft(sp.position[0], sp.position[2], 0.6)) out.push(`${at}'s shaft holds spawn "${sp.id}"`);
     (map.pickups ?? []).forEach((p, i) => inShaft(p.position[0], p.position[2], 0.6) && out.push(`${at}'s shaft holds pickup[${i}]`));
     (map.targets ?? []).forEach((t, i) => inShaft(t.position[0], t.position[2], 0.6) && out.push(`${at}'s shaft holds target[${i}]`));
-    if (map.flagSpots)
-      for (const team of ['pink', 'teal'] as const) if (inShaft(map.flagSpots[team][0], map.flagSpots[team][2], 0.6)) out.push(`${at}'s shaft holds the ${team} flag`);
+    if (map.flags)
+      for (const team of ['pink', 'teal'] as const) if (inShaft(map.flags[team][0], map.flags[team][2], 0.6)) out.push(`${at}'s shaft holds the ${team} flag`);
   }
   return out;
 }

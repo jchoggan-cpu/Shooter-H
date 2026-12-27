@@ -504,7 +504,7 @@ export interface GameMap {
    * Where each team's flag stands for capture the flag: the base of the pole, on a walkable surface the bots can
    * reach, inside the team's own half. validateMap checks them (flagSpotProblems in pickupPlacement.ts).
    */
-  flagSpots?: { pink: Vec3; teal: Vec3 };
+  flags?: Record<TeamId, Vec3>;
   /** Trampolines that throw players up (see BouncePadDef). */
   bouncePads?: BouncePadDef[];
   /** Moving platforms (glass elevators), see MoverDef. */

@@ -41,8 +41,8 @@ describe('Starlight Mall nav grid', () => {
         [24, 10, -17],
         [-35, 10, 5], // both stores' top floors
         [35, 10, 5],
-        mallMap.flagSpots!.pink,
-        mallMap.flagSpots!.teal,
+        mallMap.flags!.pink,
+        mallMap.flags!.teal,
         [0, 0, 20.6], // the staff hallway
       ];
       for (const goal of goals) expect(steps(start, node(...goal)), `${team} base to (${goal})`).toBeGreaterThan(0);

@@ -5,6 +5,7 @@ import { isModelId, scatterVariants, worldAabb } from './mapGeometry';
 import { hasCollider, type EffectDef, type GameMap, type Vec3 } from './mapTypes';
 import { grassBudget } from './grassMath';
 import { scatterBudget } from './scatterMath';
+import { bouncePadProblems } from './bouncePads';
 import { flagSpotProblems, pickupProblems } from './pickupPlacement';
 import { targetProblems } from './targetPlacement';
 import { isTextureSet } from './textures';
@@ -220,6 +221,7 @@ export function validateMap(map: GameMap): string[] {
   for (const problem of targetProblems(map)) err(problem);
   for (const problem of pickupProblems(map)) err(problem);
   for (const problem of flagSpotProblems(map)) err(problem);
+  for (const problem of bouncePadProblems(map)) err(problem);
   if ((map.targets?.length ?? 0) > MAP_LIMITS.maxTargets) err(`${map.targets!.length} targets exceeds ${MAP_LIMITS.maxTargets}`);
   const rim = map.theme.rimLight;
   if (rim && (!isColor(rim.color) || !inRange(rim.intensity, 0, 5))) err('rimLight needs a #rgb or #rrggbb colour and intensity 0..5');

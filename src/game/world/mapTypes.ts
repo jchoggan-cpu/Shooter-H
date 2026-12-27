@@ -428,6 +428,22 @@ export interface PickupSpot {
   gear?: 'bloopPump' | 'rapidSplatter' | 'hoseSprayer' | 'longDrip' | 'waterBalloons' | 'splatMine' | 'popShield';
 }
 
+/**
+ * A trampoline set into the ground (map.bouncePads): anyone landing on it, or walking onto it, is thrown straight up
+ * so their feet peak `launch` metres above it (they keep their run, so a run-up carries them forward); crouching
+ * on it stops the bouncing. Only the local player bounces (every device moves its own player, so guests bounce
+ * too); bots walk over pads. validateMap checks each pad (bouncePadProblems in bouncePads.ts): on a walkable
+ * surface, inside the map, clear headroom above, sane radius and launch (BOUNCE_PADS in constants).
+ */
+export interface BouncePadDef {
+  /** Centre of the pad's top, on the walkable surface it is set into. */
+  position: Vec3;
+  /** Metres. */
+  radius: number;
+  /** Peak height of the bounce above the pad, metres. */
+  launch: number;
+}
+
 export interface GameMap {
   id: string;
   name: string;
@@ -454,6 +470,8 @@ export interface GameMap {
    * reach, inside the team's own half. validateMap checks them (flagSpotProblems in pickupPlacement.ts).
    */
   flagSpots?: { pink: Vec3; teal: Vec3 };
+  /** Trampolines that throw players up (see BouncePadDef). */
+  bouncePads?: BouncePadDef[];
 }
 
 export const hasCollider = (s: Solid) => s.role === 'boundary' || (s.collider ?? s.role !== 'decor');

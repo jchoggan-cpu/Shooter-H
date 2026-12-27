@@ -479,6 +479,23 @@ export const NAV = {
   maxExpansions: 30000,
 } as const;
 
+/**
+ * Map bounce pads (map.bouncePads, trampolines set into the ground): the pure rules are in world/bouncePads.ts.
+ * Launch heights stay low enough that the take-off speed is far under the host's pose limit (NET.maxSpeed).
+ */
+export const BOUNCE_PADS = {
+  /** Feet count as on a pad from this far below its top to `above` over it (m), like Bloop's pad. */
+  below: 0.1,
+  above: 0.35,
+  /** Allowed pad radius (m) and launch (peak height above the pad, m) in map data. */
+  minRadius: 0.6,
+  maxRadius: 3,
+  minLaunch: 1.5,
+  maxLaunch: 9,
+  /** Room above a pad's middle that must be free of colliders (m, or the launch if lower): nobody bounces into a roof. */
+  headroom: 3,
+} as const;
+
 /** Step 2.5 character skills (E): effect strengths. Cooldowns and durations are in characters.ts (SKILLS). */
 export const SKILL_TUNING = {
   /** Pounce: forward and upward launch speed (m/s). */

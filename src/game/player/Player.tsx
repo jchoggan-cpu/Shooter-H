@@ -22,6 +22,7 @@ import { CAPSULE_GROUPS, MOVE_QUERY_GROUPS } from '../paint/paintGroups';
 import { paintSurfaces } from '../paint/paintSurfaces';
 import type { GameMap, SpawnPoint } from '../world/mapTypes';
 import { surfaceHeightAt } from '../world/surface';
+import { bouncePadUnder, padLaunchSpeed } from '../world/bouncePads';
 import { SkillEffects, type SkillFx } from './SkillEffects';
 import { exposePlayerTestHooks } from './testHooks';
 import {
@@ -497,6 +498,9 @@ export function Player({ spawn, eye, match = null, map }: { spawn: SpawnPoint; e
         fx.current.padSquash = 1;
       }
     }
+    // The map's own trampolines (map.bouncePads): land or walk on one and fly; crouch (or being painted out) stays down.
+    const mapPad = bouncePadUnder(map?.bouncePads, s.feet.x, s.feet.y, s.feet.z, s.vertical.vy, s.crouched || out);
+    if (mapPad >= 0) s.vertical = { ...s.vertical, vy: padLaunchSpeed(map!.bouncePads![mapPad].launch, gravity, dt), coyote: 0 };
     const desired = { x: s.vel.x * dt, y: s.vertical.vy * dt, z: s.vel.z * dt };
 
     p.controller.computeColliderMovement(p.collider, desired, rapier.QueryFilterFlags.EXCLUDE_SENSORS, MOVE_QUERY_GROUPS);

@@ -6,6 +6,7 @@ import { MATCH, PHYSICS } from '../config/constants';
 import { matchRunning, useGameStore } from '../state/gameStore';
 import { getMap } from './world/maps';
 import { MapEffects } from './world/MapEffects';
+import { BouncePads } from './world/BouncePads';
 import { MapDecorations } from './world/MapDecorations';
 import { MapEnvironment } from './world/MapEnvironment';
 import { MapRenderer } from './world/MapRenderer';
@@ -120,6 +121,8 @@ export function Game() {
         <Suspense fallback={null}>
           <MapDecorations map={map} density={quality.decorDensity} />
         </Suspense>
+        {/* Bounce pads: plain meshes with nothing to load, kept out of that Suspense so they never blink out. */}
+        {map.bouncePads?.length ? <BouncePads map={map} /> : null}
       </group>
       {/* Keyed by level: the composer's pass list is built once, so a different level builds a fresh chain. */}
       {quality.effects !== 'none' && <MapEffects key={`fx-${map.id}-${quality.effects}`} settings={map.theme.post} level={quality.effects} />}

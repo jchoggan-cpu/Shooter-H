@@ -23,7 +23,7 @@ import { paintSurfaces } from '../paint/paintSurfaces';
 import type { GameMap, SpawnPoint } from '../world/mapTypes';
 import type { MoverRuntime } from '../world/moverRuntime';
 import { surfaceHeightAt } from '../world/surface';
-import { bouncePadUnder, padLaunchSpeed } from '../world/bouncePadRules';
+import { padBounce } from '../world/bouncePadRules';
 import { SkillEffects, type SkillFx } from './SkillEffects';
 import { exposePlayerTestHooks } from './testHooks';
 import {
@@ -500,8 +500,11 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
       }
     }
     // The map's own trampolines (map.bouncePads): land or walk on one and fly; crouch (or being painted out) stays down.
-    const mapPad = bouncePadUnder(map?.bouncePads, s.feet.x, s.feet.y, s.feet.z, s.vertical.vy, s.crouched || out);
-    if (mapPad >= 0) s.vertical = { ...s.vertical, vy: padLaunchSpeed(map!.bouncePads![mapPad].launch, gravity, dt), coyote: 0 };
+    const padVy = padBounce(map?.bouncePads, s.feet.x, s.feet.y, s.feet.z, s.vertical.vy, s.crouched || out, dt);
+    if (padVy !== null) {
+      s.vertical = { ...s.vertical, vy: padVy, coyote: 0 };
+      s.takeoffs++;
+    }
     const desired = { x: s.vel.x * dt, y: s.vertical.vy * dt, z: s.vel.z * dt };
 
     // A moving platform (glass elevator) under the feet carries them first: the cabin is already where it is this

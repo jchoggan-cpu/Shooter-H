@@ -1,5 +1,4 @@
-import { boundary, boxAt, coneAt, cylinderAt, groundSlab, prefixIds, ramp, seededRandom } from '../mapBuilders';
-import { modelInfo } from '../mapGeometry';
+import { boundary, boxAt, coneAt, cylinderAt, groundSlab, mirrorZ, prefixIds, ramp, seededRandom } from '../mapBuilders';
 import type { BouncePadDef, GameMap, GrassFieldDef, PickupSpot, Rect, ScatterDef, Solid, SolidRole, SpawnPoint, TargetDef, Vec3 } from '../mapTypes';
 
 /**
@@ -27,6 +26,8 @@ const BEAM = 3.5; // half the ship's width
 /** The sails are trimmed at an angle so both teams see their rainbow stripes equally (decor only). */
 const SAIL_YAW = 0.7;
 const PAV_Y = 0.15; // pavilion floor top
+/** Crawl tube: inner radius (its centre is this high, so the inside meets the lawn), stave ring radius, stave thickness and width. */
+const TUBE = { inner: 0.85, mid: 0.925, thick: 0.15, stave: 0.5 };
 
 // Flat decor layers sit just above the lawn at distinct heights so they never z-fight.
 const Y_PATH = 0.012;
@@ -37,38 +38,6 @@ const Y_SAND = 0.022;
 // ---------------------------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------------------------
-
-/**
- * Mirror solids across z = 0 for the north half (as in village.ts): reflection negates z and the X and Y rotations;
- * a model is turned to yaw PI - yaw about its bounding-box centre. Team materials ('pink…') become teal.
- */
-function mirrorZ(solids: Solid[]): Solid[] {
-  return solids.map((s) => {
-    const [x, y, z] = s.position;
-    const r = s.rotation;
-    const mirrored: Solid = {
-      ...s,
-      id: `n-${s.id}`,
-      position: [x, y, -z] as Vec3,
-      ...(r ? { rotation: [-r[0], -r[1], r[2]] as Vec3 } : {}),
-    };
-    if (mirrored.shape !== 'model' && mirrored.material.startsWith('pink')) mirrored.material = `teal${mirrored.material.slice(4)}`;
-    if (s.shape === 'model') {
-      const m = modelInfo(s.model)!;
-      const sc = s.scale ?? 1;
-      const ox = ((m.min[0] + m.max[0]) / 2) * sc;
-      const oz = ((m.min[2] + m.max[2]) / 2) * sc;
-      const yaw = r?.[1] ?? 0;
-      const turned = Math.PI - yaw;
-      const centreX = x + ox * Math.cos(yaw) + oz * Math.sin(yaw);
-      const centreZ = z - ox * Math.sin(yaw) + oz * Math.cos(yaw);
-      const [c, sn] = [Math.cos(turned), Math.sin(turned)];
-      mirrored.position = [centreX - (ox * c + oz * sn), y, -centreZ - (-ox * sn + oz * c)];
-      mirrored.rotation = [r?.[0] ?? 0, turned, r?.[2] ?? 0];
-    }
-    return mirrored;
-  });
-}
 
 /** A box along the line (x0, z0) → (x1, z1): a rail, a wall or a fence board. */
 function seg(id: string, role: SolidRole, material: string, x0: number, z0: number, x1: number, z1: number, height: number, base = 0, thick = 0.2): Solid {
@@ -177,16 +146,19 @@ function shipCentre(): Solid[] {
   out.push(boxAt('ship-hull-w', 'structure', 'hull', -3.5, 0, [4, hullH, BEAM * 2]));
   out.push(boxAt('ship-hull-e', 'structure', 'hull', 6.25, 0, [9.5, hullH, BEAM * 2]));
   out.push(boxAt('ship-deck', 'ground', 'deck', 2.75, 0, [16.5, 0.2, BEAM * 2], hullH));
-  // Pointed bow: a diamond (box turned 45°), hull below and deck planks on top.
+  // Pointed bow: a diamond (box turned 45°), hull below and deck planks on top. Its deck is 2 cm below the main deck,
+  // so where the two overlap (x 7.5 to 11) the main deck is always the one drawn: no z-fighting.
   const bowSide = BEAM * Math.SQRT2;
   out.push({ id: 'ship-bow', role: 'structure', shape: 'box', material: 'hull', position: [11, hullH / 2, 0], size: [bowSide, hullH, bowSide], rotation: [0, Math.PI / 4, 0] });
-  out.push({ id: 'ship-bow-deck', role: 'ground', shape: 'box', material: 'deck', position: [11, hullH + 0.1, 0], size: [bowSide, 0.2, bowSide], rotation: [0, Math.PI / 4, 0] });
+  out.push({ id: 'ship-bow-deck', role: 'ground', shape: 'box', material: 'deck', position: [11, hullH + 0.08, 0], size: [bowSide, 0.2, bowSide], rotation: [0, Math.PI / 4, 0] });
   // Bulwarks across the stern and along the front of the quarter-deck (gaps at the stair heads, see shipHalf).
   out.push(boxAt('ship-qd-rail-w', 'cover', 'trim', -10.9, 0, [0.2, 0.9, BEAM * 2], QD));
   out.push(boxAt('ship-qd-rail-front', 'cover', 'trim', -5.6, 0, [0.2, 0.9, 2.6], QD));
   // Yellow stripe and portholes along both sides, stern windows.
   for (const sz of [-1, 1]) {
-    out.push(boxAt(`ship-stripe-${sz > 0 ? 's' : 'n'}`, 'decor', 'trim', -0.25, sz * (BEAM + 0.03), [21.5, 0.3, 0.06], 1.75));
+    // The stripe stops at the crawl passage (x ±1.5) instead of crossing its opening.
+    out.push(boxAt(`ship-stripe-${sz > 0 ? 's' : 'n'}w`, 'decor', 'trim', -6.25, sz * (BEAM + 0.03), [9.5, 0.3, 0.06], 1.75));
+    out.push(boxAt(`ship-stripe-${sz > 0 ? 's' : 'n'}e`, 'decor', 'trim', 6.125, sz * (BEAM + 0.03), [9.25, 0.3, 0.06], 1.75));
     for (const [i, px] of [-9.5, -7.2, -4.2, 3.6, 6.2, 8.8].entries())
       out.push({ id: `ship-porthole-${sz > 0 ? 's' : 'n'}${i}`, role: 'decor', shape: 'cylinder', material: 'porthole', position: [px, 1.05, sz * (BEAM + 0.03)], radius: 0.32, height: 0.08, rotation: [Math.PI / 2, 0, 0] });
   }
@@ -272,7 +244,7 @@ function splashPad(): Solid[] {
   ];
   // The mushroom fountain: a solid stem, a pink cap and a curtain of water falling from its rim.
   out.push(cylinderAt('splash-stem', 'structure', 'white', sx, sz, 0.45, 2.5));
-  out.push(coneAt('splash-cap', 'decor', 'capPink', sx, sz, 2.3, 1.0, 2.4, { castShadow: true }));
+  out.push(coneAt('splash-cap', 'decor', 'capPurple', sx, sz, 2.3, 1.0, 2.4, { castShadow: true }));
   out.push({ id: 'splash-cap-top', role: 'decor', shape: 'sphere', material: 'white', position: [sx, 3.35, sz], radius: 0.3 });
   for (let i = 0; i < 12; i++) {
     const t = (i / 12) * Math.PI * 2;
@@ -285,7 +257,7 @@ function splashHalf(): Solid[] {
   const [sx] = SPLASH;
   const out: Solid[] = [];
   // Low pillars and a short wall as cover.
-  out.push(cylinderAt('splash-pillar-w', 'cover', 'pinkPillar', sx - 5.5, 5, 0.6, 1.2));
+  out.push(cylinderAt('splash-pillar-w', 'cover', 'rainbowOrange', sx - 5.5, 5, 0.6, 1.2));
   out.push(cylinderAt('splash-pillar-e', 'cover', 'pillarYellow', sx + 5.5, 5, 0.6, 1.2));
   out.push(boxAt('splash-wall', 'cover', 'pillarPurple', sx, 4.2, [3, 1.0, 0.5]));
   // Ground jets: thin water columns with a spray ball on top.
@@ -320,7 +292,7 @@ function sandbox(): Solid[] {
   const w = 2.4;
   for (const [i, [dx, dz]] of [[-w, -w], [w, -w], [-w, w], [w, w]].entries()) {
     out.push(cylinderAt(`castle-tower${i}`, 'structure', 'castle', fx + dx, cz + dz, 0.85, 3.0));
-    out.push(coneAt(`castle-roof${i}`, 'decor', 'capPink', fx + dx, cz + dz, 1.05, 1.3, 3.0, { castShadow: true }));
+    out.push(coneAt(`castle-roof${i}`, 'decor', 'capPurple', fx + dx, cz + dz, 1.05, 1.3, 3.0, { castShadow: true }));
     out.push(boxAt(`castle-flag${i}`, 'decor', 'flag', fx + dx + 0.3, cz + dz, [0.55, 0.35, 0.03], 4.05));
     out.push(cylinderAt(`castle-flagpole${i}`, 'decor', 'mast', fx + dx, cz + dz, 0.025, 0.9, 4.2));
   }
@@ -399,16 +371,29 @@ function playground(): Solid[] {
     out.push(boxAt(`swing-seat${i}`, 'decor', 'seat', sw.x + dx, sw.z, [0.6, 0.06, 0.25], 0.55, { castShadow: true }));
     for (const cx of [-0.27, 0.27]) out.push(cylinderAt(`swing-chain${i}${cx}`, 'decor', 'metalGrey', sw.x + dx + cx, sw.z, 0.015, 2.1, 0.58));
   }
-  const pipe = (id: string, x: number, y: number, z: number, r: number, len: number, axis: 'x' | 'z') => {
-    out.push(lying(id, 'cover', 'pipe', x, y, z, r, len, axis));
-    for (const e of [-1, 1]) {
-      const off = e * (len / 2 + 0.005);
-      out.push(lying(`${id}-hole${e > 0 ? 'a' : 'b'}`, 'decor', 'pipeDark', x + (axis === 'x' ? off : 0), y, z + (axis === 'z' ? off : 0), r * 0.78, 0.02, axis));
+  // Crawl tubes: hollow concrete pipes lying on the lawn, a ring of staves (each a collider) round an open floor.
+  // Inside they are 1.7 m across: everyone fits crouching (Big Bonk crouched is 1.39 m tall), small characters
+  // walk through. The bots' nav grid sees no headroom inside, so bots go round them.
+  const tube = (id: string, x: number, z: number, len: number, axis: 'x' | 'z') => {
+    const n = 12;
+    for (let k = -4; k <= 4; k++) {
+      const t = (k / n) * Math.PI * 2; // 0 = the top stave; |t| up to 120°, the lower ones would be underground
+      const dy = TUBE.mid * Math.cos(t);
+      const ds = TUBE.mid * Math.sin(t);
+      out.push({
+        id: `${id}-stave${k + 4}`,
+        role: 'cover',
+        shape: 'box',
+        material: k % 2 ? 'pipe' : 'pipeStripe',
+        position: axis === 'x' ? [x, TUBE.inner + dy, z + ds] : [x - ds, TUBE.inner + dy, z],
+        size: axis === 'x' ? [len, TUBE.thick, TUBE.stave] : [TUBE.stave, TUBE.thick, len],
+        rotation: axis === 'x' ? [t, 0, 0] : [0, 0, t],
+      });
     }
   };
-  pipe('tube-a', -15, 0.8, 12, 0.8, 3.2, 'x');
-  pipe('tube-b', -11, 0.8, 14.2, 0.8, 3.2, 'z');
-  pipe('tube-c', -18.2, 0.6, 14.6, 0.6, 2.4, 'z');
+  tube('tube-a', -15, 12, 3.2, 'x');
+  tube('tube-b', -11, 14.2, 3.2, 'z');
+  tube('tube-c', -18.8, 14.8, 2.4, 'z');
 
   // --- Centre: merry-go-round on its rubber pad, flower planters ------------------------------
   const mg = { x: 0, z: 21 };
@@ -547,13 +532,17 @@ function backdrop(): Solid[] {
 // ---------------------------------------------------------------------------------------------
 
 const south = prefixIds('s', southHalf());
+/** The north half is Teal's: team materials ('pink…') become their 'teal…' twins. */
+const teamSwap = (m: string) => (m.startsWith('pink') ? `teal${m.slice(4)}` : m);
 
 const solids: Solid[] = [
   groundSlab('lawn', SIZE, 'lawn'),
   ...boundary(SIZE),
   ...south,
-  ...mirrorZ(south).map((s) => ({ ...s, id: s.id.replace(/^n-s-/, 'n-') })),
+  ...mirrorZ(south, teamSwap).map((s) => ({ ...s, id: s.id.replace(/^n-s-/, 'n-') })),
   ...shipCentre(),
+  // The two pickets on the centre line of the east and west fences (each half's fence stops short of z = 0).
+  ...[-1, 1].map((sx) => boxAt(`picket-${sx > 0 ? 'e' : 'w'}-mid`, 'decor', 'white', sx * (HALF - 0.4), 0, [0.03, 1.0, 0.1], 0, { castShadow: true })),
   ...splashPad(),
   ...sandbox(),
   ...backdrop(),
@@ -568,10 +557,12 @@ const spawnPoints: SpawnPoint[] = SPAWNS_SOUTH.flatMap(([x, z], i) => [
 const bothHalves = (r: Rect): Rect[] => [r, [r[0], -r[3], r[2], -r[1]]];
 
 const bouncePadsSouth: BouncePadDef[] = [
-  // Beside the stern: a run-up toward the ship lands on the quarter-deck.
+  // Beside the stern: a sprinting run-up toward the stern lands on the quarter-deck (checked in headless Chromium;
+  // at walking pace you come down on the top of the slide).
   { position: [-5, 0, 10], radius: 1.1, launch: 6.5 },
-  // By the gangplank: onto the main deck, or over the climbing frame.
-  { position: [9.5, 0, 11], radius: 1.1, launch: 5 },
+  // By the gangplank: a sprint straight at the ship lands on the main deck (walking, you hit the bulwark and drop
+  // back to the lawn); or bounce over the climbing frame.
+  { position: [9.5, 0, 9.8], radius: 1.1, launch: 5 },
 ];
 const bouncePads: BouncePadDef[] = bouncePadsSouth.flatMap((p) => [p, { ...p, position: [p.position[0], p.position[1], -p.position[2]] as Vec3 }]);
 
@@ -648,7 +639,7 @@ const pickups: PickupSpot[] = [
 ];
 
 /** The sun's direction: a warm afternoon sun from the west-southwest. */
-const SUN: Vec3 = [-60, 70, 30];
+const SUN: Vec3 = [-45, 100, 23];
 
 export const parkMap: GameMap = {
   id: 'park',
@@ -664,9 +655,7 @@ export const parkMap: GameMap = {
     splash: { color: '#3fb6e8', roughness: 0.55 },
     white: { color: '#fbf8f2', roughness: 0.7 },
     water: { color: '#c8f2ff', emissive: '#7fdcff', emissiveIntensity: 0.25, opacity: 0.45, roughness: 0.1 },
-    capPink: { color: '#ff5fae', roughness: 0.6 },
-    pinkPillar: { color: '#ff4fa3', roughness: 0.6 },
-    tealPillar: { color: '#16b8b0', roughness: 0.6 },
+    capPurple: { color: '#9b5cff', roughness: 0.6 },
     pillarYellow: { color: '#ffcf3a', roughness: 0.6 },
     pillarPurple: { color: '#8f4dff', roughness: 0.6 },
     sand: { color: '#f4d58e', roughness: 0.95 },
@@ -683,7 +672,8 @@ export const parkMap: GameMap = {
     mast: { color: '#c08a5a', texture: { set: 'weathered_planks', tile: 1 } },
     porthole: { color: '#2b2b55', emissive: '#5fd8ff', emissiveIntensity: 0.15, roughness: 0.3 },
     chest: { color: '#b8733c', texture: { set: 'weathered_planks', tile: 0.8 } },
-    flag: { color: '#ff4fa3', roughness: 0.9 },
+    // Neutral pennants (no team colour on the shared ground in the middle).
+    flag: { color: '#ffcf3a', roughness: 0.9 },
     slide: { color: '#a46bff', roughness: 0.35 },
     slideSide: { color: '#7a3fe0', roughness: 0.4 },
     tube: { color: '#b07cff', opacity: 0.35, roughness: 0.2 },
@@ -700,10 +690,11 @@ export const parkMap: GameMap = {
     seat: { color: '#2b2b55', roughness: 0.8 },
     seesaw: { color: '#16b8b0', roughness: 0.6 },
     pipe: { color: '#ff9a1f', roughness: 0.85 },
+    pipeStripe: { color: '#ffb347', roughness: 0.85 },
     pipeDark: { color: '#5a2c00', roughness: 1 },
     pinkMerry: { color: '#ff4fa3', roughness: 0.6 },
     tealMerry: { color: '#16b8b0', roughness: 0.6 },
-    planter: { color: '#d08a50', texture: { set: 'weathered_planks', tile: 1 } },
+    planter: { color: '#ffb066', texture: { set: 'weathered_planks', tile: 1 } },
     soil: { color: '#5a3a24', roughness: 1 },
     kiosk: { color: '#9ff0d8', roughness: 0.7 },
     waffle: { color: '#e0a35a', roughness: 0.8 },
@@ -728,14 +719,15 @@ export const parkMap: GameMap = {
     hillB: { color: '#86cc5a', roughness: 1 },
   },
   theme: {
-    sky: '#9fd4ff',
-    fog: { color: '#cfe6f8', near: 60, far: 260, density: 0.0025 },
-    hemisphere: { sky: '#d6eeff', ground: '#7aa556', intensity: 0.6 },
-    sun: { position: SUN, color: '#fff0d2', intensity: 2.5 },
-    rimLight: { color: '#bfe0ff', intensity: 0.25 },
-    environment: { hdri: 'park', intensity: 0.5 },
-    physicalSky: { elevation: 46, azimuth: 297, turbidity: 2.5, rayleigh: 2.2 },
-    post: { aoIntensity: 1.6, bloomIntensity: 0.25, bloomThreshold: 0.92, vignette: 0.25, saturation: 0.16, paintSplitTone: 0.2, paintTexture: 0.25 },
+    // Clear sunny afternoon: a flat deep-blue sky (the physical sky dome tone-maps to a pale grey-beige here), a warm
+    // sun high in the west-southwest, only a thin blue haze far away.
+    sky: '#58b4ff',
+    fog: { color: '#a9d9ff', near: 60, far: 260, density: 0.0016 },
+    hemisphere: { sky: '#cfe9ff', ground: '#86b85a', intensity: 0.7 },
+    sun: { position: SUN, color: '#fff3dc', intensity: 2.6 },
+    rimLight: { color: '#bfe0ff', intensity: 0.2 },
+    environment: { hdri: 'park', intensity: 0.55 },
+    post: { aoIntensity: 1.5, bloomIntensity: 0.2, bloomThreshold: 0.93, vignette: 0.2, saturation: 0.3, paintSplitTone: 0.12, paintTexture: 0.15 },
     particles: { kind: 'dust', count: 700, color: '#fff6c8', size: 0.05 },
   },
   scatter,

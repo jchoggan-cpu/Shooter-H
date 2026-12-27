@@ -55,9 +55,14 @@ never "kill", "damage", "die").
   `validateMap`, including budgets (fire lights count toward the 8 point lights). Check performance with `?stats`.
 - Bounce pads are map data too (`map.bouncePads`: position on a walkable surface, radius, `launch` = peak height in
   metres; `BOUNCE_PADS` in constants). The rules are pure in `src/game/world/bouncePadRules.ts` (which pad is under the
-  feet, the take-off speed, `bouncePadProblems` run by `validateMap`); `Player.tsx` bounces only the local player
-  (guests move themselves, so they bounce too), crouching stays down, bots walk over pads, and `BouncePads.tsx`
-  draws them (no collider: they lie on the map's own ground). Rainbow Park (`maps/park.ts`) is the first map with them.
+  feet, `padBounce` with the world's full gravity even while Super Jump hovers, `bouncePadProblems` run by
+  `validateMap`: flat ground round the whole rim, nothing solid in or over it up to launch plus the tallest body, clear
+  of spawns, pickups, flags, targets, elevators and other pads); `Player.tsx` bounces only the local player (guests
+  move themselves, so they bounce too; a bounce counts in the test hooks' `takeoffs`), crouching stays down, bots walk
+  over pads, and `BouncePads.tsx` draws them (instanced, rims in the team colour of their half, registered as paint
+  surfaces; mounted in `Game.tsx` outside the decorations' Suspense; no collider: they lie on the map's own ground).
+  Rainbow Park (`maps/park.ts`) is the first map with them. `mirrorZ` (mapBuilders.ts) builds a map's second half,
+  with an optional material rename (park turns `pink…` materials into `teal…`).
 - Moving platforms are map data too: `map.movers` (`MoverDef` in `mapTypes.ts`; for now glass elevators). The
   timetable, the shaft volume, how a rider is carried and the checks are pure (`movers.ts`: `moverState`,
   `platformCarry`, `moverProblems`, run by `validateMap`); `moverRuntime.ts` moves each cabin's kinematic body to its
@@ -211,11 +216,14 @@ never "kill", "damage", "die").
     component test would need a renderer the project doesn't have).
   - The balance model samples 4, 5, 6, 8, 10, 20 and 35 m only; nothing checks the ranges in between, and the
     real game (aim, cover, movement) differs from the model.
-- **Bounce pad glue not covered:** nothing automatically proves the bounce in `Player.tsx` (it was checked once in
-  headless Chromium on Rainbow Park: feet reached 6.4 m on the 6.5 m pad, none just outside the radius), how
-  `BouncePads.tsx` looks, that a run-up lands where the map intends (onto the ship's decks), or how a guest's
-  bounce looks on the host (the pose limit `NET.maxSpeed` is far above the take-off speed, by a unit test only).
-  Bots never bounce and don't plan routes over pads.
+- **Bounce pad glue not covered:** nothing automatically proves the bounce in `Player.tsx` (it was checked in headless
+  Chromium on Rainbow Park: feet peaked at 6.5 m on the 6.5 m pad and 5.0 m on the 5 m pad, none just outside the
+  radius; a sprinting run-up landed on the ship's quarter-deck and main deck, at walking pace on the slide top / back
+  on the lawn), how `BouncePads.tsx` looks or that splats sit on it without flicker, or how a guest's bounce looks
+  on the host (the pose limit `NET.maxSpeed` is above the take-off speed plus a sprint, by a unit test only).
+  Bots never bounce and don't plan routes over pads. Rainbow Park's crawl tubes (rings of box staves) were walked
+  through once in headless Chromium (Whiskers standing and crouched, Big Bonk crouched); bots never use them (no
+  nav headroom inside).
 - **Mover glue not covered:** nothing automatically proves `moverRuntime.ts` (teleporting the kinematic body each
   step, the once-per-step prepare), `MoverCabins.tsx` (the drawn cabin, its blend) or the carry as applied in `Player.tsx`
   (Rapier's controller starting from the carried spot). `scripts/smoke/elevator.mjs` (run by hand, not in CI; with

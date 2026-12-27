@@ -432,8 +432,10 @@ export interface PickupSpot {
  * A trampoline set into the ground (map.bouncePads): anyone landing on it, or walking onto it, is thrown straight up
  * so their feet peak `launch` metres above it (they keep their run, so a run-up carries them forward); crouching
  * on it stops the bouncing. Only the local player bounces (every device moves its own player, so guests bounce
- * too); bots walk over pads. validateMap checks each pad (bouncePadProblems in bouncePadRules.ts): on a walkable
- * surface, inside the map, clear headroom above, sane radius and launch (BOUNCE_PADS in constants).
+ * too); bots walk over pads. validateMap checks each pad (bouncePadProblems in bouncePadRules.ts): sane radius and
+ * launch, the whole rim inside the map on flat walkable ground, nothing solid through it or over it up to the launch
+ * height plus the tallest body, and clear of spawns, pickups, flags, targets, elevators and other pads
+ * (BOUNCE_PADS in constants).
  */
 export interface BouncePadDef {
   /** Centre of the pad's top, on the walkable surface it is set into. */

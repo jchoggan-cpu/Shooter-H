@@ -1,6 +1,7 @@
 import { BOUNCE_PADS, PHYSICS } from '../../config/constants';
 import { jumpSpeed } from '../player/movementMath';
 import { worldAabb } from './mapGeometry';
+import { moverShaft } from './movers';
 import { hasCollider, type BouncePadDef, type GameMap } from './mapTypes';
 import { surfaceHeightAt } from './surface';
 
@@ -36,41 +37,73 @@ export function padLaunchSpeed(launch: number, gravity: number = PHYSICS.gravity
 }
 
 /**
+ * The bounce for one physics step: the new vertical speed when feet at (x, y, z) moving at `vy` land on (or stand on)
+ * one of the pads, else null. Always worked out with the world's full gravity, whatever gravity the player feels
+ * this step (Super Jump's hover lowers it while falling), so every pad throws everyone to its own height.
+ */
+export function padBounce(pads: readonly BouncePadDef[] | undefined, x: number, y: number, z: number, vy: number, held: boolean, dt: number): number | null {
+  const i = bouncePadUnder(pads, x, y, z, vy, held);
+  return i < 0 ? null : padLaunchSpeed(pads![i].launch, PHYSICS.gravity[1], dt);
+}
+
+/** Distance in x / z from (x, z) to the rectangle [x0..x1] × [z0..z1] (0 inside it). */
+const toRect = (x: number, z: number, x0: number, z0: number, x1: number, z1: number) =>
+  Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1));
+
+/**
  * Problems with a map's bounce pads (empty when fine or when it has none): finite numbers, radius and launch within
- * BOUNCE_PADS, inside the playable area, set into a walkable surface, headroom above the middle free of colliders,
- * and no pad overlapping another pad, a spawn point or a pickup spot.
+ * BOUNCE_PADS; the whole rim inside the playable area; flat walkable ground under the centre and all round the rim
+ * (no overhanging a ledge, no slope); no collider through the pad or anywhere over it up to the launch height plus
+ * the tallest body (nobody bounces into a roof); and clear of other pads, spawns, pickups, flags, targets and
+ * elevator shafts by BOUNCE_PADS.clearance.
  */
 export function bouncePadProblems(map: GameMap): string[] {
   const out: string[] = [];
   const pads = map.bouncePads ?? [];
   const half = map.size / 2;
   const cfg = BOUNCE_PADS;
+  const tol = cfg.groundTolerance;
   const solids = pads.length ? map.solids.filter((s) => hasCollider(s) && s.role !== 'boundary').map((s) => ({ s, b: worldAabb(s) })) : [];
+  const near = (x: number, z: number, px: number, pz: number, r: number) => Math.hypot(px - x, pz - z) < r + cfg.clearance;
   pads.forEach((p, i) => {
     const at = `bouncePads[${i}]`;
     const [x, y, z] = p.position;
-    if (![x, y, z, p.radius, p.launch].every(Number.isFinite)) {
+    const r = p.radius;
+    if (![x, y, z, r, p.launch].every(Number.isFinite)) {
       out.push(`${at} has a non-finite number`);
       return;
     }
-    if (p.radius < cfg.minRadius || p.radius > cfg.maxRadius) out.push(`${at} radius must be ${cfg.minRadius}..${cfg.maxRadius} m`);
+    if (r < cfg.minRadius || r > cfg.maxRadius) out.push(`${at} radius must be ${cfg.minRadius}..${cfg.maxRadius} m`);
     if (p.launch < cfg.minLaunch || p.launch > cfg.maxLaunch) out.push(`${at} launch must be ${cfg.minLaunch}..${cfg.maxLaunch} m`);
-    if (Math.abs(x) + p.radius > half - 0.5 || Math.abs(z) + p.radius > half - 0.5) out.push(`${at} is outside the playable area`);
-    const ground = surfaceHeightAt(map, x, z, y + 0.05);
-    if (ground === undefined || Math.abs(ground - y) > 0.05) out.push(`${at} is not set into a walkable surface`);
-    const w = p.radius * 0.5;
-    const top = y + Math.min(cfg.headroom, p.launch);
+    if (Math.abs(x) + r > half - cfg.edgeMargin || Math.abs(z) + r > half - cfg.edgeMargin) out.push(`${at} is outside the playable area`);
+    const samples: [number, number][] = [[x, z]];
+    for (let k = 0; k < cfg.rimSamples; k++) {
+      const t = (k / cfg.rimSamples) * Math.PI * 2;
+      samples.push([x + Math.cos(t) * r, z + Math.sin(t) * r]);
+    }
+    const flat = samples.every(([sx, sz]) => {
+      const g = surfaceHeightAt(map, sx, sz, y + tol);
+      return g !== undefined && Math.abs(g - y) <= tol;
+    });
+    if (!flat) out.push(`${at} is not set into flat walkable ground all round its rim`);
+    const top = y + p.launch + cfg.bodyHeight;
     for (const { s, b } of solids)
-      if (b.min[0] < x + w && b.max[0] > x - w && b.min[2] < z + w && b.max[2] > z - w && b.min[1] < top && b.max[1] > y + 0.05)
-        out.push(`${at} has "${s.id}" over it`);
+      if (b.min[1] < top && b.max[1] > y + tol && toRect(x, z, b.min[0], b.min[2], b.max[0], b.max[2]) < r) out.push(`${at} has "${s.id}" in it or over it`);
     pads.forEach((o, j) => {
-      if (j > i && Math.hypot(o.position[0] - x, o.position[2] - z) < o.radius + p.radius) out.push(`${at} overlaps bouncePads[${j}]`);
+      if (j > i && Math.hypot(o.position[0] - x, o.position[2] - z) < o.radius + r + cfg.clearance) out.push(`${at} is too close to bouncePads[${j}]`);
     });
-    for (const sp of map.spawnPoints)
-      if (Math.hypot(sp.position[0] - x, sp.position[2] - z) < p.radius + 1) out.push(`${at} is too close to spawn "${sp.id}"`);
+    for (const sp of map.spawnPoints) if (near(x, z, sp.position[0], sp.position[2], r)) out.push(`${at} is too close to spawn "${sp.id}"`);
     (map.pickups ?? []).forEach((pk, j) => {
-      if (Math.hypot(pk.position[0] - x, pk.position[2] - z) < p.radius + 1) out.push(`${at} is too close to pickup[${j}]`);
+      if (near(x, z, pk.position[0], pk.position[2], r)) out.push(`${at} is too close to pickup[${j}]`);
     });
+    (map.targets ?? []).forEach((t, j) => {
+      if (near(x, z, t.position[0], t.position[2], r)) out.push(`${at} is too close to target[${j}]`);
+    });
+    for (const [team, f] of Object.entries(map.flags ?? {})) if (near(x, z, f[0], f[2], r)) out.push(`${at} is too close to the ${team} flag`);
+    for (const m of map.movers ?? []) {
+      const { min, max } = moverShaft(m);
+      if (toRect(x, z, min[0], min[2], max[0], max[2]) < r + cfg.clearance) out.push(`${at} is too close to mover "${m.id}"`);
+    }
   });
   return out;
 }

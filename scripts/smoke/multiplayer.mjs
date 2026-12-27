@@ -121,16 +121,6 @@ async function device(label, name, ctxOpts, query, character = null) {
       if (/\d/.test(t) && !window.__sawCountdown.includes(t)) window.__sawCountdown.push(t);
     }).observe(document, { subtree: true, childList: true, characterData: true });
   });
-  // Remembers the game mode each get-ready card showed (it is up for a moment only), or, on a page that still has
-  // the controls from the round before (no card, the HUD with the countdown over it), whether that HUD was flag mode.
-  await ctx.addInitScript(() => {
-    window.__sawModes = [];
-    new MutationObserver(() => {
-      let t = document.querySelector('[data-net=ready] .round-mode')?.textContent ?? '';
-      if (!t && /\d/.test(document.querySelector('.countdown')?.textContent ?? '') && document.querySelector('.team-hud.flag-mode')) t = 'HUD: Capture the Flag';
-      if (t && !window.__sawModes.includes(t)) window.__sawModes.push(t);
-    }).observe(document, { subtree: true, childList: true, characterData: true });
-  });
   await ctx.addInitScript(
     ([n, c]) => {
       try {
@@ -351,7 +341,21 @@ async function flagRound() {
   for (const g of guests) check(await until(g, () => /Capture the Flag/.test(document.querySelector('[data-testid=guest-options] .lobby-mode')?.textContent ?? '') && !!document.querySelector('.overlay.lobby .flag-help'), null, 20000), `${g.label} sees Capture the Flag in its lobby`);
   await shot(host, '20-flag-host-lobby');
   await shot(guestB, '21-flag-guest-lobby-iphone');
-  for (const g of guests) await ev(g, () => (window.__sawModes = []));
+  // Remembers the game mode each guest's get-ready card showed (it is up for a moment only), or, on a page that
+  // still has the controls from the round before (no card, the HUD with the countdown over it), whether that HUD was
+  // flag mode. Installed only now (the pages stay loaded into the round): watching every DOM change from the start
+  // slowed rounds 1 and 2 enough at SwiftShader speeds to break the moving-bot hit check there.
+  for (const g of guests)
+    await ev(g, () => {
+      window.__sawModes = [];
+      window.__sawModesObs?.disconnect();
+      window.__sawModesObs = new MutationObserver(() => {
+        let t = document.querySelector('[data-net=ready] .round-mode')?.textContent ?? '';
+        if (!t && /\d/.test(document.querySelector('.countdown')?.textContent ?? '') && document.querySelector('.team-hud.flag-mode')) t = 'HUD: Capture the Flag';
+        if (t && !window.__sawModes.includes(t)) window.__sawModes.push(t);
+      });
+      window.__sawModesObs.observe(document, { subtree: true, childList: true, characterData: true });
+    });
 
   await startRound('the Capture the Flag round', all);
   await ev(host, () => window.__match.setTimeLeft(1500));
@@ -363,7 +367,7 @@ async function flagRound() {
     check(st.matchMode === 'flag' && !!(await flagsOf(d)) && (await ev(d, () => !!document.querySelector('.team-hud.flag-mode'))), `${d.label}: the round is Capture the Flag (match, HUD)`);
   }
   for (const g of guests) {
-    const seen = await ev(g, () => window.__sawModes);
+    const seen = await ev(g, () => { window.__sawModesObs?.disconnect(); return window.__sawModes; });
     check(seen.some((t) => /Capture the Flag/.test(t)), `${g.label}'s get-ready card (or its HUD under the countdown) said Capture the Flag (${seen.join(' / ') || 'nothing seen'})`);
   }
   for (const d of all) check(await until(d, () => { const f = window.__match.flags(); return f.pink.status === 'home' && f.teal.status === 'home'; }, null, 20000), `${d.label}: both flags start at home`);

@@ -9,7 +9,7 @@ import { useGameStore } from '../state/gameStore';
 import { applyInv, applyWorld, pickupToast } from './gearSync';
 import { net } from './link';
 import { playFlag } from '../game/paint/paintAudio';
-import { ByteWriter, decodeSnapshot, encodePose, freshPose, freshSnapshot, type NetEvent } from './protocol';
+import { ByteWriter, decodeSnapshot, encodePose, freshPose, freshSnapshot, type NetEvent, type Snapshot } from './protocol';
 import { applyEntity, applyFlags, feedFrom, type EntityChange } from './snapshot';
 import { session } from './session';
 
@@ -20,7 +20,8 @@ const OWN_FX = new Set(['pump', 'empty']);
  * Step 3b, a guest's side of a round (inside the PaintSystem, in the physics world). The host decides; this puts
  * the host's word into the guest's mirror of the match: the snapshots (everyone's paint state, the clock and the
  * score, Capture the Flag's flags; Puppets.tsx draws the others from them), and the events in order (splats,
- * respawns, knocks, its own inventory, the gear world, gear moments, ground paint, flag moments' sounds). It sends this device's own pose 30 times a second.
+ * respawns, knocks, its own inventory, the gear world, gear moments, ground paint, flag moments' sounds). It sends
+ * this device's own pose 30 times a second.
  */
 export function NetGuest({ match, runtime, paintGround }: { match: MatchRuntime; runtime: PaintRuntime; paintGround: (x: number, y: number, z: number, owner: number, radius: number) => void }) {
   const gear = runtime.gear!;
@@ -165,7 +166,7 @@ export function NetGuest({ match, runtime, paintGround }: { match: MatchRuntime;
     // Snapshots, oldest first: the clock (each with its own arrival time), the score, everyone's paint state; the
     // others' motion for the puppets.
     for (let k = 0; k < net.snapshotsIn.length; k++) {
-      let s: ReturnType<typeof decodeSnapshot>;
+      let s: Snapshot;
       try {
         s = decodeSnapshot(net.snapshotsIn[k], st.snap);
       } catch {
@@ -178,7 +179,7 @@ export function NetGuest({ match, runtime, paintGround }: { match: MatchRuntime;
         match.match.scores.teal = s.teal;
         match.showScores();
       }
-      // Capture the Flag: where both flags are, who carries them, and the captures (the HUD only on changes).
+      // Capture the Flag: where both flags are, who carries them, and the captures (drawn by FlagWorld, shown below).
       if (match.flags && s.flags.length) applyFlags(match.flags, s.flags, match.match.scores, match.participants.length);
       const n = Math.min(s.entities.length, match.participants.length);
       for (let i = 0; i < n; i++) {

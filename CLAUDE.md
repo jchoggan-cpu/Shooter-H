@@ -200,9 +200,9 @@ never "kill", "damage", "die").
     mode cards, the mode on the guests' get-ready and pause cards, or the flag sounds (`playFlag`, heard by nobody in
     the cloud); the multiplayer smoke's flag round checks the journey (see below), only as a host-only round with two
     guests, so a playing host's own player carrying a flag as seen from a guest is not checked (it is drawn by the
-    same Puppets path as the bots and guests). A guest that drops away while carrying (away / a paint-bot taking
-    over) relies on task 1's `leftPlace` and the away check in `matchRuntime.ts`, reasoned about, not run in a
-    browser with a flag.
+    same Puppets path as the bots and guests). A guest going away while carrying (`__net.away(true)`) is run in the
+    smoke (the host drops the flag); a paint-bot taking over a carrier's place after the away timeout relies on the
+    same `leftPlace` / away check in `matchRuntime.ts`, reasoned about, not run in a browser with a flag.
 - **Character glue not covered:** nothing automatically proves `CharacterRig.ts` (clip blending on the real rig,
   procedural layers, foot planting, springs, faces, blobs), `ragdoll.ts` (Rapier bodies and joints), how the looks
   render (face decals, merged accessories), the skills as applied in `Player.tsx`, the third-person camera, or the picker preview.
@@ -359,9 +359,26 @@ never "kill", "damage", "die").
     three, Play again from a guest. Round 2, host only: unticking the option takes the host off the teams, guest B
     renamed "Jason" keeps the name, the host takes no place and shows the watching bar, guest A closes its page and
     a paint-bot takes the place after the away timeout (shortened to 4 s with `__net.awayTimeout`), A opens the page
-    again and its device token puts it back into the same place where the bot left it; then "The host left". It
+    again and its device token puts it back into the same place where the bot left it; results, and back to the lobby
+    (Play again). Round 3, Capture the Flag, host only (`--only flag` runs just the lobby, this round and "The host
+    left"): the host picks the mode in its lobby (remembered), both guests see it in the lobby and on the get-ready card
+    or HUD, the paint-bots are held still on the host (`__match.holdBots`, else they grab and capture during the slow
+    checks), guest A is teleported onto the enemy flag and the host judges the grab from its poses; the host and guest B
+    see the flag on A's back (`onBack`), guest B's feed shows the grab, A sees its banner and walks at 0.9; A captures at
+    home (1 on every scoreboard), grabs again and is painted out by the host's hook: both guests see the flag dropped
+    where the host dropped it, with its timer; A grabs again and goes away (`__net.away(true)`): the host drops it; the
+    results show the mode, the flag awards and A's own capture on all three; then "The host left". It
     prints bandwidth, round trip and the host's shot checks. Do not run it alongside `npm run check` or the other
-    smoke scripts (memory). Last run (Step 3b fixes): training 2v2, rookie, --scale 1, guest B at
+    smoke scripts (memory). Last runs (home Wi-Fi Capture the Flag), training 2v2, rookie: `--only flag --scale 2`
+    59 ok, 0 FAIL; the full script at --scale 1 146 ok, 0 FAIL (the walking-bot hit took 32 tries; guests received
+    about 2.1 kB/s); an earlier full --scale 1 run failed only that walking-bot hit (0 in 41 tries; the commit before
+    this work passed it in 3 tries in one run, and this work's game code with the old script in 5, so it is flaky; the
+    flag round's DOM watcher, then installed on every page from the start, was moved into round 3 in case it slowed
+    rounds 1 and 2). At --scale 2 rounds 1 and 2 are too slow in SwiftShader to pass reliably: one full run had
+    143 ok, 3 FAIL (guest B seeing guest A where it walked, 1.2-1.3 m off; guest B seeing the bot move; the
+    walking-bot hit), every flag-round check passing; another failed the walking checks and then guest A's reopened
+    page could not reach the relay ("Couldn't reach the game", the rare failure described below), which ended the
+    script before round 3. Earlier runs (Step 3b fixes): training 2v2, rookie, --scale 1, guest B at
     `?quality=low`, three runs in a row with every check passed (99 each, about 25 minutes per run), and once more after the
     last small fixes (retries, relay backpressure direction, skill checks, names, the test-hook scan): 99 ok, 0 FAIL; each guest
     received about 1.8-2.1 kB/s and sent about 60 B/s (round trip about 1.7-2 s on localhost, all of it SwiftShader

@@ -78,6 +78,9 @@ export interface NetUi {
   lobby: LobbyMsg | null;
   /** The host: addresses phones can open (best first). */
   addresses: NetAddress[];
+  /** Step 3c: the same on `npm run host`'s secure (https) port, which phones should use (tilt needs it); empty on
+   *  the dev server. */
+  secureAddresses: NetAddress[];
   /** The "host left" card: why, or null. */
   left: null | 'left' | 'lost' | 'stopped';
   /** Round trip to the host and back (ms; guests). */
@@ -88,7 +91,7 @@ export interface NetUi {
   watch: number;
 }
 
-export const useNetUi = create<NetUi>(() => ({ mode: 'none', status: 'idle', error: null, myId: -1, lobby: null, addresses: [], left: null, rtt: 0, watching: false, watch: -1 }));
+export const useNetUi = create<NetUi>(() => ({ mode: 'none', status: 'idle', error: null, myId: -1, lobby: null, addresses: [], secureAddresses: [], left: null, rtt: 0, watching: false, watch: -1 }));
 
 const now = () => performance.now() / 1000;
 
@@ -133,6 +136,14 @@ export function normaliseAddress(raw: string, fallback: string): string {
   a = a.replace(/^[a-z]+:\/\//i, '');
   a = a.split(/[/?#]/)[0];
   return a || fallback;
+}
+
+/**
+ * The relay's WebSocket address for `address` (host[:port]): wss:// from a secure (https) page, which browsers
+ * require (a plain ws:// socket from an https page is blocked as mixed content), ws:// from a plain one.
+ */
+export function relayUrl(pageProtocol: string, address: string, path: string = NET.path): string {
+  return `${pageProtocol === 'https:' ? 'wss' : 'ws'}://${address}${path}`;
 }
 
 class Session {
@@ -180,10 +191,9 @@ class Session {
   private open(address: string, role: 'host' | 'guest') {
     this.closeSocket();
     this.intentional = false;
-    const scheme = globalThis.location?.protocol === 'https:' ? 'wss' : 'ws';
     let ws: WebSocket;
     try {
-      ws = new WebSocket(`${scheme}://${address}${NET.path}`);
+      ws = new WebSocket(relayUrl(globalThis.location?.protocol ?? 'http:', address));
     } catch {
       this.failed("That address doesn't look right. Check it and try again.");
       return;
@@ -298,8 +308,8 @@ class Session {
     this.open(globalThis.location.host, 'host');
     void fetch('/net-info')
       .then((r) => (r.ok ? r.json() : null))
-      .then((info: { addresses?: NetAddress[] } | null) => setUi({ addresses: info?.addresses ?? [] }))
-      .catch(() => setUi({ addresses: [] }));
+      .then((info: { addresses?: NetAddress[]; secure?: { addresses?: NetAddress[] } } | null) => setUi({ addresses: info?.addresses ?? [], secureAddresses: info?.secure?.addresses ?? [] }))
+      .catch(() => setUi({ addresses: [], secureAddresses: [] }));
   }
 
   private becameHost() {

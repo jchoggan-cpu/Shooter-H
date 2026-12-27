@@ -1,11 +1,14 @@
 import { GearLineup } from './GearLineup';
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { BOT_LEVELS, MATCH, type BotLevelId } from '../config/constants';
 import { formatClock } from '../game/match/matchState';
 import { MAPS } from '../game/world/maps';
 import { useGameStore, type GameMode } from '../state/gameStore';
 import { CharacterPicker } from './CharacterPicker';
 import type { TouchPref } from '../input/touchMode';
+import { CONTROLS_LABEL, CONTROLS_MODES, type ControlsMode } from '../input/controlsMode';
+import { findSecureUrl, readTiltEnv, tiltChosen, useTiltUi } from '../input/tiltInput';
+import { tiltNote, tiltStart } from '../input/tiltStatus';
 import { session, useNetUi } from '../net/session';
 
 const CharacterLineup = lazy(() => import('./CharacterPreview').then((m) => ({ default: m.CharacterLineup })));
@@ -137,6 +140,7 @@ export function StartScreen({ onStart }: { onStart: () => void }) {
           value={touchPref}
           onPick={(p) => store().setTouchPref(p)}
         />
+        {touch && <ControlsChoice />}
         {touch ? <TouchHelp /> : <KeyboardHelp />}
       </div>
       <div className="start-footer">
@@ -164,8 +168,90 @@ function KeyboardHelp() {
   );
 }
 
-/** Step 3a: the touch controls explained in a few friendly lines (phones and tablets). */
+/**
+ * Step 3c: the touch Controls choice (Tilt / Thumbs / Classic) and Auto-splat (On / Off; Classic never has it), with
+ * a note when tilt can't work here (a plain http page, no sensor, permission refused). On the start screen and the
+ * pause screens (touch mode only). Picking any choice clears an old note (and an earlier "no" to tilt, so picking
+ * Tilt again asks again at the next tap).
+ */
+export function ControlsChoice() {
+  const controls = useGameStore((s) => s.controls);
+  const autoSplat = useGameStore((s) => s.autoSplat);
+  const note = useTiltUi((s) => s.note);
+  const secureUrl = useTiltUi((s) => s.secureUrl);
+  const store = useGameStore.getState;
+  // Before tilt has even started: say now if it can't work on this page.
+  const env = readTiltEnv();
+  const preview = controls === 'tilt' ? tiltStart(env, 'unknown') : 'idle';
+  const early = preview === 'insecure' || preview === 'unsupported' ? tiltNote(preview, secureUrl) : null;
+  const shown = note ?? early;
+  // A plain http page: find out the secure address to name in the note.
+  useEffect(() => {
+    if (preview === 'insecure') findSecureUrl();
+  }, [preview]);
+  return (
+    <div className="controls-choice">
+      <Choice<ControlsMode>
+        label="Controls"
+        options={CONTROLS_MODES.map((id) => ({ id, name: CONTROLS_LABEL[id] }))}
+        value={controls}
+        onPick={(m) => {
+          tiltChosen();
+          store().setControls(m);
+        }}
+      />
+      {controls !== 'classic' && (
+        <Choice<'on' | 'off'>
+          label="Auto-splat"
+          options={[
+            { id: 'on', name: 'On' },
+            { id: 'off', name: 'Off' },
+          ]}
+          value={autoSplat ? 'on' : 'off'}
+          onPick={(v) => store().setAutoSplat(v === 'on')}
+        />
+      )}
+      {shown && (
+        <p className="controls-note" role="status">
+          {shown}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Step 3a: the touch controls explained in a few friendly lines (phones and tablets); Step 3c per Controls choice. */
 function TouchHelp() {
+  const controls = useGameStore((s) => s.controls);
+  const autoSplat = useGameStore((s) => s.autoSplat);
+  if (controls === 'tilt')
+    return (
+      <ul className="hint touch-help">
+        <li>
+          <b>Move:</b> tilt the phone: tip the top away to walk forward, towards you to back up, sideways to step sideways.
+          Tip further to run. Hold it however is comfy: the angle when the round starts (or you come back from Pause) counts as standing still. Until tilt
+          is working (or if it can't), your left thumb moves you, like Thumbs.
+        </li>
+        <li>
+          <b>Look:</b> drag anywhere that isn't a button. <b>Centre</b> (or a quick double tap) makes the way you hold it now
+          count as standing still.
+        </li>
+        <li>
+          {autoSplat ? (
+            <>
+              <b>Auto-splat:</b> in Team Splat rounds, paint shoots by itself while the crosshair is on someone from the other team. The small{' '}
+              <b>Splat!</b> button shoots too.
+            </>
+          ) : (
+            <>
+              <b>Splat!</b> hold the button to shoot paint.
+            </>
+          )}{' '}
+          <b>Jump</b>, the <b>star</b> (your skill), <b>Extra</b>, <b>Switch</b> and the camera button sit round it; <b>II</b>{' '}
+          pauses. No Crouch or Refill button with tilt (your tank refills by itself when it runs dry): pick Thumbs for those.
+        </li>
+      </ul>
+    );
   return (
     <ul className="hint touch-help">
       <li>
@@ -175,7 +261,16 @@ function TouchHelp() {
         <b>Look:</b> drag your right thumb anywhere on the right.
       </li>
       <li>
-        <b>Splat!</b> hold the big button to shoot paint (slide it to aim too). <b>Jump</b> is next to it.
+        {controls === 'thumbs' && autoSplat ? (
+          <>
+            <b>Auto-splat:</b> in Team Splat rounds, paint shoots by itself while the crosshair is on someone from the other team. <b>Splat!</b> shoots too (slide it to aim).
+          </>
+        ) : (
+          <>
+            <b>Splat!</b> hold the big button to shoot paint (slide it to aim too).
+          </>
+        )}{' '}
+        <b>Jump</b> is next to it.
       </li>
       <li>
         <b>Star:</b> your skill · <b>Extra:</b> balloon, mine or shield · <b>Switch:</b> change blaster · <b>Crouch</b> ·{' '}
@@ -189,6 +284,7 @@ function TouchHelp() {
 /** Team Splat paused (Esc, or the touch Pause button): the score so far, back in, or back to the menu. Bots and the clock wait. */
 export function PauseScreen({ onResume }: { onResume: () => void }) {
   const refused = useGameStore((s) => s.lockRefused);
+  const touch = useGameStore((s) => s.touchMode);
   const scores = useGameStore((s) => s.scores);
   const clock = useGameStore((s) => s.clock);
   return (
@@ -205,6 +301,7 @@ export function PauseScreen({ onResume }: { onResume: () => void }) {
       <button type="button" className="secondary" onClick={() => useGameStore.getState().backToMenu()}>
         Back to menu
       </button>
+      {touch && <ControlsChoice />}
       {refused && <p className="warn">The browser didn't capture the mouse. Wait a second and click again.</p>}
     </div>
   );

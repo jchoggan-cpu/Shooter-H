@@ -1,7 +1,8 @@
 import { TOUCH } from '../config/constants';
+import type { ControlsMode } from './controlsMode';
 
 /** The touch buttons (TouchControls.tsx). `swap` is only shown while standing on an item, but its spot is kept. */
-export type TouchButtonId = 'fire' | 'jump' | 'skill' | 'extra' | 'crouch' | 'switch' | 'refill' | 'camera' | 'swap' | 'pause';
+export type TouchButtonId = 'fire' | 'jump' | 'skill' | 'extra' | 'crouch' | 'switch' | 'refill' | 'camera' | 'swap' | 'pause' | 'recentre';
 
 export interface Insets {
   top: number;
@@ -38,19 +39,34 @@ const sized = (s: number, k: Sized) => Math.min(k.max, Math.max(k.min, s * k.sha
 const RING_ONE: TouchButtonId[] = ['jump', 'skill', 'extra'];
 /** Second ring, smaller buttons, ending straight above Fire; Swap (only while standing on an item) goes on top. */
 const RING_TWO: TouchButtonId[] = ['crouch', 'switch', 'refill', 'camera'];
+/**
+ * Step 3c Tilt: the reduced set's second ring: Switch, View (so nobody is stuck in the camera behind) and Re-centre;
+ * no Crouch or Refill (the tank refills itself when empty; Thumbs has both).
+ */
+const TILT_RING_TWO: TouchButtonId[] = ['switch', 'camera', 'recentre'];
+
+/** The buttons each controls mode shows (Swap only while standing on an item). */
+export const MODE_BUTTONS: Record<ControlsMode, readonly TouchButtonId[]> = {
+  classic: ['fire', ...RING_ONE, ...RING_TWO, 'swap', 'pause'],
+  thumbs: ['fire', ...RING_ONE, ...RING_TWO, 'swap', 'pause'],
+  tilt: ['fire', ...RING_ONE, ...TILT_RING_TWO, 'swap', 'pause'],
+};
 
 /**
  * Step 3a: where each touch button goes for a screen of `width` x `height` CSS px with the given safe-area insets
  * (the iPhone notch and home bar). Fire sits in the bottom-right corner under the right thumb; the other buttons
  * sit on two arcs round it (from left of Fire up to straight above it), spaced so neighbours never touch, with Swap
- * above them; Pause sits in the top-left corner. The left side stays free for the floating joystick. Sizes scale with the short
- * side of the screen (TOUCH in constants), so the same layout works in portrait and landscape, phone and tablet.
+ * above them; Pause sits in the top-left corner. The left side stays free for the floating joystick. Step 3c: `mode`
+ * 'thumbs' has a smaller Fire, 'tilt' smaller buttons and the reduced set (MODE_BUTTONS) with Re-centre in the
+ * second ring; nothing ever sits over the screen's centre. Sizes scale with the short side of the screen (TOUCH in
+ * constants), so the same layout works in portrait and landscape, phone and tablet.
  */
-export function touchLayout(width: number, height: number, insets: Insets = NO_INSETS): TouchLayout {
+export function touchLayout(width: number, height: number, insets: Insets = NO_INSETS, mode: ControlsMode = 'classic'): TouchLayout {
   const s = Math.min(width, height);
-  const fire = sized(s, TOUCH.fireSize);
-  const big = sized(s, TOUCH.buttonSize);
-  const small = sized(s, TOUCH.smallSize);
+  const tilt = mode === 'tilt';
+  const fire = sized(s, tilt ? TOUCH.tiltFireSize : mode === 'thumbs' ? TOUCH.thumbsFireSize : TOUCH.fireSize);
+  const big = sized(s, tilt ? TOUCH.tiltButtonSize : TOUCH.buttonSize);
+  const small = sized(s, tilt ? TOUCH.tiltSmallSize : TOUCH.smallSize);
   const gap = sized(s, TOUCH.gap);
   const margin = sized(s, TOUCH.margin);
   const fx = width - insets.right - margin - fire / 2;
@@ -70,7 +86,8 @@ export function touchLayout(width: number, height: number, insets: Insets = NO_I
   ring(RING_ONE, r1, big, Math.PI);
   const r2 = r1 + big / 2 + gap + small / 2;
   const step2 = 2 * Math.asin(Math.min(1, (small + gap) / (2 * r2)));
-  ring(RING_TWO, r2, small, (3 * Math.PI) / 2 - (RING_TWO.length - 1) * step2);
+  const two = tilt ? TILT_RING_TWO : RING_TWO;
+  ring(two, r2, small, (3 * Math.PI) / 2 - (two.length - 1) * step2);
   buttons.push({ id: 'swap', x: fx, y: fy - r2 - small - gap, size: small });
 
   buttons.push({ id: 'pause', x: insets.left + margin + small / 2, y: insets.top + margin + small / 2, size: small });

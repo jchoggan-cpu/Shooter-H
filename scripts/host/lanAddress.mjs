@@ -42,25 +42,27 @@ export function isPrivateIPv4(address) {
   return p[0] === 10 || (p[0] === 192 && p[1] === 168) || (p[0] === 172 && p[1] >= 16 && p[1] <= 31);
 }
 
-/** The game's address at `address` (port 80 left out). */
-export function formatUrl(address, port) {
-  return port === 80 ? `http://${address}/` : `http://${address}:${port}/`;
+/** The game's address at `address` (the scheme's default port left out: 80 for http, 443 for https). */
+export function formatUrl(address, port, scheme = 'http') {
+  const plain = (scheme === 'http' && port === 80) || (scheme === 'https' && port === 443);
+  return plain ? `${scheme}://${address}/` : `${scheme}://${address}:${port}/`;
 }
 
 /**
  * @param {Record<string, { address: string, family: string | number, internal: boolean }[] | undefined>} interfaces
  * @param {number} port
+ * @param {'http' | 'https'} [scheme] Step 3c: 'https' for the secure port
  * @returns {{ name: string, address: string, url: string, likely: boolean }[]} best first; `likely` = a home
  *   network address on a real adapter
  */
-export function lanAddresses(interfaces, port) {
+export function lanAddresses(interfaces, port, scheme = 'http') {
   const out = [];
   for (const [name, list] of Object.entries(interfaces ?? {})) {
     for (const a of list ?? []) {
       const v4 = a.family === 'IPv4' || a.family === 4;
       if (!v4 || a.internal || a.address.startsWith('127.') || a.address.startsWith('169.254.')) continue;
       const rank = rankAddress(name, a.address);
-      out.push({ name, address: a.address, url: formatUrl(a.address, port), likely: rank <= 1, rank });
+      out.push({ name, address: a.address, url: formatUrl(a.address, port, scheme), likely: rank <= 1, rank });
     }
   }
   // Stable: the same rank keeps the system's order (usually the main adapter first).
@@ -71,12 +73,12 @@ export function lanAddresses(interfaces, port) {
 }
 
 /** The lines the host console prints: a framed box with the main address big, and any others below. */
-export function addressBanner(addresses, port) {
+export function addressBanner(addresses, port, scheme = 'http') {
   const lines = [];
   const main = addresses[0];
   if (!main) {
     lines.push('No home network found. Is this computer connected to Wi-Fi or a cable?');
-    lines.push(`On this computer you can still open ${formatUrl('localhost', port)}`);
+    lines.push(`On this computer you can still open ${formatUrl('localhost', port, scheme)}`);
     return lines;
   }
   const inner = `  ${main.url}  `;

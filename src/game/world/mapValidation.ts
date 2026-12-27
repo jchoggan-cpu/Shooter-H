@@ -6,7 +6,7 @@ import { hasCollider, type EffectDef, type GameMap, type Vec3 } from './mapTypes
 import { grassBudget } from './grassMath';
 import { scatterBudget } from './scatterMath';
 import { bouncePadProblems } from './bouncePadRules';
-import { flagSpotProblems, pickupProblems } from './pickupPlacement';
+import { pickupProblems } from './pickupPlacement';
 import { targetProblems } from './targetPlacement';
 import { moverProblems } from './movers';
 import { isTextureSet } from './textures';
@@ -221,7 +221,6 @@ export function validateMap(map: GameMap): string[] {
   validateLooks(map, err);
   for (const problem of targetProblems(map)) err(problem);
   for (const problem of pickupProblems(map)) err(problem);
-  for (const problem of flagSpotProblems(map)) err(problem);
   for (const problem of bouncePadProblems(map)) err(problem);
   for (const problem of moverProblems(map)) err(problem);
   if ((map.targets?.length ?? 0) > MAP_LIMITS.maxTargets) err(`${map.targets!.length} targets exceeds ${MAP_LIMITS.maxTargets}`);

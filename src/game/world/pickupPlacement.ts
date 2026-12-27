@@ -95,29 +95,3 @@ export function pickupProblems(map: GameMap): string[] {
   return out;
 }
 
-/**
- * Problems with a map's capture-the-flag spots (empty when fine or when the map has none): each inside the playable
- * area, standing on a walkable surface, on a nav-grid node the bots can reach, and in its own team's half.
- */
-export function flagSpotProblems(map: GameMap): string[] {
-  const out: string[] = [];
-  if (!map.flags) return out;
-  const half = map.size / 2;
-  const nav = navOf(map);
-  for (const team of ['pink', 'teal'] as const) {
-    const at = `flags.${team}`;
-    const [x, y, z] = map.flags[team];
-    if (![x, y, z].every(Number.isFinite)) {
-      out.push(`${at} has a non-finite position`);
-      continue;
-    }
-    if (Math.abs(x) > half - 1.5 || Math.abs(z) > half - 1.5) out.push(`${at} is outside the playable area`);
-    const ground = surfaceHeightAt(map, x, z, y + 0.05);
-    if (ground === undefined || Math.abs(ground - y) > 0.05) out.push(`${at} is not standing on a walkable surface`);
-    const n = nearestNode(nav, x, y, z, 1);
-    if (n < 0 || Math.abs(nav.y[n] - y) > 0.5) out.push(`${at} is not on a spot the bots can reach`);
-    const { side } = laneOf(map, x, z);
-    if (team === 'pink' ? side >= 0 : side <= 0) out.push(`${at} is not in the ${team} half`);
-  }
-  return out;
-}

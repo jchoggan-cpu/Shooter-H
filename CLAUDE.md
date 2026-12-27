@@ -247,6 +247,9 @@ never "kill", "damage", "die").
   every stop, then walks at floor 2's door with the cabin away (the gate), and prints the feet and cabin heights. It
   rides only mid-cabin as the local player on the practice scene: never in a match, as a guest, or as a bot. The walk
   back in is crouched: at SwiftShader frame rates a walking player coasts a metre or two after the key is let go.
+  Last run (two lifts, gates, the open-side clamp): 14 ok, 0 FAIL; walking at the door while travelling the rider got
+  no nearer than z -6.52 (door line -6.85), the gate held at floor 2 (furthest z -7.35, feet never below 5.02), the
+  largest gap between feet and moving floor 0.020 m (the controller's skin), never below it.
   - Nor that riding feels smooth on a real screen, that a remote player riding looks right on other devices (their
     pose comes by snapshot; the cabin is drawn from each device's clock), that a guest's cabin stays smooth on real
     Wi-Fi (the clock following is unit-tested only), that ragdolls really ride, or that a bot pushed in gets out (never
@@ -377,11 +380,12 @@ never "kill", "damage", "die").
     log, so the player's teleport next to it did not reach it; it passed in the second run); the second failed
     "pause freezes bot animation", "walking over the bloopPump picks it up" and "dropped gear goes back to a pickup
     spot", all of which passed in the first. The touch script (`--only portrait`) passed every check (54).
-  - Starlight Mall (the first map with movers): the Team Splat script on mall 4v4 Buddy as Whiskers, --seconds 40,
-    --scale 1 passed every check, with 0 stuck, 0 plan failures and 0 rescues for all 7 bots; a separate probe
-    (not in the repo) watched a 4v4 round for about 140 s of game time: 6 of 7 bots reached floor 2 and 5 of 7 floor 3.
-    `?stats` at `?quality=medium`, 800x450, standing at the first spawn, SwiftShader: mall median 4 fps, village 3 fps
-    on the same run (says nothing about real GPUs).
+  - Starlight Mall (the first map with movers): after the review fixes (two lifts, gates, furniture placed rather than
+    removed) the Team Splat script on mall 4v4 Buddy as Whiskers, --seconds 40, --scale 1 passed all 43 checks, with
+    stuck counts 2, 1, 1, 0, 0, 0, 0, 0 plan failures and 0 rescues; nav grid 7851 reachable nodes in 77 ms. A separate
+    probe (not in the repo) watched a 4v4 round for about 200 s of game time: 0 stuck events, all 7 bots reached all
+    three floors. `?stats` was last measured on the mall's first version (`?quality=medium`, 800x450, first spawn,
+    SwiftShader: mall median 4 fps, village 3 fps; says nothing about real GPUs), not after this round's changes.
   - Step 3b has a multiplayer smoke script, run by hand and not in CI: `scripts/smoke/multiplayer.mjs`.
     `NODE_PATH=$(npm root -g) node scripts/smoke/multiplayer.mjs --shots <folder>` starts the real host server itself
     (`node scripts/host/host.mjs --testhooks`, what `npm run host -- --testhooks` runs: it builds dist-testhooks/

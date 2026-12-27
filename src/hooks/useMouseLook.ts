@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
+import { AUTO_SPLAT } from '../config/constants';
+import { autoAim } from '../input/autoAim';
 import { localControls } from '../input/inputState';
 import { takeLook } from '../input/touchMath';
 import { isTouchMode, useGameStore } from '../state/gameStore';
@@ -29,7 +31,9 @@ export function useMouseLook(initial: LookAngles = { yaw: 0, pitch: 0 }, priorit
     const pending = localControls.look;
     if (pending.yaw !== 0 || pending.pitch !== 0) {
       const turn = takeLook(pending, Math.min(dt, 0.1));
-      angles.current = applyLookTurn(angles.current, turn.yaw, turn.pitch);
+      // Step 3c: touch look turns a little slower while auto-splat has the crosshair on someone (aim magnetism).
+      const k = autoAim.onTarget && isTouchMode() ? AUTO_SPLAT.magnetSlow : 1;
+      angles.current = applyLookTurn(angles.current, turn.yaw * k, turn.pitch * k);
     }
     // 'YXZ' order = yaw around world up, then pitch around the camera's own right axis.
     camera.rotation.set(angles.current.pitch, angles.current.yaw, 0, 'YXZ');

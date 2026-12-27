@@ -15,7 +15,11 @@
  * Cases: `portrait` and `landscape` (iPhone 13, the full journey), `tablet-portrait` and `tablet-landscape` (iPad Mini,
  * a short journey), `notched-landscape` (iPhone 13 landscape with fake safe-area insets 0,47,21,47 through the dev-only
  * `?insets=` hook; a short journey) and `desktop` (no touch: a short 1280x560 window, a touch laptop, an iPad with a
- * trackpad, the start screen's Touch controls option).
+ * trackpad, the start screen's Touch controls option), and Step 3c's `tilt` (iPhone 13, portrait then landscape: the
+ * Tilt / Thumbs / Classic controls with synthetic deviceorientation events and a mocked iOS permission prompt; see
+ * `tiltJourney`; on the Training Ground, `--tilt-map` to change). The Step 3a cases play with ?controls=classic.
+ * Every context accepts self-signed certificates, so `--url https://localhost:4443` (`npm run host -- --testhooks`)
+ * works; the tilt case then also opens the plain http network address to check the "secure address" note.
  *
  * Checks for the touch cases (exit code 1 if any fails): touch mode is detected and the start screen shows the touch
  * help (not the keyboard help); with Team Splat picked, every start-screen control can be scrolled into view without
@@ -67,12 +71,15 @@ const check = (ok, what) => {
 
 const PORTRAIT = { width: 390, height: 844 };
 const LANDSCAPE = { width: 844, height: 390 };
+/** Step 3c: the tilt case plays on the open Training Ground (`--tilt-map` to change), so a bot is easy to see. */
+const tiltMap = args['tilt-map'] ?? 'training';
 const CASES = [
   { label: 'portrait', device: 'iPhone 13', viewport: PORTRAIT, full: true },
   { label: 'landscape', device: 'iPhone 13', viewport: LANDSCAPE, full: true },
   { label: 'tablet-portrait', device: 'iPad Mini', viewport: { width: 768, height: 1024 }, full: false },
   { label: 'tablet-landscape', device: 'iPad Mini', viewport: { width: 1024, height: 768 }, full: false },
   { label: 'notched-landscape', device: 'iPhone 13', viewport: LANDSCAPE, insets: '0,47,21,47', full: false },
+  { label: 'tilt', device: 'iPhone 13', viewport: PORTRAIT, full: false, tilt: true },
 ];
 const MAP_NAMES = { village: 'Mountain Pass', downtown: 'Downtown Ruins', station: 'Lunar Station', training: 'Training Ground' };
 
@@ -112,11 +119,349 @@ async function startScreenCheck(page, what) {
   check(r.covered.length === 0 && r.hidden.length === 0 && r.count > 10, `${what}: all ${r.count} start-screen controls scroll into view clear of Play${r.covered.length ? ` (covered: ${r.covered.join(', ')})` : ''}${r.hidden.length ? ` (cannot be scrolled into view: ${r.hidden.join(', ')})` : ''}`);
 }
 
-async function run({ label, device, viewport: start, full, insets }) {
+/**
+ * Step 3c, the tilt case (iPhone 13 emulation, portrait then landscape): pick Tilt on the start screen; Play asks for
+ * the motion permission (mocked; "Allow" held back a moment) inside the tap; while the prompt is up the Tilt buttons
+ * show with the thumb stick working and a note; with no readings yet tilt falls back to Thumbs after a moment, and
+ * comes back when readings start; the reduced, see-through layout (View included, no stick, nothing over the centre);
+ * tipping forward / back / sideways walks, backs up and strafes; Re-centre and a double tap make the current angle
+ * still; a drag on the LEFT side looks (no stick zone); rotating to landscape re-centres and forward is the screen's
+ * forward; auto-splat holds the trigger (no finger) while the crosshair is on an enemy paint-bot and splats it, never
+ * at the sky or a team-mate; the pause screen switches to Thumbs (stick back, auto-splat on) and to Classic (auto-splat
+ * off). Then a plain http page on the network address shows the "Tilt needs the secure address" note and falls back.
+ */
+async function tiltJourney({ page, ctx, touch, ev, centre, tapButton, until, layoutCheck, shot, start }) {
+  const setTilt = (t) => ev((v) => (window.__tilt = v), t);
+  const controls = () => ev(() => window.__player.controls());
+  const layer = () => ev(() => {
+    const l = document.querySelector('.touch-layer');
+    return l ? { controls: l.dataset.controls, tilt: l.dataset.tilt, stick: l.dataset.stick, auto: l.dataset.auto, stickHome: !!document.querySelector('.touch-stick-home') } : null;
+  });
+  const fwdOf = (yaw) => [-Math.sin(yaw), -Math.cos(yaw)];
+  // `at` (s since the epoch): the events' own time stamps, so a double tap is quick however slow SwiftShader frames are.
+  const rawTap = async (x, y, id, at = null) => {
+    await touchAt('touchStart', [{ x, y, id }], at);
+    if (at === null) await page.waitForTimeout(60);
+    await touchAt('touchEnd', [], at === null ? null : at + 0.06);
+  };
+  const touchAt = (type, touchPoints, at) => (at === null ? touch(type, touchPoints) : touch(type, touchPoints, at));
+
+  // The Controls choice on the start screen.
+  const chips = await ev(() => [...document.querySelectorAll('.controls-choice .chip')].map((c) => c.textContent));
+  check(['Tilt', 'Thumbs', 'Classic'].every((n) => chips.includes(n)), `start screen offers Controls: ${chips.join(' / ')}`);
+  await page.locator('.controls-choice .chip', { hasText: 'Thumbs' }).tap();
+  await page.locator('.controls-choice .chip', { hasText: 'Tilt' }).tap();
+  const saved = await ev(() => localStorage.getItem('splat-squad:controls'));
+  const secureNote = await ev(() => document.querySelector('.controls-note')?.textContent ?? '');
+  check(saved === 'tilt' && !/secure address/.test(secureNote), `Tilt picked and remembered (${saved}); no "secure address" note on a secure page (${await ev(() => window.isSecureContext)})`);
+  await page.locator('.mode-card', { hasText: 'Team Splat' }).tap();
+  await page.locator('[data-character=pip]').tap();
+  await page.locator('.choice-options .chip', { hasText: `${size} vs ${size}` }).tap();
+  await page.locator('.choice-options .chip', { hasText: 'Rookie' }).first().tap();
+  await page.waitForTimeout(800);
+  await shot('02-picked');
+  await page.locator('.overlay.start .play').tap();
+  await page.waitForFunction(() => window.__match.state().running, null, { timeout: 180000 });
+  await page.waitForSelector('.touch-layer', { timeout: 30000 });
+  await ev(() => window.__match.protect(true));
+  check((await ev(() => window.__permissionAsks)) === 1, 'tapping Play asked for the motion permission (iOS) once, inside the tap');
+
+  // While the prompt is up (no answer yet) the Tilt buttons stay, with the thumb stick working and a note.
+  const la = await layer();
+  const askNote = await ev(() => document.querySelector('.touch-note')?.textContent ?? '');
+  check(la.tilt === 'asking' && la.controls === 'tilt' && la.stick === 'on' && la.stickHome && /thumb/.test(askNote), `while tilt waits for Allow: Tilt buttons with the thumb stick and a note (${JSON.stringify(la)}, "${askNote}")`);
+  {
+    const home = await ev(() => {
+      const b = document.querySelector('.touch-stick-home').getBoundingClientRect();
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2, r: b.width / 2 };
+    });
+    const st = { x: home.x, y: home.y, id: 21 };
+    const q0 = await ev(() => window.__player.state());
+    await touch('touchStart', [st]);
+    for (let k = 1; k <= 4; k++) await touch('touchMove', [{ ...st, y: home.y - (home.r * 0.9 * k) / 4 }]);
+    await page.waitForTimeout(300);
+    const read = (await controls()).move.stick;
+    await page.waitForTimeout(1500);
+    await touch('touchEnd', []);
+    const q1 = await ev(() => window.__player.state());
+    const moved = Math.hypot(q1.feet[0] - q0.feet[0], q1.feet[2] - q0.feet[2]);
+    check(read.y > 0.7 && moved > 0.5, `and the thumb stick moves meanwhile (stick ${read.y.toFixed(2)}, ${moved.toFixed(1)} m)`);
+    // Back at a spawn point with an open way ahead (the walk may have ended against a wall).
+    await ev(() => window.__player.respawn());
+    await page.waitForTimeout(1500);
+  }
+  await ev(() => window.__grant());
+  await until(() => document.querySelector('.touch-layer')?.dataset.tilt !== 'asking', 5000);
+
+  // No readings yet: after a moment tilt falls back to Thumbs (the stick comes back), with a note.
+  const fellBack = await until(() => document.querySelector('.touch-layer')?.dataset.controls === 'thumbs', 15000);
+  const l0 = await layer();
+  check(fellBack && l0.tilt === 'no-data' && l0.stickHome && !!(await ev(() => document.querySelector('.touch-note'))), `no tilt readings: falls back to Thumbs with a note (${JSON.stringify(l0)})`);
+  // Readings start (held at a comfy 50°): tilt takes over again.
+  await setTilt({ beta: 50, gamma: 0 });
+  const back = await until(() => document.querySelector('.touch-layer')?.dataset.controls === 'tilt', 15000);
+  const l1 = await layer();
+  check(back && l1.tilt === 'on' && !l1.stickHome && l1.auto === 'on', `readings start: Tilt again, no stick, auto-splat on (${JSON.stringify(l1)})`);
+  await page.waitForTimeout(1500);
+  await layoutCheck('tilt portrait', 8);
+  const ids = await ev(() => [...document.querySelectorAll('.touch-btn')].filter((e) => !e.hidden).map((e) => e.dataset.touch).sort().join(','));
+  check(ids === 'camera,extra,fire,jump,pause,recentre,skill,switch', `the reduced button set, View included: ${ids}`);
+  // View works in Tilt (nobody stuck in the camera behind).
+  await tapButton('camera');
+  const behind = await until(() => window.__player.character().visible, 3000);
+  await tapButton('camera');
+  const eyes = await until(() => !window.__player.character().visible, 3000);
+  check(behind && eyes, `View switches the camera behind and back in Tilt (${behind}, ${eyes})`);
+  const centreClear = await ev(() => {
+    const w = innerWidth;
+    const h = innerHeight;
+    return [...document.querySelectorAll('.touch-btn')].filter((e) => !e.hidden).every((e) => {
+      const b = e.getBoundingClientRect();
+      return b.right <= w * 0.3 || b.left >= w * 0.7 || b.bottom <= h * 0.3 || b.top >= h * 0.7;
+    });
+  });
+  check(centreClear, 'no button over the middle of the screen');
+  const still = (await controls()).move.stick;
+  check(still.magnitude === 0, `held still at the neutral angle: no movement (${still.magnitude})`);
+  await shot('03-tilt-hud');
+
+  // Tip forward: walk forward.
+  const p0 = await ev(() => window.__player.state());
+  await setTilt({ beta: 30, gamma: 0 });
+  await page.waitForTimeout(400);
+  const sf = (await controls()).move.stick;
+  await page.waitForTimeout(2600);
+  const p1 = await ev(() => window.__player.state());
+  const f0 = fwdOf(p0.yaw);
+  const ahead = (p1.feet[0] - p0.feet[0]) * f0[0] + (p1.feet[2] - p0.feet[2]) * f0[1];
+  check(sf.y > 0.9 && ahead > 1, `tipping the top away walks forward (stick ${sf.y.toFixed(2)}, ${ahead.toFixed(1)} m ahead)`);
+  await shot('04-tilt-forward');
+  // Tip back: back up.
+  await setTilt({ beta: 64, gamma: 0 });
+  await page.waitForTimeout(400);
+  const sb = (await controls()).move.stick;
+  await page.waitForTimeout(2200);
+  const p2 = await ev(() => window.__player.state());
+  const f1 = fwdOf(p1.yaw);
+  const backed = (p2.feet[0] - p1.feet[0]) * f1[0] + (p2.feet[2] - p1.feet[2]) * f1[1];
+  check(sb.y < -0.3 && backed < -0.4, `tipping it towards you backs up (stick ${sb.y.toFixed(2)}, ${backed.toFixed(1)} m)`);
+  // Sideways: right edge down strafes right.
+  await setTilt({ beta: 50, gamma: 35 });
+  await page.waitForTimeout(500);
+  const sr = (await controls()).move.stick;
+  check(sr.x > 0.5 && Math.abs(sr.y) < 0.2, `right edge down strafes right (stick ${sr.x.toFixed(2)}, ${sr.y.toFixed(2)})`);
+  await setTilt({ beta: 50, gamma: -35 });
+  await page.waitForTimeout(500);
+  const sl = (await controls()).move.stick;
+  check(sl.x < -0.5, `left edge down strafes left (stick ${sl.x.toFixed(2)})`);
+
+  // Re-centre: the angle now becomes still.
+  await setTilt({ beta: 70, gamma: 0 });
+  await page.waitForTimeout(400);
+  const before = (await controls()).move.stick.magnitude;
+  await tapButton('recentre');
+  await page.waitForTimeout(500);
+  const after = (await controls()).move.stick.magnitude;
+  check(before > 0.5 && after === 0, `Re-centre makes the way it is held now "still" (${before.toFixed(2)} → ${after})`);
+  // A double tap on an empty spot does the same.
+  await setTilt({ beta: 55, gamma: 0 });
+  await page.waitForTimeout(400);
+  const vp = await ev(() => ({ w: innerWidth, h: innerHeight }));
+  const leaning = (await controls()).move.stick.magnitude;
+  const t0 = Date.now() / 1000;
+  await rawTap(vp.w * 0.5, vp.h * 0.2, 31, t0);
+  await rawTap(vp.w * 0.5 + 6, vp.h * 0.2 + 4, 32, t0 + 0.15);
+  await page.waitForTimeout(500);
+  const tapped = (await controls()).move.stick.magnitude;
+  check(leaning > 0.5 && tapped === 0, `a double tap on an empty spot re-centres too (${leaning.toFixed(2)} → ${tapped})`);
+
+  // Looking: a drag on the LEFT side looks (Tilt has no stick zone), and leaves the tilt alone.
+  await tapButton('recentre');
+  await page.waitForTimeout(400);
+  const y0 = (await ev(() => window.__player.state())).yaw;
+  const from = { x: vp.w * 0.2, y: vp.h * 0.55, id: 40 };
+  await touch('touchStart', [from]);
+  for (let k = 1; k <= 6; k++) await touch('touchMove', [{ ...from, x: from.x + 12 * k }]);
+  await touch('touchEnd', []);
+  await page.waitForTimeout(500);
+  const y1 = (await ev(() => window.__player.state())).yaw;
+  check(y0 - y1 > 0.3 && (await controls()).move.stick.magnitude === 0, `a drag on the left side looks (yaw ${y0.toFixed(2)} → ${y1.toFixed(2)}), no stick`);
+
+  // Auto-splat: the crosshair on an enemy paint-bot holds the trigger with no finger on Fire, and paints it.
+  const enemy = (await ev(() => window.__match.state())).roster.find((r) => r.team === 'teal').index;
+  const mate = (await ev(() => window.__match.state())).roster.find((r) => r.team === 'pink' && r.index !== 0)?.index ?? -1;
+  // Keeps the player 6 m from someone and looks at their chest, every frame for `secs` (the bot walks about).
+  const aimAt = (who, secs) =>
+    ev(
+      ([who, secs]) =>
+        new Promise((resolve) => {
+          const t0 = performance.now();
+          let seenHeld = false;
+          let hits = 0;
+          const h0 = window.__match.state().people[who].hits;
+          let outs = 0;
+          const step = () => {
+            const s = window.__match.state();
+            const b = s.people[who];
+            const me = s.people[0];
+            let dx = me.feet[0] - b.feet[0];
+            let dz = me.feet[2] - b.feet[2];
+            const d = Math.hypot(dx, dz) || 1;
+            dx /= d;
+            dz /= d;
+            const px = b.feet[0] + dx * 6;
+            const pz = b.feet[2] + dz * 6;
+            if (Math.hypot(me.feet[0] - px, me.feet[2] - pz) > 1.5) window.__player.teleport(px, b.feet[1] + 0.05, pz);
+            const cam = window.__player.state().camera;
+            const ty = b.feet[1] + 1.0;
+            const yaw = Math.atan2(-(b.feet[0] - cam[0]), -(b.feet[2] - cam[2]));
+            const pitch = Math.atan2(ty - cam[1], Math.hypot(b.feet[0] - cam[0], b.feet[2] - cam[2]));
+            window.__player.look(yaw, pitch);
+            if (window.__player.controls().fire.autoHeld) seenHeld = true;
+            hits = Math.max(hits, b.hits - h0);
+            if (b.status === 'out') outs++;
+            if (performance.now() - t0 < secs * 1000) requestAnimationFrame(step);
+            else resolve({ seenHeld, hits, outs, fireHeld: window.__player.controls().fire.triggerHeld });
+          };
+          step();
+        }),
+      [who, secs],
+    );
+  await setTilt({ beta: 55, gamma: 0 });
+  // Wait until the bot is in play and unshielded.
+  await until((e) => {
+    const p = window.__match.state().people[e];
+    return p.status !== 'out' && p.shield === 0;
+  }, 20000, enemy);
+  const shots0 = (await ev(() => window.__paint.state())).shotsFired;
+  const a = await aimAt(enemy, 8);
+  const shots1 = (await ev(() => window.__paint.state())).shotsFired;
+  check(a.seenHeld && !a.fireHeld && shots1 > shots0, `auto-splat holds the trigger on an enemy bot with no finger on Fire (${shots1 - shots0} shots)`);
+  check(a.hits > 0 || a.outs > 0, `and the paint splats it (${a.hits} splats${a.outs ? ', painted out' : ''})`);
+  await shot('05-auto-splat');
+  // The sky: nothing.
+  await ev(() => window.__player.look(window.__player.state().yaw, 1.2));
+  await page.waitForTimeout(800);
+  const sky0 = (await ev(() => window.__paint.state())).shotsFired;
+  await page.waitForTimeout(1500);
+  const sky1 = (await ev(() => window.__paint.state())).shotsFired;
+  check(!(await controls()).fire.autoHeld && sky1 === sky0, `looking at the sky fires nothing (${sky1 - sky0} shots)`);
+  if (mate >= 0) {
+    const m = await aimAt(mate, 3);
+    check(!m.seenHeld, 'a team-mate under the crosshair is never auto-splatted');
+  }
+
+  // Rotate to landscape (the device's top to the left: angle 90, held upright-ish): rests, re-centres, and forward is
+  // the screen's forward.
+  // Back at a spawn point (an open way ahead), looking level.
+  await ev(() => window.__player.respawn());
+  await page.waitForTimeout(1500);
+  await ev(() => window.__player.look(window.__player.state().yaw, 0));
+  await ev(() => (window.__angle = 90));
+  await setTilt({ beta: 0, gamma: -60 });
+  await page.setViewportSize({ width: start.height, height: start.width });
+  await page.waitForTimeout(2500);
+  const rs = (await controls()).move.stick;
+  check(rs.magnitude === 0, `after rotating, the new holding angle is "still" (${rs.magnitude})`);
+  await layoutCheck('tilt landscape', 8);
+  const q0 = await ev(() => window.__player.state());
+  await setTilt({ beta: 0, gamma: -40 });
+  await page.waitForTimeout(400);
+  const lf = (await controls()).move.stick;
+  await page.waitForTimeout(2200);
+  const q1 = await ev(() => window.__player.state());
+  const g0 = fwdOf(q0.yaw);
+  const lahead = (q1.feet[0] - q0.feet[0]) * g0[0] + (q1.feet[2] - q0.feet[2]) * g0[1];
+  check(lf.y > 0.5 && Math.abs(lf.x) < 0.2 && lahead > 0.8, `landscape: tipping the top away walks forward (stick ${lf.x.toFixed(2)}, ${lf.y.toFixed(2)}; ${lahead.toFixed(1)} m)`);
+  await setTilt({ beta: 0, gamma: -60 });
+  await shot('06-tilt-landscape');
+
+  // The pause screen switches the controls: Thumbs (stick back, auto-splat on), then Classic (auto-splat off).
+  const pick = async (name) => {
+    await tapButton('pause');
+    await until(() => !!document.querySelector('.overlay.pause .controls-choice'), 8000);
+    await shot(`07-pause-${name.toLowerCase()}`);
+    const chip = await ev((n) => {
+      const c = [...document.querySelectorAll('.overlay.pause .controls-choice .chip')].find((e) => e.textContent === n);
+      if (!c) return null;
+      c.scrollIntoView({ block: 'center' });
+      const b = c.getBoundingClientRect();
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+    }, name);
+    if (chip) await rawTap(chip.x, chip.y, 70);
+    await page.waitForTimeout(500);
+    const resume = await ev(() => {
+      const b = document.querySelector('.overlay.pause .play').getBoundingClientRect();
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+    });
+    await rawTap(resume.x, resume.y, 71);
+    await until(() => window.__match.state().running && !!document.querySelector('.touch-layer'), 10000);
+    await page.waitForTimeout(800);
+    return layer();
+  };
+  const th = await pick('Thumbs');
+  check(th.controls === 'thumbs' && th.stickHome && th.auto === 'on', `the pause screen switches to Thumbs: stick back, auto-splat on (${JSON.stringify(th)})`);
+  await layoutCheck('thumbs landscape', 9);
+  const cl = await pick('Classic');
+  check(cl.controls === 'classic' && cl.auto === 'off', `and to Classic: auto-splat off (${JSON.stringify(cl)})`);
+  const clIds = await ev(() => [...document.querySelectorAll('.touch-btn')].filter((e) => !e.hidden).length);
+  check(clIds === 9, `Classic shows the Step 3a buttons (${clIds} shown, Swap hidden)`);
+  await ev(() => localStorage.setItem('splat-squad:controls', 'tilt'));
+
+  // A plain http page on the network address: "Tilt needs the secure address", and Thumbs in the round.
+  const info = await ev(() => fetch('/net-info').then((r) => (r.ok ? r.json() : null)).catch(() => null));
+  const lan = info?.addresses?.[0]?.url;
+  if (!lan || !info?.secure) {
+    console.log(`      (no network address or no secure port from /net-info: the insecure-page check is skipped)`);
+    return;
+  }
+  const page2 = await ctx.newPage();
+  await page2.goto(`${lan}?testhooks&map=${tiltMap}&controls=tilt`, { waitUntil: 'load' });
+  await page2.waitForFunction(() => window.__match && window.__player, null, { timeout: 120000 });
+  await page2.waitForTimeout(1500);
+  const note = await page2.evaluate(() => ({ secure: window.isSecureContext, text: document.querySelector('.controls-note')?.textContent ?? '' }));
+  check(!note.secure && /secure address/.test(note.text) && /https:\/\//.test(note.text), `on ${lan} (not secure) the start screen says tilt needs the secure address: "${note.text.slice(0, 120)}"`);
+  if (shots) await page2.screenshot({ path: join(shots, 'tilt-09-insecure-note.png'), timeout: 180000 });
+  await page2.locator('.overlay.start .play').tap();
+  const thumbs = await page2.waitForFunction(() => document.querySelector('.touch-layer')?.dataset.controls === 'thumbs', null, { timeout: 120000 }).then(() => true).catch(() => false);
+  check(thumbs && (await page2.evaluate(() => document.querySelector('.touch-layer').dataset.tilt)) === 'insecure', 'and the round falls back to Thumbs');
+  await page2.close();
+}
+
+async function run({ label, device, viewport: start, full, insets, tilt }) {
   console.log(`\n== ${label}: ${device} starts ${start.width}x${start.height}${insets ? `, insets ${insets}` : ''}${full ? '' : ' (short journey)'} ==`);
   // Tablets at 1x: their screens are big, and SwiftShader at 1.5x a 1024x768 screen takes about 8 s a frame.
   const dsf = device.startsWith('iPad') ? 1 : scale;
-  const ctx = await browser.newContext({ ...devices[device], viewport: start, deviceScaleFactor: dsf });
+  const ctx = await browser.newContext({ ...devices[device], viewport: start, deviceScaleFactor: dsf, ignoreHTTPSErrors: true });
+  // Step 3c (tilt case): iOS's permission prompt answered "Allow" (counted), the screen's rotation under the script's
+  // control, and a steady stream of deviceorientation events from window.__tilt ({ beta, gamma } or null: none).
+  if (tilt)
+    await ctx.addInitScript(() => {
+      window.__permissionAsks = 0;
+      // The answer waits for window.__grant() (the prompt "up" meanwhile), or comes at once after that.
+      let grant = null;
+      window.__granted = false;
+      window.__grant = () => {
+        window.__granted = true;
+        grant?.('granted');
+      };
+      window.DeviceOrientationEvent.requestPermission = () => {
+        window.__permissionAsks++;
+        if (window.__granted) return Promise.resolve('granted');
+        return new Promise((r) => (grant = r));
+      };
+      window.__angle = 0;
+      try {
+        Object.defineProperty(ScreenOrientation.prototype, 'angle', { get: () => window.__angle, configurable: true });
+      } catch {
+        // ignore
+      }
+      window.__tilt = null;
+      setInterval(() => {
+        const t = window.__tilt;
+        if (t) window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { alpha: 0, beta: t.beta, gamma: t.gamma, absolute: false }));
+      }, 16);
+    });
   const page = await ctx.newPage();
   const cdp = await ctx.newCDPSession(page);
   const problems = [];
@@ -132,7 +477,7 @@ async function run({ label, device, viewport: start, full, insets }) {
     mkdirSync(shots, { recursive: true });
     await page.screenshot({ path: join(shots, `${label}-${name}.png`), timeout: 180000 });
   };
-  const touch = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+  const touch = (type, touchPoints, timestamp) => cdp.send('Input.dispatchTouchEvent', timestamp ? { type, touchPoints, timestamp } : { type, touchPoints });
   const ev = (fn, arg) => page.evaluate(fn, arg);
   const centre = async (id) => {
     const r = await ev((id) => {
@@ -164,7 +509,7 @@ async function run({ label, device, viewport: start, full, insets }) {
   };
 
   /** Every touch button inside the screen less the safe area, no two overlapping, none over the HUD. */
-  const layoutCheck = async (what) => {
+  const layoutCheck = async (what, minButtons = 9) => {
     const r = await ev(() => {
       const box = (e) => {
         const b = e.getBoundingClientRect();
@@ -195,7 +540,7 @@ async function run({ label, device, viewport: start, full, insets }) {
     for (const b of r.buttons) for (const h of r.hud) if (over(b, h)) onHud.push(`${b.id} on ${h.id}`);
     const hudOff = r.hud.filter((h) => h.left < -0.5 || h.top < -0.5 || h.right > r.w + 0.5 || h.bottom > r.h + 0.5).map((h) => h.id);
     const insetText = r.inset.top || r.inset.right || r.inset.bottom || r.inset.left ? `, safe area ${r.inset.top},${r.inset.right},${r.inset.bottom},${r.inset.left}` : '';
-    check(r.buttons.length >= 9, `${what}: ${r.buttons.length} touch buttons shown at ${r.w}x${r.h}${insetText}`);
+    check(r.buttons.length >= minButtons, `${what}: ${r.buttons.length} touch buttons shown at ${r.w}x${r.h}${insetText}`);
     check(outside.length === 0, `${what}: every button inside the screen and safe area${outside.length ? ` (outside: ${outside.join(', ')})` : ''}`);
     check(clash.length === 0, `${what}: no two buttons overlap${clash.length ? ` (${clash.join(', ')})` : ''}`);
     check(onHud.length === 0 && hudOff.length === 0, `${what}: no button over the HUD, HUD on screen${onHud.length || hudOff.length ? ` (${[...onHud, ...hudOff].join(', ')})` : ''}`);
@@ -205,7 +550,8 @@ async function run({ label, device, viewport: start, full, insets }) {
   try {
     const q = quality ? `&quality=${quality}` : '';
     const ins = insets ? `&insets=${insets}` : '';
-    await page.goto(`${base}/?testhooks&stats&map=${map}${q}${ins}`, { waitUntil: 'load' });
+    // Step 3c: these cases check the Step 3a layout (Classic); the tilt case picks Tilt on the start screen.
+    await page.goto(`${base}/?testhooks&stats&map=${tilt ? tiltMap : map}${q}${ins}${tilt ? '' : '&controls=classic'}`, { waitUntil: 'load' });
     await page.waitForFunction(() => window.__match && window.__player && window.__paint && window.__gear, null, { timeout: 120000 });
     await page.waitForTimeout(2500);
     const detect = await ev(() => ({
@@ -217,6 +563,10 @@ async function run({ label, device, viewport: start, full, insets }) {
     check(detect.coarse && detect.mode, `touch mode from the coarse pointer (coarse ${detect.coarse}, touch-mode ${detect.mode})`);
     check(detect.touchHelp && !detect.keyHelp, 'start screen shows the touch help, not the keyboard help');
     await shot('01-start');
+    if (tilt) {
+      await tiltJourney({ page, ctx, touch, ev, centre, tapButton, until, layoutCheck, shot, start });
+      throw new Error('short journey done');
+    }
 
     // Tap through the start screen.
     await page.locator('.mode-card', { hasText: 'Team Splat' }).tap();

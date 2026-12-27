@@ -13,8 +13,13 @@ never "kill", "damage", "die").
   Wi-Fi can open it (touch controls; `docs/GETTING_STARTED.md` section 6). Home networks only.
 - `npm run host` – Step 3b, play together on home Wi-Fi: builds into dist/ when the code changed (`--rebuild`,
   `--no-build`), serves it on 0.0.0.0:4173 (`--port`) with the WebSocket relay at `/net` and `/net-info`, and prints
-  the LAN address and a QR code (`scripts/host/`; `docs/GETTING_STARTED.md` section 7). `npm run dev` attaches the
-  same relay to the dev server (one-device play never opens a socket). `npm run host -- --testhooks` (the
+  the LAN address and a QR code (`scripts/host/`; `docs/GETTING_STARTED.md` section 7). Step 3c: it also serves the
+  same files and the same relay room over HTTPS / WSS on 0.0.0.0:4443 (`--https-port`, `--no-https`) with a
+  self-signed certificate made with node-forge on first run and kept in `~/.splat-squad/https/` (`--cert-dir`; made
+  again when missing, damaged, expiring, lasting over 825 days, its key doesn't match, or not naming a current
+  home-network address), and prints that address and its QR code for the phones (tilt needs a secure page); the
+  computer keeps using `http://localhost:4173/`. If the secure port is unusable it says so and carries on over http.
+  `npm run dev` attaches the same relay to the dev server (one-device play never opens a socket). `npm run host -- --testhooks` (the
   multiplayer smoke only) builds a copy with the `?testhooks` hooks into dist-testhooks/ and serves that; the hooks
   exist only where the build-time define `__SPLAT_TESTHOOKS__` is true (dev server, that build), never in dist/.
 - `npm run check` – asset checksums/registry + typecheck + unit tests + production build + a scan of dist/ proving it
@@ -73,6 +78,20 @@ never "kill", "damage", "die").
   `net`. Releases of the controls the game makes itself use `releaseCapture({ quiet: true })` so they don't pause
   everyone. The relay passes frames only; it never runs game code.
 
+- Step 3c easier phone controls: the touch **Controls** choice (`src/input/controlsMode.ts`; start and pause screens,
+  remembered; `?controls=tilt|thumbs|classic` for one visit): Tilt (default; tilt moves, every non-button touch looks,
+  auto-splat, the smaller see-through reduced button set: Fire, Jump, Skill, Extra, Switch, View, Re-centre, Pause,
+  Swap on an item, no Crouch / Refill; the thumb stick too until tilt readings come), Thumbs (Step 3a stick,
+  smaller Fire, auto-splat), Classic (exactly Step 3a, no auto-splat). Tilt maths is pure (`tiltMath.ts`: orientation → gravity
+  vector in screen axes, calibrated reference frame, dead zone / full tilt / run, low-pass, cross-talk, re-centre on
+  rotation; numbers in `TILT`), the permission / secure-context / no-data state machine is `tiltStatus.ts`, the glue
+  `tiltInput.ts` (iOS `requestPermission()` only from a tap: `lock()` and Join call `askTiltPermission()`). Tilt writes
+  `localControls.move.stick` only while its status is 'on', so movement code is unchanged; when tilt can't work the
+  controls fall back to Thumbs with a note (a "Don't Allow" falls back for that visit and keeps the saved choice;
+  iOS asks again only after Safari is closed completely). Auto-splat (Team Splat rounds only; `autoSplat.ts`, `AUTO_SPLAT`) is decided in `PaintSystem.tsx` each physics
+  step and written to `localControls.fire.autoHeld` (read with `triggerDown`), so tank, fire rate, spin-up, the Long Drip charge and a
+  guest's host checks are unchanged; touch only, never bots or the mouse. The relay URL scheme follows the page
+  (`relayUrl`: wss from https).
 - Builds target Safari 15 (`build.target` in `vite.config.ts`) so older iPhones and iPads can parse the code (three.js's
   class static blocks need Safari 16.4); the game needs iOS 15.4 or newer at run time (`Object.hasOwn`). `index.html`
   has a plain-JavaScript boot card ("Loading Splat Squad…") that shows start-up errors and the browser on screen
@@ -221,6 +240,32 @@ never "kill", "damage", "die").
   physics world runs, or that pointer lock works in a real browser.
   - Nor that any shader compiles and looks right: cover, sway, flames, holograms, grass, light shafts, screens,
     sky body, weather, painterly, splats, blaster.
+- **Step 3c (unit tests):** tilt maths (gravity from beta / gamma, gimbal-safe near upright, every screen rotation,
+  calibration in six holding poses, the real directions, dead zone / clamp / run, cross-talk, smoothing, the tracker
+  with re-centre and rotation, double tap), the tilt status machine and its notes, auto-splat (cone, reach per blaster,
+  team-mates / painted-out / shielded left out, the trigger hold, keep-for, Long Drip charge and release), the controls
+  modes and their storage (the thumb stick while tilt starts), the Tilt and Thumbs layouts on seven screens (View in
+  the Tilt set, nothing over the centre or the stick's spot), the certificate (names, when to make a new one, at most
+  825 days from start to end, the PEM read back by Node, kept / remade in its folder, remade for a damaged or
+  mismatched key or a too-long kept certificate), https URLs, the relay URL scheme, and an http host and an https guest meeting in ONE relay room over ws / wss with `/net-info` listing both.
+- **Step 3c glue not covered:** `tiltInput.ts` (the real `deviceorientation` listener, `requestPermission`, the
+  no-data timer), the tilt parts of `TouchControls.tsx` (indicator, double tap, Re-centre / Turn on tilt), the
+  auto-splat glue in `PaintSystem.tsx` (sight ray, pooled candidates) and the magnetism in `useMouseLook`, `host.mjs`'s
+  https server; the touch smoke's `tilt` case and the multiplayer smoke's `--secure` run exercise them. The host
+  carrying on over http when the secure port is busy (or equals `--port`) was checked by hand once, not by a test;
+  a second tap while the iOS prompt is up not asking again, and a "no" keeping the saved choice, are reasoned about
+  only (the smoke's mocked prompt always says yes).
+  - **Real sensors, real iOS permission prompts and real certificate warnings are untested** (the cloud has no
+    phones): the smoke dispatches synthetic `deviceorientation` events in Chromium's iPhone emulation, mocks
+    `DeviceOrientationEvent.requestPermission`, patches `screen.orientation.angle`, and accepts the certificate with
+    `ignoreHTTPSErrors`. Untested: how tilting feels and whether the `TILT` numbers suit real hands, iOS Safari's and
+    Android Chrome's real event axes and rates (the formula follows the W3C spec), the Surface Duo, Safari's "This
+    Connection Is Not Private" flow and whether Safari then allows the wss socket to the same self-signed address,
+    Android Chrome's interstitial, what iOS does after "Don't Allow" (the note says to close Safari; unverified), and
+    Windows Firewall with the second port (the same Node.js program rule should cover it).
+  - Auto-splat is Team Splat only (Practice targets are not candidates; the help text says "in Team Splat rounds");
+    its sight ray ignores people, so it can fire at an enemy behind a team-mate; it was checked only against Rookie bots on Training Ground in SwiftShader.
+  - The insecure-page note on the start screen sits below the character picker (scroll), and also shows in the round.
 - **How these are checked:** by hand in a browser each phase.
   - `?testhooks` exposes `window.__player`, `window.__paint`, `window.__match`, `window.__gear` and (Step 3b)
     `window.__net` (host, join, play, pause / resume, play again, leave, away, lobby options, host plays, drop the
@@ -307,12 +352,29 @@ never "kill", "damage", "die").
     camera turning a frame late at SwiftShader frame rates); one run's guest A did not reconnect when its page was
     opened again (no connection reached the relay; not seen again in the ten later runs that got that far, cause unknown, the script
     now prints the guest's network state if it happens).
+  - Step 3c: the touch script's `tilt` case (`--only tilt`, see the script's header; `--url https://localhost:4443`
+    with `npm run host -- --testhooks` running, or the dev server) and the multiplayer script's `--secure` option
+    (guests on https / wss; guest B plays with `?controls=classic` in every run so its Step 3b checks are unchanged;
+    the Step 3a touch cases use `?controls=classic` too). Last runs (Step 3c): tilt case on the https host, training
+    2v2 Rookie as Pip at --scale 3: 44 ok, 0 FAIL (an earlier run found a strafe drifting backwards, fixed with
+    `TILT.crossTalk`, and three test problems: slow double-tap time stamps, a cascade from it, a walk blocked by a
+    bot); touch `--only portrait` (Classic) against the same host: 54 ok, 0 FAIL; multiplayer `--secure`: 102 ok,
+    0 FAIL (guests about 1.8 kB/s in, 55 B/s out over wss on localhost). The insecure-page check needs a LAN address
+    from `/net-info` (the cloud's was 192.0.2.2). After the Step 3c review fixes (the thumb stick while tilt starts,
+    View in Tilt, the host carrying on without its secure port): tilt case 47 ok, 0 FAIL (an earlier run failed "tipping
+    the top away walks forward" because the new thumb-stick walk ended at a wall; the script now respawns after it);
+    touch `--only portrait` 54 ok, 0 FAIL; multiplayer `--secure` 102 ok, 0 FAIL on the second run. The first run
+    failed 21 checks in a cascade: the hit on a walking bot took 24 tries, meanwhile the paint-bot painted guest B out
+    again and again and Teal reached the target score of 25, ending the round under the later checks (a test
+    weakness, not a code change; nothing in the fixes touches bots or the network) After the final small fixes (stale tilt notes, one touch tracker
+    for the round, the auto trigger reset on pause, host port messages): tilt case 47 ok, 0 FAIL.
   - Decision: accepted for now; a browser smoke test that runs automatically in CI is still to come.
 
 ## Manual steps ledger
 
 | Step | Where | How to verify |
 | --- | --- | --- |
-| Windows (the owner's PC, Step 3b): let Node.js accept connections from the home Wi-Fi for `npm run host`. Allow **Private** networks only, never Public | The Windows Security Alert on the first `npm run host` (tick Private, untick Public, Allow access); later: Start menu → "Allow an app through Windows Firewall" → Node.js JavaScript Runtime → Private | With `npm run host` running, a phone on the same Wi-Fi opens the printed address (e.g. `http://192.168.1.23:4173/`) and sees the start screen; `curl http://<that address>/net-info` from another computer returns JSON |
+| Windows (the owner's PC, Step 3b): let Node.js accept connections from the home Wi-Fi for `npm run host`. Allow **Private** networks only, never Public | The Windows Security Alert on the first `npm run host` (tick Private, untick Public, Allow access); later: Start menu → "Allow an app through Windows Firewall" → Node.js JavaScript Runtime → Private | With `npm run host` running, a phone on the same Wi-Fi opens the printed address (e.g. `http://192.168.1.23:4173/`) and sees the start screen; `curl http://<that address>/net-info` from another computer returns JSON. Step 3c: the same program rule covers the secure port 4443 (`https://192.168.1.23:4443/` opens too) |
 | Windows (the owner's PC, Step 3b): keep the game window visible during a round (not minimised, not covered by the Command Prompt) and stop the PC sleeping or locking mid-round | Start → Settings → System → Power & battery (Power & sleep on Windows 10) → Screen and sleep: 30 minutes or Never when plugged in; Settings → Personalisation → Lock screen → Screen saver: off, or untick "On resume, display logon screen" | Start a round, leave the PC alone for longer than a round: the phones never show "Waiting for the host's screen" |
+| Each phone or tablet (Step 3c): accept the secure address's one-time certificate warning, and on iPhone / iPad allow Motion & Orientation for tilt | Open the `https://<PC address>:4443/` address `npm run host` prints. iPhone Safari: "This Connection Is Not Private" → Show Details → "visit this website" → Visit Website; Android Chrome: "Your connection is not private" → Advanced → Proceed. With Controls: Tilt, the first tap on Join / Play / Tap to get ready shows "...would like to access Motion & Orientation" → Allow. Again only when the console says "Made a new certificate" | The start screen loads on the https address with no "Tilt needs the secure address" note; in a round, tipping the phone forward walks forward and the small circle bottom left follows the tilt |
 | Allow the cloud environment to reach CC0 asset hosts: `api.polyhaven.com`, `dl.polyhaven.org` and `raw.githubusercontent.com` (the character rig's pinned GitHub mirror) (only needed when fetching new assets; committed assets need nothing). `polyhaven.com`, `ambientcg.com` and `kenney.nl` were also allowed for browsing but no script uses them | claude.ai project settings → Cloud environment → Network access → Allowed domains | `curl -sI https://api.polyhaven.com/assets` returns 200 from a cloud session |

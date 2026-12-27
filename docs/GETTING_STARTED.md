@@ -118,7 +118,25 @@ your own, open the game that runs on your PC:
 5. Tip: tap the **Share** button, then **Add to Home Screen**, to get a Splat Squad icon. You can play in
    portrait or landscape and turn the device at any time.
 
-The touch controls:
+The touch controls come in three kinds: pick one under **Controls** on the start screen (or on the pause screen
+during a round). The phone remembers it.
+
+- **Tilt** (the default): tilt the phone to move, drag anywhere to look, and in Team Splat rounds paint shoots by
+  itself (auto-splat). Until tilting works (while the phone asks for permission, or before its first reading), your
+  left thumb moves you like in Thumbs. Its buttons: Splat!, Jump, the star (skill), Extra, Switch, View (camera behind
+  / your eyes), Centre and II; there is no Crouch or Refill button (the tank refills by itself when it runs dry):
+  pick Thumbs if you want those.
+  Tilt only works on the **secure address** (`https://...`) that `npm run host` shows (section 7); on the
+  `npm run dev:lan` address the game says "Tilt needs the secure address" and uses Thumbs instead.
+- **Thumbs**: the stick and drag-to-look described below, with auto-splat and a smaller Splat! button.
+- **Classic**: the stick and drag-to-look, no auto-splat (you press Splat! yourself).
+
+**Auto-splat** (On / Off, under Controls, for Tilt and Thumbs; **Team Splat rounds only**, so in Practice you press
+Splat! yourself): while the dot in the middle of the screen is on a player or paint-bot from the other team that you
+can see and reach, your blaster shoots by itself. It never shoots
+at your own team, at someone painted out or behind a shield, or at walls.
+
+The Thumbs and Classic controls:
 
 - **Move**: put your left thumb down anywhere on the left side and slide it (a little stick appears under your thumb).
   Push all the way to the edge to run.
@@ -148,6 +166,9 @@ Good to know:
 
 ## 7. Play together on home Wi-Fi
 
+Phones and tablets use the **secure address** (it starts with `https://` and ends with `:4443`): it lets them move
+by tilting. The computer that hosts uses `http://localhost:4173/` as before.
+
 Everyone in the house in one Team Splat round: the PC hosts, and each phone, iPad or other computer joins with
 Safari (or Chrome / Edge). Paint-bots fill any empty places. Up to 8 people.
 
@@ -162,7 +183,10 @@ Safari (or Chrome / Edge). Paint-bots fill any empty places. Up to 8 people.
    ```
 
    The first time (and after you download a new version) it builds the game first, which takes a minute or two.
-   Then it prints the address for the phones, for example `http://192.168.1.23:4173/`, and a square QR code.
+   Then it prints the secure address for the phones, for example `https://192.168.1.23:4443/`, and a square QR
+   code. (The very first time it also says "Made a new certificate": the PC made its own security certificate for
+   the game and keeps it in a `.splat-squad` folder in your user folder, so a new download of the game uses the same
+   one.)
 2. **The first time only**, a **Windows Security Alert** window pops up saying Windows Defender Firewall has blocked
    some features of **Node.js JavaScript Runtime**. It asks which networks Node.js may use. Tick **Private networks, such as my home or
    work network** and make sure **Public networks** is **not** ticked, then click **Allow access**. (Private means
@@ -178,11 +202,27 @@ Safari (or Chrome / Edge). Paint-bots fill any empty places. Up to 8 people.
 5. On each iPhone or iPad: make sure it is on the **same Wi-Fi** as the PC. Then either:
    - open the **Camera** app and point it at the QR code, and tap the yellow link that appears: the game opens
      straight on the join form; or
-   - open **Safari**, type the address exactly as shown (for example `192.168.1.23:4173`), and on the start screen
-     tap **Join a game**.
+   - open **Safari**, type the address exactly as shown, `https://` included (for example
+     `https://192.168.1.23:4443`), and on the start screen tap **Join a game**.
+
+   **The first time on each phone, it warns you.** That is expected: the certificate was made by your own PC, not
+   by a company the phone knows. It is safe to carry on for the game's address on your home Wi-Fi:
+   - **iPhone / iPad (Safari):** the page says **This Connection Is Not Private**. Tap **Show Details**, then the
+     **visit this website** link at the bottom, then **Visit Website** in the box that pops up.
+   - **Android (Chrome, for example a Surface Duo):** the page says **Your connection is not private**. Tap
+     **Advanced**, then **Proceed to 192.168.1.23 (unsafe)**.
+
+   The phone remembers this for that address. It asks again only if the PC made a new certificate (the Command
+   Prompt then says "Made a new certificate", for example when the PC's Wi-Fi address changed).
 
    Type a name (the device remembers it), pick a character and tap **Join**. Another computer does the same in its
-   browser.
+   browser (it can use either address).
+
+   **Allow tilting (iPhone and iPad).** With the **Tilt** controls, the first tap on **Join**, **Tap to get ready**
+   or **Play** shows "**...would like to access Motion & Orientation**": tap **Allow** (until then your left thumb
+   moves you). If the question didn't come up, tap **Tilt on** (bottom right) during the round. If you tap Don't
+   Allow, the game uses Thumbs for this visit (your Controls choice stays Tilt); to be asked again, close Safari
+   completely (swipe it away in the app switcher) and open the game again. Android phones don't ask.
 6. On the PC, choose the map, the team size and the paint-bots. Names go to Pink or Teal by themselves: tap a name
    to move it to the other team (or **Balance teams**). Each person has their own "splats to paint you out": 2 (Dad
    mode), 3, or 4 (Kid mode). Press **Play**.
@@ -190,6 +230,15 @@ Safari (or Chrome / Edge). Paint-bots fill any empty places. Up to 8 people.
    **Tap to get ready**) to take the controls.
 
 During the round:
+
+- **Tilt to move** (Tilt controls): hold the phone however is comfortable when the round starts or you come back
+  from Pause (sitting up, lying on the couch): that angle counts as standing still. Tip the top edge away from you to walk forward, towards you to
+  back up, tip it left or right to step sideways; tip further forward to run. Turning the phone between portrait and
+  landscape is fine: wait half a second and the new angle counts as still. If you shift how you hold it, tap
+  **Centre** (bottom right) or quickly **double-tap an empty spot**: the angle you hold it at now counts as still.
+  Drag anywhere that isn't a button to look round. The small circle at the bottom left shows which way you are
+  tilting.
+- **Change the controls** on the pause screen (**II**): Tilt, Thumbs or Classic, and Auto-splat On / Off.
 
 - **Anyone can pause**: Esc on a computer, or **II** on a phone. Everybody's game stops and shows "Paused by Piper";
   **anyone** can press **Resume for everyone**.
@@ -216,7 +265,9 @@ During the round:
   then show "The host left" with a button back to the start screen.
 
 Good to know: `npm run host` only serves the game's own files, and only while the Command Prompt is open. It is
-meant for your home network: there are no passwords, so don't run it on public Wi-Fi.
+meant for your home network: there are no passwords, so don't run it on public Wi-Fi. The plain address
+(`http://192.168.1.23:4173/`) still works on phones too, just without tilting. If port 4443 is taken, use
+`npm run host -- --https-port 4444`; `npm run host -- --no-https` leaves the secure address out.
 
 ## When something goes wrong
 
@@ -229,6 +280,10 @@ meant for your home network: there are no passwords, so don't run it on public W
 | The page is blank or black | Make sure you're on Chrome or Edge, and try refreshing the page. |
 | The game is slow or choppy | Add `?quality=low` to the end of the address (`http://localhost:5173/?quality=low`): fewer effects, smaller shadows, fewer plants and a lower resolution, with the same colours. The older `?lowfx` still works as before (no effects at all, full resolution). |
 | A phone can't open the `npm run host` address (it spins, then "Safari can't open the page") | 1. Windows Firewall: search the Start menu for **Allow an app through Windows Firewall**, click **Change settings**, find **Node.js JavaScript Runtime** and tick **Private** (not Public); if Node.js is not in the list, click **Allow another app...** and choose `C:\Program Files\nodejs\node.exe`. 2. The PC's network must be set to **Private**: Settings → Network & internet → Wi-Fi (or Ethernet) → your network → **Private network**. 3. Same Wi-Fi: a **guest** network (or some mesh systems with "client isolation" / "AP isolation") keeps devices apart; join the main network, or turn isolation off in the router app. 4. A **VPN** on the PC or the phone can hide the home network: turn it off while playing. 5. The address printed first is usually right; if not, try the others the Command Prompt lists. |
+| A phone shows "This Connection Is Not Private" / "Your connection is not private" | Expected the first time on the secure address: see section 7, step 5 (Show Details → visit this website → Visit Website on iPhone; Advanced → Proceed on Android). |
+| "Tilt needs the secure address" | The phone opened the plain `http://...:4173` address. Open the `https://...:4443` address the Command Prompt shows (or scan its QR code). |
+| Tilt doesn't move me | Tap **II** and check Controls says **Tilt**. On iPhone, tilting needs **Allow** for Motion & Orientation (section 7, step 5). Hold still and tap **Centre** if you drift. |
+| A phone can open the `http://...:4173` address but not the `https://...:4443` one | Windows Firewall allows Node.js as a program, so both ports normally work once Node.js is allowed on Private networks. If a security program or a router blocks the second port, allow port 4443 too, or use the plain address (no tilt). |
 | `Port 4173 is already in use` | `npm run host` (or `npm run preview`) is already running in another Command Prompt: use that one or close it. Or pick another port: `npm run host -- --port 4174`. |
 | "Someone is already hosting a game here" | Another browser tab on the PC already pressed **Host a game**. Use that tab, or close it and try again. |
 | "Nobody is hosting a game yet" on a phone | On the PC, click **Host a game** first, then tap **Join** again. |

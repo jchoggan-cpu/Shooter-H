@@ -752,6 +752,72 @@ constants holds every rate, delay and timeout).
   judged at the host's present), and only up to 250 ms; guests see others' ragdolls as the animated flop; one game
   per relay; LAN only (no internet play, no accounts, no encryption: home networks only).
 
+### Splat Squad Step 3c: easier phone controls (tilt, auto-splat, the secure address)
+
+Goal: a phone needs at most two fingers, and fingers cover less of the screen. The owner's family found moving,
+looking and firing at once (three touches) too hard on an iPhone.
+
+- **Controls choice** (`input/controlsMode.ts`, the store's `controls` / `autoSplat`): Tilt (the default), Thumbs,
+  Classic, on the start screen and every pause card in touch mode (`ControlsChoice` in StartScreen.tsx), remembered in
+  localStorage (try/catch), `?controls=` for one visit. `controlsFeatures(mode, autoSplat, tiltReadiness)` says what
+  is on: Tilt with readings coming ('on') = no stick (the tracker's move zone is 0, so every touch off a button looks),
+  tilt, auto-splat, the `tilt` layout; Tilt still starting (needs permission, asking, waiting for the first reading)
+  = the `tilt` layout (with "Tilt on") plus the thumb stick, so nobody stands stuck; Thumbs = the Step 3a stick with a
+  smaller Fire, auto-splat; Classic = Step 3a exactly, no auto-splat. A Tilt that can't work ('off') is drawn and
+  played as Thumbs. Auto-splat works in Team Splat rounds only (Practice targets are not candidates).
+- **Tilt maths** (`input/tiltMath.ts`, pure, `TILT` in constants). Each `deviceorientation` reading's beta / gamma
+  becomes the direction of gravity in the device's axes (`Z(α)·X(β)·Y(γ)`, α drops out), turned into screen axes
+  with `screen.orientation.angle` (or `window.orientation`). Using the vector, not the angles, avoids the gimbal
+  jump of gamma near upright. The first reading after tilt starts (each time the round gets the controls), after
+  Re-centre or a double tap on an empty spot, and half a second after the screen rotates is the neutral: a frame of
+  gravity then, the screen's x made perpendicular to it ("side") and their cross product ("forward", the way gravity
+  moves when the top edge tips away). Tilt = asin of the current gravity along those axes, so any holding angle works
+  (flat, upright, screen facing down on the couch). A small cross-talk share keeps a sideways roll of a leaning phone
+  from drifting backwards (a second-order effect). Then dead zone (4°), full speed (20°), run when tipped 27° and
+  mostly forward (the stick's own run rule), and a 60 ms low-pass. The result is a `StickReading` written into
+  `localControls.move.stick`, so Player.tsx and `wishDirection` are untouched.
+- **When tilt can't work** (`input/tiltStatus.ts`, pure): insecure page (browsers give orientation only to https or
+  localhost), no `DeviceOrientationEvent`, iOS permission needed / asking / denied, waiting for a reading, on, or no
+  reading after 2.5 s. Failures fall back to Thumbs with a friendly note (in the round and on the menus; the insecure
+  note names `https://<this host>:<secure port>/` from `/net-info`). iOS's `requestPermission()` must come from a
+  tap: `usePointerLock`'s `lock()` (Play, Resume, Tap to start / get ready, Jump back in) and the lobby's Join call
+  `askTiltPermission()`, and the Re-centre button turns into "Tilt on" when permission is still needed (asked on
+  touchend; a second tap while the prompt is up never asks twice). A "no" falls back to Thumbs for this visit with a
+  note; the saved choice is kept. Picking Tilt again calls `requestPermission()` again at the next tap, but iOS
+  keeps answering "denied" by itself until Safari is closed completely (what the note tells the player). Tilt writes the stick only while its status is
+  'on', so the thumb stick owns it while tilt starts or after a fallback; the no-data timer runs only while
+  listening. Glue: `input/tiltInput.ts`.
+- **Auto-splat** (`input/autoSplat.ts`, pure, `AUTO_SPLAT`; glue in PaintSystem.tsx's `autoStep`). Each physics step
+  in touch mode with the option on: candidates are the other participants (enemy, not painted out or shielded or
+  away); the pick is the one whose body plus a 0.04 rad margin contains the crosshair, within 85 % of the held
+  blaster's reach (capped at 32 m); one Rapier ray (people ignored) and one drawn-surface check prove the line of
+  sight. `autoTrigger` holds while on target and 0.15 s after (spin-ups don't wind down on a flicker); for the Long
+  Drip it charges on target and lets go at full charge (a charge that loses the target is let go after 0.6 s); never
+  while empty or refilling. The result is `localControls.fire.autoHeld`, OR-ed with the player's own trigger
+  (`triggerDown`), so the tank, fire rate, spin-up, charging and, for a guest, the host's shot checks all apply
+  unchanged. While on target, touch look turns at 0.65 speed (light magnetism, `autoAim` + useMouseLook). Bots and
+  mouse players never have it.
+- **Layouts** (`touchLayout(w, h, insets, mode)`): Tilt draws Fire, Jump, Skill, Extra, Switch, View and Re-centre
+  smaller (sizes `TOUCH.tilt*`, at least 44 px) and more see-through, Swap only on an item, Pause top left; no Crouch
+  or Refill (the tank refills itself when empty; Thumbs has both), a small tilt indicator where the stick rests, the
+  stick's spot clear of every button (for while tilt starts), and nothing in the middle 40 % of the screen
+  (unit-tested on seven screens). Thumbs = Classic with `TOUCH.thumbsFireSize`.
+- **The secure address** (`scripts/host/cert.mjs`, host.mjs). `npm run host` serves the same handler on https 4443
+  next to http 4173 and attaches ONE relay room to both servers (`attachRelay([http, https])`), so the computer (http)
+  and the phones (https / wss) meet in one game; the page builds its socket URL from its own protocol (`relayUrl`).
+  The certificate is self-signed (RSA 2048 from Node's crypto, wrapped and signed SHA-256 by node-forge, pinned; no
+  openssl, which Windows lacks), names localhost, 127.0.0.1, the computer's name and its likely home-network
+  addresses (not WSL / VPN adapters, whose addresses change at each boot), lasts 820 days in all (start backdated a
+  day; Apple's devices refuse more than 825), and lives in `~/.splat-squad/https/` so a fresh download keeps it; it is
+  made again when missing, damaged (certificate or key), when the key doesn't match it, when it lasts longer than 825
+  days (read from the certificate itself), within 30 days of expiring or missing a current address. If the secure
+  port can't be used (busy, or the same as `--port`) the host says so in plain words, closes the secure server, stops
+  advertising it (`/net-info`, the lobby, the console) and carries on over http. The console and the host's lobby show the https address and QR code for
+  phones, explain the one-time "not private" warning, and keep the http address for the PC. `/net-info` lists both.
+- **Tests**: see CLAUDE.md (Step 3c). `scripts/smoke/touch.mjs --only tilt` drives the whole tilt journey with
+  synthetic orientation events; `scripts/smoke/multiplayer.mjs --secure` runs the Step 3b journey with the guests on
+  the https address over wss. Real phones, sensors, permission prompts and certificate warnings are untested.
+
 ## 5. Maps
 
 A map is **data**, not code: a `GameMap` lists solids, each with a role (`ground`, `structure`, `cover`, `prop`,

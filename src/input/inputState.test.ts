@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NO_KEYS } from '../game/player/movementMath';
-import { createControlState, MAX_GEAR_QUEUE, mergedMoveKeys, queueGear, releaseHeld, stickAxis } from './inputState';
+import { createControlState, MAX_GEAR_QUEUE, mergedMoveKeys, queueGear, releaseHeld, stickAxis, triggerDown } from './inputState';
 
 const stick = (x: number, y: number, sprint = false) => ({ x, y, magnitude: Math.hypot(x, y), sprint });
 
@@ -9,7 +9,7 @@ describe('control state (every input source writes the same shape)', () => {
     const c = createControlState();
     expect(c.move.keys).toEqual(NO_KEYS);
     expect(stickAxis(c.move)).toBeNull();
-    expect(c.fire).toEqual({ triggerHeld: false, triggerPresses: 0, reloadPresses: 0, pulses: 0, gear: [] });
+    expect(c.fire).toEqual({ triggerHeld: false, triggerPresses: 0, autoHeld: false, reloadPresses: 0, pulses: 0, gear: [] });
   });
 
   it('a stick pushed to the rim mostly forward runs; sideways or gentle does not', () => {
@@ -39,9 +39,11 @@ describe('control state (every input source writes the same shape)', () => {
     c.move.crouchToggle = true;
     c.move.jumpPresses = 3;
     c.fire.triggerHeld = true;
+    c.fire.autoHeld = true;
     c.fire.triggerPresses = 2;
     c.look.yaw = 0.4;
     releaseHeld(c);
+    expect(c.fire.autoHeld).toBe(false);
     expect(c.move.keys).toEqual(NO_KEYS);
     expect(stickAxis(c.move)).toBeNull();
     expect(c.move.crouchToggle).toBe(false);
@@ -49,6 +51,18 @@ describe('control state (every input source writes the same shape)', () => {
     expect(c.look).toEqual({ yaw: 0, pitch: 0 });
     expect(c.move.jumpPresses).toBe(3);
     expect(c.fire.triggerPresses).toBe(2);
+  });
+
+  it('Step 3c: the trigger is down when the player holds it or auto-splat does, and neither lets go of the other', () => {
+    const c = createControlState();
+    expect(triggerDown(c.fire)).toBe(false);
+    c.fire.autoHeld = true;
+    expect(triggerDown(c.fire)).toBe(true);
+    c.fire.triggerHeld = true;
+    c.fire.autoHeld = false;
+    expect(triggerDown(c.fire)).toBe(true);
+    c.fire.triggerHeld = false;
+    expect(triggerDown(c.fire)).toBe(false);
   });
 
   it('caps the gear queue', () => {

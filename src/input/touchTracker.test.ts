@@ -109,4 +109,19 @@ describe('TouchTracker (multi-touch zones)', () => {
     expect(t.begin(1, 300, 700, null)).toBe('look'); // 300 is past half of 400
     expect(t.begin(2, 150, 700, null)).toBe('stick');
   });
+
+  it('Step 3c: changing the stick zone keeps touches already down (a held Fire keeps firing)', () => {
+    const t = make();
+    t.begin(1, 700, 350, 'fire');
+    t.begin(2, 100, 300, null); // the stick
+    t.setMoveZone(0); // tilt's first reading: no stick zone any more
+    expect(t.held('fire')).toBe(true);
+    expect(t.begin(3, 100, 100, null)).toBe('look'); // a new touch on the left now looks
+    t.end(2);
+    expect(t.begin(4, 120, 300, null)).toBe('look');
+    t.setMoveZone(0.5);
+    t.end(4);
+    expect(t.begin(5, 120, 300, null)).toBe('stick');
+    expect(t.held('fire')).toBe(true);
+  });
 });

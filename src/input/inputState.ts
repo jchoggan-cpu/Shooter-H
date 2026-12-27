@@ -32,6 +32,9 @@ export interface FireInput {
   triggerHeld: boolean;
   /** Counts trigger presses, so a click or tap shorter than one physics step still fires once. */
   triggerPresses: number;
+  /** Step 3c auto-splat (touch only): the trigger held for the player while the crosshair is on someone. Kept apart
+   *  from `triggerHeld` so the Fire button and auto-splat never let go of each other's hold. */
+  autoHeld: boolean;
   /** Counts refill presses (R or the Refill button). */
   reloadPresses: number;
   /** Single shots requested without a trigger (test hooks); the tank uses them up. */
@@ -53,7 +56,7 @@ export interface ControlState {
 }
 
 export const freshMove = (): MoveInput => ({ keys: NO_KEYS, stick: STICK_REST, crouchToggle: false, jumpPresses: 0, skillPresses: 0 });
-export const freshFire = (): FireInput => ({ triggerHeld: false, triggerPresses: 0, reloadPresses: 0, pulses: 0, gear: [] });
+export const freshFire = (): FireInput => ({ triggerHeld: false, triggerPresses: 0, autoHeld: false, reloadPresses: 0, pulses: 0, gear: [] });
 export const createControlState = (): ControlState => ({ move: freshMove(), fire: freshFire(), look: { yaw: 0, pitch: 0 } });
 
 /** The local player's controls (one player per browser). */
@@ -72,9 +75,13 @@ export function releaseHeld(c: ControlState): void {
   c.move.stick = STICK_REST;
   c.move.crouchToggle = false;
   c.fire.triggerHeld = false;
+  c.fire.autoHeld = false;
   c.look.yaw = 0;
   c.look.pitch = 0;
 }
+
+/** Whether the trigger is held this step: by the player (mouse, Fire button) or by auto-splat. */
+export const triggerDown = (f: FireInput): boolean => f.triggerHeld || f.autoHeld;
 
 /**
  * The movement keys the player steps with: the keyboard's, plus the stick's run and the crouch toggle. The stick's

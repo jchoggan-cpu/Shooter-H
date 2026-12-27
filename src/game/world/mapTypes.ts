@@ -444,6 +444,41 @@ export interface BouncePadDef {
   launch: number;
 }
 
+/**
+ * A moving platform (map.movers): for now a glass elevator cabin that rides up and down a fixed shaft on a
+ * deterministic timetable (movers.ts: `moverHeight`), stopping `wait` s at each of `stops` in turn (up through them,
+ * then back down). The cabin's floor top is at the stop height while it waits; its footprint is `size` (x by z)
+ * centred on (x, z). Walls (drawn glass, no collider) stand on its `closed` sides; a solid column under the floor
+ * fills the shaft below it, so nobody can be under the cabin. The shaft itself (fixed glass, jambs, openings) is
+ * ordinary map solids around the footprint. validateMap checks it (moverProblems): sane numbers, each stop level
+ * with a walkable floor beside an open side, and the shaft clear of every colliding solid, spawn, pickup, target
+ * and flag. The bots' nav grid treats the shaft as solid (bots never ride it). The local player rides it
+ * (Player.tsx carries the feet with the floor); the clock is the match clock (the host's on guests).
+ */
+export interface MoverDef {
+  id: string;
+  kind: 'elevator';
+  /** Centre of the cabin floor's footprint. */
+  x: number;
+  z: number;
+  /** Footprint of the cabin floor, x by z (m). */
+  size: [number, number];
+  /** Heights of the cabin floor's top at each stop, lowest first. */
+  stops: number[];
+  /** Seconds it waits at each stop. */
+  wait: number;
+  /** Average speed between stops (m/s); it eases in and out, peaking at π/2 times this. */
+  speed: number;
+  /** Seconds into the timetable at time 0, so a map can start the cabin mid-cycle. Default 0. */
+  offset?: number;
+  /** Sides with a cabin wall ('n' = -z, 's' = +z, 'e' = +x, 'w' = -x); the others are doorways. */
+  closed: ('n' | 's' | 'e' | 'w')[];
+  /** Height of the drawn cabin walls above the floor (m). Default 2.6. */
+  wallHeight?: number;
+  /** Map materials for the floor, the walls, the frame, the trims and the column under the floor (default: glass). */
+  materials: { floor: string; glass: string; frame: string; trim?: string; column?: string };
+}
+
 export interface GameMap {
   id: string;
   name: string;
@@ -472,6 +507,8 @@ export interface GameMap {
   flagSpots?: { pink: Vec3; teal: Vec3 };
   /** Trampolines that throw players up (see BouncePadDef). */
   bouncePads?: BouncePadDef[];
+  /** Moving platforms (glass elevators), see MoverDef. */
+  movers?: MoverDef[];
 }
 
 export const hasCollider = (s: Solid) => s.role === 'boundary' || (s.collider ?? s.role !== 'decor');

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  MOVER_FLOOR_GROUPS,
+  PLAYER_MOVE_GROUPS,
   CAPSULE_GROUPS,
   GEAR_SENSOR_GROUPS,
   interacts,
@@ -67,5 +69,16 @@ describe('ragdoll and capsule groups', () => {
     expect(interact(PAINT_RAY_GROUPS, GEAR_SENSOR_GROUPS)).toBe(true);
     expect(keepsPaint(GEAR_SENSOR_GROUPS)).toBe(false);
     expect(interact(RAGDOLL_GROUPS, GEAR_SENSOR_GROUPS)).toBe(false);
+  });
+
+  it("mover floors: the player's controller skips them, everything else treats them as solid paint-stopping world", () => {
+    expect(interact(PLAYER_MOVE_GROUPS, MOVER_FLOOR_GROUPS)).toBe(false);
+    expect(interact(MOVE_QUERY_GROUPS, MOVER_FLOOR_GROUPS)).toBe(true);
+    expect(interact(PAINT_RAY_GROUPS, MOVER_FLOOR_GROUPS)).toBe(true);
+    expect(keepsPaint(MOVER_FLOOR_GROUPS)).toBe(false);
+    expect(interact(RAGDOLL_GROUPS, MOVER_FLOOR_GROUPS)).toBe(true);
+    expect(interact(PLAYER_MOVE_GROUPS, RAGDOLL_GROUPS)).toBe(false);
+    expect(interact(PLAYER_MOVE_GROUPS, GEAR_SENSOR_GROUPS)).toBe(false);
+    for (const g of [DEFAULT, PAINT_BLOCK_GROUPS, PAINT_PASS_GROUPS, CAPSULE_GROUPS]) expect(interact(PLAYER_MOVE_GROUPS, g)).toBe(true);
   });
 });

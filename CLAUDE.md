@@ -53,6 +53,15 @@ never "kill", "damage", "die").
   feet, the take-off speed, `bouncePadProblems` run by `validateMap`); `Player.tsx` bounces only the local player
   (guests move themselves, so they bounce too), crouching stays down, bots walk over pads, and `BouncePads.tsx`
   draws them (no collider: they lie on the map's own ground). Rainbow Park (`maps/park.ts`) is the first map with them.
+- Moving platforms are map data too: `map.movers` (`MoverDef` in `mapTypes.ts`; for now glass elevators). The
+  timetable, the shaft volume, how a rider is carried and the checks are pure (`movers.ts`: `moverState`,
+  `platformCarry`, `moverProblems`, run by `validateMap`); `moverRuntime.ts` moves each cabin's kinematic body to its
+  timetable height at the start of every physics step (teleported, before the player moves) and `MoverCabins.tsx` draws it
+  with the player's camera blend. `Player.tsx` adds the carry to the step's move (so the camera blends it like
+  walking). The cabin floor's top slab is in `MOVER_FLOOR_GROUPS`, which only the player's controller skips
+  (`PLAYER_MOVE_GROUPS`): Rapier's controller sticks fast walking across a collider on a kinematic body moved every
+  step, so the carry holds the player up there; the column below stays solid. The clock is the match clock (`match.match.elapsed`: frozen while paused, the host's on a guest); outside
+  a match the runtime's own step count. The bots' nav grid treats each shaft as solid: bots never ride.
 
 - Step 3a input: every input source (keyboard / mouse hooks, `TouchControls.tsx`, test hooks; later the network)
   writes the one control-state shape in `src/input/inputState.ts` (`localControls`); game code reads that, never
@@ -92,6 +101,10 @@ never "kill", "damage", "die").
 
 - **What unit tests cover:** pure logic only.
   - Maps: structure and validation, kit pieces, surface heights, scatter and grass placement and budgets, target placement.
+  - Movers: the elevator timetable (stops, waits, easing, cycle, offset, negative time, step sizes), carrying a rider
+    up and down, catching a faller, never holding down a jump, nudging someone in the doorway out of the shaft, the
+    mover checks, and the shaft kept out of the nav grid; Starlight Mall's nav grid reaching all three floors, both
+    stores, both flags and the staff hallway from each base, by escalator and store ramp, and its mirror symmetry.
   - Player: look math, movement math (including the analog stick axis), key bindings (including ignoring
     Ctrl/Cmd/Alt shortcuts).
   - Touch and quality (Step 3a): touch-mode detection, joystick maths (dead zone, rescale, clamp, sprint, the
@@ -184,6 +197,19 @@ never "kill", "damage", "die").
   `BouncePads.tsx` looks, that a run-up lands where the map intends (onto the ship's decks), or how a guest's
   bounce looks on the host (the pose limit `NET.maxSpeed` is far above the take-off speed, by a unit test only).
   Bots never bounce and don't plan routes over pads.
+- **Mover glue not covered:** nothing automatically proves `moverRuntime.ts` (teleporting the kinematic body each
+  step, the once-per-step prepare), `MoverCabins.tsx` (the drawn cabin, its blend) or the carry as applied in `Player.tsx`
+  (Rapier's controller starting from the carried spot). `scripts/smoke/elevator.mjs` (run by hand, not in CI; with
+  a dev server running, `NODE_PATH=$(npm root -g) node scripts/smoke/elevator.mjs --url <server>`) rides floors
+  1 → 3 → 2 → 1 on the practice scene, walking off and back in at every stop, and prints the feet and cabin heights.
+  Last run (the mall's first version): 11 ok, 0 FAIL, largest gap between feet and moving floor 0.020 m (the
+  controller's skin), never below it. The walk back in is crouched: at SwiftShader frame rates a walking player coasts
+  a metre or two after the key is let go.
+  - Nor that riding feels smooth on a real screen, that a remote player riding looks right on other devices (their
+    pose comes by snapshot; the cabin is drawn from each device's clock), or that a guest's cabin stays smooth when
+    its clock catches up with the host's. Bots never ride: a bot pushed into the shaft is not carried (the nav grid
+    keeps them out). Gear dropped by someone painted out in the cabin stays where it fell (in the air of the shaft once the cabin moves
+    on) until it goes back to a spot after `GEAR.dropLife`.
 - **Touch glue not covered (Step 3a):** nothing automatically proves `TouchControls.tsx` (DOM touch listeners,
   drawing the stick, reading safe areas, measuring the layer, the pressed highlight, the crouch label poll,
   `--touch-hud-top`), the touch / pointer-lock switch in `usePointerLock.ts` and the Auto switching and Esc pause in
@@ -283,6 +309,11 @@ never "kill", "damage", "die").
     log, so the player's teleport next to it did not reach it; it passed in the second run); the second failed
     "pause freezes bot animation", "walking over the bloopPump picks it up" and "dropped gear goes back to a pickup
     spot", all of which passed in the first. The touch script (`--only portrait`) passed every check (54).
+  - Starlight Mall (the first map with movers): the Team Splat script on mall 4v4 Buddy as Whiskers, --seconds 40,
+    --scale 1 passed every check, with 0 stuck, 0 plan failures and 0 rescues for all 7 bots; a separate probe
+    (not in the repo) watched a 4v4 round for about 140 s of game time: 6 of 7 bots reached floor 2 and 5 of 7 floor 3.
+    `?stats` at `?quality=medium`, 800x450, standing at the first spawn, SwiftShader: mall median 4 fps, village 3 fps
+    on the same run (says nothing about real GPUs).
   - Step 3b has a multiplayer smoke script, run by hand and not in CI: `scripts/smoke/multiplayer.mjs`.
     `NODE_PATH=$(npm root -g) node scripts/smoke/multiplayer.mjs --shots <folder>` starts the real host server itself
     (`node scripts/host/host.mjs --testhooks`, what `npm run host -- --testhooks` runs: it builds dist-testhooks/

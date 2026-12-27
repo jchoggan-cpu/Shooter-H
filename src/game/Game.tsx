@@ -13,6 +13,8 @@ import { PerfStats } from './PerfStats';
 import { newPlayerEye, Player, SpawnView, type PlayerEye } from './player/Player';
 import { PaintSystem } from './paint/PaintSystem';
 import { MatchDirector } from './match/MatchDirector';
+import { MoverRuntime } from './world/moverRuntime';
+import { MoverCabins } from './world/MoverCabins';
 import { MatchRuntime, navGridFor } from './match/matchRuntime';
 import { exposeMatchTestHooks, exposeQualityTestHooks } from './player/testHooks';
 import { getCharacter, playerHitsToOut } from './characters/characters';
@@ -67,6 +69,8 @@ export function Game() {
     // A new match only when the scene key (match id) or the map changes, not when options change mid-round.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, sceneKey]);
+  // Moving platforms (glass elevators) run on the match clock (the host's on a guest), or their own outside a match.
+  const movers = useMemo(() => (map.movers?.length ? new MoverRuntime(map, match ? () => match.match.elapsed : undefined) : null), [map, match]);
   const spawn = match ? match.startSpawn(match.me) : map.spawnPoints[spawnIndex % map.spawnPoints.length];
   // The player's simulated eye, written each physics step; paintballs launch from it. Fresh per map, spawn and match.
   const characterId = useGameStore((s) => s.characterId);
@@ -102,9 +106,11 @@ export function Game() {
           {/* updatePriority -1: physics steps before every other useFrame, so the camera sees this frame's step. */}
           <Physics gravity={PHYSICS.gravity} timeStep={PHYSICS.timeStep} updatePriority={-1} debug={debugPhysics}>
             <MapRenderer map={map} />
+            {/* Before the player: each step the cabins move first, then the player rides them. */}
+            {movers && <MoverCabins map={map} runtime={movers} />}
             {/* Keyed by spawn and match so each builds a fresh player there (body, velocity, look). */}
             {/* Step 3b: a host that only runs the game has no player here, only a camera that watches. */}
-            {match?.spectator ? <Spectator match={match} /> : <Player key={`${sceneKey}-${spawn.id}-${characterId}`} spawn={spawn} eye={eye} match={match} map={map} />}
+            {match?.spectator ? <Spectator match={match} /> : <Player key={`${sceneKey}-${spawn.id}-${characterId}`} spawn={spawn} eye={eye} match={match} map={map} movers={movers} />}
             {/* The blaster, paintballs, splats, targets and bots: paintballs ray-cast this physics world. */}
             <PaintSystem key={`${sceneKey}-${characterId}`} map={map} eye={eye} match={match} />
             {match && <MatchDirector key={`${sceneKey}-director`} match={match} />}

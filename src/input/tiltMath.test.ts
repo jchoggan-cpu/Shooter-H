@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TILT } from '../config/constants';
 import { mergedMoveKeys, freshMove } from './inputState';
-import { gravityFromOrientation, isTap, makeReference, screenAngle, smoothDown, stickFromTilt, suppressCrossTalk, TapWatch, tiltAngles, TiltTracker, toScreen, type Vec3 } from './tiltMath';
+import { checkedScreenAngle, holdingCorrection, gravityFromOrientation, isTap, makeReference, screenAngle, smoothDown, stickFromTilt, suppressCrossTalk, TapWatch, tiltAngles, TiltTracker, toScreen, type Vec3 } from './tiltMath';
 
 const close = (a: Vec3, b: Vec3, d = 6) => {
   expect(a.x).toBeCloseTo(b.x, d);
@@ -307,4 +307,58 @@ describe('double tap (re-centre)', () => {
     expect(isTap(0.6, 5)).toBe(false);
     expect(isTap(0.1, 80)).toBe(false);
   });
+});
+
+describe('checkedScreenAngle (a browser reporting the wrong screen angle)', () => {
+  it('keeps an angle that matches the page shape', () => {
+    expect(checkedScreenAngle(0, false, 0, 60, 0)).toBe(0);
+    expect(checkedScreenAngle(90, true, 90, 0, -80)).toBe(90);
+    expect(checkedScreenAngle(270, true, -90, 0, 80)).toBe(270);
+    expect(checkedScreenAngle(90, null, undefined, 60, 0)).toBe(90);
+  });
+  it('uses window.orientation when only that matches', () => {
+    expect(checkedScreenAngle(0, true, -90, 0, -80)).toBe(270);
+    expect(checkedScreenAngle(0, true, 90, 0, 80)).toBe(90);
+  });
+  it('otherwise picks the side gravity points to', () => {
+    expect(checkedScreenAngle(0, true, undefined, 0, -80)).toBe(90); // left edge down: top to the left
+    expect(checkedScreenAngle(0, true, 0, 0, 80)).toBe(270);
+    expect(checkedScreenAngle(90, false, undefined, 60, 0)).toBe(0);
+    expect(checkedScreenAngle(90, false, 90, -60, 0)).toBe(180);
+  });
+  it('sideways phone reported as 0: tipping the top edge away walks forward, not sideways', () => {
+    const t = new TiltTracker();
+    const at = (beta: number, gamma: number) => checkedScreenAngle(0, true, undefined, beta, gamma);
+    t.sample(0, -88, at(0, -88), 0);
+    let s = t.stick;
+    for (let i = 1; i <= 40; i++) s = t.sample(0, -60, at(0, -60), i * 0.05);
+    expect(s.y).toBeGreaterThan(0.9);
+    expect(Math.abs(s.x)).toBeLessThan(0.1);
+  });
+});
+
+describe('holdingCorrection (a device reporting tilt a quarter turn off, like the Surface Duo)', () => {
+  it('is 0 for a phone held normally, or too flat to tell', () => {
+    expect(holdingCorrection(toScreen(gravityFromOrientation(60, 0), 0))).toBe(0);
+    expect(holdingCorrection(toScreen(gravityFromOrientation(10, 5), 0))).toBe(0);
+    expect(holdingCorrection({ x: 0, y: 0, z: 1 })).toBe(0);
+  });
+  for (const off of [90, 180, 270]) {
+    it(`a reading turned ${off}°: tipping the top away walks forward and the right edge down strafes right`, () => {
+      const run = (beta: number, gamma: number) => {
+        const t = new TiltTracker();
+        t.sample(60, 0, off, 0);
+        let s = t.stick;
+        for (let i = 1; i <= 40; i++) s = t.sample(beta, gamma, off, i * 0.05);
+        expect(t.turn).not.toBe(0);
+        return s;
+      };
+      const fwd = run(35, 0);
+      expect(fwd.y).toBeGreaterThan(0.9);
+      expect(Math.abs(fwd.x)).toBeLessThan(0.15);
+      const right = run(60, 50);
+      expect(right.x).toBeGreaterThan(0.9);
+      expect(Math.abs(right.y)).toBeLessThan(0.15);
+    });
+  }
 });

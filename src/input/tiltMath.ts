@@ -45,6 +45,24 @@ export function screenAngle(orientationAngle: number | null | undefined, windowO
 }
 
 /**
+ * The screen angle, checked against the page's own shape. Some browsers report 0 for a phone held sideways (or a
+ * landscape angle for an upright one); then every tilt comes out 90° off (forward walks sideways). When the angle
+ * disagrees with the viewport (`landscape`: wider than tall; null when unknown) this picks the angle that matches:
+ * `window.orientation` if that matches, else the one gravity points to (sideways at 90 the device's left edge is
+ * down, at 270 its right edge; upright at 0 its bottom edge, at 180 its top edge).
+ */
+export function checkedScreenAngle(angle: number, landscape: boolean | null, windowOrientation: number | null | undefined, beta: number, gamma: number): number {
+  if (landscape === null) return angle;
+  const sideways = angle % 180 === 90;
+  if (sideways === landscape) return angle;
+  const legacy = typeof windowOrientation === 'number' && Number.isFinite(windowOrientation) ? screenAngle(undefined, windowOrientation) : null;
+  if (legacy !== null && legacy % 180 === 90 === landscape) return legacy;
+  const g = gravityFromOrientation(beta, gamma);
+  if (landscape) return g.x > 0 ? 270 : 90;
+  return g.y > 0.2 ? 180 : 0;
+}
+
+/**
  * A device-axes vector in screen axes for a screen rotated by `angle` degrees (the content turned the other way to
  * stay upright: at 90, landscape with the device's top to the left, the screen's up is the device's +x).
  */
@@ -53,6 +71,27 @@ export function toScreen(v: Vec3, angle: number): Vec3 {
   const c = Math.round(Math.cos(a) * 1e9) / 1e9;
   const s = Math.round(Math.sin(a) * 1e9) / 1e9;
   return { x: v.x * c - v.y * s, y: v.x * s + v.y * c, z: v.z };
+}
+
+/**
+ * Some devices (the Surface Duo, seen 2026-12-27) report the tilt turned a quarter turn from the screen in every
+ * orientation, so forward came out sideways. People hold a phone with the screen's bottom edge lower than its top
+ * (or flat), so at the neutral moment gravity should point towards the screen's bottom. This returns the quarter
+ * turn (0, 90, 180 or 270, applied with `toScreen`) that makes it so, or 0 when the phone is held too flat to tell
+ * (gravity's part in the screen's plane under `minLean`).
+ */
+export function holdingCorrection(down: Vec3, minLean: number = TILT.correctionLean): number {
+  if (!(Math.hypot(down.x, down.y) >= minLean)) return 0;
+  let best = 0;
+  let bestY = Infinity;
+  for (const a of [0, 90, 180, 270]) {
+    const y = toScreen(down, a).y;
+    if (y < bestY - 1e-9) {
+      bestY = y;
+      best = a;
+    }
+  }
+  return best;
 }
 
 const dot = (a: Vec3, b: Vec3) => a.x * b.x + a.y * b.y + a.z * b.z;
@@ -158,6 +197,8 @@ export class TiltTracker {
   private angle: number | null = null;
   private settleUntil = -Infinity;
   private wantCentre = true;
+  /** The quarter turn from `holdingCorrection`, taken with each neutral. */
+  private correction = 0;
   private reading: StickReading = STICK_REST;
   /** Readings taken (for "no data" detection). */
   samples = 0;
@@ -188,11 +229,12 @@ export class TiltTracker {
     this.last = time;
     if (time < this.settleUntil) return (this.reading = STICK_REST);
     if (this.wantCentre || !this.ref) {
-      this.ref = makeReference(this.down);
+      this.correction = holdingCorrection(this.down);
+      this.ref = makeReference(toScreen(this.down, this.correction));
       this.wantCentre = false;
       return (this.reading = STICK_REST);
     }
-    const turned = tiltAngles(this.ref, this.down);
+    const turned = tiltAngles(this.ref, toScreen(this.down, this.correction));
     const a = suppressCrossTalk(turned.side, turned.forward, this.t.crossTalk);
     return (this.reading = stickFromTilt(a.side, a.forward, this.t));
   }
@@ -203,7 +245,12 @@ export class TiltTracker {
 
   /** The current tilt in degrees from neutral (for the indicator and tests). */
   get angles(): { side: number; forward: number } {
-    return this.ref && this.down ? tiltAngles(this.ref, this.down) : { side: 0, forward: 0 };
+    return this.ref && this.down ? tiltAngles(this.ref, toScreen(this.down, this.correction)) : { side: 0, forward: 0 };
+  }
+
+  /** The quarter turn applied since the last neutral (0 on a device that reports tilt the right way round). */
+  get turn(): number {
+    return this.correction;
   }
 
   get calibrated(): boolean {

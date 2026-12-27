@@ -241,7 +241,7 @@ never "kill", "damage", "die").
   - Nor that any shader compiles and looks right: cover, sway, flames, holograms, grass, light shafts, screens,
     sky body, weather, painterly, splats, blaster.
 - **Step 3c (unit tests):** tilt maths (gravity from beta / gamma, gimbal-safe near upright, every screen rotation,
-  calibration in six holding poses, the real directions, dead zone / clamp / run, cross-talk, smoothing, the tracker
+  calibration in six holding poses, the real directions, a device reporting tilt a quarter or half turn off (`holdingCorrection`, the Surface Duo's forward came out sideways on 2026-12-27) and a browser reporting a screen angle that disagrees with the page's shape (`checkedScreenAngle`), dead zone / clamp / run, cross-talk, smoothing, the tracker
   with re-centre and rotation, double tap), the tilt status machine and its notes, auto-splat (cone, reach per blaster,
   team-mates / painted-out / shielded left out, the trigger hold, keep-for, Long Drip charge and release), the controls
   modes and their storage (the thumb stick while tilt starts), the Tilt and Thumbs layouts on seven screens (View in
@@ -263,6 +263,9 @@ never "kill", "damage", "die").
     Connection Is Not Private" flow and whether Safari then allows the wss socket to the same self-signed address,
     Android Chrome's interstitial, what iOS does after "Don't Allow" (the note says to close Safari; unverified), and
     Windows Firewall with the second port (the same Node.js program rule should cover it).
+  - The quarter-turn correction is decided at each neutral moment from which screen edge is lowest; held flatter than
+    about 24° (`TILT.correctionLean`) it can't tell and assumes the device is right. Not yet confirmed on the real Duo.
+    `?tiltdebug` shows the raw beta / gamma, both reported screen angles, the page size, the angle used and the turn.
   - Auto-splat is Team Splat only (Practice targets are not candidates; the help text says "in Team Splat rounds");
     its sight ray ignores people, so it can fire at an enemy behind a team-mate; it was checked only against Rookie bots on Training Ground in SwiftShader.
   - The insecure-page note on the start screen sits below the character picker (scroll), and also shows in the round.

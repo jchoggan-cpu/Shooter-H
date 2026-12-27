@@ -757,6 +757,8 @@ export const TILT = {
   smoothing: 0.06,
   /** After the screen rotates, the stick rests this long (s), then the new holding angle becomes neutral. */
   rotateSettle: 0.5,
+  /** Gravity's part in the screen's plane (0..1) needed at the neutral moment to check which way the device reports tilt (`holdingCorrection`): about 24° from flat. */
+  correctionLean: 0.4,
   /** No orientation reading this long (s) after tilt starts: fall back to Thumbs with a note. */
   noDataAfter: 2.5,
   /** Readings further apart than this (s) restart the smoothing instead of blending across the gap. */

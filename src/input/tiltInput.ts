@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { TILT } from '../config/constants';
 import { useGameStore } from '../state/gameStore';
 import { localControls } from './inputState';
-import { screenAngle, TiltTracker } from './tiltMath';
+import { checkedScreenAngle, screenAngle, TiltTracker } from './tiltMath';
 import { tiltFailed, tiltNext, tiltNote, tiltStart, type Permission, type TiltEnv, type TiltEvent, type TiltStatus } from './tiltStatus';
 import { STICK_REST } from './touchMath';
 
@@ -147,14 +147,32 @@ function armTimeout(): void {
   }, TILT.noDataAfter * 1000);
 }
 
-/** The screen's rotation now (degrees). */
-const angleNow = () => screenAngle(globalThis.screen?.orientation?.angle, (globalThis as unknown as { orientation?: number }).orientation);
+/** The screen's rotation now (degrees), checked against the page's shape (`checkedScreenAngle`). */
+const angleNow = (beta: number, gamma: number) => {
+  const legacy = (globalThis as unknown as { orientation?: number }).orientation;
+  const reported = screenAngle(globalThis.screen?.orientation?.angle, legacy);
+  const w = globalThis.innerWidth;
+  const h = globalThis.innerHeight;
+  const landscape = w > 0 && h > 0 && Math.abs(w - h) > 0.1 * Math.min(w, h) ? w > h : null;
+  const used = checkedScreenAngle(reported, landscape, legacy, beta, gamma);
+  if (debugBox) debugBox.textContent = `beta ${beta.toFixed(0)} gamma ${gamma.toFixed(0)} | screen ${globalThis.screen?.orientation?.angle ?? '-'} window ${legacy ?? '-'} | ${w}x${h} | used ${used} turn ${tracker.turn}`;
+  return used;
+};
+
+/** `?tiltdebug`: a small line at the top of the screen with the raw readings and the angle used. */
+let debugBox: HTMLDivElement | null = null;
+function showDebug(): void {
+  if (debugBox || typeof document === 'undefined' || !new URLSearchParams(globalThis.location?.search ?? '').has('tiltdebug')) return;
+  debugBox = document.createElement('div');
+  debugBox.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:99999;font:12px monospace;color:#fff;background:rgba(0,0,0,.6);padding:2px 6px;pointer-events:none';
+  document.body.appendChild(debugBox);
+}
 
 let listening = 0;
 const onOrientation = (e: DeviceOrientationEvent) => {
   if (e.beta === null || e.gamma === null) return; // a browser without a sensor sends one empty event
   const before = tracker.samples;
-  const stick = tracker.sample(e.beta, e.gamma, angleNow(), performance.now() / 1000);
+  const stick = tracker.sample(e.beta, e.gamma, angleNow(e.beta, e.gamma), performance.now() / 1000);
   if (tracker.samples > before && useTiltUi.getState().status !== 'on') dispatch({ t: 'sample' });
   // Only once tilt is on: while it starts or after a fallback (a browser that sends readings to a plain http page,
   // say) the thumb stick owns the stick.
@@ -170,6 +188,7 @@ export function startTilt(): () => void {
   dispatch({ t: 'start', env, permission });
   // The prompt from the tap that started the round is still up.
   if (asking) dispatch({ t: 'ask' });
+  showDebug();
   if (listening++ === 0) globalThis.addEventListener?.('deviceorientation', onOrientation);
   if (useTiltUi.getState().status === 'waiting') armTimeout();
   let stopped = false;

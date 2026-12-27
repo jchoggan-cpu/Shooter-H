@@ -7,9 +7,10 @@ import { MOVER_FLOOR_GROUPS, PAINT_BLOCK_GROUPS } from '../paint/paintGroups';
 import type { GameMap, MoverDef } from './mapTypes';
 import { makeMaterial } from './materials';
 import type { MoverRuntime } from './moverRuntime';
-import { DEFAULT_WALL_HEIGHT, MOVER_FLOOR_SLAB, moverColumn, moverHalf } from './movers';
+import { DEFAULT_WALL_HEIGHT, MOVER_FLOOR_SLAB, moverColumn, moverGates, moverHalf } from './movers';
 
-const FLOOR_T = 0.3;
+/** Drawn floor depth: the same as its collider's top slab, so paint meets what you see. */
+const FLOOR_T = MOVER_FLOOR_SLAB;
 const unitBox = new BoxGeometry(1, 1, 1);
 
 interface Part {
@@ -26,7 +27,7 @@ function cabinParts(def: MoverDef): Part[] {
   const parts: Part[] = [
     { material: 'floor', position: [0, -FLOOR_T / 2, 0], size: [hx * 2, FLOOR_T, hz * 2] },
     // The column under the floor (frosted glass with a chrome ram in it) fills the shaft below the cabin.
-    { material: 'column', position: [0, -FLOOR_T - (col - FLOOR_T) / 2, 0], size: [hx * 2 - 0.02, col - FLOOR_T, hz * 2 - 0.02] },
+    { material: 'column', position: [0, -FLOOR_T - (col - FLOOR_T) / 2, 0], size: [hx * 2, col - FLOOR_T, hz * 2] },
     { material: 'frame', position: [0, -FLOOR_T - (col - FLOOR_T) / 2, 0], size: [0.35, col - FLOOR_T, 0.35] },
     // A glowing strip round the floor's edge.
     { material: 'trim', position: [0, 0.01, -hz + 0.03], size: [hx * 2, 0.03, 0.06] },
@@ -54,9 +55,10 @@ function cabinParts(def: MoverDef): Part[] {
 }
 
 /**
- * The map's glass elevators: a kinematic Rapier body per cabin (floor and the column under it as one box, which stops
- * paint without keeping splats, so no splat is left hanging in the air as the cabin moves on) moved by the runtime each
- * physics step, and the drawn cabin, placed between the last two steps with the same blend as the player's camera so
+ * The map's glass elevators: a kinematic Rapier body per cabin (the floor's top slab, which only the player's
+ * controller skips, and the column under it; both stop paint without keeping splats, so no splat is left hanging in
+ * the air as the cabin moves on) moved by the runtime each physics step, the landing gates (shut while the cabin is
+ * away from their floor), and the drawn cabin, placed between the last two steps with the same blend as the player's camera so
  * a rider and the cabin never drift apart on screen.
  */
 export function MoverCabins({ map, runtime }: { map: GameMap; runtime: MoverRuntime }) {
@@ -74,6 +76,8 @@ export function MoverCabins({ map, runtime }: { map: GameMap; runtime: MoverRunt
   }, [map, runtime]);
   useLayoutEffect(() => () => materials.made.forEach((m) => m.dispose()), [materials]);
   const parts = useMemo(() => runtime.defs.map(cabinParts), [runtime]);
+  const gateDraws = useMemo(() => runtime.defs.flatMap((d, mover) => moverGates(d).map((g) => ({ ...g, mover }))), [runtime]);
+  const gateMeshes = useRef<(Group | null)[]>([]);
 
   useLayoutEffect(() => {
     const created = runtime.defs.map((d, i) => {
@@ -88,7 +92,19 @@ export function MoverCabins({ map, runtime }: { map: GameMap; runtime: MoverRunt
       runtime.bodies[i] = body;
       return body;
     });
+    // Landing gates: one fixed body holding a thin panel per open side and stop, switched on while the cabin is away.
+    const gateBody = world.createRigidBody(rapier.RigidBodyDesc.fixed());
+    gateBody.userData = { role: 'world' };
+    runtime.defs.forEach((d, i) => {
+      for (const g of moverGates(d)) {
+        const c = world.createCollider(rapier.ColliderDesc.cuboid(...g.half).setTranslation(...g.center).setCollisionGroups(PAINT_BLOCK_GROUPS), gateBody);
+        runtime.gates.find((x) => x.mover === i && x.stop === g.stop)?.colliders.push(c);
+      }
+    });
+    runtime.updateGates(true);
     return () => {
+      for (const g of runtime.gates) g.colliders.length = 0;
+      if (world.getRigidBody(gateBody.handle)) world.removeRigidBody(gateBody);
       created.forEach((body, i) => {
         runtime.bodies[i] = null;
         if (world.getRigidBody(body.handle)) world.removeRigidBody(body);
@@ -108,6 +124,10 @@ export function MoverCabins({ map, runtime }: { map: GameMap; runtime: MoverRunt
       const g = groups.current[i];
       if (g) g.position.set(d.x, runtime.prevTop[i] + (runtime.curTop[i] - runtime.prevTop[i]) * alpha, d.z);
     });
+    gateDraws.forEach((gd, k) => {
+      const m = gateMeshes.current[k];
+      if (m) m.visible = runtime.gates.find((x) => x.mover === gd.mover && x.stop === gd.stop)?.shut ?? false;
+    });
   });
 
   return (
@@ -117,6 +137,13 @@ export function MoverCabins({ map, runtime }: { map: GameMap; runtime: MoverRunt
           {parts[i].map((p, k) => (
             <mesh key={k} geometry={unitBox} material={materials.per[i][p.material]} position={p.position} scale={p.size} castShadow={p.material !== 'glass' && p.material !== 'column'} receiveShadow />
           ))}
+        </group>
+      ))}
+      {gateDraws.map((g, k) => (
+        <group key={`gate${k}`} ref={(m) => void (gateMeshes.current[k] = m)} position={g.center} visible={false}>
+          <mesh geometry={unitBox} material={materials.per[g.mover].glass} scale={[g.half[0] * 2, g.half[1] * 2, g.half[2] * 2]} />
+          <mesh geometry={unitBox} material={materials.per[g.mover].trim} position={[0, g.half[1] - 0.03, 0]} scale={[g.half[0] * 2 + 0.01, 0.06, g.half[2] * 2 + 0.01]} />
+          <mesh geometry={unitBox} material={materials.per[g.mover].frame} position={[0, 1.0 - g.half[1], 0]} scale={[g.half[0] * 2 + 0.01, 0.05, g.half[2] * 2 + 0.01]} />
         </group>
       ))}
     </>

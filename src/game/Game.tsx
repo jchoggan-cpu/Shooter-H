@@ -2,7 +2,7 @@ import { Suspense, useEffect, useMemo } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { ACESFilmicToneMapping, NoToneMapping } from 'three';
 import { Physics } from '@react-three/rapier';
-import { MATCH, PHYSICS } from '../config/constants';
+import { MATCH, MOVERS, PHYSICS } from '../config/constants';
 import { matchRunning, useGameStore } from '../state/gameStore';
 import { getMap } from './world/maps';
 import { MapEffects } from './world/MapEffects';
@@ -71,7 +71,11 @@ export function Game() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, sceneKey]);
   // Moving platforms (glass elevators) run on the match clock (the host's on a guest), or their own outside a match.
-  const movers = useMemo(() => (map.movers?.length ? new MoverRuntime(map, match ? () => match.match.elapsed : undefined) : null), [map, match]);
+  // A guest's match clock comes from the host once a frame; everywhere else it moves every physics step.
+  const movers = useMemo(
+    () => (map.movers?.length ? new MoverRuntime(map, match ? () => match.match.elapsed : undefined, useGameStore.getState().net.role === 'guest' ? MOVERS.clockHold : 0) : null),
+    [map, match],
+  );
   const spawn = match ? match.startSpawn(match.me) : map.spawnPoints[spawnIndex % map.spawnPoints.length];
   // The player's simulated eye, written each physics step; paintballs launch from it. Fresh per map, spawn and match.
   const characterId = useGameStore((s) => s.characterId);
@@ -113,7 +117,7 @@ export function Game() {
             {/* Step 3b: a host that only runs the game has no player here, only a camera that watches. */}
             {match?.spectator ? <Spectator match={match} /> : <Player key={`${sceneKey}-${spawn.id}-${characterId}`} spawn={spawn} eye={eye} match={match} map={map} movers={movers} />}
             {/* The blaster, paintballs, splats, targets and bots: paintballs ray-cast this physics world. */}
-            <PaintSystem key={`${sceneKey}-${characterId}`} map={map} eye={eye} match={match} />
+            <PaintSystem key={`${sceneKey}-${characterId}`} map={map} eye={eye} match={match} movers={movers} />
             {match && <MatchDirector key={`${sceneKey}-director`} match={match} />}
           </Physics>
         </Suspense>

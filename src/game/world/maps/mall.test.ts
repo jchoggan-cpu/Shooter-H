@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildNavGrid, nearestNode } from '../../bots/navGrid';
 import { NavSearch } from '../../bots/navPath';
+import { worldAabb } from '../mapGeometry';
 import { moverShaft } from '../movers';
 import { mallMap } from './mall';
 
@@ -61,11 +62,23 @@ describe('Starlight Mall nav grid', () => {
     }
   });
 
-  it('never routes bots into the elevator shaft', () => {
-    const shaft = moverShaft(mallMap.movers![0]);
-    for (let i = 0; i < g.count; i++) {
-      const inside = g.x[i] > shaft.min[0] - 0.3 && g.x[i] < shaft.max[0] + 0.3 && g.z[i] > shaft.min[2] - 0.3 && g.z[i] < shaft.max[2] + 0.3;
-      expect(inside, `node ${i} at (${g.x[i]}, ${g.y[i]}, ${g.z[i]})`).toBe(false);
+  it('never routes bots into an elevator shaft', () => {
+    expect(mallMap.movers).toHaveLength(2);
+    for (const m of mallMap.movers!) {
+      const shaft = moverShaft(m);
+      for (let i = 0; i < g.count; i++) {
+        const inside = g.x[i] > shaft.min[0] - 0.3 && g.x[i] < shaft.max[0] + 0.3 && g.z[i] > shaft.min[2] - 0.3 && g.z[i] < shaft.max[2] + 0.3;
+        expect(inside, `node ${i} at (${g.x[i]}, ${g.y[i]}, ${g.z[i]})`).toBe(false);
+      }
+    }
+  });
+
+  it('keeps the elevators off the bridges: each shaft stands in the open atrium between floor 2 and floor 3 bridges', () => {
+    for (const m of mallMap.movers!) {
+      const s = moverShaft(m);
+      // Floor 2's bridge spans x -4..4, floor 3's bridges |x| 6.5..9.5.
+      expect(Math.min(Math.abs(s.min[0]), Math.abs(s.max[0]))).toBeGreaterThan(4);
+      expect(Math.max(Math.abs(s.min[0]), Math.abs(s.max[0]))).toBeLessThan(6.5);
     }
   });
 
@@ -78,5 +91,38 @@ describe('Starlight Mall nav grid', () => {
     }
     // A handful may differ where different shop interiors face each other across the mall.
     expect(missing / g.reachableCount).toBeLessThan(0.08);
+  });
+});
+
+/** The furniture is placed, never thinned out to make room: nothing sits on a pickup spot and nothing floats. */
+describe('Starlight Mall furniture', () => {
+  const boxes = mallMap.solids.filter((s) => s.role !== 'boundary').map((s) => ({ s, b: worldAabb(s) }));
+
+  it('stays within its own solid budget (1400 of the 1500 every map may use)', () => {
+    expect(mallMap.solids.length).toBeLessThanOrEqual(1400);
+  });
+
+  it('leaves room round every pickup spot (1 m each way, up to 2 m over its floor)', () => {
+    for (const p of mallMap.pickups ?? []) {
+      const [x, y, z] = p.position;
+      const hits = boxes.filter(({ b }) => b.min[0] < x + 1 && b.max[0] > x - 1 && b.min[2] < z + 1 && b.max[2] > z - 1 && b.min[1] < y + 2 && b.max[1] > y + 0.05);
+      expect(hits.map((h) => h.s.id), `pickup at (${p.position})`).toEqual([]);
+    }
+  });
+
+  it('has nothing floating: every piece stands on a floor or touches another piece', () => {
+    const t = 0.031;
+    const touch = (a: (typeof boxes)[0]['b'], c: (typeof boxes)[0]['b']) => [0, 1, 2].every((k) => a.min[k] <= c.max[k] + t && a.max[k] >= c.min[k] - t);
+    const floating = boxes
+      .filter(({ b }) => ![0, 5, 10].some((f) => b.min[1] <= f + t && b.min[1] >= f - 1))
+      .filter((x) => !boxes.some((o) => o !== x && touch(x.b, o.b)))
+      .map((x) => x.s.id);
+    expect(floating).toEqual([]);
+  });
+
+  it('names each shop from the SHOPS table: a rename changes its ids and its sign', () => {
+    expect(mallMap.solids.some((s) => s.id === 'f2North-toy-store-sign')).toBe(true);
+    // "Toy Store" has 8 letters: 8 glowing letter blocks on its sign.
+    expect(mallMap.solids.filter((s) => s.id.startsWith('f2North-toy-store-sign-l')).length).toBe(8);
   });
 });

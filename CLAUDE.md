@@ -65,13 +65,21 @@ never "kill", "damage", "die").
   with an optional material rename (park turns `pink…` materials into `teal…`).
 - Moving platforms are map data too: `map.movers` (`MoverDef` in `mapTypes.ts`; for now glass elevators). The
   timetable, the shaft volume, how a rider is carried and the checks are pure (`movers.ts`: `moverState`,
-  `platformCarry`, `moverProblems`, run by `validateMap`); `moverRuntime.ts` moves each cabin's kinematic body to its
-  timetable height at the start of every physics step (teleported, before the player moves) and `MoverCabins.tsx` draws it
-  with the player's camera blend. `Player.tsx` adds the carry to the step's move (so the camera blends it like
-  walking). The cabin floor's top slab is in `MOVER_FLOOR_GROUPS`, which only the player's controller skips
-  (`PLAYER_MOVE_GROUPS`): Rapier's controller sticks fast walking across a collider on a kinematic body moved every
-  step, so the carry holds the player up there; the column below stays solid. The clock is the match clock (`match.match.elapsed`: frozen while paused, the host's on a guest); outside
-  a match the runtime's own step count. The bots' nav grid treats each shaft as solid: bots never ride.
+  `platformCarry`, `moverExit`, `moverGates`, `overMover`, `moverProblems`, run by `validateMap`, which also refuses
+  decor inside a shaft); its numbers are `MOVERS` in constants. `moverRuntime.ts` works out each cabin's height at the
+  start of every physics step and moves its kinematic body from last step's height to this one (a real velocity, so
+  ragdolls ride), shuts each landing gate (a thin collider across every open side at every stop, drawn as glass) while
+  the cabin is away from that floor, and `MoverCabins.tsx` makes the bodies and gates and draws them with the player's
+  camera blend. `Player.tsx` adds the carry to the step's move (so the camera blends it like walking); while the cabin
+  travels the carry keeps the rider's centre `radius + CHARACTER.offset` inside every open side. The cabin floor's top
+  slab is in `MOVER_FLOOR_GROUPS`, which only the player's controller skips (`PLAYER_MOVE_GROUPS`): Rapier's
+  controller sticks fast walking across a collider on a kinematic body moved every step, so the carry holds the
+  player up there; the column below stays solid. The runtime keeps its own time, one step per prepare; with a match
+  clock (`match.match.elapsed`, frozen while paused, the host's on a guest) it is pulled towards it, snaps when far
+  off, and stands still when the clock does (at once on the host, after `MOVERS.clockHold` on a guest, whose clock
+  changes once a frame). The bots' nav grid treats each shaft as solid: bots never plan rides; a bot pushed in is
+  carried and walked out at the next landing (`botCarry`). Mines, pop-up shields and Bloop's pad are refused over a
+  cabin (`GearRuntime.noPlace`, `Player.tsx`); paint on a cabin bursts into droplets without a splat.
 
 - Step 3a input: every input source (keyboard / mouse hooks, `TouchControls.tsx`, test hooks; later the network)
   writes the one control-state shape in `src/input/inputState.ts` (`localControls`); game code reads that, never
@@ -125,10 +133,16 @@ never "kill", "damage", "die").
 
 - **What unit tests cover:** pure logic only.
   - Maps: structure and validation, kit pieces, surface heights, scatter and grass placement and budgets, target placement.
-  - Movers: the elevator timetable (stops, waits, easing, cycle, offset, negative time, step sizes), carrying a rider
-    up and down, catching a faller, never holding down a jump, nudging someone in the doorway out of the shaft, the
-    mover checks, and the shaft kept out of the nav grid; Starlight Mall's nav grid reaching all three floors, both
-    stores, both flags and the staff hallway from each base, by escalator and store ramp, and its mirror symmetry.
+  - Movers: the elevator timetable (stops, waits, easing, cycle, offset, negative time, step sizes, depending on time
+    and offset only), carrying a rider up and down, keeping a travelling rider clear of the open sides, catching a
+    faller, never holding down a jump, nudging someone in the doorway out of the shaft, a bot's way out, the landing
+    gates' panels, where gear may not go, the mover checks, the shaft kept out of the nav grid, and `MoverRuntime`
+    with a fake world (once per step, the body moved from last step's height to this one, its own clock without a
+    match, standing still while the clock is frozen, a guest's once-a-frame clock followed smoothly with snaps only
+    when far off, the carry's skin gap, the gates switching), and the floor slab deeper than the controller's step and
+    snap; Starlight Mall's nav grid reaching all three floors, both stores, both flags and the staff hallway from each
+    base, by escalator and store ramp, its mirror symmetry and the shafts off the bridges, and its furniture (within
+    1400 solids, room round every pickup spot, nothing floating, shop names shaping ids and signs).
   - Player: look math, movement math (including the analog stick axis), key bindings (including ignoring
     Ctrl/Cmd/Alt shortcuts).
   - Touch and quality (Step 3a): touch-mode detection, joystick maths (dead zone, rescale, clamp, sprint, the
@@ -224,19 +238,20 @@ never "kill", "damage", "die").
   Bots never bounce and don't plan routes over pads. Rainbow Park's crawl tubes (rings of box staves) were walked
   through once in headless Chromium (Whiskers standing and crouched, Big Bonk crouched); bots never use them (no
   nav headroom inside).
-- **Mover glue not covered:** nothing automatically proves `moverRuntime.ts` (teleporting the kinematic body each
-  step, the once-per-step prepare), `MoverCabins.tsx` (the drawn cabin, its blend) or the carry as applied in `Player.tsx`
-  (Rapier's controller starting from the carried spot). `scripts/smoke/elevator.mjs` (run by hand, not in CI; with
-  a dev server running, `NODE_PATH=$(npm root -g) node scripts/smoke/elevator.mjs --url <server>`) rides floors
-  1 → 3 → 2 → 1 on the practice scene, walking off and back in at every stop, and prints the feet and cabin heights.
-  Last run (the mall's first version): 11 ok, 0 FAIL, largest gap between feet and moving floor 0.020 m (the
-  controller's skin), never below it. The walk back in is crouched: at SwiftShader frame rates a walking player coasts
-  a metre or two after the key is let go.
+- **Mover glue not covered:** nothing automatically proves the Rapier side of `moverRuntime.ts` (the kinematic body's
+  motion as the solver runs it, ragdolls riding), `MoverCabins.tsx` (the drawn cabin and gates, the gate colliders),
+  the carry as applied in `Player.tsx` and `Bots.tsx` (Rapier's controller starting from the carried spot), the gear
+  and pad refusals as wired, or the droplets on a cabin. `scripts/smoke/elevator.mjs` (run by hand, not in CI; with a
+  dev server running, `NODE_PATH=$(npm root -g) node scripts/smoke/elevator.mjs --url <server>`) rides the pink
+  elevator 1 → 3 → 2 → 1 on the practice scene, walks at the door while it travels, walks off north and back in at
+  every stop, then walks at floor 2's door with the cabin away (the gate), and prints the feet and cabin heights. It
+  rides only mid-cabin as the local player on the practice scene: never in a match, as a guest, or as a bot. The walk
+  back in is crouched: at SwiftShader frame rates a walking player coasts a metre or two after the key is let go.
   - Nor that riding feels smooth on a real screen, that a remote player riding looks right on other devices (their
-    pose comes by snapshot; the cabin is drawn from each device's clock), or that a guest's cabin stays smooth when
-    its clock catches up with the host's. Bots never ride: a bot pushed into the shaft is not carried (the nav grid
-    keeps them out). Gear dropped by someone painted out in the cabin stays where it fell (in the air of the shaft once the cabin moves
-    on) until it goes back to a spot after `GEAR.dropLife`.
+    pose comes by snapshot; the cabin is drawn from each device's clock), that a guest's cabin stays smooth on real
+    Wi-Fi (the clock following is unit-tested only), that ragdolls really ride, or that a bot pushed in gets out (never
+    seen happen). Gear dropped by someone painted out in the cabin stays where it fell (in the air of the shaft once the
+    cabin moves on) until it goes back to a spot after `GEAR.dropLife`.
 - **Touch glue not covered (Step 3a):** nothing automatically proves `TouchControls.tsx` (DOM touch listeners,
   drawing the stick, reading safe areas, measuring the layer, the pressed highlight, the crouch label poll,
   `--touch-hud-top`), the touch / pointer-lock switch in `usePointerLock.ts` and the Auto switching and Esc pause in

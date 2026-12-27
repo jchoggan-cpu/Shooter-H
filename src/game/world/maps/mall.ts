@@ -1,5 +1,4 @@
 import { boundary, boxAt, coneAt, cylinderAt, groundSlab, prefixIds, ramp } from '../mapBuilders';
-import { worldAabb } from '../mapGeometry';
 import type { EffectDef, GameMap, MaterialDef, MoverDef, PickupSpot, PointLightDef, Rect, Solid, SpawnPoint, TargetDef, Vec3 } from '../mapTypes';
 
 /**
@@ -25,8 +24,9 @@ import type { EffectDef, GameMap, MaterialDef, MoverDef, PickupSpot, PointLightD
 const SIZE = 84;
 
 /**
- * Shop names: placeholders (the family may rename them). They are only used for ids and these comments; nothing in
- * the game draws text. Each row runs west (pink) to east (teal); `theme` picks the interior and sign.
+ * Shop names: placeholders (the family may rename them; one edit here). Nothing in the game draws text, so a name
+ * shapes its shop's sign instead: one glowing "letter" block per letter (4 to 9) with heights taken from the letters,
+ * and it names the shop's solids (ids). Each row runs west (pink) to east (teal); `theme` picks the interior.
  */
 const SHOPS = {
   f1North: [
@@ -102,9 +102,13 @@ const F3_BRIDGES: [number, number][] = [
   [-9.5, -6.5],
   [6.5, 9.5],
 ];
-/** The elevator: cabin footprint x by z, centred on the atrium's north edge at x = 0; its glass shaft around it. */
-const LIFT = { x: 0, z: -5.725, hx: 1.2, hz: 1.125 };
-const SHAFT = { x0: -1.35, x1: 1.35, z0: -7, z1: -4.45, top: 13, doorHalf: 0.95 };
+/**
+ * The elevators: one each side of floor 2's bridge, in the gap between it and floor 3's bridges, against the atrium's
+ * north edge (pink half; the teal one mirrors it). Cabin footprint (half sizes) and its glass shaft: the cabin fills the
+ * shaft between its side walls; the door faces north onto the walkway on every floor (the other three sides are glass).
+ */
+const LIFT = { x: -5.25, z: -5.725, hx: 1.05, hz: 1.125 };
+const SHAFT = { x0: LIFT.x - LIFT.hx - 0.1, x1: LIFT.x + LIFT.hx + 0.1, z0: -7, z1: LIFT.z + LIFT.hz + 0.1, top: 13, doorHalf: 0.85 };
 
 // ---------------------------------------------------------------------------------------------
 // Helpers
@@ -203,13 +207,14 @@ function atriumRailings(id: string, y: number, north: [number, number][], south:
   };
   straight('n', north);
   straight('s', south);
-  const N = 8;
+  const N = 6;
   for (const end of [-1, 1]) {
     for (let k = 0; k < N; k++) {
       const t0 = -Math.PI / 2 + (Math.PI * k) / N;
       const t1 = -Math.PI / 2 + (Math.PI * (k + 1)) / N;
       const p = (t: number): [number, number] => [end * (ATRIUM_HALF_X + r * Math.cos(t)), r * Math.sin(t)];
-      out.push(...railing(`${id}-arc${end > 0 ? 'e' : 'w'}${k}`, p(t0), p(t1), y));
+      // (glass only on the curves: a handrail per short segment costs a solid each for little to see)
+      out.push(...railing(`${id}-arc${end > 0 ? 'e' : 'w'}${k}`, p(t0), p(t1), y).filter((r) => !r.id.endsWith('-hand')));
     }
   }
   // Glowing fascia under the slab edge along the straight sides.
@@ -292,7 +297,7 @@ function slats(id: string, x: number, z: number, width: number, run: number, ris
   const angle = Math.atan2(rise, run);
   const rot: Vec3 = alongX ? [0, 0, sign * angle] : [-sign * angle, 0, 0];
   const out: Solid[] = [];
-  const n = Math.floor(Math.hypot(run, rise) / 0.6);
+  const n = Math.floor(Math.hypot(run, rise) / 0.8);
   for (let i = 1; i < n; i++) {
     const k = i / n;
     const px = alongX ? x + sign * run * k : x;
@@ -302,16 +307,8 @@ function slats(id: string, x: number, z: number, width: number, run: number, ris
   return out;
 }
 
-/** Drops furniture that would sit on (or over) a pickup spot: anything whose footprint comes within `r` m of one. */
-function clearOf(solids: Solid[], spots: [number, number][], r = 1.1): Solid[] {
-  return solids.filter((s) => {
-    const b = worldAabb(s);
-    return !spots.some(([x, z]) => b.min[0] < x + r && b.max[0] > x - r && b.min[2] < z + r && b.max[2] > z - r);
-  });
-}
-
 // ---------------------------------------------------------------------------------------------
-// Pickups and spawns first: the furniture keeps clear of the pickup spots.
+// Pickups and spawns (mall.test.ts checks every pickup spot has room round it: nothing is removed to make room)
 // ---------------------------------------------------------------------------------------------
 
 /** Pink half (x < 0); the teal half mirrors it. Six per side across three lanes and three floors. */
@@ -320,11 +317,10 @@ const PICKUP_HALF: PickupSpot[] = [
   { position: [-24, 0, 16], gear: 'waterBalloons' }, // floor 1, candy shop
   { position: [-15, 5, -9.5] }, // floor 2, north walkway by the escalators
   { position: [-14, 5, 17] }, // floor 2, clothes
-  { position: [-24, 10, -17] }, // floor 3, arcade
+  { position: [-8, 10, -14.5] }, // floor 3, cinema lobby (mirrored: the same lobby's other side)
   { position: [-8, 10, 9.5] }, // floor 3, south walkway by the bridge
 ];
 const pickups: PickupSpot[] = PICKUP_HALF.flatMap((p) => [p, { ...p, position: [-p.position[0], p.position[1], p.position[2]] as Vec3 }]);
-const pickupXZ: [number, number][] = pickups.map((p) => [p.position[0], p.position[2]]);
 
 const SPAWN_HALF: [number, number][] = [
   [-34, -6],
@@ -353,7 +349,6 @@ function shell(): Solid[] {
     ...atriumHoles([
       [-ATRIUM_HALF_X, -ATRIUM_R, F2_BRIDGE[0], ATRIUM_R],
       [F2_BRIDGE[1], -ATRIUM_R, ATRIUM_HALF_X, ATRIUM_R],
-      [SHAFT.x0, -ATRIUM_R, SHAFT.x1, SHAFT.z1],
     ]),
     ...withMirror([escHoleF2, rampHoleF2]),
   ];
@@ -374,11 +369,11 @@ function shell(): Solid[] {
     span('roof-s', 'prop', 'ceiling', -40, 40, sky[3], 22, ROOF_Y, ROOF_Y + 0.4),
     span('roof-w', 'prop', 'ceiling', -40, sky[0], sky[1], sky[3], ROOF_Y, ROOF_Y + 0.4),
     span('roof-e', 'prop', 'ceiling', sky[2], 40, sky[1], sky[3], ROOF_Y, ROOF_Y + 0.4),
-    // The skylight: glass that stops jumpers, lets the evening light in and casts no shadow; frames every 2.3 m.
+    // The skylight: glass that stops jumpers, lets the evening light in and casts no shadow; frames every 4.6 m.
     span('skylight', 'prop', 'skyGlass', sky[0], sky[2], sky[1], sky[3], ROOF_Y + 0.25, ROOF_Y + 0.35, { castShadow: false }),
   );
-  for (let i = 0; i <= 16; i++) {
-    const x = sky[0] + (i * (sky[2] - sky[0])) / 16;
+  for (let i = 0; i <= 8; i++) {
+    const x = sky[0] + (i * (sky[2] - sky[0])) / 8;
     out.push(span(`sky-rib${i}`, 'decor', 'chrome', x - 0.06, x + 0.06, sky[1], sky[3], ROOF_Y + 0.05, ROOF_Y + 0.25, { castShadow: true }));
   }
   out.push(span('sky-spine', 'decor', 'chrome', sky[0], sky[2], -0.08, 0.08, ROOF_Y, ROOF_Y + 0.25, { castShadow: true }));
@@ -390,15 +385,22 @@ function shell(): Solid[] {
     span('outer-e', 'structure', 'outerWall', BX, 40, -BZ, BZ, 0, ROOF_Y),
   );
   // Shiny ground floor: one big decor overlay over the slab (the slab itself is the plain ground under the map).
-  out.push(span('f1-floor', 'decor', 'floorTile', -BX, BX, -BZ, BZ, -0.02, 0.005, { castShadow: false }));
+  // (cut round the elevator shafts, so it never hides the cabin floor standing at floor 1)
+  const shaftHoles: Rect[] = withMirror([[SHAFT.x0, SHAFT.z0, SHAFT.x1, SHAFT.z1]]);
+  out.push(...slab('f1-floor', 'floorTile', -BX, BX, -BZ, BZ, 0.005, shaftHoles).map((t) => ({ ...t, role: 'decor' as const, castShadow: false, position: [t.position[0], -0.0075, t.position[2]] as Vec3, size: [(t as { size: Vec3 }).size[0], 0.025, (t as { size: Vec3 }).size[2]] as Vec3 })));
   return out;
 }
 
 /** Atrium railings, bridges and their railings, floor by floor. */
 function atrium(): Solid[] {
   const out: Solid[] = [];
-  out.push(...atriumRailings('rail2', FLOORS[1], [F2_BRIDGE], [F2_BRIDGE]));
-  out.push(...atriumRailings('rail3', FLOORS[2], [...F3_BRIDGES, [SHAFT.x0, SHAFT.x1]], F3_BRIDGES));
+  // The elevator doors open onto the north walkway: no railing across them.
+  const shafts: [number, number][] = [
+    [SHAFT.x0, SHAFT.x1],
+    [-SHAFT.x1, -SHAFT.x0],
+  ];
+  out.push(...atriumRailings('rail2', FLOORS[1], [F2_BRIDGE, ...shafts], [F2_BRIDGE]));
+  out.push(...atriumRailings('rail3', FLOORS[2], [...F3_BRIDGES, ...shafts], F3_BRIDGES));
   // Bridge railings along both sides.
   for (const x of F2_BRIDGE) out.push(...railing(`br2-${x > 0 ? 'e' : 'w'}`, [x - Math.sign(x) * 0.04, -ATRIUM_R], [x - Math.sign(x) * 0.04, ATRIUM_R], FLOORS[1]));
   for (const [a, b] of F3_BRIDGES)
@@ -409,46 +411,46 @@ function atrium(): Solid[] {
   return out;
 }
 
-/** The elevator's fixed glass shaft: side walls, door jambs, glass over each door, and a railing on floor 3's atrium side. */
+/**
+ * One elevator's fixed glass shaft (pink half; mirrored): glass on the west, east and south, door jambs and glass over
+ * the door on the north at every floor, a crown of light on top.
+ */
 function shaft(): Solid[] {
   const out: Solid[] = [];
   const { x0, x1, z0, z1, top, doorHalf } = SHAFT;
+  const cx = LIFT.x;
   out.push(span('shaft-w', 'cover', 'glass', x0, x0 + 0.1, z0, z1, 0, top, { castShadow: false }));
   out.push(span('shaft-e', 'cover', 'glass', x1 - 0.1, x1, z0, z1, 0, top, { castShadow: false }));
-  for (const [z, n] of [
-    [z0, 'n'],
-    [z1, 's'],
-  ] as const) {
-    const za = z - 0.1;
-    const zb = z + 0.1;
-    out.push(span(`shaft-jamb-${n}w`, 'prop', 'chrome', x0, -doorHalf, za, zb, 0, top));
-    out.push(span(`shaft-jamb-${n}e`, 'prop', 'chrome', doorHalf, x1, za, zb, 0, top));
-    for (const f of FLOORS) {
-      const y1 = f === FLOORS[2] ? top : f + 5;
-      out.push(span(`shaft-over-${n}${f}`, 'cover', 'glass', -doorHalf, doorHalf, za, zb, f + 2.6, y1, { castShadow: false }));
-      out.push(span(`shaft-lintel-${n}${f}`, 'decor', 'neonPink', -doorHalf, doorHalf, za - 0.02, zb + 0.02, f + 2.6, f + 2.7));
-    }
+  out.push(span('shaft-s', 'cover', 'glass', x0 + 0.1, x1 - 0.1, z1 - 0.1, z1, 0, top, { castShadow: false }));
+  const za = z0 - 0.1;
+  const zb = z0 + 0.1;
+  out.push(span('shaft-jamb-w', 'prop', 'chrome', x0, cx - doorHalf, za, zb, 0, top));
+  out.push(span('shaft-jamb-e', 'prop', 'chrome', cx + doorHalf, x1, za, zb, 0, top));
+  for (const f of FLOORS) {
+    const y1 = f === FLOORS[2] ? top : f + 5;
+    out.push(span(`shaft-over${f}`, 'cover', 'glass', cx - doorHalf, cx + doorHalf, za, zb, f + 2.6, y1, { castShadow: false }));
+    out.push(span(`shaft-lintel${f}`, 'decor', 'neonPink', cx - doorHalf, cx + doorHalf, za - 0.02, zb + 0.02, f + 2.6, f + 2.7));
   }
-  out.push(...railing('shaft-rail3', [-doorHalf, z1], [doorHalf, z1], FLOORS[2]));
-  // A crown of light on top.
-  out.push(span('shaft-crown', 'decor', 'neonPink', x0, x1, z0 - 0.1, z1 + 0.1, top, top + 0.12));
+  out.push(span('shaft-crown', 'decor', 'neonPink', x0, x1, z0 - 0.1, z1, top, top + 0.12));
   return out;
 }
 
 /** The glass elevator itself (map.movers). */
-const elevator: MoverDef = {
-  id: 'glass-elevator',
+const elevator = (side: 'pink' | 'teal'): MoverDef => ({
+  id: `${side}-elevator`,
   kind: 'elevator',
-  x: LIFT.x,
+  x: side === 'pink' ? LIFT.x : -LIFT.x,
   z: LIFT.z,
   size: [LIFT.hx * 2, LIFT.hz * 2],
   stops: [...FLOORS],
   wait: 4,
   speed: 1.4,
-  closed: ['e', 'w'],
+  // Half a cycle apart, so one of the two is usually near any floor.
+  offset: side === 'pink' ? 0 : 16,
+  closed: ['e', 'w', 's'],
   wallHeight: 2.5,
-  materials: { floor: 'liftFloor', glass: 'liftGlass', frame: 'chrome', trim: 'neonPink', column: 'liftColumn' },
-};
+  materials: { floor: 'liftFloor', glass: 'liftGlass', frame: 'chrome', trim: side === 'pink' ? 'neonPink' : 'neonTealStrong', column: 'liftColumn' },
+});
 
 // ---------------------------------------------------------------------------------------------
 // Shops
@@ -456,6 +458,7 @@ const elevator: MoverDef = {
 
 interface ShopSlot {
   id: string;
+  name: string;
   theme: Theme;
   neon: Neon;
   /** Centre x of the shop, its front wall's z, +1 if the shop lies south of its front (z grows inward), and depth. */
@@ -501,18 +504,19 @@ function mannequin(id: string, x: number, z: number, y: number, outfit: string):
   ];
 }
 
-/** A sign over a shop's door: a dark board with a neon frame and glowing "letters" (blocks of varied height). */
-function sign(slot: ShopSlot, seed: number): Solid[] {
+/** A sign over a shop's door: a dark board with a neon frame and a glowing block per letter of its name. */
+function sign(slot: ShopSlot): Solid[] {
   const z = slot.front - slot.dir * 0.2;
   const y = slot.y + 3.35;
   const out: Solid[] = [
     boxAt(`${slot.id}-sign`, 'decor', 'signBoard', slot.cx, z, [6.2, 0.95, 0.1], y),
     boxAt(`${slot.id}-sign-top`, 'decor', slot.neon, slot.cx, z - slot.dir * 0.03, [6.3, 0.06, 0.06], y + 0.95),
-    boxAt(`${slot.id}-sign-bot`, 'decor', slot.neon, slot.cx, z - slot.dir * 0.03, [6.3, 0.06, 0.06], y - 0.03),
   ];
-  const n = 5 + (seed % 3);
+  const letters = slot.name.replace(/[^A-Za-z]/g, '').toUpperCase();
+  const n = Math.max(4, Math.min(9, letters.length));
   for (let i = 0; i < n; i++) {
-    const h = 0.38 + (((seed * 7 + i * 13) % 5) * 0.05);
+    const code = letters.charCodeAt(i % Math.max(1, letters.length)) || 65;
+    const h = 0.38 + (code % 5) * 0.05;
     out.push(boxAt(`${slot.id}-sign-l${i}`, 'decor', i === 0 ? 'neonWhite' : slot.neon, slot.cx - 2.3 + (4.6 * i) / (n - 1), z - slot.dir * 0.06, [0.42, h, 0.05], y + (0.95 - h) / 2));
   }
   return out;
@@ -532,14 +536,14 @@ function shop(slot: ShopSlot, openFront = false): Solid[] {
         { at: slot.cx + 6.6, width: 3, kind: 'window' },
       ], 'shopFront'),
     );
-    out.push(...sign(slot, slot.id.length + Math.round(slot.cx)));
+    out.push(...sign(slot));
     // Neon trim along the storefront's top.
     out.push(boxAt(`${slot.id}-trim`, 'decor', slot.neon, slot.cx, slot.front - slot.dir * 0.17, [slot.width - 0.6, 0.06, 0.04], slot.y + 3.15));
   }
   // A glowing ceiling panel inside.
   const { box } = frame(slot);
   out.push(box('ceilLight', 'decor', 'ceilLight', 0, slot.depth / 2, [slot.width - 6, 0.05, 2.2], top - slot.y - 0.06));
-  out.push(...clearOf(interior(slot), pickupXZ));
+  out.push(...interior(slot));
   return out;
 }
 
@@ -548,6 +552,8 @@ function interior(slot: ShopSlot): Solid[] {
   const { box, cyl, ball, cone, at } = frame(slot);
   const D = slot.depth;
   const out: Solid[] = [];
+  /** v of something `th` m thick hung flat against the shop's back wall (touching it). */
+  const onWall = (th: number) => D + 0.15 - th / 2;
   const counter = (id: string, u: number, v: number, len: number, mat = 'counter') => {
     out.push(box(id, 'prop', mat, u, v, [len, 1.1, 0.8]));
     out.push(box(`${id}-top`, 'decor', 'counterTop', u, v, [len + 0.1, 0.06, 0.9], 1.1));
@@ -644,6 +650,19 @@ function interior(slot: ShopSlot): Solid[] {
       out.push(ball('teddy-legL', 'decor', 'fur', -0.8, 4.4, 0.5, 0.45));
       out.push(ball('teddy-legR', 'decor', 'fur', 0.8, 4.4, 0.5, 0.45));
       out.push(box('teddy-bow', 'decor', 'candyRed', 0, 5.5 - 0.65, [0.6, 0.2, 0.15], 2.45));
+      // Its face: two shiny button eyes and a nose on the snout (the snout faces the door).
+      for (const s of [-1, 1]) out.push(ball(`teddy-eye${s > 0 ? 'R' : 'L'}`, 'decor', 'eyeBlack', s * 0.32, 5.5 - 0.72, 0.11, 3.4));
+      out.push(ball('teddy-nose', 'decor', 'eyeBlack', 0, 5.5 - 1.02, 0.1, 3.12));
+      // A toy rocket and a toy train by the window, a big bouncy ball.
+      out.push(cyl('rocket', 'prop', 'shoeWhite', -7.5, 5.5, 0.45, 2.2));
+      out.push(cone('rocket-nose', 'decor', 'candyRed', -7.5, 5.5, 0.45, 0.9, 2.2));
+      out.push(box('rocket-fins', 'decor', 'candyBlue', -7.5, 5.5, [1.5, 0.6, 0.08]));
+      out.push(box('rocket-window', 'decor', 'neonBlue', -7.5, 5.5 - 0.44, [0.36, 0.36, 0.04], 1.4));
+      out.push(box('train', 'prop', 'candyGreen', 2.5, 2.2, [1.6, 0.9, 0.8]));
+      out.push(box('train-cab', 'prop', 'candyGreen', 3.1, 2.2, [0.5, 0.6, 0.8], 0.9));
+      out.push(cyl('train-chimney', 'decor', 'darkMetal', 2.1, 2.2, 0.14, 0.45, 0.9));
+      out.push(box('train-car', 'prop', 'candyYellow', 4.4, 2.2, [1.4, 0.7, 0.8]));
+      out.push(ball('bouncy', 'prop', 'candyPink', -3.2, 3.0, 0.6, 0.6));
       // Toy blocks stacked as cover.
       for (const [i, [u, v, m, base]] of ([
         [-7, 2.5, 'candyRed', 0],
@@ -661,7 +680,7 @@ function interior(slot: ShopSlot): Solid[] {
       for (let i = 0; i < 2; i++) out.push(box(`tread${i}`, 'prop', 'darkMetal', -4 + i * 8, 6.3, [1, 1.3, 2]));
       mq('mq1', 0, 5, 'outfitGreen');
       mq('mq2', 8, 6.5, 'outfitPink');
-      out.push(box('hoop-board', 'decor', 'shoeWhite', 0, D - 0.25, [1.8, 1.1, 0.06], 2.6));
+      out.push(box('hoop-board', 'decor', 'shoeWhite', 0, onWall(0.06), [1.8, 1.1, 0.06], 2.6));
       break;
     case 'music':
       // Drum kit and a piano on a little stage, speakers, guitar stands.
@@ -670,19 +689,19 @@ function interior(slot: ShopSlot): Solid[] {
       out.push(box('piano', 'prop', 'piano', -4, 4, [2.2, 1.1, 1.0]));
       out.push(box('piano-keys', 'decor', 'shoeWhite', -4, 3.45, [2.0, 0.05, 0.25], 0.9));
       for (const [i, u] of [-8, 8].entries()) out.push(box(`speaker${i}`, 'prop', 'speaker', u, 2.5, [1, 1.6, 0.9]));
-      for (let i = 0; i < 4; i++) out.push(box(`guitar${i}`, 'decor', ['candyRed', 'candyBlue', 'wafer', 'darkMetal'][i], -8 + i * 1.1, D - 0.4, [0.4, 1.1, 0.12], 0.8));
+      for (let i = 0; i < 4; i++) out.push(box(`guitar${i}`, 'decor', ['candyRed', 'candyBlue', 'wafer', 'darkMetal'][i], -8 + i * 1.1, onWall(0.12), [0.4, 1.1, 0.12], 0.8));
       break;
     case 'clothes':
       for (const [i, v] of [2.6, 5.4].entries()) {
         out.push(box(`rack${i}`, 'prop', 'clothes1', -4, v, [5, 1.55, 0.5]));
-        out.push(box(`rack${i}-bar`, 'decor', 'chrome', -4, v, [5.2, 0.05, 0.05], 1.6));
+        out.push(box(`rack${i}-bar`, 'decor', 'chrome', -4, v, [5.2, 0.05, 0.05], 1.55));
       }
       out.push(box('rack2', 'prop', 'clothes2', 3, 3.2, [0.5, 1.55, 3]));
       // Fitting rooms along the back: booths with curtains (open fronts face the shop).
       for (let i = 0; i < 3; i++) {
         const u = 3 + i * 2.2;
         out.push(box(`fit${i}-wall`, 'prop', 'shopWall', u - 1.1, D - 1.1, [0.12, 2.3, 2.2]));
-        out.push(box(`fit${i}-curtain`, 'decor', i % 2 ? 'outfitTeal' : 'outfitPink', u, D - 2.15, [1.9, 2.1, 0.04], 0.1));
+        out.push(box(`fit${i}-curtain`, 'decor', i % 2 ? 'outfitTeal' : 'outfitPink', u, D - 2.15, [2.1, 2.1, 0.04], 0.1));
       }
       out.push(box('fit-wallEnd', 'prop', 'shopWall', 3 + 3 * 2.2 - 1.1, D - 1.1, [0.12, 2.3, 2.2]));
       mq('mq1', -8, 2.5, 'outfitPink');
@@ -698,7 +717,7 @@ function interior(slot: ShopSlot): Solid[] {
         out.push(box(`table${i}`, 'prop', 'gadgetTable', u, v, [3, 0.95, 1.4]));
         for (let k = 0; k < 3; k++) out.push(box(`table${i}-pad${k}`, 'decor', 'screen', u - 1 + k, v, [0.6, 0.03, 0.4], 0.96));
       }
-      for (let i = 0; i < 4; i++) out.push(box(`tv${i}`, 'decor', 'screen', -6 + i * 4, D - 0.25, [3, 1.7, 0.06], 1.6));
+      for (let i = 0; i < 4; i++) out.push(box(`tv${i}`, 'decor', 'screen', -6 + i * 4, onWall(0.06), [3, 1.7, 0.06], 1.6));
       break;
     case 'bakery':
       counter('counter', 0, D - 1.8, 10, 'counter');
@@ -720,6 +739,20 @@ function interior(slot: ShopSlot): Solid[] {
         }
       out.push(box('claw', 'prop', 'liftGlass', 8, 6.5, [1.4, 2.1, 1.4]));
       out.push(box('claw-base', 'decor', 'candyRed', 8, 6.5, [1.45, 0.8, 1.45]));
+      for (const [k, m] of ['candyYellow', 'candyBlue', 'candyGreen'].entries()) out.push(ball(`claw-prize${k}`, 'decor', m, 7.7 + k * 0.3, 6.5 + (k - 1) * 0.3, 0.2, 1.0));
+      // A dance machine: a glowing stage with four coloured arrow pads and its screen.
+      out.push(box('dance', 'prop', 'darkMetal', -6, 2.6, [2.2, 0.25, 1.8]));
+      for (const [k, [du, dv, m]] of ([
+        [-0.5, -0.4, 'neonPink'],
+        [0.5, -0.4, 'neonBlue'],
+        [-0.5, 0.4, 'neonGreen'],
+        [0.5, 0.4, 'neonYellow'],
+      ] as const).entries())
+        out.push(box(`dance-pad${k}`, 'decor', m, -6 + du, 2.6 + dv, [0.7, 0.03, 0.6], 0.25));
+      out.push(box('dance-screen', 'prop', 'cabinetA', -6, 3.7, [2.2, 2.4, 0.4]));
+      out.push(box('dance-screen-glow', 'decor', 'screen', -6, 3.7 - 0.21, [1.6, 1.0, 0.02], 1.2));
+      // The prize counter at the back.
+      counter('prizes', 3, D - 1.2, 4, 'counterPink');
       out.push(span(`${slot.id}-floorGlow`, 'decor', 'neonPurple', slot.cx - 9, slot.cx + 9, ...([at(0, 1.2)[1] - 0.05, at(0, 1.2)[1] + 0.05].sort((a, b) => a - b) as [number, number]), slot.y + 0.006, slot.y + 0.02));
       break;
     case 'cinema':
@@ -730,7 +763,7 @@ function interior(slot: ShopSlot): Solid[] {
       out.push(box('popcorn-pile', 'decor', 'popcorn', -6.5, 4.5, [1.5, 0.6, 1.1], 1.02));
       out.push(box('popcorn-roof', 'decor', 'popcornRed', -6.5, 4.5, [1.8, 0.3, 1.4], 2.4));
       for (let i = 0; i < 2; i++) out.push(box(`queue${i}`, 'prop', 'chrome', 3.5, 2.5 + i * 2, [5, 0.9, 0.08]));
-      for (let i = 0; i < 4; i++) out.push(box(`poster${i}`, 'decor', ['posterA', 'posterB', 'posterC', 'posterA'][i], -7.5 + i * 5, D - 0.22, [1.6, 2.4, 0.05], 1.2));
+      for (let i = 0; i < 4; i++) out.push(box(`poster${i}`, 'decor', ['posterA', 'posterB', 'posterC', 'posterA'][i], -7.5 + i * 5, onWall(0.05), [1.6, 2.4, 0.05], 1.2));
       break;
     case 'ballpit': {
       // Low padded walls round a pit full of balls (you wade through them: no colliders inside).
@@ -743,18 +776,21 @@ function interior(slot: ShopSlot): Solid[] {
       let k = 0;
       // A coloured layer of balls with bigger ones on top.
       out.push(box('pit-balls', 'decor', 'candyBlue', 0, (v0 + v1) / 2, [u1 - u0 - 0.4, 0.35, v1 - v0 - 0.4]));
-      for (let u = u0 + 0.8; u < u1 - 0.4; u += 1.1)
-        for (let v = v0 + 0.8; v < v1 - 0.4; v += 1.5) out.push(ball(`b${k}`, 'decor', colours[k++ % 5], u, v + (k % 2) * 0.5, 0.36, 0.38));
+      for (let u = u0 + 1; u < u1 - 0.5; u += 2)
+        for (let v = v0 + 1; v < v1 - 0.5; v += 2.2) out.push(ball(`b${k}`, 'decor', colours[k++ % 5], u, v + (k % 2) * 0.5, 0.45, 0.4));
       out.push(box('slide', 'prop', 'candyYellow', 7.5, v1 - 1, [1.2, 2.2, 1.6]));
       break;
     }
     case 'stall':
       counter('counter', 0, D - 1.6, 8, 'counterPink');
-      out.push(box('menu', 'decor', 'screen', 0, D - 0.2, [5, 1.2, 0.05], 2.4));
+      out.push(box('menu', 'decor', 'screen', 0, onWall(0.05), [5, 1.2, 0.05], 2.4));
       break;
   }
   return out;
 }
+
+/** A shop's id: its row and a slug of its name (so ids follow a rename). */
+const shopId = (row: string, name: string) => `${row}-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
 
 /** Every shop row, west (pink) to east (teal). */
 function shops(): Solid[] {
@@ -773,7 +809,7 @@ function shops(): Solid[] {
     const top = row.y + (row.y === FLOORS[2] ? ROOF_Y - FLOORS[2] : 5 - SLAB_T);
     const depth = Math.abs(row.back - row.front) - 0.15;
     SHOPS[row.key].forEach((s, i) => {
-      const slot: ShopSlot = { id: `${row.key}-${s.theme}${i}`, theme: s.theme, neon: s.neon, cx: xs[i], front: row.front, dir: row.dir, depth, width: widths[i], y: row.y };
+      const slot: ShopSlot = { id: shopId(row.key, s.name), name: s.name, theme: s.theme, neon: s.neon, cx: xs[i], front: row.front, dir: row.dir, depth, width: widths[i], y: row.y };
       out.push(...shop(slot, row.open));
     });
     // Dividers between the shops (not in the open food court).
@@ -787,8 +823,7 @@ function shops(): Solid[] {
       // Food court: pillars along the front edge, a glowing canopy over each stall, tables everywhere.
       for (const x of [-20, -DIVIDER_X, 0, DIVIDER_X, 20]) out.push(span(`${row.key}-pillar${x}`, 'structure', 'shopFront', x - 0.3, x + 0.3, FRONT_Z - 0.3, FRONT_Z + 0.3, row.y, top));
       SHOPS[row.key].forEach((s, i) => {
-        const slot: ShopSlot = { id: `${row.key}-${s.theme}${i}`, theme: s.theme, neon: s.neon, cx: xs[i], front: row.front, dir: row.dir, depth, width: widths[i], y: row.y };
-        out.push(boxAt(`${slot.id}-canopy`, 'decor', s.neon, xs[i], BZ - 2.2, [8.4, 0.08, 1.2], row.y + 3.2));
+        out.push(boxAt(`${shopId(row.key, s.name)}-canopy`, 'decor', s.neon, xs[i], BZ - 0.6, [8.4, 0.08, 1.2], row.y + 3.2));
       });
       const tables: Solid[] = [];
       for (const x of [-24, -17, -10, -3, 3, 10, 17, 24])
@@ -798,7 +833,7 @@ function shops(): Solid[] {
           tables.push(cylinderAt(`fc-chair${x}-${j}a`, 'prop', 'chair', x + 1, z + (Math.abs(x) % 2), 0.22, 0.45, row.y));
           tables.push(cylinderAt(`fc-chair${x}-${j}b`, 'prop', 'chair', x - 1, z + (Math.abs(x) % 2), 0.22, 0.45, row.y));
         }
-      out.push(...clearOf(tables, pickupXZ));
+      out.push(...tables);
     }
   }
   // Floor 1: the staff hallway behind the south shops, store to store, with one door in the middle.
@@ -839,8 +874,8 @@ function storeHalf(): Solid[] {
     ['r2', r2],
   ] as const) {
     out.push(ramp(`store-${n}`, 'rampFloor', r.x, r.z, 2.0, run, 5, r.dir, r.base));
-    out.push(...underRamp(`store-${n}-under`, r.x, r.z, 2.2, run, 5, r.dir, r.base));
-    out.push(...slats(`store-${n}-slat`, r.x, r.z, 2.0, run, 5, r.dir, r.base));
+    // (no step slats: the ramp's anti-skid tiles show it is a ramp, not an escalator)
+    out.push(...underRamp(`store-${n}-under`, r.x, r.z, 2.2, run, 5, r.dir, r.base, 5));
   }
   // Balustrades: r1's open (east) side, r2's east side; handrails on top.
   out.push(alongRamp('store-r1-bal', 'cover', 'glass', -37.45, r1.z, 0.08, run, 5, r1.dir, r1.base, 1.0, 0.5));
@@ -882,7 +917,7 @@ function storeHalf(): Solid[] {
   furn.push(boxAt('f3-bed', 'prop', 'sofaA', -35, 15, [2.2, 0.7, 3], y3));
   furn.push(boxAt('f3-bed-pillow', 'decor', 'shoeWhite', -35, 16.2, [1.8, 0.2, 0.5], y3 + 0.7));
   furn.push(boxAt('f3-lamp', 'decor', 'ceilLight', -33, 18, [0.5, 1.6, 0.5], y3));
-  out.push(...clearOf(furn, pickupXZ));
+  out.push(...furn);
   return out;
 }
 
@@ -895,7 +930,7 @@ function escalatorsHalf(): Solid[] {
   ];
   for (const l of legs) {
     out.push(ramp(`esc-${l.n}`, 'escStep', l.x, l.z, 2.0, ESC_RUN, 5, l.dir, l.base));
-    out.push(...underRamp(`esc-${l.n}-truss`, l.x, l.z, 2.4, ESC_RUN, 5, l.dir, l.base));
+    out.push(...underRamp(`esc-${l.n}-truss`, l.x, l.z, 2.4, ESC_RUN, 5, l.dir, l.base, 5));
     out.push(...slats(`esc-${l.n}-slat`, l.x, l.z, 2.0, ESC_RUN, 5, l.dir, l.base));
     for (const s of [-1, 1]) {
       const z = l.z + s * 1.07;
@@ -929,11 +964,11 @@ function walkwayHalf(): Solid[] {
   const out: Solid[] = [];
   // Floor 1 kiosks, two each side, with striped canopies.
   for (const z of [-9.5, 9.5])
-    for (const x of [-6, -16]) {
+    for (const x of [-8.6, -16]) {
       out.push(boxAt(`kiosk${x}${z}`, 'prop', 'kiosk', x, z, [2.4, 1.15, 1.2]));
       out.push(boxAt(`kiosk${x}${z}-top`, 'decor', 'counterTop', x, z, [2.5, 0.06, 1.3], 1.15));
       for (const s of [-1, 1]) out.push(boxAt(`kiosk${x}${z}-post${s}`, 'decor', 'chrome', x + s * 1.1, z, [0.06, 1.2, 0.06], 1.15));
-      out.push(boxAt(`kiosk${x}${z}-canopy`, 'decor', x === -6 ? 'neonPink' : 'neonBlue', x, z, [2.7, 0.12, 1.5], 2.35));
+      out.push(boxAt(`kiosk${x}${z}-canopy`, 'decor', x === -8.6 ? 'neonPink' : 'neonBlue', x, z, [2.7, 0.12, 1.5], 2.35));
     }
   // Floor 2 and 3: planters and benches along the walkways.
   for (const [f, y] of [
@@ -950,8 +985,8 @@ function walkwayHalf(): Solid[] {
   out.push(cylinderAt('fountain-water', 'decor', 'water', -12.5, 0, 2.0, 0.05, 0.5));
   out.push(cylinderAt('fountain-mid', 'cover', 'fountainStone', -12.5, 0, 0.45, 1.3, 0));
   out.push(cylinderAt('fountain-bowl', 'decor', 'fountainStone', -12.5, 0, 0.9, 0.15, 1.3));
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2;
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2;
     out.push(cylinderAt(`fountain-jet${i}`, 'decor', 'jet', -12.5 + Math.cos(a) * 1.3, Math.sin(a) * 1.3, 0.05, 1.1, 0.5));
   }
   out.push(cylinderAt('fountain-top', 'decor', 'jet', -12.5, 0, 0.08, 1.2, 1.45));
@@ -992,9 +1027,8 @@ const solids: Solid[] = [
   groundSlab('ground', SIZE, 'outside'),
   ...shell(),
   ...atrium(),
-  ...shaft(),
   ...shops(),
-  ...bothSides([...storeHalf(), ...escalatorsHalf(), ...clearOf(walkwayHalf(), pickupXZ)]),
+  ...bothSides([...storeHalf(), ...escalatorsHalf(), ...walkwayHalf(), ...shaft()]),
   ...carousel(),
 ];
 
@@ -1094,6 +1128,7 @@ const MATERIALS: Record<string, MaterialDef> = {
   sofaA: { color: '#c25a8a', roughness: 0.9 },
   sofaB: { color: '#5a8ac2', roughness: 0.9 },
   liftFloor: { color: '#3a3050', roughness: 0.3, metalness: 0.4 },
+  eyeBlack: { color: '#111118', roughness: 0.15, metalness: 0.2 },
   liftColumn: { color: '#6a3fb8', emissive: '#3a1a80', emissiveIntensity: 0.4, roughness: 0.1, opacity: 0.45 },
   liftGlass: { color: '#d8f0ff', roughness: 0.05, metalness: 0.1, opacity: 0.25 },
   neonPink: neon('#ff4fa3'),
@@ -1170,5 +1205,5 @@ export const mallMap: GameMap = {
   targets,
   pickups,
   flags: { pink: [-35.5, 5, 0], teal: [35.5, 5, 0] },
-  movers: [elevator],
+  movers: [elevator('pink'), elevator('teal')],
 };

@@ -504,6 +504,38 @@ export const BOUNCE_PADS = {
   clearance: 1,
 } as const;
 
+/** Moving platforms (map.movers, glass elevators): riding rules, the clock, landing gates and the map checks' ranges. */
+export const MOVERS = {
+  /** Movers a map may have (each is a few kinematic bodies and draws). */
+  max: 4,
+  /** Feet within this of the floor's top count as standing on it (the controller keeps a 2 cm gap) (m). */
+  standBelow: 0.05,
+  standAbove: 0.12,
+  /** Rising faster than this (m/s) is a jump: the cabin does not hold the player down. */
+  jumpVy: 0.5,
+  /** Extra clearance when nudging someone out of the column's way, or out of a stopped cabin (m). */
+  nudgeGap: 0.03,
+  /** A landing's gate stays shut while the cabin floor is further than this from that landing (m). */
+  gateOpen: 0.3,
+  /** Clock: the runtime's own time is pulled this share of the way to the match clock each step... */
+  clockPull: 0.1,
+  /** ...snaps to it when further apart than this (s)... */
+  clockSnap: 0.5,
+  /** ...and stands still once the match clock has not moved for this long (paused) (s). */
+  clockHold: 0.15,
+  /** Map check ranges: footprint size each way (m), stop spacing (m), wait (s), speed (m/s), wall height (m). */
+  minSize: 1,
+  maxSize: 8,
+  minStopGap: 2.5,
+  minWait: 1,
+  maxWait: 30,
+  maxSpeed: 3,
+  minWallHeight: 0.5,
+  maxWallHeight: 4,
+  /** Spawns, pickups, targets and flags keep this far from a shaft (m). */
+  clearance: 0.6,
+} as const;
+
 /** Step 2.5 character skills (E): effect strengths. Cooldowns and durations are in characters.ts (SKILLS). */
 export const SKILL_TUNING = {
   /** Pounce: forward and upward launch speed (m/s). */

@@ -134,6 +134,11 @@ export class GearRuntime {
   private d: Vec3Like = { x: 0, y: 0, z: 0 };
   /** Who gets first go at items each step: turns round, so a tie never always goes to the same person. */
   private touchStart = 0;
+  /**
+   * Where mines and shields may not be put down (set by the paint system from the map): over an elevator's
+   * footprint, where the cabin would leave them floating in the shaft. (x, z, margin) → refused.
+   */
+  noPlace: ((x: number, z: number, margin: number) => boolean) | null = null;
   private hud: GearHud = { active: 'starter', main: null, mainPaint: 0, mainMax: 0, extra: null, extraCount: 0, swap: null };
 
   constructor(
@@ -456,6 +461,11 @@ export class GearRuntime {
     if (!extra || !b || b.out || p.extraCooldown > 0) return false;
     const def = extraDef(extra.id);
     if (def.kind === 'mine' && !canPlaceMine(this.mines, i, def)) return false;
+    if (def.kind === 'mine' && this.noPlace?.(b.x, b.z, GEAR.bodyRadius)) return false;
+    if (def.kind === 'shield' && this.noPlace) {
+      const planted = openShield(-1, i, b.team, b.x, b.y, b.z, yaw, def);
+      if (this.noPlace(b.x, b.z, GEAR.bodyRadius) || this.noPlace(planted.x, planted.z, def.width / 2)) return false;
+    }
     p.extraCooldown = def.cooldown;
     p.uses++;
     if (def.kind === 'throw') this.throwBalloon(i, def, origin, fwd, lift);

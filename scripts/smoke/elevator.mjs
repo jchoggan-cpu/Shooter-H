@@ -6,12 +6,14 @@
  *   1. npm run dev                                  (leave it running)
  *   2. NODE_PATH=$(npm root -g) node scripts/smoke/elevator.mjs [--url http://localhost:5173] [--map mall]
  *
- * On the start screen's practice scene (no match, so the elevator runs on its own clock), it waits for the cabin to
- * stand at floor 1, puts the player in it, and samples the player's feet and the cabin floor every ~100 ms while it
- * rides up to floor 3 and back down. At each stop it walks out of the doorway onto the floor (north on floors 1 and 3,
- * south onto the bridge on floor 2), checks the feet are on that floor outside the shaft, and walks back in before the
- * cabin leaves. Checks: the feet stay on the cabin floor while it travels (largest gap printed), never fall below it,
- * reach each floor's height, and the player walks off at floors 3, 2 and 1. Prints the height samples.
+ * On the start screen's practice scene (no match, so the elevators run on their own clock), it waits for the pink
+ * elevator's cabin to stand at floor 1, puts the player in it, and samples the player's feet and the cabin floor every
+ * ~100 ms while it rides up to floor 3 and back down. On the first ride up it walks at the open door while the cabin
+ * travels (the rider must stay inside). At each stop it walks out of the door onto the north walkway, checks the feet
+ * are on that floor outside the shaft, and crouch-walks back in before the cabin leaves. Last, with the cabin away
+ * from floor 2, it walks at floor 2's door: the landing gate must hold. Checks: the feet stay on the cabin floor while
+ * it travels (largest gap printed), never fall below it, reach each floor's height, the player walks off at floors 3,
+ * 2 and 1, and the gate. Only the practice scene and only the local player: never in a match, as a guest, or a bot.
  */
 import { createRequire } from 'node:module';
 
@@ -46,7 +48,8 @@ try {
   await page.evaluate(() => window.__player.fakeLock());
   const st = () => page.evaluate(() => window.__player.state());
   const lift = (s) => s.platforms.movers[0];
-  const LIFT = { x: 0, z: -5.725, hx: 1.2, hz: 1.125 };
+  // The pink elevator (map.movers[0]): its footprint; its only door faces north on every floor.
+  const LIFT = { x: -5.25, z: -5.725, hx: 1.05, hz: 1.125 };
   const inCabin = (s) => Math.abs(s.feet[0] - LIFT.x) <= LIFT.hx && Math.abs(s.feet[2] - LIFT.z) <= LIFT.hz;
 
   // Wait for the cabin to stand at floor 1 (fresh arrival, so there is time to get in).
@@ -57,7 +60,7 @@ try {
     await page.waitForTimeout(100);
     s = await st();
   }
-  await page.evaluate(() => window.__player.teleport(0, 0.05, -5.725, 0));
+  await page.evaluate(() => window.__player.teleport(-5.25, 0.05, -5.725, 0));
   await page.waitForTimeout(500);
   s = await st();
   check(inCabin(s) && Math.abs(s.feet[1]) < 0.1, `the player stands in the cabin at floor 1 (feet ${s.feet.map((v) => v.toFixed(2)).join(', ')})`);
@@ -68,11 +71,12 @@ try {
   const walkedOff = {};
   const plan = [
     { floor: 10, out: 'forward', name: 'floor 3 (north, onto the walkway)', test: (f) => f[2] < -7.3 && Math.abs(f[1] - 10) < 0.1 },
-    { floor: 5, out: 'back', name: 'floor 2 (south, onto the bridge)', test: (f) => f[2] > -4.2 && Math.abs(f[1] - 5) < 0.1 },
+    { floor: 5, out: 'forward', name: 'floor 2 (north, onto the walkway)', test: (f) => f[2] < -7.3 && Math.abs(f[1] - 5) < 0.1 },
     { floor: 0, out: 'forward', name: 'floor 1 (north, onto the walkway)', test: (f) => f[2] < -7.3 && Math.abs(f[1]) < 0.1 },
   ];
   let step = 0;
   let leftFloor1 = false;
+  let pushedDoor = null;
   const start = Date.now();
   while (step < plan.length && Date.now() - start < 600000) {
     s = await st();
@@ -84,6 +88,30 @@ try {
       if (s.feet[1] < y - 0.05) fellBelow++;
     }
     if (y > 1) leftFloor1 = true;
+    // On the first ride up, walk at the open door while the cabin travels: the rider is kept inside, not carried
+    // through the glass over the door.
+    if (pushedDoor === null && moving && y > 0.5 && y < 3 && inCabin(s)) {
+      await page.evaluate(() => window.__player.keys({ forward: true }));
+      let minZ = s.feet[2];
+      let maxGap = 0;
+      // Only while it travels below floor 2 (at a landing the door is open and walking out is fine).
+      let q = await st();
+      while (Math.abs(lift(q).y - lift(q).prevY) > 1e-5 && lift(q).y < 3.8) {
+        minZ = Math.min(minZ, q.feet[2]);
+        maxGap = Math.max(maxGap, Math.abs(q.feet[1] - lift(q).y));
+        await page.waitForTimeout(40);
+        q = await st();
+      }
+      await page.evaluate(() => window.__player.keys({ back: true, crouch: true }));
+      while (Math.abs(q.feet[2] - LIFT.z) > 0.4 && inCabin(q)) {
+        await page.waitForTimeout(40);
+        q = await st();
+      }
+      await page.evaluate(() => window.__player.keys({}));
+      pushedDoor = { minZ, maxGap };
+      check(minZ > LIFT.z - LIFT.hz + 0.3 && maxGap < 0.12, `walking at the door while it travels keeps the rider in the cabin (closest to the door z ${minZ.toFixed(2)}, door at ${(LIFT.z - LIFT.hz).toFixed(2)}; gap ${maxGap.toFixed(3)} m)`);
+      continue;
+    }
     const p = plan[step];
     if (!moving && Math.abs(y - p.floor) < 0.001 && (p.floor !== 0 || leftFloor1) && inCabin(s)) {
       // Walk out, check, walk back in.
@@ -117,7 +145,7 @@ try {
         }
         const ok = inCabin(back);
         // Back to the middle of the cabin if the walk back did not make it before the doors "closed".
-        if (!ok) await page.evaluate(() => window.__player.teleport(0, window.__player.state().feet[1] + 0.05, -5.725, 0));
+        if (!ok) await page.evaluate(() => window.__player.teleport(-5.25, window.__player.state().feet[1] + 0.05, -5.725, 0));
         check(ok, `walked back in at ${p.name}: feet ${back.feet.map((v) => v.toFixed(2)).join(', ')}`);
       }
       step++;
@@ -125,6 +153,32 @@ try {
     await page.waitForTimeout(80);
   }
   check(step === plan.length, `rode floor 1 -> 3 -> 2 -> 1 (${step} of ${plan.length} stops done)`);
+  check(pushedDoor !== null, 'tried walking at the door while the cabin travelled');
+
+  // The landing gate: on floor 2 with the cabin elsewhere, walk at the doorway: blocked, never into the empty shaft.
+  {
+    let q = await st();
+    const t1 = Date.now();
+    while (Math.abs(lift(q).y - 5) < 2 && Date.now() - t1 < 120000) {
+      await page.waitForTimeout(200);
+      q = await st();
+    }
+    await page.evaluate(() => window.__player.teleport(-5.25, 5.05, -8.6, Math.PI));
+    await page.waitForTimeout(400);
+    await page.evaluate(() => window.__player.keys({ forward: true }));
+    let maxZ = -99;
+    let minY = 99;
+    const t2 = Date.now();
+    q = await st();
+    while (Date.now() - t2 < 4000 && Math.abs(lift(q).y - 5) > 0.5) {
+      maxZ = Math.max(maxZ, q.feet[2]);
+      minY = Math.min(minY, q.feet[1]);
+      await page.waitForTimeout(80);
+      q = await st();
+    }
+    await page.evaluate(() => window.__player.keys({}));
+    check(maxZ < LIFT.z - LIFT.hz && minY > 4.9, `the floor 2 landing gate holds while the cabin is away (furthest z ${maxZ.toFixed(2)}, shaft from ${(LIFT.z - LIFT.hz).toFixed(2)}; lowest feet ${minY.toFixed(2)})`);
+  }
   check(fellBelow === 0, `the feet never sank below the moving cabin floor (${fellBelow} samples below)`);
   check(worstGap < 0.12, `the feet stayed on the moving cabin floor: largest gap ${worstGap.toFixed(3)} m`);
   const top = Math.max(...samples.map((x) => x.feet));

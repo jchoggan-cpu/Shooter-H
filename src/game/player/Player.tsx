@@ -22,6 +22,7 @@ import { CAPSULE_GROUPS, MOVE_QUERY_GROUPS, PLAYER_MOVE_GROUPS } from '../paint/
 import { paintSurfaces } from '../paint/paintSurfaces';
 import type { GameMap, SpawnPoint } from '../world/mapTypes';
 import type { MoverRuntime } from '../world/moverRuntime';
+import { overMover } from '../world/movers';
 import { surfaceHeightAt } from '../world/surface';
 import { padBounce } from '../world/bouncePadRules';
 import { SkillEffects, type SkillFx } from './SkillEffects';
@@ -463,7 +464,9 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
       }
       s.special = 'none';
     }
-    if (skillPressed && useSkill(sk, skillDef)) startSkill(s, p);
+    // Bloop's pad is never put down over an elevator (it would float in the shaft once the cabin moves on).
+    const padRefused = def.skill === 'bouncePad' && !!map && overMover(map, s.feet.x, s.feet.z, SKILL_TUNING.padRadius);
+    if (skillPressed && !padRefused && useSkill(sk, skillDef)) startSkill(s, p);
     if (eye) eye.fireBoost = fireRateBoost(sk, def.skill === 'overclock');
     const sliding = s.special === 'slide' && sk.active > 0;
 

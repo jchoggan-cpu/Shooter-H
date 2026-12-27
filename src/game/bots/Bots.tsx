@@ -26,6 +26,7 @@ import { paintSurfaces } from '../paint/paintSurfaces';
 import { fullTank, stepTank, type TankConfig, type TankState } from '../paint/tank';
 import { clipToMovement } from '../player/movementMath';
 import type { SpawnPoint } from '../world/mapTypes';
+import type { MoverRuntime } from '../world/moverRuntime';
 import {
   createMemory,
   arriveRadiusFor,
@@ -140,7 +141,7 @@ interface BotSim {
  * while the match is paused or over. A bot that cannot plan a path walks a random way and, failing that, is put on
  * the nearest walkable spot (`planFailed`), so none stands idle for good.
  */
-export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRuntime }) {
+export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; runtime: PaintRuntime; movers?: MoverRuntime | null }) {
   const { world, rapier } = useRapier();
   const gear = runtime.gear!;
   /** Items lying in the arena, as bots see them (refreshed when a bot thinks about gear). */
@@ -842,9 +843,26 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
       desired.x = sim.vel.x * dt;
       desired.y = sim.vy * dt;
       desired.z = sim.vel.z * dt;
+      // Bots never plan rides, but a stomp or the hose can push one into an elevator: carried while it travels, and
+      // walked out of the open side at the next landing (moverRuntime.botCarry).
+      let ride = null as ReturnType<MoverRuntime['botCarry']>;
+      if (movers) {
+        movers.prepare(world);
+        ride = movers.botCarry(sim.feet.x, sim.feet.y, sim.feet.z, sim.vy, sim.variant.radius);
+        if (ride) {
+          sim.feet.x += ride.dx;
+          sim.feet.y += ride.dy;
+          sim.feet.z += ride.dz;
+          parts.collider.setTranslation({ x: sim.feet.x, y: sim.feet.y + sim.variant.radius + capsuleHalfHeight(sim.variant.height, sim.variant.radius), z: sim.feet.z });
+          if (ride.riding) {
+            if (desired.y < 0) desired.y = 0;
+            sim.vy = 0;
+          }
+        }
+      }
       parts.controller.computeColliderMovement(parts.collider, desired, rapier.QueryFilterFlags.EXCLUDE_SENSORS, MOVE_QUERY_GROUPS);
       const moved = parts.controller.computedMovement();
-      sim.grounded = parts.controller.computedGrounded();
+      sim.grounded = !!ride?.riding || parts.controller.computedGrounded();
       // Like the player: running into a wall drops the into-wall speed, but climbing a step or ramp keeps it.
       const clipped = clipToMovement(sim.vel, desired, moved, dt);
       sim.vel.x = clipped.x;

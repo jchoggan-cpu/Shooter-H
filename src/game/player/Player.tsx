@@ -21,6 +21,7 @@ import { isOut, isShielded } from '../match/splatState';
 import { CAPSULE_GROUPS, MOVE_QUERY_GROUPS } from '../paint/paintGroups';
 import { paintSurfaces } from '../paint/paintSurfaces';
 import type { GameMap, SpawnPoint } from '../world/mapTypes';
+import type { MoverRuntime } from '../world/moverRuntime';
 import { surfaceHeightAt } from '../world/surface';
 import { SkillEffects, type SkillFx } from './SkillEffects';
 import { exposePlayerTestHooks } from './testHooks';
@@ -128,7 +129,7 @@ const CAMERA_PRIORITY = -0.5;
  * In Team Splat (`match` given) the player is participant 0 of the match: its capsule is registered so paint can hit
  * it, it is frozen while painted out (the view tilts over), and the match puts it back at the team base.
  */
-export function Player({ spawn, eye, match = null, map }: { spawn: SpawnPoint; eye?: PlayerEye; match?: MatchRuntime | null; map?: GameMap }) {
+export function Player({ spawn, eye, match = null, map, movers = null }: { spawn: SpawnPoint; eye?: PlayerEye; match?: MatchRuntime | null; map?: GameMap; movers?: MoverRuntime | null }) {
   const camera = useThree((s) => s.camera);
   const { world, rapier } = useRapier();
   const look = useMouseLook({ yaw: spawn.yaw, pitch: 0 }, CAMERA_PRIORITY);
@@ -499,6 +500,25 @@ export function Player({ spawn, eye, match = null, map }: { spawn: SpawnPoint; e
     }
     const desired = { x: s.vel.x * dt, y: s.vertical.vy * dt, z: s.vel.z * dt };
 
+    // A moving platform (glass elevator) under the feet carries them first: the cabin is already where it is this
+    // step, so the capsule is put where the ride takes it, then the controller walks from there as usual. The carry
+    // joins this step's move (prevFeet stays put), so the camera blends it like walking: no jitter.
+    let carryX = 0;
+    let carryY = 0;
+    let carryZ = 0;
+    if (movers) {
+      movers.prepare(world);
+      const c = movers.carry(s.feet.x, s.feet.y, s.feet.z, s.vertical.vy, dims.radius);
+      movers.lastCarry = c;
+      if (c) {
+        carryX = c.dx;
+        carryY = c.dy;
+        carryZ = c.dz;
+        const half = s.crouched ? CROUCH_HALF : STAND_HALF;
+        p.collider.setTranslation({ x: s.feet.x + carryX, y: s.feet.y + carryY + dims.radius + half, z: s.feet.z + carryZ });
+      }
+    }
+
     p.controller.computeColliderMovement(p.collider, desired, rapier.QueryFilterFlags.EXCLUDE_SENSORS, MOVE_QUERY_GROUPS);
     const moved = p.controller.computedMovement();
     const wasGrounded = s.grounded;
@@ -509,6 +529,9 @@ export function Player({ spawn, eye, match = null, map }: { spawn: SpawnPoint; e
 
     s.prevFeet.copy(s.feet);
     s.feet.add(moved);
+    s.feet.x += carryX;
+    s.feet.y += carryY;
+    s.feet.z += carryZ;
     const steep = wasGrounded && s.grounded ? steepRise(moved.y, Math.hypot(moved.x, moved.z)) : 0;
     if (steep > 0) {
       // A stair step: the camera smooths this part (see addStepRise), so the blend below must not also lift it.
@@ -576,6 +599,8 @@ export function Player({ spawn, eye, match = null, map }: { spawn: SpawnPoint; e
     // timeStep (not "vary"), never paused, updateLoop "follow". Change any of those and this blend must change too.
     v.sinceStep = (v.sinceStep + Math.min(Math.max(rawDt, 0), 0.5)) % PHYSICS.timeStep;
     v.alpha = v.sinceStep / PHYSICS.timeStep;
+    // The elevator cabins draw with this same blend (Movers.tsx runs later in the frame).
+    if (movers) movers.playerAlpha = v.alpha;
     pos.lerpVectors(s.prevFeet, s.feet, v.alpha);
 
     const dt = clampDt(rawDt);
@@ -689,8 +714,15 @@ export function Player({ spawn, eye, match = null, map }: { spawn: SpawnPoint; e
         placeAt,
         camera,
         character: () => ({ id: def.id, skill: def.skill, ...skill.current, anim: rig.inspect(), ragdoll: !!ragdoll.current, visible: rig.root.visible }),
+        platforms: () => (movers ? { movers: movers.inspect(), carry: movers.lastCarry } : null),
       });
   });
+  useEffect(() => {
+    if (!movers) return;
+    return () => {
+      movers.playerAlpha = null;
+    };
+  }, [movers]);
 
   return (
     <>

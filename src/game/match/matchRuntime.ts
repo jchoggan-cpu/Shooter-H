@@ -10,10 +10,10 @@ import { RagdollBudget } from '../characters/ragdollState';
 import type { GameMap, SpawnPoint } from '../world/mapTypes';
 import type { Special } from '../characters/CharacterRig';
 import type { MatchResult } from '../../state/gameStore';
-import { addSkillShow, awards, createMatch, recordCapture, recordFlagFeed, recordHit, recordPaintOut, recordSplat, tickMatch, type FeedEntry, type MatchRules, type MatchState } from './matchState';
-import { carriedBy, createFlags, dropFlag, flagAwards, stepFlags, type FlagEventKind, type FlagListener, type FlagMatchState, type FlagPerson, type FlagRules } from './flagState';
+import { addSkillShow, awards, createMatch, recordHit, recordPaintOut, recordSplat, tickMatch, type FeedEntry, type MatchRules, type MatchState } from './matchState';
+import { carriedBy, createFlags, dropFlag, flagAwards, flagEventToMatch, stepFlags, type FlagEventKind, type FlagLander, type FlagListener, type FlagMatchState, type FlagPerson, type FlagRules } from './flagState';
 import { flagDropSpot, flagSpots } from '../world/flagPlacement';
-import { flagPointer } from './flagPointer';
+import { flagGoal, flagPointer, type FlagGoalKind } from './flagPointer';
 import {
   dropShield,
   freshParticipant,
@@ -25,7 +25,10 @@ import {
   type ParticipantState,
   type SplatResult,
 } from './splatState';
-import { buildRoster, otherTeam, pickSpawn, TEAM_NAMES, teamColor, teamSpawns, type RosterEntry, type TeamId } from './teams';
+import { buildRoster, otherTeam, pickSpawn, TEAM_NAMES, TEAMS, teamColor, teamSpawns, type RosterEntry, type TeamId } from './teams';
+
+/** The pointer's words for the other team's flag (built once). */
+const FLAG_LABEL: Record<TeamId, string> = { pink: `${TEAM_NAMES.pink} flag`, teal: `${TEAM_NAMES.teal} flag` };
 
 /** One player or bot in the match: rules, paint state and where it is (written by the Player / Bots each step). */
 export interface Participant {
@@ -142,6 +145,7 @@ export class MatchRuntime {
     reachHeight: CTF.reachHeight,
     returnTime: CTF.returnTime,
     capturesToWin: CTF.capturesToWin,
+    jumpDrop: CTF.jumpDrop,
   };
   /** Told about every flag event (grab, capture, return, home, drop) after the match has handled it (net seam). */
   flagListener: FlagListener | null = null;
@@ -244,7 +248,8 @@ export class MatchRuntime {
         body: null,
       };
     });
-    this.flags = this.mode === 'flag' ? createFlags(flagSpots(map, this.nav), this.roster.length) : null;
+    // Captures are counted straight into the match's scores (one count; Capture the Flag never scores paint-outs).
+    this.flags = this.mode === 'flag' ? createFlags(flagSpots(map, this.nav), this.roster.length, this.match.scores) : null;
     this.flagPeople = this.participants.map((p) => ({ team: p.entry.team, x: p.feet.x, y: p.feet.y, z: p.feet.z, inPlay: true }));
     const watchRules: ParticipantRules = { hitsToOut: MATCH.hitsToOut, respawnTime: MATCH.respawnTime, shieldTime: MATCH.shieldTime };
     this.watcher = {
@@ -523,31 +528,33 @@ export class MatchRuntime {
 
   /**
    * Participant `index` carrying a flag drops it at their feet, moved onto the nav grid (flagPlacement.ts; with no
-   * walkable spot near it goes home). `by`: who painted them out (-1: nobody, e.g. they left). Only where the match
-   * decides. Returns whether a flag dropped.
+   * walkable spot near it goes home, told as 'drop' then 'home'). `by`: who painted them out (-1: nobody, e.g. they
+   * left or were moved). They can't pick it straight up again (flagState.ts). Only where the match decides. Returns
+   * whether a flag dropped.
    */
   dropCarried(index: number, by = -1): boolean {
     const f = this.flags;
     const p = this.participants[index];
     if (!f || !p || !this.authority) return false;
-    const team = carriedBy(f, index);
-    if (!team) return false;
-    const at = flagDropSpot(this.nav, p.feet.x, p.feet.y, p.feet.z);
-    const fs = f.flags[team];
-    dropFlag(f, index, at ? at[0] : fs.homeX, at ? at[1] : fs.homeY, at ? at[2] : fs.homeZ, by, this.flagRules, this.onFlag);
-    if (!at) {
-      // Nowhere to land: it goes home at once.
-      fs.status = 'home';
-      fs.returnIn = 0;
-      this.onFlag('home', team, -1);
-    }
+    if (!dropFlag(f, index, p.feet.x, p.feet.y, p.feet.z, by, this.flagRules, this.onFlag, this.landFlag)) return false;
     this.syncFlagHud();
     return true;
   }
 
+  /** Where a dropped flag lands: on the nav grid near the spot (flagPlacement.ts), or nowhere (it goes home). */
+  private readonly landFlag: FlagLander = (x, y, z, out) => {
+    const at = flagDropSpot(this.nav, x, y, z, this.map);
+    if (!at) return false;
+    out[0] = at[0];
+    out[1] = at[1];
+    out[2] = at[2];
+    return true;
+  };
+
   /**
-   * Someone left their place (a guest's page went away, or a paint-bot took over a person's place): a flag they
-   * carry drops where they are. Called by the bots' glue when a place changes hands; `step` drops it for an away guest.
+   * Someone left their place (a guest's page went away, or a paint-bot took over a person's place), or was put
+   * somewhere else without being painted out (a fall out of the map, a stuck bot moved): a flag they carry drops
+   * where they were, and they can't grab it straight back. `step` also catches any such jump (`CTF.jumpDrop`).
    */
   leftPlace(index: number): void {
     this.dropCarried(index, -1);
@@ -555,11 +562,7 @@ export class MatchRuntime {
 
   /** A flag event, as the rules tell it: feed lines, captures (and the win), the HUD, then the listener. */
   private readonly onFlag: FlagListener = (kind: FlagEventKind, team: TeamId, by: number) => {
-    if (kind === 'capture') {
-      const scorer = otherTeam(team);
-      recordFlagFeed(this.match, 'capture', by, team, this.rules);
-      if (recordCapture(this.match, scorer, this.rules)) this.flagWon = true;
-    } else if (kind !== 'drop') recordFlagFeed(this.match, kind, by, team, this.rules);
+    if (flagEventToMatch(this.match, kind, team, by, this.rules)) this.flagWon = true;
     if (kind !== 'drop') {
       this.showScores();
       this.netHooks?.score();
@@ -583,69 +586,75 @@ export class MatchRuntime {
       // An away carrier (or one painted out some other way) drops the flag on the nav grid.
       if (!q.inPlay && f.flags[otherTeam(p.entry.team)].carrier === i) this.dropCarried(i, -1);
     }
-    stepFlags(f, this.flagPeople, dt, this.flagRules, this.onFlag);
+    stepFlags(f, this.flagPeople, dt, this.flagRules, this.onFlag, this.landFlag);
     if (this.flagWon) {
       this.flagWon = false;
       if (this.match.over) this.finish();
     }
   }
 
-  /** Shown flag values last written to the store (a signature), and the pointer's goal. */
-  private flagShown = '';
+  /** Flag values last written to the store, compared field by field (no strings or objects built per step). */
+  private readonly flagShown = {
+    valid: false,
+    team: 'pink' as TeamId,
+    carrying: false,
+    ownHome: true,
+    status: { pink: 'home', teal: 'home' } as Record<TeamId, FlagChip['status']>,
+    carrier: { pink: -1, teal: -1 } as Record<TeamId, number>,
+    returnIn: { pink: 0, teal: 0 } as Record<TeamId, number>,
+  };
+  private readonly goal = { x: 0, z: 0, kind: 'enemy' as FlagGoalKind };
 
-  /** Capture the Flag HUD: the flag chips and the carrier banner (store, on changes) and the edge pointer (each step). */
-  syncFlagHud(): void {
+  /**
+   * Capture the Flag HUD: the flag chips and the carrier banner (store, only when a shown value changes; `force`
+   * writes them anyway, e.g. when the HUD was just reset) and the edge pointer (each step). Runs on every device:
+   * the match director's step where the match decides, NetGuest's step on a guest.
+   */
+  syncFlagHud(force = false): void {
     const f = this.flags;
     if (!f) return;
     const me = this.player;
     const team = me.entry.team;
-    const chip = (t: TeamId): FlagChip => {
-      const x = f.flags[t];
-      return { status: x.status, by: x.status === 'carried' ? (this.roster[x.carrier]?.name ?? null) : null, returnIn: x.status === 'dropped' ? Math.ceil(x.returnIn - 1e-9) : 0 };
-    };
-    const pink = chip('pink');
-    const teal = chip('teal');
     const carrying = carriedBy(f, this.me) !== null;
     const ownHome = f.flags[team].status === 'home';
-    const sig = `${team}|${pink.status}|${pink.by}|${pink.returnIn}|${teal.status}|${teal.by}|${teal.returnIn}|${carrying}|${ownHome}`;
-    if (sig !== this.flagShown) {
-      this.flagShown = sig;
-      useGameStore.getState().setFlags({ pink, teal, team, carrying, ownHome });
+    const shown = this.flagShown;
+    let changed = force || !shown.valid || shown.team !== team || shown.carrying !== carrying || shown.ownHome !== ownHome;
+    for (const t of TEAMS) {
+      const x = f.flags[t];
+      const carrier = x.status === 'carried' ? x.carrier : -1;
+      const returnIn = x.status === 'dropped' ? Math.ceil(x.returnIn - 1e-9) : 0;
+      if (shown.status[t] !== x.status || shown.carrier[t] !== carrier || shown.returnIn[t] !== returnIn) changed = true;
+      shown.status[t] = x.status;
+      shown.carrier[t] = carrier;
+      shown.returnIn[t] = returnIn;
     }
-    // The pointer: home while carrying; their own flag while it is away; otherwise the other team's flag.
-    const own = f.flags[team];
-    const enemy = f.flags[otherTeam(team)];
-    let gx: number;
-    let gz: number;
-    let label: string;
-    let color: string;
-    if (carrying) {
-      gx = own.homeX;
-      gz = own.homeZ;
-      label = ownHome ? 'Home' : 'Your flag';
-      color = TEAM_COLORS[team];
-      if (!ownHome) {
-        gx = own.x;
-        gz = own.z;
-      }
-    } else if (own.status !== 'home') {
-      gx = own.x;
-      gz = own.z;
-      label = 'Your flag';
-      color = TEAM_COLORS[team];
-    } else {
-      gx = enemy.x;
-      gz = enemy.z;
-      label = `${TEAM_NAMES[enemy.team]} flag`;
-      color = TEAM_COLORS[enemy.team];
+    if (changed) {
+      shown.valid = true;
+      shown.team = team;
+      shown.carrying = carrying;
+      shown.ownHome = ownHome;
+      const chip = (t: TeamId): FlagChip => ({ status: shown.status[t], by: shown.carrier[t] >= 0 ? (this.roster[shown.carrier[t]]?.name ?? null) : null, returnIn: shown.returnIn[t] });
+      useGameStore.getState().setFlags({ pink: chip('pink'), teal: chip('teal'), team, carrying, ownHome });
     }
-    const dx = gx - me.feet.x;
-    const dz = gz - me.feet.z;
+    // The pointer (flagPointer.ts): their own dropped flag, home while carrying, otherwise the other team's flag.
+    const g = this.goal;
+    flagGoal(f.flags, team, carrying, g);
+    const dx = g.x - me.feet.x;
+    const dz = g.z - me.feet.z;
     flagPointer.show = !this.spectator && !isOut(me.state) && !this.match.over;
     flagPointer.dist = Math.hypot(dx, dz);
     flagPointer.angle = -wrapAngle(yawToward(dx, dz) - me.yaw);
-    flagPointer.label = label;
-    flagPointer.color = color;
+    if (g.kind === 'own') {
+      flagPointer.label = 'Your flag';
+      flagPointer.color = TEAM_COLORS[team];
+    } else if (g.kind === 'home') {
+      flagPointer.label = 'Home';
+      flagPointer.color = TEAM_COLORS[team];
+    } else {
+      const other = otherTeam(team);
+      flagPointer.label = FLAG_LABEL[other];
+      flagPointer.color = TEAM_COLORS[other];
+    }
   }
 
   /** One physics step of match time: respawns, shields, the clock and the HUD. Only call while running. */

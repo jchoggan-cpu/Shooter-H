@@ -473,7 +473,9 @@ export function Player({ spawn, eye, match = null, map }: { spawn: SpawnPoint; e
     const wish = wishDirection(keys, look.current.yaw, axis);
     if (sliding) {
       s.slideT += dt;
-      const v = slideSpeed(s.slideT, skillDef.duration);
+      // A flag carrier slides slower too; a pounce and a bounce pad's launch are not scaled (short bursts, like a
+      // jump: they don't carry anyone home faster than walking for long).
+      const v = slideSpeed(s.slideT, skillDef.duration) * (match ? match.carrierScale(me) : 1);
       s.vel = { x: -Math.sin(s.slideYaw) * v, z: -Math.cos(s.slideYaw) * v };
     } else s.vel = stepHorizontal(s.vel, wish, targetSpeed(s.crouched, isSprinting(keys, s.crouched), move) * (eye?.moveScale ?? 1) * (match ? match.carrierScale(me) : 1), s.grounded, dt, move);
     const gravity = PHYSICS.gravity[1] * hoverGravityScale(def.skill === 'superJump' && sk.active > 0, s.vertical.vy);
@@ -516,6 +518,9 @@ export function Player({ spawn, eye, match = null, map }: { spawn: SpawnPoint; e
       s.prevFeet.y += steep;
     }
     if (s.feet.y < PLAYER.killY) {
+      // Capture the Flag: a carrier falling out of the map drops the flag (where the match decides; a host also
+      // catches a guest's jump in the flag rules).
+      if (match) match.leftPlace(me);
       if (match) spawnAt(match.startSpawn(me));
       else respawn();
     } else p.body.setNextKinematicTranslation(s.feet);

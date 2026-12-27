@@ -247,7 +247,7 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
   const flagBits = useMemo(() => {
     const flags = match.flags;
     const view: FlagView | null = flags
-      ? { index: -1, team: 'pink', role: 'attacker', x: 0, z: 0, own: flags.flags.pink, enemy: flags.flags.teal, slot: 0, slots: 1 }
+      ? { index: -1, team: 'pink', role: 'attacker', x: 0, z: 0, own: flags.flags.pink, enemy: flags.flags.teal, slot: 0, slots: 1, prev: 'none' }
       : null;
     return { roles: flagRoles(match.roster), goal: freshFlagGoal(), view };
   }, [match]);
@@ -361,6 +361,9 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
 
   /** Puts a bot at a spawn point, fresh: full tank, new brain, no paint on it. */
   const placeAt = (sim: BotSim, sp: SpawnPoint) => {
+    // Capture the Flag: put somewhere else without being painted out (fell out of the map, rescued): a flag it
+    // carries drops where it was (flagState.ts also catches the jump).
+    match.leftPlace(sim.index);
     sim.feet.set(sp.position[0], sp.position[1] + PLAYER.spawnLift, sp.position[2]);
     sim.prevFeet.copy(sim.feet);
     sim.vel.x = sim.vel.z = sim.vy = 0;
@@ -509,6 +512,7 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
         placeAt(sim, match.startSpawn(sim.index));
         return;
       }
+      match.leftPlace(sim.index);
       sim.feet.set(g.x[n], g.y[n] + 0.05, g.z[n]);
       sim.prevFeet.copy(sim.feet);
       sim.vel.x = sim.vel.z = sim.vy = 0;
@@ -584,6 +588,7 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
       v.enemy = flags.flags[team === 'pink' ? 'teal' : 'pink'];
       v.slot = sim.mem.lane;
       v.slots = match.goals[team].lanes.length;
+      v.prev = sim.mem.goalKind;
       flagGoal = chooseFlagGoal(v, match.goals[team], flagBits.goal);
     }
     const d = think(sim.mem, inp, match.goals[sim.p.entry.team], lvl, brainCfg, sim.rand, flagGoal);
@@ -619,8 +624,9 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
       m.x = mine.x;
       m.z = mine.z;
     }
-    // Items: only when not fighting and not already on the way to one.
-    if (!d.hasAim && sim.mem.goalKind !== 'pickup') {
+    // Items: only when not fighting and not already on the way to one; in Capture the Flag only while the flag goal
+    // allows a detour (`flagBits.goal` still holds this bot's goal: thinkGear runs right after its think).
+    if (!d.hasAim && sim.mem.goalKind !== 'pickup' && (!match.flags || flagBits.goal.detour)) {
       let n = 0;
       for (const it of gear.items) {
         if (it.status !== 'resting' && it.status !== 'dropped') continue;

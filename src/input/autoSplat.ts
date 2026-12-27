@@ -37,6 +37,52 @@ export interface AutoPick {
   angle: number;
 }
 
+/** Someone in the match as auto-splat reads them (MatchRuntime's `Participant` fits). */
+export interface AutoPerson {
+  entry: { index: number; team: string };
+  /** Painted out or spawn-shielded people are not targetable (`isTargetable` in splatState.ts). */
+  state: unknown;
+  feet: Vec3Like;
+  height: number;
+  look: { away: boolean };
+}
+
+/**
+ * This step's candidates (pure, pooled: `pool` keeps one object per participant seen so far, `list` is refilled):
+ * everyone but `me`, marked an enemy when on another team than `myTeam`, targetable when `targetable(state)` (not
+ * painted out, not shielded) and not away, aimed at `aimHeight` of their body. Works the same in every match mode:
+ * in Capture the Flag a flag carrier is a target like anyone else, and team-mates never are.
+ */
+export function fillAutoCandidates<P extends AutoPerson>(
+  people: readonly P[],
+  me: number,
+  myTeam: string,
+  targetable: (state: P['state']) => boolean,
+  pool: AutoCandidate[],
+  list: AutoCandidate[],
+  aimHeight: number = AUTO_SPLAT.aimHeight,
+  radius: number = AUTO_SPLAT.bodyRadius,
+): AutoCandidate[] {
+  list.length = 0;
+  for (const p of people) {
+    if (p.entry.index === me) continue;
+    let c = pool[list.length];
+    if (!c) {
+      c = { index: 0, enemy: false, targetable: false, x: 0, y: 0, z: 0, radius };
+      pool.push(c);
+    }
+    c.index = p.entry.index;
+    c.enemy = p.entry.team !== myTeam;
+    c.targetable = targetable(p.state) && !p.look.away;
+    c.x = p.feet.x;
+    c.y = p.feet.y + p.height * aimHeight;
+    c.z = p.feet.z;
+    c.radius = radius;
+    list.push(c);
+  }
+  return list;
+}
+
 /**
  * The candidate the crosshair is on, or null: within `reach` m, and within its body's angular size plus `cone`
  * radians of the camera's forward `fwd` (unit). Nearest angle first (then nearest distance). Sight lines are checked

@@ -33,7 +33,7 @@ describe.each(MAPS.map((m) => [m.id, m] as const))('map "%s"', (_id, map) => {
   it('derives flag spots the bots can reach inside the map even without flag data', () => {
     const nav = navOf(map);
     const derived = { pink: derivedFlagSpot(map, 'pink', nav), teal: derivedFlagSpot(map, 'teal', nav) };
-    // Explicit spots exist for maps where a derived one looks poor; the derived ones must still be usable places.
-    expect(flagProblems(map, derived).filter((p) => /reach|walked|outside|non-finite|apart/.test(p))).toEqual([]);
+    // Explicit spots exist for maps where a derived one looks poor (downtown); the derived ones pass every check too.
+    expect(flagProblems(map, derived, nav)).toEqual([]);
   });
 });

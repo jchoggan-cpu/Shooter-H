@@ -5,9 +5,10 @@ import { TEAM_NAMES, type TeamId } from '../game/match/teams';
 import { useGameStore, type FlagChip } from '../state/gameStore';
 
 /**
- * Capture the Flag HUD parts (TeamHud.tsx): a flag icon in each team's score pill (its state in a word on phones),
- * the two flag chips under the score on bigger screens, the carrier's banner, and the edge pointer towards the
- * player's goal. Positions for touch screens are in styles.css (they keep clear of the touch buttons).
+ * Capture the Flag HUD parts (TeamHud.tsx): a flag icon in each team's score pill, the two flag chips under the
+ * score (on touch screens only a flag that is away, compact, with who has it), the carrier's banner, and the edge
+ * pointer towards the player's goal. Positions for touch screens are in styles.css (they keep clear of the touch
+ * buttons and the gear card).
  */
 
 /** What a chip says: home, who has it, or the seconds until a dropped flag goes home. */
@@ -40,7 +41,7 @@ export function FlagIcon({ team }: { team: TeamId }) {
   );
 }
 
-/** Under the score (bigger screens): where each flag is. */
+/** Under the score: where each flag is (touch screens show only flags that are away). */
 export function FlagChips() {
   const flags = useGameStore((s) => s.flags);
   return (
@@ -48,7 +49,7 @@ export function FlagChips() {
       {(['pink', 'teal'] as const).map((t) => (
         <span key={t} className={`flag-chip ${flags[t].status}`} style={{ ['--team' as string]: TEAM_COLORS[t] }}>
           <FlagGlyph team={t} />
-          <b>{TEAM_NAMES[t]}</b> {chipText(flags[t], t !== flags.team && flags.carrying)}
+          <b>{TEAM_NAMES[t]}</b> <span className="flag-chip-text">{chipText(flags[t], t !== flags.team && flags.carrying)}</span>
         </span>
       ))}
     </div>

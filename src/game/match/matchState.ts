@@ -11,7 +11,7 @@ export interface MatchRules {
   feedSize: number;
   /**
    * Whether a paint-out scores a point for the shooter's team (Team Splat). False in Capture the Flag, where only
-   * captures score (`recordCapture`); paint-outs still count in the stats, awards and feed. Default true.
+   * captures score (`captureScored`); paint-outs still count in the stats, awards and feed. Default true.
    */
   paintOutsScore?: boolean;
 }
@@ -130,10 +130,13 @@ function reachedScore(m: MatchState, team: TeamId, rules: MatchRules): boolean {
   return true;
 }
 
-/** Capture the Flag: `team` captured a flag (+1). Returns true when that wins the match. Ignored once it is over. */
-export function recordCapture(m: MatchState, team: TeamId, rules: MatchRules): boolean {
+/**
+ * Capture the Flag: `team` captured a flag. The capture is already counted in `m.scores` (flagState.ts counts
+ * captures straight into the match's scores object, so the score lives in one place); this ends the match when it
+ * reaches the target. Returns true when that wins the match. Ignored once it is over.
+ */
+export function captureScored(m: MatchState, team: TeamId, rules: MatchRules): boolean {
   if (m.over) return false;
-  m.scores[team]++;
   return reachedScore(m, team, rules);
 }
 

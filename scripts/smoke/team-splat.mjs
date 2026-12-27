@@ -33,12 +33,14 @@
  * bots pick up and use gear during the round. With --shots it also saves the gear lineup (?lineup=gear).
  * Capture the Flag checks (--mode flag; they replace the Step 2.5 / 2.6 checks, which are Team Splat's): the round
  * starts in flag mode (state, flag chips, both flags at home, the clock, the mode on the pause screen); the player
- * walks into the enemy flag (teleported by the hooks) and carries it (banner, slower, the pointer says Home), carries
- * it home and captures (score 1, feed line); a carrier painted out drops the flag on the ground (return ring),
+ * walks into the enemy flag (teleported by the hooks) and carries it (banner, slower, the pointer says Home); a
+ * carrier teleported home drops it where they were (no free capture); carrying it on the home pad (handed over there
+ * by the hooks) captures (score 1, feed line); a carrier painted out drops the flag on the ground (return ring),
  * the other team's paint-out counted as a carrier stop; a bot carrying the player's flag is painted out and the
  * player walks into the dropped flag, which goes home (a return); a dropped flag goes home by itself when its
  * timer runs out (fast-forwarded); bots grab and carry a flag on their own during the round (a soft check: it
- * reports, but does not fail the run); the results screen shows Flag Hero and Best Defender.
+ * reports, but does not fail the run); bots take gear in a flag round too; the results screen shows Flag Hero and
+ * Best Defender.
  * Screenshots of those moments are taken with the match held still (`__match.freeze` / `advance`). It prints the score, paint-outs, each bot's stuck
  * count, path-plan failures and rescues, the nav grid build time and the bot step timings.
  */
@@ -488,8 +490,16 @@ async function flagChecks() {
   await shot('flag-02-carrying-third-person');
   await g(() => window.__player.thirdPerson(false));
 
-  // Capture: carry it to the pink pad (pink's own flag is at home).
+  // No free ride home: a carrier put somewhere else in one step (a teleport, like a fall out of the map) drops the
+  // flag where they were.
   await standLooking(pinkHome[0] + 0.6, pinkHome[1], pinkHome[2], tealHome[0], tealHome[2]);
+  await advance(0.3);
+  const fj = await flags();
+  const jumpGap = Math.hypot(fj.teal.at[0] - tealHome[0], fj.teal.at[2] - tealHome[2]);
+  check(fj.teal.status === 'dropped' && fj.captures.pink === 0 && jumpGap < 3, `a carrier teleported home drops the flag where they were, no capture (${fj.teal.status} ${jumpGap.toFixed(1)} m from the teal pad, captures ${fj.captures.pink})`);
+  // Capture: carrying it on the pink pad (pink's own flag is at home). The hooks hand the flag over where the player
+  // now stands, as walking it across the map would take minutes in SwiftShader.
+  await g(() => window.__match.giveFlag('teal', 0));
   await advance(0.3);
   const f2 = await flags();
   const s2 = await state();
@@ -497,13 +507,13 @@ async function flagChecks() {
   check(s2.feed.some((l) => / capture teal$/.test(l)), `the feed has the capture (${s2.feed.slice(-2).join('; ')})`);
   await shot('flag-03-captured');
 
-  // A carrier painted out drops the flag: the player grabs again, walks to the middle and is painted out.
-  await standLooking(tealHome[0], tealHome[1], tealHome[2], 0, 0);
-  await advance(0.3);
+  // A carrier painted out drops the flag: the player carries it in the middle of the map and is painted out.
   // The pickup spot nearest the middle of the map: open, walkable ground.
   const mid = await g(() => window.__gear.spots());
   const at = mid.sort((a, b) => Math.hypot(a.position[0], a.position[2]) - Math.hypot(b.position[0], b.position[2]))[0].position;
   await standLooking(at[0] + 2.5, at[1], at[2], at[0], at[2] - 10);
+  await advance(0.2);
+  await g(() => window.__match.giveFlag('teal', 0));
   await advance(0.3);
   const carrying = (await flags()).teal.carrier === 0;
   const tealBot = (await state()).roster.find((r) => r.team === 'teal').index;
@@ -715,8 +725,7 @@ try {
   }
   const gearUse = end.map((x) => x.gear);
   const takers = gearUse.filter((x) => x.taken > 0).length;
-  if (mode === 'flag') soft(takers >= 1, `bots take gear in a flag round (${takers})`);
-  else check(takers >= 1, `bots walk over and take gear themselves (${gearUse.map((x) => `${x.active}${x.extra ? '+' + x.extra : ''} wanted ${x.pickupsWanted} took ${x.taken} used ${x.extrasUsed}`).join('; ')})`);
+  check(takers >= 1, `bots walk over and take gear themselves${mode === 'flag' ? ' (in a flag round too)' : ''} (${gearUse.map((x) => `${x.active}${x.extra ? '+' + x.extra : ''} wanted ${x.pickupsWanted} took ${x.taken} used ${x.extrasUsed}`).join('; ')})`);
   console.log(`      nav grid: ${s1.navNodes} reachable nodes in ${s1.navMs} ms; bot step ${s1.botStepMs} ms average, ${s1.botStepMaxMs} ms worst (sight ${s1.sightMaxMs}, plan ${s1.planMaxMs})`);
 
   // End of the round.

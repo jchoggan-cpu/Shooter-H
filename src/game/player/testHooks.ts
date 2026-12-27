@@ -15,6 +15,7 @@ import { isCharacterId } from '../characters/characters';
 import type { GearRuntime } from '../gear/gearRuntime';
 import { isPickupGear } from '../gear/gearDefs';
 import { dropItem } from '../gear/pickups';
+import { flagWinner } from '../match/flagState';
 
 /**
  * `?testhooks` (dev server only) exposes `window.__player`, `window.__paint` and `window.__match` so a headless browser, where
@@ -288,7 +289,7 @@ export function exposeMatchTestHooks(match: MatchRuntime | null): (() => void) |
         teal: one('teal'),
         captures: { ...f.captures },
         stats: f.stats.map((x) => ({ ...x })),
-        winner: f.winner,
+        winner: flagWinner(f, match.flagRules),
         carrying: match.carrying(match.me),
         speedScale: match.carrierScale(match.me),
         hud: store().flags,
@@ -302,7 +303,11 @@ export function exposeMatchTestHooks(match: MatchRuntime | null): (() => void) |
         ),
       };
     },
-    /** Capture the Flag: participant `index` carries `team`'s flag at once (as if they had walked into it). */
+    /**
+     * Capture the Flag: participant `index` carries `team`'s flag at once (as if they had walked into it). Test hooks
+     * only: it changes the state directly, without the flag event a real grab tells (no feed line, sound or net event;
+     * the next snapshot still carries the flag). Teleport first, then give: a carrier teleported drops the flag.
+     */
     giveFlag: (team: 'pink' | 'teal', index: number) => {
       const f = match?.flags?.flags[team];
       const p = match?.participants[index];
@@ -310,19 +315,21 @@ export function exposeMatchTestHooks(match: MatchRuntime | null): (() => void) |
       f.status = 'carried';
       f.carrier = index;
       f.returnIn = 0;
+      f.noGrab = -1;
       f.x = p.feet.x;
       f.y = p.feet.y;
       f.z = p.feet.z;
       match!.syncFlagHud();
       return true;
     },
-    /** Capture the Flag: puts `team`'s flag back on its pad at once (wherever it was). */
+    /** Capture the Flag: puts `team`'s flag back on its pad at once (wherever it was). Like `giveFlag`, no flag event. */
     sendHome: (team: 'pink' | 'teal') => {
       const f = match?.flags?.flags[team];
       if (!f) return;
       f.status = 'home';
       f.carrier = -1;
       f.returnIn = 0;
+      f.noGrab = -1;
       f.x = f.homeX;
       f.y = f.homeY;
       f.z = f.homeZ;

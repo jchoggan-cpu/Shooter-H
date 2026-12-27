@@ -29,7 +29,9 @@ export function TeamHud({ watching = false }: { watching?: boolean }) {
         </div>
         <div className="clock">
           <strong>{formatClock(clock)}</strong>
-          <span>first to {rules.scoreToWin}</span>
+          <span className="clock-mode">
+            {rules.name} · first to {rules.scoreToWin}
+          </span>
         </div>
         <div className="score teal">
           <strong>{scores.teal}</strong>

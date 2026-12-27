@@ -439,6 +439,10 @@ body {
   opacity: 0.8;
 }
 
+.scoreboard .clock .clock-mode {
+  white-space: nowrap;
+}
+
 .splat-feed {
   position: absolute;
   top: 14px;
@@ -1936,10 +1940,13 @@ body {
   --team: #fff;
   --rx: 36vw;
   --ry: 31vh;
+  /* Kept below the score pills and flag chips when it points straight ahead, and above the bottom cards (gear card,
+     skill badge) when it points back. */
+  --top: 8rem;
+  --bottom: 10.5rem;
   position: absolute;
   left: calc(50% + var(--x) * var(--rx));
-  /* Kept below the score pills and flag chips when it points straight ahead. */
-  top: max(8rem, calc(50% + var(--y) * var(--ry)));
+  top: clamp(var(--top), calc(50% + var(--y) * var(--ry)), calc(100% - var(--bottom)));
   transform: translate(-50%, -50%);
   display: flex;
   flex-direction: column;
@@ -1972,10 +1979,66 @@ body {
   color: #2a1840;
 }
 
-/* Touch screens: the flag chips go (the score pills show each flag's state), the banner sits above the crosshair
-   between the thumbs, and the pointer's oval is smaller so it stays off the button cluster. */
+/* Short desktop windows (800x450): the banner goes up under the flag chips, clear of the bottom cards, and the
+   pointer keeps between the two. */
+@media (max-height: 560px) {
+  html:not(.touch-mode) .flag-banner {
+    bottom: auto;
+    top: 106px;
+    font-size: 0.9rem;
+    padding: 5px 14px;
+  }
+  html:not(.touch-mode) .flag-pointer {
+    --top: 10.5rem;
+    --bottom: 7rem;
+    --rx: 30vw;
+  }
+}
+
+/* Touch screens: compact chips only for a flag that is away (home flags show in the score pills), with who has it,
+   under the score (under the gear card on phones); the banner sits by the crosshair between the thumbs, and the
+   pointer's oval is smaller so it stays off the button cluster. */
 .touch-mode .flag-chips {
+  top: calc(var(--sat) + 70px);
+  gap: 6px;
+  font-size: 0.68rem;
+  max-width: 94vw;
+}
+
+.touch-mode .flag-chip.home,
+.touch-mode .flag-chip b {
   display: none;
+}
+
+.touch-mode .flag-chip {
+  gap: 3px;
+  padding: 2px 8px 2px 4px;
+  border-width: 1.5px;
+  min-width: 0;
+}
+
+.touch-mode .flag-chip .flag-glyph {
+  width: 14px;
+  height: 14px;
+}
+
+.touch-mode .flag-chip-text {
+  max-width: 40vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Landscape phones: the gear card is under the score, so the chips go under it, and the banner below the crosshair. */
+@media (max-height: 500px) and (min-width: 601px) {
+  .touch-mode .flag-chips {
+    top: calc(var(--sat) + 118px);
+  }
+  .touch-mode .flag-mode .flag-banner {
+    top: 64%;
+  }
+  .touch-mode .flag-pointer {
+    --top: 10.5rem;
+  }
 }
 
 .touch-mode .flag-banner {
@@ -1989,6 +2052,7 @@ body {
 .touch-mode .flag-pointer {
   --rx: 26vw;
   --ry: 22vh;
+  --bottom: 6rem;
 }
 
 .touch-mode .flag-pointer-arrow {
@@ -2030,6 +2094,17 @@ body {
   }
   .touch-mode .scoreboard .score .flag-icon.carried em {
     display: none;
+  }
+  /* Portrait phones: the chips under the gear card (which is under your splats card), the feed below them, the
+     pointer below both when it points ahead. */
+  .touch-mode .flag-chips {
+    top: calc(var(--touch-hud-top, calc(var(--sat) + 70px)) + 92px);
+  }
+  .touch-mode .flag-mode .splat-feed {
+    top: calc(var(--touch-hud-top, calc(var(--sat) + 70px)) + 122px);
+  }
+  .touch-mode .flag-pointer {
+    --top: 15rem;
   }
   /* Below the crosshair: the top half belongs to the HUD cards and the feed. */
   .touch-mode .flag-banner {

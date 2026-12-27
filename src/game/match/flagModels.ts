@@ -27,6 +27,10 @@ export interface FlagModel {
   /** The cloth's resting vertex positions, for `waveCloth`. */
   rest: Float32Array;
   clothWidth: number;
+  /** The white dot on the cloth (sways with it). */
+  dot: Mesh;
+  /** `waveCloth` calls so far (normals are worked out on every `NORMALS_EVERY`-th only). */
+  waves: number;
 }
 
 /** Everything a model owns, so the caller can free it. */
@@ -69,12 +73,16 @@ export function makeFlagModel(color: string, pole: number, own: Disposables): Fl
   group.add(dot);
   own.geometries.push(poleGeo, ballGeo, clothGeo, dotGeo);
   own.materials.push(poleMat, ballMat, clothMat, dotMat);
-  return { group, cloth, rest: Float32Array.from(clothGeo.attributes.position.array as Float32Array), clothWidth: width };
+  return { group, cloth, rest: Float32Array.from(clothGeo.attributes.position.array as Float32Array), clothWidth: width, dot, waves: 0 };
 }
+
+/** The cloth's lighting normals are worked out every this many waves (a gentle ripple; it saves most of the cost). */
+const NORMALS_EVERY = 4;
 
 /**
  * Waves the cloth: a travelling ripple that grows from the pole to the free edge (`time` in seconds, `strength`
- * 0..1; faster and bigger while carried). The dot on it sways with the middle of the cloth.
+ * 0..1; faster and bigger while carried). The dot on it sways with the middle of the cloth. Call it only for a flag
+ * that is drawn (FlagWorld skips hidden ones).
  */
 export function waveCloth(m: FlagModel, time: number, strength: number): void {
   const pos = m.cloth.geometry.attributes.position;
@@ -87,9 +95,8 @@ export function waveCloth(m: FlagModel, time: number, strength: number): void {
     a[i + 1] = r[i + 1] - u * u * 0.05 * (1 - strength * 0.5);
   }
   pos.needsUpdate = true;
-  m.cloth.geometry.computeVertexNormals();
-  const dot = m.group.getObjectByName('dot');
-  if (dot) dot.position.z = Math.sin(time * 5.5 - 0.42 * 5) * 0.11 * 0.42 * strength;
+  if (m.waves++ % NORMALS_EVERY === 0) m.cloth.geometry.computeVertexNormals();
+  m.dot.position.z = Math.sin(time * 5.5 - 0.42 * 5) * 0.11 * 0.42 * strength;
 }
 
 /** A team's base pad: a low disc, a glowing ring round it and a soft beam of light straight up. */

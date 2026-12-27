@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MATCH } from '../../config/constants';
-import { addSkillShow, awards, bestOf, createMatch, recordCapture, recordFlagFeed, spreadAward, formatClock, leader, plural, recordHit, recordPaintOut, recordSplat, tickMatch, type MatchRules } from './matchState';
+import { addSkillShow, awards, bestOf, captureScored, createMatch, recordFlagFeed, spreadAward, formatClock, leader, plural, recordHit, recordPaintOut, recordSplat, tickMatch, type MatchRules } from './matchState';
 import { buildRoster } from './teams';
 
 const RULES: MatchRules = { scoreToWin: MATCH.scoreToWin, duration: MATCH.duration, feedSize: MATCH.feedSize };
@@ -131,20 +131,23 @@ describe('Capture the Flag scoring (matchState)', () => {
     expect(m.feed.at(-1)).toMatchObject({ by: 0, victim: 5 });
   });
 
-  it('scores captures and ends at the target', () => {
+  it('ends at the target once the captures (counted into the scores by the flag rules) reach it', () => {
     const m = createMatch(8, FLAG_RULES);
-    expect(recordCapture(m, 'teal', FLAG_RULES)).toBe(false);
-    expect(recordCapture(m, 'teal', FLAG_RULES)).toBe(false);
-    expect(recordCapture(m, 'teal', FLAG_RULES)).toBe(true);
+    m.scores.teal = 2;
+    expect(captureScored(m, 'teal', FLAG_RULES)).toBe(false);
+    expect(m.over).toBe(false);
+    m.scores.teal = 3;
+    expect(captureScored(m, 'teal', FLAG_RULES)).toBe(true);
     expect(m).toMatchObject({ over: true, winner: 'teal', endReason: 'score', scores: { pink: 0, teal: 3 } });
-    expect(recordCapture(m, 'pink', FLAG_RULES)).toBe(false);
-    expect(m.scores.pink).toBe(0);
+    m.scores.pink = 3;
+    expect(captureScored(m, 'pink', FLAG_RULES)).toBe(false);
+    expect(m.winner).toBe('teal');
   });
 
   it('a level score when time runs out is a tie', () => {
     const m = createMatch(8, FLAG_RULES);
-    recordCapture(m, 'pink', FLAG_RULES);
-    recordCapture(m, 'teal', FLAG_RULES);
+    m.scores.pink = 1;
+    m.scores.teal = 1;
     expect(tickMatch(m, 301)).toBe(true);
     expect(m.winner).toBe('tie');
   });

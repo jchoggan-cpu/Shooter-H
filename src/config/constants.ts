@@ -272,10 +272,17 @@ export const CTF = {
    *  (horizontally further than `dropKeep` m away: the flag is moved onto that node); none at all, it goes home. */
   dropRing: 30,
   dropKeep: 1.2,
+  /** A carrier whose feet move further than this (m) in one physics step was put somewhere else without being
+   *  painted out (a fall out of the map, a stuck bot moved, a guest's frozen page catching up): the flag drops where
+   *  they last were. The fastest real move (a pounce or bounce pad, `NET.maxSpeed` 32 m/s) is about 0.5 m a step. */
+  jumpDrop: 3,
   /** Map checks: flag spots at least this far apart (m) and this far from every spawn point and pickup spot. */
   minApart: 24,
-  fromSpawn: 1.5,
+  fromSpawn: 6,
   fromPickup: 2,
+  /** A derived flag spot (no `map.flags`) starts from the centre of the team's spawns moved this far (m) towards the
+   *  other team's, so a grab isn't made among defenders just back with spawn shields (flagPlacement.ts). */
+  deriveInward: 6,
   /** Drawn base pad radius (m) and the flag's pole height (m). */
   padRadius: 1.25,
   poleHeight: 2.3,
@@ -285,6 +292,8 @@ export const CTF = {
   defendDistance: 7,
   chaseRange: 22,
   returnRange: 30,
+  /** Slack (m) on `chaseRange` and `returnRange` for a bot already on that errand (no flipping at the edge). */
+  goalHysteresis: 3,
   replan: 2.5,
   /** Attackers first go through their lane point when the enemy flag is further than this (m), so they come by
    *  different routes. */

@@ -20,7 +20,7 @@ import {
   Vector3,
 } from 'three';
 import { DecalGeometry } from 'three/examples/jsm/geometries/DecalGeometry.js';
-import { AUTO_SPLAT, DROPLETS, GEAR, NET, PAINT, PHYSICS, PLAYER, SKILL_TUNING, SPLATS, TEAM_COLORS } from '../../config/constants';
+import { DROPLETS, GEAR, NET, PAINT, PHYSICS, PLAYER, SKILL_TUNING, SPLATS, TEAM_COLORS } from '../../config/constants';
 import { stompKnock } from '../characters/skills';
 import type { GearFx } from '../gear/gearRuntime';
 import { useFireInput } from '../../hooks/useFireInput';
@@ -42,7 +42,7 @@ import { Bots } from '../bots/Bots';
 import { Blaster } from './Blaster';
 import { playBalloonPop, playCharge, playFire, playGearFx, playGearShot, playRefill, playSplat } from './paintAudio';
 import { keepsPaint, PAINT_RAY_GROUPS } from './paintGroups';
-import { autoReach, autoTrigger, freshAutoTrigger, pickAutoTarget, type AutoCandidate } from '../../input/autoSplat';
+import { autoReach, autoTrigger, fillAutoCandidates, freshAutoTrigger, pickAutoTarget, type AutoCandidate } from '../../input/autoSplat';
 import { autoAim } from '../../input/autoAim';
 import { controlsFeatures } from '../../input/controlsMode';
 import { triggerDown } from '../../input/inputState';
@@ -988,25 +988,7 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
     let onTarget = false;
     const def = usingMain && mine.inv.main ? blasterDef(mine.inv.main.id) : GEAR_DEFS.splatShot;
     if (enabled && match) {
-      const myTeam = teamOf(me);
-      const list = auto.candidates;
-      list.length = 0;
-      for (const p of match.participants) {
-        if (p.entry.index === me) continue;
-        let c = auto.pool[list.length];
-        if (!c) {
-          c = { index: 0, enemy: false, targetable: false, x: 0, y: 0, z: 0, radius: AUTO_SPLAT.bodyRadius };
-          auto.pool.push(c);
-        }
-        c.index = p.entry.index;
-        c.enemy = p.entry.team !== myTeam;
-        c.targetable = isTargetable(p.state) && !p.look.away;
-        c.x = p.feet.x;
-        c.y = p.feet.y + p.height * AUTO_SPLAT.aimHeight;
-        c.z = p.feet.z;
-        c.radius = AUTO_SPLAT.bodyRadius;
-        list.push(c);
-      }
+      const list = fillAutoCandidates(match.participants, me, teamOf(me), isTargetable, auto.pool, auto.candidates);
       const fwd = auto.fwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
       const pick = pickAutoTarget(camera.position, fwd, list, autoReach(blasterReach(def)));
       let c: AutoCandidate | null = null;

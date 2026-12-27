@@ -19,7 +19,9 @@ export function MatchDirector({ match }: { match: MatchRuntime }) {
     s.setRoundMode(match.mode);
     s.setMe({ splats: 0, hitsToOut: match.player.rules.hitsToOut, out: null, paintOuts: 0 });
     match.syncHud();
-    match.syncFlagHud();
+    // Forced: the flag HUD was just reset above, so it is written again even if the match showed it before
+    // (StrictMode runs this effect twice with the same match).
+    match.syncFlagHud(true);
   }, [match]);
 
   useBeforePhysicsStep(() => {

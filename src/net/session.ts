@@ -3,7 +3,7 @@ import { NET, PHYSICS, type BotLevelId } from '../config/constants';
 import { isCharacterId, type CharacterId } from '../game/characters/characters';
 import { getMap } from '../game/world/maps';
 import { releaseCapture } from '../hooks/usePointerLock';
-import { isMatchMode, modeRules, useGameStore, type GameMode, type MatchResult } from '../state/gameStore';
+import { isMatchMode, useGameStore, type GameMode, type MatchResult } from '../state/gameStore';
 import { net } from './link';
 import {
   autoBalance,
@@ -855,10 +855,8 @@ class Session {
     s.setBotLevel(m.level);
     if (s.mode !== 'team') s.setMode('team');
     game().setNet({ started: false, pausedBy: null, countdown: null });
-    game().startMatch();
-    // The round's mode is the host's (startMatch took this device's own start-screen pick).
-    game().setRoundMode(mode);
-    game().setClock(modeRules(mode).duration);
+    // The round's mode is the host's, never this device's own start-screen pick (it shows on get-ready at once).
+    game().startMatch(mode);
   }
 
   private overAsGuest(m: OverMsg) {

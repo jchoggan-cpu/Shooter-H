@@ -17,9 +17,13 @@ import { keepOutOfBase, type TeamGoals } from './botGoals';
  *   the carrier.
  * - Defenders (and attackers with nothing better): hold spots `CTF.defendDistance` from their flag towards the enemy.
  *
- * Goals that stay a while (escort, defend) are kept out of the enemy base like every other goal (`keepOutOfBase`),
- * so nobody camps a spawn; grabbing the flag from its base, chasing the carrier and returning a flag are trips that
- * end the moment the flag moves.
+ * Goals that stay a while (escort, defend) and chasing the carrier are kept out of the enemy base like every other
+ * goal (`keepOutOfBase`), so nobody camps a spawn, even while the enemy carrier waits on its own pad; grabbing the
+ * flag from its base and returning a flag are trips that end the moment the flag moves. The chase and return ranges
+ * have `CTF.goalHysteresis` m of slack once a bot is on that errand, so it doesn't flip goals at the edge.
+ *
+ * `detour`: the bot may first walk over to an item lying in the arena (botBrain.ts keeps such a pickup goal): goals
+ * that aren't urgent, and a grab trip while the enemy flag is still further than `CTF.laneFirst`.
  */
 export type FlagRole = 'attacker' | 'defender';
 export type FlagGoalKind = 'grab' | 'carry' | 'return' | 'stop' | 'escort' | 'defend';
@@ -34,9 +38,11 @@ export interface FlagGoal {
   urgent: boolean;
   /** Once there, stand and watch the enemy side (a defend spot; home while their own flag is away). */
   hold: boolean;
+  /** May go for an item in the arena first (not urgent, or a grab trip that is still far). */
+  detour: boolean;
 }
 
-export const freshFlagGoal = (): FlagGoal => ({ active: false, kind: 'defend', x: 0, y: 0, z: 0, urgent: false, hold: false });
+export const freshFlagGoal = (): FlagGoal => ({ active: false, kind: 'defend', x: 0, y: 0, z: 0, urgent: false, hold: false, detour: true });
 
 /**
  * Roles for a line-up: on each team, the paint-bots in roster order, one in three (at least one when a team has two
@@ -70,6 +76,8 @@ export interface FlagView {
   /** Which of the `slots` defend spots to use (the bot's lane number, changed after each hold). */
   slot: number;
   slots: number;
+  /** The goal kind the bot follows now (botBrain's `goalKind`): ranges get slack for the errand it is already on. */
+  prev: string;
 }
 
 const kept = { x: 0, z: 0 };
@@ -82,15 +90,16 @@ function set(out: FlagGoal, kind: FlagGoalKind, x: number, y: number, z: number,
   out.z = z;
   out.urgent = urgent;
   out.hold = hold;
+  out.detour = !urgent;
   return out;
 }
 
-/** A goal that stays a while: moved out of the enemy base. */
-function setKept(out: FlagGoal, goals: Pick<TeamGoals, 'keepOut' | 'enemySpawns'>, kind: FlagGoalKind, x: number, y: number, z: number, hold: boolean): FlagGoal {
+/** A goal moved out of the enemy base (one that stays a while, or a chase that would follow a carrier into it). */
+function setKept(out: FlagGoal, goals: Pick<TeamGoals, 'keepOut' | 'enemySpawns'>, kind: FlagGoalKind, x: number, y: number, z: number, hold: boolean, urgent = false): FlagGoal {
   kept.x = x;
   kept.z = z;
   keepOutOfBase(goals, kept);
-  return set(out, kind, kept.x, y, kept.z, false, hold);
+  return set(out, kind, kept.x, y, kept.z, urgent, hold);
 }
 
 /** A defend spot: from the flag's home towards the enemy flag's home, turned aside by the slot. */
@@ -117,15 +126,24 @@ export function chooseFlagGoal(v: FlagView, goals: Pick<TeamGoals, 'keepOut' | '
   const { own, enemy } = v;
   const dist = (x: number, z: number) => Math.hypot(x - v.x, z - v.z);
   const defender = v.role === 'defender';
+  // Slack for the errand it is already on, so a bot at the edge of a range doesn't flip goals every decision.
+  const returnRange = CTF.returnRange + (v.prev === 'return' ? CTF.goalHysteresis : 0);
+  const chaseRange = CTF.chaseRange + (v.prev === 'stop' ? CTF.goalHysteresis : 0);
   if (enemy.status === 'carried' && enemy.carrier === v.index) {
     // Carrying: their own flag lying near is touched first (it goes home), else home, waiting there if it is away.
-    if (own.status === 'dropped' && dist(own.x, own.z) <= CTF.returnRange) return set(out, 'return', own.x, own.y, own.z, true, false);
+    if (own.status === 'dropped' && dist(own.x, own.z) <= returnRange) return set(out, 'return', own.x, own.y, own.z, true, false);
     return set(out, 'carry', own.homeX, own.homeY, own.homeZ, true, own.status !== 'home');
   }
-  if (own.status === 'dropped' && (defender || dist(own.x, own.z) <= CTF.returnRange)) return set(out, 'return', own.x, own.y, own.z, true, false);
-  if (own.status === 'carried' && (defender || dist(own.x, own.z) <= CTF.chaseRange)) return set(out, 'stop', own.x, own.y, own.z, true, false);
+  if (own.status === 'dropped' && (defender || dist(own.x, own.z) <= returnRange)) return set(out, 'return', own.x, own.y, own.z, true, false);
+  // Chasing the carrier: never into the enemy base (a carrier waiting on its own pad is among its team's spawns).
+  if (own.status === 'carried' && (defender || dist(own.x, own.z) <= chaseRange)) return setKept(out, goals, 'stop', own.x, own.y, own.z, false, true);
   if (!defender) {
-    if (enemy.status !== 'carried') return set(out, 'grab', enemy.x, enemy.y, enemy.z, true, false);
+    if (enemy.status !== 'carried') {
+      set(out, 'grab', enemy.x, enemy.y, enemy.z, true, false);
+      // Still far: an item on the way may come first.
+      out.detour = dist(enemy.x, enemy.z) > CTF.laneFirst;
+      return out;
+    }
     // A team-mate has it: go along with the carrier.
     return setKept(out, goals, 'escort', enemy.x, enemy.y, enemy.z, false);
   }

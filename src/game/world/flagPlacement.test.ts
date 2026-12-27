@@ -28,23 +28,40 @@ const yard = (extra: Partial<GameMap> = {}, solids: Solid[] = []): GameMap => ({
 });
 
 describe('flag spots', () => {
-  it('derives each team\'s spot from the centre of its spawns, on a walkable nav node', () => {
+  it('derives each team\'s spot from the centre of its spawns, a few metres towards the middle, clear of the spawns', () => {
     const map = yard();
     const nav = buildNavGrid(map);
     const pink = derivedFlagSpot(map, 'pink', nav);
     const teal = derivedFlagSpot(map, 'teal', nav);
     expect(Math.abs(pink[0])).toBeLessThanOrEqual(0.5);
-    expect(Math.abs(pink[2] - 24)).toBeLessThanOrEqual(0.5);
-    expect(Math.abs(teal[2] + 24)).toBeLessThanOrEqual(0.5);
+    // 24 - deriveInward (18), then just far enough from the spawns at (±3, 24).
+    expect(pink[2]).toBeLessThanOrEqual(24 - CTF.deriveInward + 0.01);
+    expect(pink[2]).toBeGreaterThan(24 - CTF.deriveInward - 1.5);
+    expect(Math.abs(teal[2] + pink[2])).toBeLessThanOrEqual(1);
     expect(pink[1]).toBeCloseTo(0, 3);
+    for (const sp of map.spawnPoints) for (const f of [pink, teal]) expect(Math.hypot(sp.position[0] - f[0], sp.position[2] - f[2])).toBeGreaterThanOrEqual(CTF.fromSpawn);
     expect(flagProblems(map, { pink, teal }, nav)).toEqual([]);
   });
 
-  it('moves a derived spot off a crate standing on the spawns\' centre', () => {
-    const map = yard({}, [boxAt('crate', 'structure', 'm', 0, 24, [2, 2, 2])]);
+  it('on a small map moves in only as far as keeps the flags apart, going sideways instead', () => {
+    // Spawns 30 m apart: at most (30 - 24) / 2 - 1 = 2 m in.
+    const map = yard({
+      spawnPoints: [
+        ...[-6, 0, 6].map((x, i) => ({ id: `p${i}`, position: [x, 0, 15] as Vec3, yaw: 0, team: 'pink' as const })),
+        ...[-6, 0, 6].map((x, i) => ({ id: `t${i}`, position: [x, 0, -15] as Vec3, yaw: Math.PI, team: 'teal' as const })),
+      ],
+    });
+    const nav = buildNavGrid(map);
+    const spots = { pink: derivedFlagSpot(map, 'pink', nav), teal: derivedFlagSpot(map, 'teal', nav) };
+    expect(spots.pink[2]).toBeGreaterThanOrEqual(15 - 3 - 0.01);
+    expect(flagProblems(map, spots, nav)).toEqual([]);
+  });
+
+  it('moves a derived spot off a crate standing on its target', () => {
+    const map = yard({}, [boxAt('crate', 'structure', 'm', 0, 18, [2, 2, 2])]);
     const nav = buildNavGrid(map);
     const pink = derivedFlagSpot(map, 'pink', nav);
-    expect(Math.max(Math.abs(pink[0]), Math.abs(pink[2] - 24))).toBeGreaterThan(1);
+    expect(Math.max(Math.abs(pink[0]), Math.abs(pink[2] - 18))).toBeGreaterThan(1);
     expect(flagProblems(map, { pink, teal: derivedFlagSpot(map, 'teal', nav) }, nav)).toEqual([]);
   });
 
@@ -61,7 +78,7 @@ describe('flag spots', () => {
     expect(check([10, 0, 10])).toMatch(/pink flag sits inside "wall"/);
     expect(check([0, 1, 18])).toMatch(/pink flag is not standing on a walkable surface/);
     expect(check([0, 0, 2])).toMatch(/the flags are 20.0 m apart, need at least 24/);
-    expect(check([-3, 0, 24.5])).toMatch(/pink flag is within 1.5 m of spawn "p1"/);
+    expect(check([-3, 0, 20])).toMatch(new RegExp(`pink flag is within ${CTF.fromSpawn} m of spawn "p1"`));
     expect(check([0, 0, 18])).toBe('');
   });
 
@@ -98,6 +115,24 @@ describe('where a dropped flag lands', () => {
     const at = flagDropSpot(nav, 0, 2, 0)!;
     expect(Math.max(Math.abs(at[0]), Math.abs(at[2]))).toBeGreaterThan(3);
     expect(at[1]).toBeCloseTo(0, 3);
+  });
+
+  it('from a carrier on the edge of a box top, lands on the floor beside it, never inside the box', () => {
+    // The box spans -3..3: a carrier at its very edge (2.9) is within dropKeep of a floor node outside it.
+    for (const [x, z] of [
+      [2.9, 0],
+      [0, -2.9],
+      [2.85, 2.85],
+    ]) {
+      const at = flagDropSpot(nav, x, 2, z, map)!;
+      expect(at[1]).toBeCloseTo(0, 3);
+      expect(Math.max(Math.abs(at[0]), Math.abs(at[2]))).toBeGreaterThan(3);
+    }
+  });
+
+  it('beside a box on the floor it keeps the carrier\'s spot (the map agrees the floor is there)', () => {
+    const at = flagDropSpot(nav, 3.9, 0, 0.4, map)!;
+    expect(at).toEqual([3.9, expect.closeTo(0, 3), 0.4]);
   });
 
   it('comes back inside from outside the map', () => {

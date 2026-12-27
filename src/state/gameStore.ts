@@ -49,11 +49,9 @@ export type GameMode = 'team' | 'practice';
 export type MatchMode = 'splat' | 'flag';
 export const MATCH_MODES: readonly MatchMode[] = ['splat', 'flag'];
 export const isMatchMode = (v: unknown): v is MatchMode => MATCH_MODES.includes(v as MatchMode);
-/** A mode's round settings: the score to win, the round length, and what the score counts. */
+/** A mode's round settings: the score to win, the round length, and its name. */
 export const modeRules = (mode: MatchMode) =>
-  mode === 'flag'
-    ? { scoreToWin: CTF.capturesToWin, duration: CTF.duration, scoreWord: 'captures', name: 'Capture the Flag' }
-    : { scoreToWin: MATCH.scoreToWin, duration: MATCH.duration, scoreWord: 'paint-outs', name: 'Team Splat' };
+  mode === 'flag' ? { scoreToWin: CTF.capturesToWin, duration: CTF.duration, name: 'Capture the Flag' } : { scoreToWin: MATCH.scoreToWin, duration: MATCH.duration, name: 'Team Splat' };
 
 /** The match mode saved on this device (`splat-squad:matchMode`), or `?matchMode=` for one visit. */
 function initialMatchMode(): MatchMode {
@@ -259,7 +257,8 @@ export interface GameState {
   toggleThirdPerson: () => void;
   setSkill: (skill: Partial<SkillHud>) => void;
   /** Starts a fresh Team Splat match with the chosen options. */
-  startMatch: () => void;
+  /** Starts a team round; `mode`: a home Wi-Fi round's mode (the host's), else this device's `matchMode` on one device. */
+  startMatch: (mode?: MatchMode) => void;
   endMatch: (result: MatchResult) => void;
   backToMenu: () => void;
   setScores: (scores: Record<TeamId, number>) => void;
@@ -363,24 +362,29 @@ export const useGameStore = create<GameState>()((set) => ({
   },
   toggleThirdPerson: () => set((s) => ({ thirdPerson: !s.thirdPerson })),
   setSkill: (skill) => set((s) => ({ skill: { ...s.skill, ...skill } })),
-  startMatch: () =>
-    set((s) => ({
+  startMatch: (round) =>
+    set((s) => {
+      // The round's mode: given (a home Wi-Fi round's, from the host), this device's pick on one device, else the
+      // round's mode so far (never this device's own pick on a guest).
+      const mode = round ?? (s.net.role === 'solo' ? s.matchMode : s.roundMode);
+      return {
       mode: 'team',
       phase: 'playing',
       matchLocked: s.pointerLocked,
       matchId: s.matchId + 1,
       scores: { pink: 0, teal: 0 },
-      clock: modeRules(s.matchMode).duration,
+      clock: modeRules(mode).duration,
       feed: [],
       flags: freshFlagHud(),
-      roundMode: s.matchMode,
+      roundMode: mode,
       me: freshMe(playerHitsToOut(getCharacter(s.characterId), s.handicap)),
       result: null,
       paintShots: getCharacter(s.characterId).tankSize,
       refilling: false,
       skill: { cooldown: 0, active: false, uses: s.skill.uses },
       gear: freshGearHud(),
-    })),
+      };
+    }),
   endMatch: (result) => set({ phase: 'over', result }),
   backToMenu: () => set({ phase: 'setup', result: null }),
   setScores: (scores) => set({ scores }),

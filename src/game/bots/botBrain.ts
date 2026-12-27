@@ -278,16 +278,27 @@ export function arriveRadiusFor(kind: GoalKind): number {
   return BRAIN.arriveRadius;
 }
 
+/** Flag goals other than the grab trip itself. */
+const FLAG_ERRANDS: ReadonlySet<GoalKind> = new Set<GoalKind>(['carry', 'return', 'stop', 'escort', 'defend']);
+
 /**
  * Capture the Flag: heads for the flag goal (botFlag.ts), first through its lane point when the enemy flag is far
  * (so attackers come by different routes); a new goal (and path) only when the kind changes or the point moved
  * more than `CTF.replan`.
  */
 function followFlag(m: BotMemory, goals: TeamGoals, flag: FlagGoal, x: number, z: number, t: number, rand: () => number): void {
+  // On the way to an item (Bots.tsx chose it while the flag goal allowed a detour): keep going until it is reached.
+  if (m.goalKind === 'pickup' && flag.detour && Math.hypot(m.goalX - x, m.goalZ - z) >= arriveRadiusFor('pickup')) {
+    m.mode = 'push';
+    return;
+  }
   let kind: GoalKind = flag.kind;
   let gx = flag.x;
   let gy = flag.y;
   let gz = flag.z;
+  // A new trip for the enemy flag after another flag errand (it was captured, returned or went home meanwhile): by
+  // a lane again when it is far.
+  if (kind === 'grab' && FLAG_ERRANDS.has(m.goalKind)) m.flagLaneDone = false;
   if (kind === 'grab' && !m.flagLaneDone) {
     const lane = goals.lanes[m.lane];
     if (!lane || Math.hypot(flag.x - x, flag.z - z) <= CTF.laneFirst || Math.hypot(lane[0] - x, lane[2] - z) < BRAIN.arriveRadius * 2) m.flagLaneDone = true;

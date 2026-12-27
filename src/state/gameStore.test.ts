@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { getCharacter, playerHitsToOut } from '../game/characters/characters';
 import { CTF, MATCH } from '../config/constants';
 import { freshFlagHud, isMatchMode, MATCH_MODES, matchRunning, modeRules, useGameStore } from './gameStore';
@@ -144,13 +144,42 @@ describe('game store: gear (Step 2.6)', () => {
 });
 
 describe('game store: match modes', () => {
-  it('defaults to Team Splat and remembers a picked mode on the device', () => {
-    expect(useGameStore.getState().matchMode).toBe('splat');
+  it('defaults to Team Splat and remembers a picked mode on the device (read back by a fresh start)', async () => {
+    const saved = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => void saved.set(k, v), removeItem: (k: string) => void saved.delete(k) });
+    try {
+      vi.resetModules();
+      const first = (await import('./gameStore')).useGameStore;
+      expect(first.getState().matchMode).toBe('splat');
+      first.getState().setMatchMode('flag');
+      expect(first.getState().matchMode).toBe('flag');
+      expect(saved.get('splat-squad:matchMode')).toBe('flag');
+      first.getState().setMatchMode('nonsense' as never);
+      expect(first.getState().matchMode).toBe('flag');
+      expect(saved.get('splat-squad:matchMode')).toBe('flag');
+      // The page loads again: the store starts with the saved mode.
+      vi.resetModules();
+      expect((await import('./gameStore')).useGameStore.getState().matchMode).toBe('flag');
+      // Something unknown saved: the default.
+      saved.set('splat-squad:matchMode', 'tag');
+      vi.resetModules();
+      expect((await import('./gameStore')).useGameStore.getState().matchMode).toBe('splat');
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
     useGameStore.getState().setMatchMode('flag');
-    expect(useGameStore.getState().matchMode).toBe('flag');
-    expect(globalThis.localStorage?.getItem('splat-squad:matchMode') ?? 'flag').toBe('flag');
-    useGameStore.getState().setMatchMode('nonsense' as never);
-    expect(useGameStore.getState().matchMode).toBe('flag');
+  });
+
+  it('a home Wi-Fi round takes the round\'s mode, never this device\'s own pick', () => {
+    const s = useGameStore.getState();
+    s.setMatchMode('splat');
+    s.startMatch('flag');
+    expect(useGameStore.getState()).toMatchObject({ roundMode: 'flag', clock: CTF.duration });
+    s.setMatchMode('flag');
+    s.startMatch('splat');
+    expect(useGameStore.getState()).toMatchObject({ roundMode: 'splat', clock: MATCH.duration });
+    useGameStore.getState().backToMenu();
   });
 
   it('starts a Capture the Flag round with its own clock and fresh flags, and Team Splat with its own', () => {
@@ -166,9 +195,9 @@ describe('game store: match modes', () => {
     useGameStore.getState().backToMenu();
   });
 
-  it('gives each mode its score to win, length and words', () => {
-    expect(modeRules('splat')).toMatchObject({ scoreToWin: MATCH.scoreToWin, duration: MATCH.duration, scoreWord: 'paint-outs' });
-    expect(modeRules('flag')).toMatchObject({ scoreToWin: CTF.capturesToWin, duration: CTF.duration, scoreWord: 'captures', name: 'Capture the Flag' });
+  it('gives each mode its score to win, length and name', () => {
+    expect(modeRules('splat')).toEqual({ scoreToWin: MATCH.scoreToWin, duration: MATCH.duration, name: 'Team Splat' });
+    expect(modeRules('flag')).toEqual({ scoreToWin: CTF.capturesToWin, duration: CTF.duration, name: 'Capture the Flag' });
     expect(MATCH_MODES).toEqual(['splat', 'flag']);
     expect(isMatchMode('flag')).toBe(true);
     expect(isMatchMode('team')).toBe(false);

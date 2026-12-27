@@ -106,9 +106,10 @@ The gear card at the bottom of the screen shows what you have and how much paint
   straight away, or walk into the **other team's** dropped flag to pick it up again. A dropped flag nobody touches
   goes home by itself after 20 seconds (the ring round it counts down).
 - Paint-outs don't score points in this mode, but they stop the flag carrier!
-- At the top of the screen the two flag badges show where each flag is: home, who has it, or dropped (and how many
-  seconds until it goes home). An arrow round the middle of the screen points where to go next: the other team's
-  flag, home when you carry it, or your own flag when it's away.
+- Under the clock it says which game it is. Under the score the flag badges show where each flag is: home, who has
+  it, or dropped (and how many seconds until it goes home). On a phone or tablet a badge shows up only while a flag
+  is away from home (the little flag in each score shows the rest). An arrow round the middle of the screen points
+  where to go next: the other team's flag, home when you carry it, or your own flag when it's lying dropped.
 - At the end there are prizes for the **Flag Hero** (most captures) and the **Best Defender** (most flags returned
   and flag carriers stopped).
 

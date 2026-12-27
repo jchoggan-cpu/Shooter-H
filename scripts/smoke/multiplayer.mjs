@@ -31,7 +31,8 @@
  * Round 3, Capture the Flag (still host only, the paint-bots held still): the host picks the mode in the lobby, both guests see it there and on
  * their get-ready card and HUD; guest A grabs the other team's flag (teleported onto it by the hooks; the host judges
  * the grab from A's poses): the host and guest B see A carrying it on its back, A sees its banner and walks slower;
- * A carries it home and captures (score 1 on all three); A grabs it again and is painted out (the host's hook): the
+ * A teleported home while carrying drops it on the host (no free capture), then, handed the flag on its own pad by
+ * the host's hook, captures (score 1 on all three); A grabs it again and is painted out (the host's hook): the
  * flag drops and everyone sees it where the host dropped it; A grabs it again and its page goes away: the flag drops too; results
  * show Capture the Flag on all three. Closing the host shows "The
  * host left". It prints the bandwidth, the round trip and the host's shot checks (localhost only: no real Wi-Fi).
@@ -433,13 +434,21 @@ async function flagRound() {
     await shot(host, '25-flag-host-watches-carrier');
   }
 
-  // A carries it home and captures: score 1 everywhere, the flag back on its pad.
+  // No free ride: A teleports home while carrying, and the host drops the flag where A was (A's poses jumped).
+  // Then the host's hook hands A the flag on its own pad (walking it across the map would take minutes in
+  // SwiftShader) and A captures: score 1 everywhere, the flag back on its pad.
   {
     let captured = false;
     for (let k = 0; k < 4 && !captured; k++) {
-      if (!(await until(host, ([t, i]) => window.__match.flags()[t].carrier === i, [enemy, meA], 2000)) && !(await grab())) break;
       const home = (await flagsOf(guestA))[own].home;
       await ev(guestA, ([x, y, z]) => window.__player.teleport(x, y + 0.1, z), home);
+      const there = await until(host, ([i, h]) => { const p = window.__match.state().people[i].feet; return Math.hypot(p[0] - h[0], p[2] - h[2]) < 1.5; }, [meA, home], 20000);
+      if (k === 0) {
+        const f = (await flagsOf(host))[enemy];
+        const sc = (await stateOf(host)).scores[own];
+        check(there && f.status === 'dropped' && sc === 0, `guest A teleported home while carrying: the host drops the flag where A was, no capture (${f.status}, ${own} ${sc})`);
+      }
+      await ev(host, ([t, i]) => window.__match.giveFlag(t, i), [enemy, meA]);
       captured = await until(host, ([t]) => window.__match.state().scores[t] >= 1, [own], 20000);
     }
     check(captured, `guest A captures the flag at its own base (host: ${JSON.stringify((await stateOf(host)).scores)})`);

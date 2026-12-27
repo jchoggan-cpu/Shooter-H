@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BOT_LEVELS, BOTS, CTF, PAINT } from '../../config/constants';
 import { createFlags, type FlagMatchState } from '../match/flagState';
-import { arriveRadiusFor, createMemory, resetBrain, think, type BrainConfig, type BrainInput, type SeenEnemy } from './botBrain';
+import { arriveRadiusFor, createMemory, goForItem, resetBrain, think, type BrainConfig, type BrainInput, type SeenEnemy } from './botBrain';
 import type { TeamGoals } from './botGoals';
 import { chooseFlagGoal, defendSpot, flagRoles, freshFlagGoal, type FlagRole, type FlagView } from './botFlag';
 
@@ -28,7 +28,7 @@ const HOMES = { pink: [0, 0, 44] as [number, number, number], teal: [0, 0, -44] 
 const fromEnemySpawns = (x: number, z: number) => Math.min(...GOALS.enemySpawns.map((s) => Math.hypot(x - s[0], z - s[2])));
 
 /** Pink bot 1 at (x, z) with the given role, reading `s`. */
-const view = (s: FlagMatchState, role: FlagRole, x: number, z: number, index = 1, slot = 0): FlagView => ({
+const view = (s: FlagMatchState, role: FlagRole, x: number, z: number, index = 1, slot = 0, prev = 'none'): FlagView => ({
   index,
   team: 'pink',
   role,
@@ -38,6 +38,7 @@ const view = (s: FlagMatchState, role: FlagRole, x: number, z: number, index = 1
   enemy: s.flags.teal,
   slot,
   slots: 3,
+  prev,
 });
 const choose = (v: FlagView) => chooseFlagGoal(v, GOALS, freshFlagGoal());
 
@@ -95,6 +96,48 @@ describe('Capture the Flag bots: goal choice', () => {
     expect(choose(view(s, 'defender', 0, 44))).toMatchObject({ kind: 'stop', x: 4, z: 10, urgent: true });
     expect(choose(view(s, 'attacker', 0, -40)).kind).toBe('grab');
     expect(choose(view(s, 'attacker', 0, 10 + CTF.chaseRange - 1)).kind).toBe('stop');
+  });
+
+  it('chasing the carrier never goes into the enemy base, even while it waits on its own pad among its spawns', () => {
+    const s = createFlags(HOMES, 8);
+    // Both flags taken: teal's carrier waits on teal's pad for its own flag to come back.
+    Object.assign(s.flags.teal, { status: 'carried', carrier: 1, x: 0, z: 30 });
+    Object.assign(s.flags.pink, { status: 'carried', carrier: 6, x: 0.5, y: 0, z: -44 });
+    for (const [role, x, z] of [
+      ['defender', 0, 40],
+      ['attacker', 0, -30],
+      ['defender', 3, -35],
+    ] as const) {
+      const g = choose(view(s, role, x, z, 2));
+      expect(g).toMatchObject({ kind: 'stop', urgent: true, detour: false });
+      expect(fromEnemySpawns(g.x, g.z)).toBeGreaterThanOrEqual(GOALS.keepOut - 1e-6);
+    }
+    // Out in the open the chase goes right to the carrier.
+    Object.assign(s.flags.pink, { x: 4, z: 0 });
+    expect(choose(view(s, 'defender', 0, 40, 2))).toMatchObject({ kind: 'stop', x: 4, z: 0 });
+  });
+
+  it('chase and return ranges have slack for a bot already on that errand', () => {
+    const s = createFlags(HOMES, 8);
+    Object.assign(s.flags.pink, { status: 'carried', carrier: 6, x: 0, y: 0, z: 0 });
+    const edge = CTF.chaseRange + CTF.goalHysteresis / 2;
+    expect(choose(view(s, 'attacker', edge, 0, 1, 0, 'grab')).kind).toBe('grab');
+    expect(choose(view(s, 'attacker', edge, 0, 1, 0, 'stop')).kind).toBe('stop');
+    expect(choose(view(s, 'attacker', CTF.chaseRange + CTF.goalHysteresis + 0.5, 0, 1, 0, 'stop')).kind).toBe('grab');
+    Object.assign(s.flags.pink, { status: 'dropped', x: 0, z: 0, returnIn: 10 });
+    const far = CTF.returnRange + CTF.goalHysteresis / 2;
+    expect(choose(view(s, 'attacker', 0, far, 1, 0, 'grab')).kind).toBe('grab');
+    expect(choose(view(s, 'attacker', 0, far, 1, 0, 'return')).kind).toBe('return');
+  });
+
+  it('an item may come first only on a far grab trip or a goal that is not urgent', () => {
+    const s = createFlags(HOMES, 8);
+    expect(choose(view(s, 'attacker', 0, 40)).detour).toBe(true); // 84 m from the enemy flag
+    expect(choose(view(s, 'attacker', 0, -44 + CTF.laneFirst - 1)).detour).toBe(false);
+    expect(choose(view(s, 'defender', 0, 40)).detour).toBe(true);
+    Object.assign(s.flags.teal, { status: 'carried', carrier: 1, x: 0, z: -10 });
+    expect(choose(view(s, 'attacker', 0, -10)).detour).toBe(false); // carrying home
+    expect(choose(view(s, 'attacker', 0, 0, 3)).detour).toBe(true); // escorting
   });
 
   it('attackers escort a team-mate carrying the flag, never into the enemy base', () => {
@@ -206,12 +249,51 @@ describe('Capture the Flag bots: the brain follows the flag goal', () => {
     expect(m.goalSerial).toBe(serial + 1);
   });
 
-  it('without a flag goal (Team Splat) the brain behaves as before', () => {
+  it('keeps walking to an item while the flag goal allows a detour, and leaves it for an urgent one', () => {
+    const s = createFlags(HOMES, 8);
+    const m = fresh();
+    goForItem(m, 10, 0, 30, 1);
+    // A far grab trip: the item first.
+    for (let k = 0; k < 6; k++) think(m, input(0, 40, [], { time: 1 + k }), GOALS, lvl, CFG, () => 0.5, choose(view(s, 'attacker', 0, 40)));
+    expect([m.goalKind, m.goalX, m.goalZ]).toEqual(['pickup', 10, 30]);
+    // Reached: on to the flag (by its lane, as it is far).
+    think(m, input(10, 30, [], { time: 8 }), GOALS, lvl, CFG, () => 0.5, choose(view(s, 'attacker', 10, 30)));
+    expect(m.goalKind).toBe('lane');
+    // On the way to an item when its own flag is carried off nearby: the chase wins.
+    goForItem(m, -10, 0, 30, 9);
+    Object.assign(s.flags.pink, { status: 'carried', carrier: 6, x: 0, y: 0, z: 25 });
+    think(m, input(0, 40, [], { time: 10 }), GOALS, lvl, CFG, () => 0.5, choose(view(s, 'attacker', 0, 40)));
+    expect(m.goalKind).toBe('stop');
+  });
+
+  it('a new grab trip after another flag errand goes by a lane again', () => {
+    const s = createFlags(HOMES, 8);
+    const m = fresh();
+    m.flagLaneDone = true;
+    m.goalKind = 'escort';
+    think(m, input(0, 40), GOALS, lvl, CFG, () => 0.5, choose(view(s, 'attacker', 0, 40)));
+    expect(m.goalKind).toBe('lane');
+    // A grab trip interrupted by a refill keeps its progress.
+    m.flagLaneDone = true;
+    m.goalKind = 'retreat';
+    think(m, input(0, 40, [], { time: 2 }), GOALS, lvl, CFG, () => 0.5, choose(view(s, 'attacker', 0, 40)));
+    expect(m.goalKind).toBe('grab');
+  });
+
+  it('without a flag goal (Team Splat) the brain plans its usual lane push', () => {
     const a = fresh();
+    expect(a.goalKind).toBe('lane');
+    expect([a.goalX, a.goalY, a.goalZ]).toEqual(GOALS.lanes[a.lane]);
+    const lane = a.lane;
+    const d = think(a, input(0, 10), GOALS, lvl, CFG, () => 0.5);
+    expect(a.goalKind).toBe('lane');
+    expect(a.lane).toBe(lane);
+    expect(d.mode).toBe('push');
+    // At the lane point: on into the enemy half (the attack point), never a flag goal.
+    think(a, input(a.goalX, a.goalZ, [], { time: 2 }), GOALS, lvl, CFG, () => 0.5);
+    expect([a.goalKind, a.goalX, a.goalZ]).toEqual(['attack', 0, -20]);
     const b = fresh();
-    think(a, input(0, 10), GOALS, lvl, CFG, () => 0.5);
     think(b, input(0, 10), GOALS, lvl, CFG, () => 0.5, null);
-    expect({ ...a, out: null }).toEqual({ ...b, out: null });
-    expect(a.goalKind).not.toMatch(/grab|carry|return|stop|escort|defend/);
+    expect({ ...b, out: null, goalSerial: 0 }).toMatchObject({ goalKind: 'lane', mode: 'push', goalSerial: 0 });
   });
 });

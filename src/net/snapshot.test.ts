@@ -73,7 +73,7 @@ describe('snapshot application', () => {
 });
 
 const HOMES = { pink: [-20, 0, 0] as [number, number, number], teal: [20, 0.5, 0] as [number, number, number] };
-const RULES = { grabRadius: 1.4, captureRadius: 2.2, reachHeight: 1.8, returnTime: 20, capturesToWin: 3 };
+const RULES = { grabRadius: 1.4, captureRadius: 2.2, reachHeight: 1.8, returnTime: 20, capturesToWin: 3, jumpDrop: 3 };
 const at = (team: 'pink' | 'teal', x: number, z = 0): FlagPerson => ({ team, x, y: 0, z, inPlay: true });
 
 /** The host's flags → a snapshot's bytes → a guest's mirror (made from the same homes, as the guest builds its own). */
@@ -98,10 +98,10 @@ describe('Capture the Flag state to guests', () => {
     expect(relay(host, guest)).toBe(true);
     expect(guest.flags.pink).toMatchObject({ status: 'carried', carrier: 1 });
     // Walking with it: positions follow, nothing a screen shows changed.
-    people[1].x = -10;
+    people[1].x = -18;
     stepFlags(host, people, 0.016, RULES);
     expect(relay(host, guest)).toBe(false);
-    expect(guest.flags.pink.x).toBeCloseTo(-10, 2);
+    expect(guest.flags.pink.x).toBeCloseTo(-18, 2);
     // Painted out: dropped where they were, with the return timer.
     dropFlag(host, 1, -10, 0, 1, 0, RULES);
     expect(relay(host, guest)).toBe(true);
@@ -114,13 +114,17 @@ describe('Capture the Flag state to guests', () => {
     stepFlags(host, people.map((p) => ({ ...p, inPlay: false })), 1, RULES);
     expect(relay(host, guest)).toBe(true);
     expect(Math.ceil(guest.flags.pink.returnIn)).toBe(19);
-    // Grabbed again and carried home to teal's own pad: a capture, the flag home and teal's captures 1.
-    people[1].x = -10;
-    people[1].z = 1;
+    // Grabbed again by teal's participant 3 and walked home to teal's own pad: a capture, the flag home and teal's
+    // captures 1 (walked in steps, as a carrier put somewhere else in one step drops the flag).
+    people[3].x = -10;
+    people[3].z = 1;
     stepFlags(host, people, 0.016, RULES);
-    people[1].x = 20;
-    people[1].z = 0;
-    stepFlags(host, people, 0.016, RULES);
+    expect(host.flags.pink).toMatchObject({ status: 'carried', carrier: 3 });
+    people[3].z = 0;
+    for (let x = -10; x <= 20; x += 2) {
+      people[3].x = x;
+      stepFlags(host, people, 0.016, RULES);
+    }
     expect(host.captures.teal).toBe(1);
     expect(relay(host, guest)).toBe(true);
     expect(guest.flags.pink).toMatchObject({ status: 'home', carrier: -1, x: -20, z: 0, returnIn: 0 });

@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'react';
-import { useFrame } from '@react-three/fiber';
-import { Group } from 'three';
+import { useFrame, useThree } from '@react-three/fiber';
+import { Group, Vector3, type Object3D } from 'three';
+import { useDeferredDispose } from '../characters/useRigDisposal';
 import { CTF, TEAM_COLORS } from '../../config/constants';
 import { useGameStore } from '../../state/gameStore';
 import type { MatchRuntime } from './matchRuntime';
@@ -9,6 +10,15 @@ import { TEAMS, type TeamId } from './teams';
 
 /** A carried flag is a little smaller than one on its pad, so it sits on a back without hiding the carrier. */
 const CARRIED_POLE = 1.35;
+/** Cloth further than this from the camera (m) isn't waved. */
+const WAVE_RANGE = 45;
+const scratch = new Vector3();
+
+/** Whether an object and everything above it are visible (a body hidden in first person hides its flag). */
+function shown(o: Object3D | null): boolean {
+  for (let x = o; x; x = x.parent) if (!x.visible) return false;
+  return true;
+}
 
 interface TeamFlag {
   team: TeamId;
@@ -29,6 +39,7 @@ interface TeamFlag {
  * same, puppets included. No colliders: paint flies through flags, and grabbing is by distance (flagState.ts).
  */
 export function FlagWorld({ match }: { match: MatchRuntime }) {
+  const camera = useThree((s) => s.camera);
   const built = useMemo(() => {
     const own: Disposables = { geometries: [], materials: [] };
     const root = new Group();
@@ -54,18 +65,28 @@ export function FlagWorld({ match }: { match: MatchRuntime }) {
     return { own, root, teams };
   }, [match]);
 
+  // Freed a moment after unmounting (useDeferredDispose), so StrictMode's second mount, which keeps the same `built`,
+  // never draws freed geometry. The carried flag comes off whatever body it hangs on at once.
+  const disposer = useMemo(
+    () => ({
+      dispose: () => {
+        for (const t of built.teams) t.ring.mesh.geometry.dispose();
+        built.own.geometries.forEach((g) => g.dispose());
+        built.own.materials.forEach((m) => m.dispose());
+      },
+    }),
+    [built],
+  );
+  useDeferredDispose(disposer);
   useEffect(
     () => () => {
-      for (const t of built.teams) {
-        t.carried.group.removeFromParent();
-        t.ring.mesh.geometry.dispose();
-      }
-      built.own.geometries.forEach((g) => g.dispose());
-      built.own.materials.forEach((m) => m.dispose());
+      for (const t of built.teams) t.carried.group.removeFromParent();
     },
     [built],
   );
 
+  /** Within `WAVE_RANGE` of the camera (further away the ripple is too small to see). */
+  const near = (o: Object3D) => o.getWorldPosition(scratch).distanceToSquared(camera.position) < WAVE_RANGE * WAVE_RANGE;
   useFrame(() => {
     const flags = match.flags;
     if (!flags) return;
@@ -81,12 +102,12 @@ export function FlagWorld({ match }: { match: MatchRuntime }) {
       if (f.status === 'home') {
         free.position.set(f.homeX, f.homeY, f.homeZ);
         free.rotation.set(0, time * 0.15, 0);
-        waveCloth(t.free, time, 0.7);
+        if (near(free)) waveCloth(t.free, time, 0.7);
       } else if (f.status === 'dropped') {
         // Lying where it fell, leaning over on its side, with the return countdown round it.
         free.position.set(f.x, f.y + 0.02, f.z);
         free.rotation.set(0, 0.6, 1.0);
-        waveCloth(t.free, time, 0.25);
+        if (near(free)) waveCloth(t.free, time, 0.25);
         t.beam.position.set(f.x, f.y, f.z);
         t.ring.mesh.position.set(f.x, f.y + 0.06, f.z);
         t.ring.set(f.returnIn / CTF.returnTime);
@@ -98,7 +119,6 @@ export function FlagWorld({ match }: { match: MatchRuntime }) {
       }
       const p = match.participants[f.carrier];
       const h = p?.height ?? 1.6;
-      waveCloth(t.carried, time * 1.6, 1);
       if (p?.body) {
         // On their back: the body's +z is forward, so the flag sits a little behind and leans back.
         if (c.parent !== p.body) p.body.add(c);
@@ -113,6 +133,8 @@ export function FlagWorld({ match }: { match: MatchRuntime }) {
         // This device's own player in first person never sees a flag hovering round the camera.
         c.visible = !(f.carrier === match.me && !third);
       }
+      // Waved only when drawn (not the first-person player's own, nor on a hidden body) and near enough to see it.
+      if (shown(c) && near(c)) waveCloth(t.carried, time * 1.6, 1);
     }
   });
 

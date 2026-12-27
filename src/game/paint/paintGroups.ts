@@ -46,6 +46,17 @@ export const RAGDOLL_GROUPS = groups(RAGDOLL_BIT, BODY_BIT);
 export const CAPSULE_GROUPS = groups(0xffff & ~BODY_BIT & ~RAGDOLL_BIT);
 /** Groups for character-controller moves and other body queries: they ignore ragdoll limbs. */
 export const MOVE_QUERY_GROUPS = groups(0xffff, 0xffff & ~RAGDOLL_BIT);
+/**
+ * Moving platforms (glass elevators): the cabin floor's top slab is in its own group. It stops paint (no splat: it
+ * moves) and holds up ragdolls and bots, but the player's character controller skips it, because Rapier's
+ * controller sticks fast (time of impact 0, normal up, no movement) when walking across the top of a collider on a
+ * kinematic body that is moved every step; the player stands on it through the mover's carry instead
+ * (`platformCarry`, `moverRuntime.ts`). The column below it stays solid for everyone.
+ */
+export const MOVER_BIT = 1 << 11;
+export const MOVER_FLOOR_GROUPS = groups(STOP_BIT | MOVER_BIT | BODY_BIT);
+/** The player's own moves: MOVE_QUERY_GROUPS without the mover floors (and the bits only special colliders have). */
+export const PLAYER_MOVE_GROUPS = groups(0xffff, 0xffff & ~RAGDOLL_BIT & ~MOVER_BIT & ~STOP_BIT & ~BODY_BIT);
 /** Whether two colliders with these groups interact (Rapier's rule: each one's membership meets the other's filter). */
 export const interacts = (a: number, b: number) => ((a >>> 16) & b & 0xffff) !== 0 && ((b >>> 16) & a & 0xffff) !== 0;
 

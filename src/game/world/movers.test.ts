@@ -72,13 +72,18 @@ describe('mover timetable', () => {
 describe('riding a mover', () => {
   const radius = 0.4;
 
-  it('carries someone standing on the floor up and down exactly', () => {
-    expect(platformCarry({ x: 0.3, y: 2.02, z: -0.5 }, 0, radius, lift, 2, 2.04)).toEqual({ dx: 0, dy: 2.04 - 2, dz: 0, riding: true });
-    const down = platformCarry({ x: 0, y: 5.02, z: 0 }, -0.2, radius, lift, 5, 4.96)!;
+  const gap = 0.02;
+  it('carries someone standing on the floor up and down exactly, keeping the controller\'s skin gap', () => {
+    const up = platformCarry({ x: 0.3, y: 2.02, z: -0.5 }, 0, radius, lift, 2, 2.04, gap)!;
+    expect(up.dy).toBeCloseTo(0.04);
+    expect(up.riding).toBe(true);
+    const down = platformCarry({ x: 0, y: 5.02, z: 0 }, -0.2, radius, lift, 5, 4.96, gap)!;
     expect(down.dy).toBeCloseTo(-0.04);
-    expect(down.riding).toBe(true);
     // Waiting at a stop: carried by nothing.
-    expect(platformCarry({ x: 0, y: 5.02, z: 0 }, 0, radius, lift, 5, 5)).toEqual({ dx: 0, dy: 0, dz: 0, riding: true });
+    expect(platformCarry({ x: 0, y: 5.02, z: 0 }, 0, radius, lift, 5, 5, gap)!.dy).toBeCloseTo(0);
+    // Sunk into the floor by a step's rounding, or hovering a little: put back on the gap.
+    expect(platformCarry({ x: 0, y: 5.0, z: 0 }, 0, radius, lift, 5, 5.03, gap)!.dy).toBeCloseTo(0.05);
+    expect(platformCarry({ x: 0, y: 5.1, z: 0 }, 0, radius, lift, 5, 5, gap)!.dy).toBeCloseTo(-0.08);
   });
 
   it('does not hold down a jump, but catches someone the rising floor reaches', () => {
@@ -86,9 +91,9 @@ describe('riding a mover', () => {
     expect(platformCarry({ x: 0, y: 2.03, z: 0 }, 4, radius, lift, 2, 2.04)?.dy).toBeCloseTo(0.01); // still under it: lifted
     expect(platformCarry({ x: 0, y: 2.5, z: 0 }, 4, radius, lift, 2, 2.04)).toBeNull();
     expect(platformCarry({ x: 0, y: 3, z: 0 }, -3, radius, lift, 2, 2.04)).toBeNull(); // falling, still above it
-    // Landing within a few centimetres of the floor counts as standing on it: moved with it.
+    // Landing within a few centimetres of the floor counts as standing on it: put on it.
     const caught = platformCarry({ x: 0, y: 2.03, z: 0 }, -3, radius, lift, 2, 2.04)!;
-    expect(caught.dy).toBeCloseTo(0.04);
+    expect(caught.dy).toBeCloseTo(0.01);
   });
 
   it('nudges someone in the doorway out of the shaft as the cabin leaves upward, never carrying them', () => {

@@ -1,5 +1,5 @@
 import type { RapierRigidBody } from '@react-three/rapier';
-import { PHYSICS } from '../../config/constants';
+import { CHARACTER, PHYSICS } from '../../config/constants';
 import type { GameMap, MoverDef } from './mapTypes';
 import { moverHeight, platformCarry, type Carry } from './movers';
 
@@ -78,7 +78,7 @@ export class MoverRuntime {
   /** How this step's cabin moves carry (or nudge) a character with feet at (x, y, z), or null. */
   carry(x: number, y: number, z: number, vy: number, radius: number): Carry | null {
     for (let i = 0; i < this.defs.length; i++) {
-      const c = platformCarry({ x, y, z }, vy, radius, this.defs[i], this.prevTop[i], this.curTop[i]);
+      const c = platformCarry({ x, y, z }, vy, radius, this.defs[i], this.prevTop[i], this.curTop[i], CHARACTER.offset);
       if (c) return c;
     }
     return null;

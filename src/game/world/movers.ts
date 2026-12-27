@@ -12,6 +12,12 @@ import { surfaceHeightAt } from './surface';
 export const MAX_MOVERS = 4;
 /** Default height of the drawn cabin walls (m). */
 export const DEFAULT_WALL_HEIGHT = 2.6;
+/**
+ * Depth (m) of the cabin floor's top slab, the part only the player's controller skips (MOVER_FLOOR_GROUPS in
+ * paintGroups.ts). Deeper than CHARACTER.snapToGround and stepHeight, so the controller never snaps or steps onto
+ * the solid column below it while the carry holds the feet on the floor.
+ */
+export const MOVER_FLOOR_SLAB = 0.5;
 /** Headroom checked above the top stop's floor (m): a tall character standing in the cabin, plus a jump's start. */
 export const SHAFT_HEADROOM = 2.2;
 
@@ -117,7 +123,8 @@ const NUDGE_GAP = 0.03;
  * How the cabin carries a character this step, as the floor moves from `prevTop` to `curTop` (pure; Player.tsx
  * applies it before the character controller's own move, after the kinematic body has been put at `curTop`).
  *
- * - Feet over the footprint and standing on the floor (and not jumping): moved with it, up or down, exactly.
+ * - Feet over the footprint and standing on the floor (and not jumping): moved with it, up or down, kept `gap` over it
+ *   (the character controller's skin offset).
  * - Feet over the footprint, between where the floor was and where it is now (it rose into someone falling or
  *   jumping): lifted onto it.
  * - Feet over the footprint below the floor (should not happen: the column fills the shaft): lifted out on top.
@@ -133,15 +140,18 @@ export function platformCarry(
   def: Pick<MoverDef, 'x' | 'z' | 'size'>,
   prevTop: number,
   curTop: number,
+  gap = 0,
 ): Carry | null {
   const [hx, hz] = moverHalf(def);
   const ox = feet.x - def.x;
   const oz = feet.z - def.z;
   if (Math.abs(ox) <= hx && Math.abs(oz) <= hz) {
+    // Standing on it: put exactly `gap` over the floor where it is now (the character controller's own skin, so it
+    // stays grounded and free to walk, never touching or sunk into the moving floor).
     if (vy <= JUMP_VY && feet.y >= prevTop - STAND_BAND.below && feet.y <= prevTop + STAND_BAND.above)
-      return { dx: 0, dy: curTop - prevTop, dz: 0, riding: true };
-    if (curTop > prevTop && feet.y >= prevTop - STAND_BAND.below && feet.y < curTop) return { dx: 0, dy: curTop - feet.y, dz: 0, riding: true };
-    if (feet.y < prevTop - STAND_BAND.below) return { dx: 0, dy: curTop - feet.y, dz: 0, riding: true };
+      return { dx: 0, dy: curTop + gap - feet.y, dz: 0, riding: true };
+    if (curTop > prevTop && feet.y >= prevTop - STAND_BAND.below && feet.y < curTop + gap) return { dx: 0, dy: curTop + gap - feet.y, dz: 0, riding: true };
+    if (feet.y < prevTop - STAND_BAND.below) return { dx: 0, dy: curTop + gap - feet.y, dz: 0, riding: true };
     return null;
   }
   if (feet.y >= curTop - 0.01) return null;

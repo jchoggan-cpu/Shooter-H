@@ -3,17 +3,17 @@ import { useFrame } from '@react-three/fiber';
 import { useAfterPhysicsStep, useBeforePhysicsStep, useRapier } from '@react-three/rapier';
 import { BoxGeometry, type Group, type MeshStandardMaterial } from 'three';
 import { PHYSICS } from '../../config/constants';
-import { PAINT_BLOCK_GROUPS } from '../paint/paintGroups';
+import { MOVER_FLOOR_GROUPS, PAINT_BLOCK_GROUPS } from '../paint/paintGroups';
 import type { GameMap, MoverDef } from './mapTypes';
 import { makeMaterial } from './materials';
 import type { MoverRuntime } from './moverRuntime';
-import { DEFAULT_WALL_HEIGHT, moverColumn, moverHalf } from './movers';
+import { DEFAULT_WALL_HEIGHT, MOVER_FLOOR_SLAB, moverColumn, moverHalf } from './movers';
 
 const FLOOR_T = 0.3;
 const unitBox = new BoxGeometry(1, 1, 1);
 
 interface Part {
-  material: 'floor' | 'glass' | 'frame' | 'trim';
+  material: 'floor' | 'glass' | 'frame' | 'trim' | 'column';
   position: [number, number, number];
   size: [number, number, number];
 }
@@ -26,7 +26,7 @@ function cabinParts(def: MoverDef): Part[] {
   const parts: Part[] = [
     { material: 'floor', position: [0, -FLOOR_T / 2, 0], size: [hx * 2, FLOOR_T, hz * 2] },
     // The column under the floor (frosted glass with a chrome ram in it) fills the shaft below the cabin.
-    { material: 'glass', position: [0, -FLOOR_T - (col - FLOOR_T) / 2, 0], size: [hx * 2 - 0.02, col - FLOOR_T, hz * 2 - 0.02] },
+    { material: 'column', position: [0, -FLOOR_T - (col - FLOOR_T) / 2, 0], size: [hx * 2 - 0.02, col - FLOOR_T, hz * 2 - 0.02] },
     { material: 'frame', position: [0, -FLOOR_T - (col - FLOOR_T) / 2, 0], size: [0.35, col - FLOOR_T, 0.35] },
     // A glowing strip round the floor's edge.
     { material: 'trim', position: [0, 0.01, -hz + 0.03], size: [hx * 2, 0.03, 0.06] },
@@ -70,7 +70,7 @@ export function Movers({ map, runtime }: { map: GameMap; runtime: MoverRuntime }
       if (!made.has(k)) made.set(k, makeMaterial(map.materials[k] ?? { color: '#cccccc' }));
       return made.get(k)!;
     };
-    return { made, per: runtime.defs.map((d) => ({ floor: get(d.materials.floor, d.materials.floor), glass: get(d.materials.glass, d.materials.glass), frame: get(d.materials.frame, d.materials.frame), trim: get(d.materials.trim, d.materials.frame) })) };
+    return { made, per: runtime.defs.map((d) => ({ floor: get(d.materials.floor, d.materials.floor), glass: get(d.materials.glass, d.materials.glass), frame: get(d.materials.frame, d.materials.frame), trim: get(d.materials.trim, d.materials.frame), column: get(d.materials.column, d.materials.glass) })) };
   }, [map, runtime]);
   useLayoutEffect(() => () => materials.made.forEach((m) => m.dispose()), [materials]);
   const parts = useMemo(() => runtime.defs.map(cabinParts), [runtime]);
@@ -81,7 +81,10 @@ export function Movers({ map, runtime }: { map: GameMap; runtime: MoverRuntime }
       const col = moverColumn(d);
       const body = world.createRigidBody(rapier.RigidBodyDesc.kinematicPositionBased().setTranslation(d.x, runtime.curTop[i], d.z));
       body.userData = { role: 'world', mover: d.id };
-      world.createCollider(rapier.ColliderDesc.cuboid(hx, col / 2, hz).setTranslation(0, -col / 2, 0).setCollisionGroups(PAINT_BLOCK_GROUPS), body);
+      // The floor's top slab only the player's controller skips (MOVER_FLOOR_GROUPS); the column under it, deeper
+      // than the controller's snap and step, keeps everyone out of the shaft below the cabin.
+      world.createCollider(rapier.ColliderDesc.cuboid(hx, MOVER_FLOOR_SLAB / 2, hz).setTranslation(0, -MOVER_FLOOR_SLAB / 2, 0).setCollisionGroups(MOVER_FLOOR_GROUPS), body);
+      world.createCollider(rapier.ColliderDesc.cuboid(hx, (col - MOVER_FLOOR_SLAB) / 2, hz).setTranslation(0, -MOVER_FLOOR_SLAB - (col - MOVER_FLOOR_SLAB) / 2, 0).setCollisionGroups(PAINT_BLOCK_GROUPS), body);
       runtime.bodies[i] = body;
       return body;
     });
@@ -112,7 +115,7 @@ export function Movers({ map, runtime }: { map: GameMap; runtime: MoverRuntime }
       {runtime.defs.map((d, i) => (
         <group key={d.id} ref={(g) => void (groups.current[i] = g)} position={[d.x, runtime.curTop[i], d.z]}>
           {parts[i].map((p, k) => (
-            <mesh key={k} geometry={unitBox} material={materials.per[i][p.material]} position={p.position} scale={p.size} castShadow={p.material !== 'glass'} receiveShadow />
+            <mesh key={k} geometry={unitBox} material={materials.per[i][p.material]} position={p.position} scale={p.size} castShadow={p.material !== 'glass' && p.material !== 'column'} receiveShadow />
           ))}
         </group>
       ))}

@@ -18,7 +18,7 @@ import { useCharacterKit } from '../characters/useCharacterKit';
 import { useDeferredDispose } from '../characters/useRigDisposal';
 import type { MatchRuntime } from '../match/matchRuntime';
 import { isOut, isShielded } from '../match/splatState';
-import { CAPSULE_GROUPS, MOVE_QUERY_GROUPS } from '../paint/paintGroups';
+import { CAPSULE_GROUPS, MOVE_QUERY_GROUPS, PLAYER_MOVE_GROUPS } from '../paint/paintGroups';
 import { paintSurfaces } from '../paint/paintSurfaces';
 import type { GameMap, SpawnPoint } from '../world/mapTypes';
 import type { MoverRuntime } from '../world/moverRuntime';
@@ -506,6 +506,7 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
     let carryX = 0;
     let carryY = 0;
     let carryZ = 0;
+    let riding = false;
     if (movers) {
       movers.prepare(world);
       const c = movers.carry(s.feet.x, s.feet.y, s.feet.z, s.vertical.vy, dims.radius);
@@ -514,18 +515,23 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
         carryX = c.dx;
         carryY = c.dy;
         carryZ = c.dz;
+        // The controller skips the cabin floor (see MOVER_FLOOR_GROUPS): the carry holds the feet up, so this step
+        // only walks, never sinks.
+        riding = c.riding;
+        if (riding && desired.y < 0) desired.y = 0;
         const half = s.crouched ? CROUCH_HALF : STAND_HALF;
         p.collider.setTranslation({ x: s.feet.x + carryX, y: s.feet.y + carryY + dims.radius + half, z: s.feet.z + carryZ });
       }
     }
 
-    p.controller.computeColliderMovement(p.collider, desired, rapier.QueryFilterFlags.EXCLUDE_SENSORS, MOVE_QUERY_GROUPS);
+    p.controller.computeColliderMovement(p.collider, desired, rapier.QueryFilterFlags.EXCLUDE_SENSORS, PLAYER_MOVE_GROUPS);
     const moved = p.controller.computedMovement();
     const wasGrounded = s.grounded;
-    s.grounded = p.controller.computedGrounded();
+    s.grounded = riding || p.controller.computedGrounded();
     s.hitCeiling = desired.y > 0 && moved.y < desired.y - 1e-4;
     s.vel = clipToMovement(s.vel, desired, moved, dt);
     if (s.grounded && !wasGrounded && s.vertical.vy < 0) s.landingSpeed = -s.vertical.vy;
+    if (riding && s.vertical.vy < 0) s.vertical = { ...s.vertical, vy: 0 };
 
     s.prevFeet.copy(s.feet);
     s.feet.add(moved);

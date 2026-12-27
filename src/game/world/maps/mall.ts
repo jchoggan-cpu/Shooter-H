@@ -447,7 +447,7 @@ const elevator: MoverDef = {
   speed: 1.4,
   closed: ['e', 'w'],
   wallHeight: 2.5,
-  materials: { floor: 'liftFloor', glass: 'liftGlass', frame: 'chrome', trim: 'neonPink' },
+  materials: { floor: 'liftFloor', glass: 'liftGlass', frame: 'chrome', trim: 'neonPink', column: 'liftColumn' },
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -1008,10 +1008,10 @@ const MATERIALS: Record<string, MaterialDef> = {
   boundary: { color: '#000000' },
   outside: { color: '#3a3446', roughness: 0.9 },
   // Polished cream floor tiles that pick up the neon and lights (also the ceilings, seen from below).
-  floorTile: { color: '#efe6da', roughness: 0.22, metalness: 0.05, texture: { set: 'rectangular_facade_tiles', tile: 2.4, normalScale: 0.4 } },
+  floorTile: { color: '#d6c2b6', roughness: 0.16, metalness: 0.02 },
   hallFloor: { color: '#8a8f99', roughness: 0.7, texture: { set: 'concrete_pavement', tile: 2 } },
   ceiling: { color: '#e8e0f0', roughness: 0.8 },
-  outerWall: { color: '#e6dccd', roughness: 0.7, texture: { set: 'painted_brick', tile: 2.5, normalScale: 0.5 } },
+  outerWall: { color: '#e9dccb', roughness: 0.75 },
   wall: { color: '#f2ead9', roughness: 0.8 },
   shopWall: { color: '#f1e8f6', roughness: 0.8 },
   shopFront: { color: '#4a3d6e', roughness: 0.4, metalness: 0.3 },
@@ -1094,6 +1094,7 @@ const MATERIALS: Record<string, MaterialDef> = {
   sofaA: { color: '#c25a8a', roughness: 0.9 },
   sofaB: { color: '#5a8ac2', roughness: 0.9 },
   liftFloor: { color: '#3a3050', roughness: 0.3, metalness: 0.4 },
+  liftColumn: { color: '#6a3fb8', emissive: '#3a1a80', emissiveIntensity: 0.4, roughness: 0.1, opacity: 0.45 },
   liftGlass: { color: '#d8f0ff', roughness: 0.05, metalness: 0.1, opacity: 0.25 },
   neonPink: neon('#ff4fa3'),
   neonPinkStrong: neon('#ff4fa3', 3),
@@ -1130,7 +1131,7 @@ const pointLights: PointLightDef[] = [
 ];
 
 /** Soft light shafts down through the skylight. */
-const effects: EffectDef[] = [-12, 0, 12].map((x) => ({ kind: 'lightShaft', from: [x, 15, 0], to: [x * 0.8, 1, 0], radius: [3.2, 4.2], color: '#d8c8ff', intensity: 0.12 }));
+const effects: EffectDef[] = [-12, 0, 12].map((x) => ({ kind: 'lightShaft', from: [x, 15, 0], to: [x * 0.8, 1, 0], radius: [3.2, 4.2], color: '#d8c8ff', intensity: 0.05 }));
 
 const targets: TargetDef[] = [
   { kind: 'balloon', position: [-6.5, 3.2, -3.5], color: '#ff4fa3' },
@@ -1154,14 +1155,14 @@ export const mallMap: GameMap = {
     // An evening sky (seen through the skylight), the mall lit warm from inside.
     sky: '#3a2466',
     fog: { color: '#2a1d44', near: 70, far: 220 },
-    hemisphere: { sky: '#fff0e0', ground: '#8a6a9a', intensity: 1.35 },
+    hemisphere: { sky: '#ffeedd', ground: '#5a3f70', intensity: 0.55 },
     // Evening light from high over the skylight: it lights the atrium and casts the bridges' and ribs' shadows.
-    sun: { position: [10, 80, 18], color: '#e8d8ff', intensity: 1.1 },
+    sun: { position: [10, 80, 18], color: '#e8d8ff', intensity: 0.9 },
     rimLight: { color: '#b8a0ff', intensity: 0.12 },
     pointLights,
     stars: { count: 600, radius: 300, color: '#ffffff' },
-    environment: { hdri: 'lobby', intensity: 0.8 },
-    post: { aoIntensity: 1.6, aoRadius: 1.2, bloomIntensity: 0.85, bloomThreshold: 0.78, vignette: 0.35, saturation: 0.08 },
+    environment: { hdri: 'lobby', intensity: 0.45 },
+    post: { aoIntensity: 1.6, aoRadius: 1.2, bloomIntensity: 0.7, bloomThreshold: 0.9, vignette: 0.35, saturation: 0.22 },
   },
   solids: coloured,
   effects,

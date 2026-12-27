@@ -459,8 +459,8 @@ export interface MoverDef {
   closed: ('n' | 's' | 'e' | 'w')[];
   /** Height of the drawn cabin walls above the floor (m). Default 2.6. */
   wallHeight?: number;
-  /** Map materials for the floor (and the column under it), the walls and the frame and trims. */
-  materials: { floor: string; glass: string; frame: string; trim?: string };
+  /** Map materials for the floor, the walls, the frame, the trims and the column under the floor (default: glass). */
+  materials: { floor: string; glass: string; frame: string; trim?: string; column?: string };
 }
 
 export interface GameMap {

@@ -61,7 +61,9 @@ never "kill", "damage", "die").
   move themselves, so they bounce too; a bounce counts in the test hooks' `takeoffs`), crouching stays down, bots walk
   over pads, and `BouncePads.tsx` draws them (instanced, rims in the team colour of their half, registered as paint
   surfaces; mounted in `Game.tsx` outside the decorations' Suspense; no collider: they lie on the map's own ground).
-  Rainbow Park (`maps/park.ts`) is the first map with them. `mirrorZ` (mapBuilders.ts) builds a map's second half,
+  Rainbow Park (`maps/park.ts`) is the first map with them. `map.ffaSpawns` (no team) are hand-placed free-for-all
+  spots on Rainbow Park and Starlight Mall, checked in `maps.test.ts` by the rules the free-for-all mode's validator
+  applies (8+, 8 m apart, reachable, clear of solids, pickups, flags and elevators). `mirrorZ` (mapBuilders.ts) builds a map's second half,
   with an optional material rename (park turns `pink…` materials into `teal…`).
 - Moving platforms are map data too: `map.movers` (`MoverDef` in `mapTypes.ts`; for now glass elevators). The
   timetable, the shaft volume, how a rider is carried and the checks are pure (`movers.ts`: `moverState`,

@@ -1184,6 +1184,21 @@ const spawnPoints: SpawnPoint[] = SPAWN_HALF.flatMap(([x, z], i) => [
   { id: `teal-${i}`, team: 'teal' as const, position: [-x, 0, z] as Vec3, yaw: Math.PI / 2 },
 ]);
 
+/** Free-for-all spawn spots (the floor-2 bridge and every floor): spread over the whole map, mirrored, each facing into the play area. */
+const ffaSpawns: SpawnPoint[] = [
+  { id: 'ffa-1', position: [0, 5, 0], yaw: 0 },
+  { id: 'ffa-2', position: [-37.5, 0, 20.5], yaw: -1.07 },
+  { id: 'ffa-3', position: [37.5, 0, 20.5], yaw: 1.07 },
+  { id: 'ffa-4', position: [-33.5, 10, -20.5], yaw: -2.12 },
+  { id: 'ffa-5', position: [33.5, 10, -20.5], yaw: 2.12 },
+  { id: 'ffa-6', position: [-27.5, 5, 0.5], yaw: -1.55 },
+  { id: 'ffa-7', position: [27.5, 5, 0.5], yaw: 1.55 },
+  { id: 'ffa-8', position: [-13.5, 10, 20.5], yaw: -0.58 },
+  { id: 'ffa-9', position: [13.5, 10, 20.5], yaw: 0.58 },
+  { id: 'ffa-10', position: [-18.5, 0, -18.5], yaw: -2.36 },
+  { id: 'ffa-11', position: [18.5, 0, -18.5], yaw: 2.36 },
+];
+
 export const mallMap: GameMap = {
   id: 'mall',
   name: 'Starlight Mall',
@@ -1208,6 +1223,7 @@ export const mallMap: GameMap = {
   spawnPoints,
   targets,
   pickups,
+  ffaSpawns,
   flags: { pink: [-35.5, 5, 0], teal: [35.5, 5, 0] },
   movers: [elevator('pink'), elevator('teal')],
 };

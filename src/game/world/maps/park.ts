@@ -653,6 +653,21 @@ const pickups: PickupSpot[] = [
 /** The sun's direction: a warm afternoon sun from the west-southwest. */
 const SUN: Vec3 = [-45, 100, 23];
 
+/** Free-for-all spawn spots (the ship deck, the corners, both flanks): spread over the whole map, mirrored, each facing into the play area. */
+const ffaSpawns: SpawnPoint[] = [
+  { id: 'ffa-1', position: [0, 2.5, 0], yaw: -1.5708 },
+  { id: 'ffa-2', position: [40.5, 0, -38.5], yaw: 2.33 },
+  { id: 'ffa-3', position: [40.5, 0, 38.5], yaw: 0.81 },
+  { id: 'ffa-4', position: [-38.5, 0, -40.5], yaw: -2.38 },
+  { id: 'ffa-5', position: [-38.5, 0, 40.5], yaw: -0.76 },
+  { id: 'ffa-6', position: [-40.5, 0, -4.5], yaw: -1.68 },
+  { id: 'ffa-7', position: [-40.5, 0, 4.5], yaw: -1.46 },
+  { id: 'ffa-8', position: [8.5, 0, -31.5], yaw: 2.88 },
+  { id: 'ffa-9', position: [8.5, 0, 31.5], yaw: 0.26 },
+  { id: 'ffa-10', position: [28.5, 1, -6.5], yaw: 1.8 },
+  { id: 'ffa-11', position: [28.5, 1, 6.5], yaw: 1.35 },
+];
+
 export const parkMap: GameMap = {
   id: 'park',
   name: 'Rainbow Park',
@@ -749,5 +764,6 @@ export const parkMap: GameMap = {
   targets,
   pickups,
   bouncePads,
+  ffaSpawns,
   flags: { pink: [0, PAV_Y, 40.4], teal: [0, PAV_Y, -40.4] },
 };

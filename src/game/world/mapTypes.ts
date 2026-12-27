@@ -509,6 +509,12 @@ export interface GameMap {
    * branch adds the checks (flagProblems in flagPlacement.ts); park and mall spots pass them.
    */
   flags?: Record<TeamId, Vec3>;
+  /**
+   * Free-for-all spawn spots (no team): 8 or more, at least 8 m apart, spread over the whole map, on walkable ground the
+   * bots can reach, clear of solids, pickups (3 m), flags (4 m) and elevators. The free-for-all mode's validator
+   * (ffaSpawnProblems) checks them; without them it derives spots from the nav grid.
+   */
+  ffaSpawns?: SpawnPoint[];
   /** Trampolines that throw players up (see BouncePadDef). */
   bouncePads?: BouncePadDef[];
   /** Moving platforms (glass elevators), see MoverDef. */

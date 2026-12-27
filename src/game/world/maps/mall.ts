@@ -1,4 +1,5 @@
 import { boundary, boxAt, coneAt, cylinderAt, groundSlab, prefixIds, ramp } from '../mapBuilders';
+import { moverCycle } from '../movers';
 import type { EffectDef, GameMap, MaterialDef, MoverDef, PickupSpot, PointLightDef, Rect, Solid, SpawnPoint, TargetDef, Vec3 } from '../mapTypes';
 
 /**
@@ -11,8 +12,9 @@ import type { EffectDef, GameMap, MaterialDef, MoverDef, PickupSpot, PointLightD
  * window gaps to paint through) and interiors full of close-range cover. In the middle, one tall rounded atrium
  * (36 x 14 m) runs through all three floors under a glass skylight, ringed by waist-high glass railings on floors 2
  * and 3, so you can paint people on the floors below. Floor 2 has one wide bridge across it in the middle, floor 3 two
- * narrow ones. Crossing escalators at each end of the atrium link floors 1-2 and 2-3. A glass elevator (map.movers)
- * rides a glass shaft on the atrium's north edge between all three floors on a fixed timetable; bots never use it.
+ * narrow ones. Crossing escalators at each end of the atrium link floors 1-2 and 2-3. Two glass elevators (map.movers),
+ * one per team side in the atrium gap between the floor-2 bridge and the floor-3 bridges, ride glass shafts between
+ * all three floors on a fixed timetable half a cycle apart; bots never use them.
  *
  * Floor 1: carousel and fountains in the atrium, kiosks in the walkways, a staff-only back hallway behind the south
  * shops from one store to the other with a door in the middle. Floor 2: toy store with a giant teddy, sports, music,
@@ -436,17 +438,17 @@ function shaft(): Solid[] {
 }
 
 /** The glass elevator itself (map.movers). */
+const LIFT_TIMETABLE = { stops: [...FLOORS], wait: 4, speed: 1.4 };
 const elevator = (side: 'pink' | 'teal'): MoverDef => ({
   id: `${side}-elevator`,
   kind: 'elevator',
   x: side === 'pink' ? LIFT.x : -LIFT.x,
   z: LIFT.z,
   size: [LIFT.hx * 2, LIFT.hz * 2],
+  ...LIFT_TIMETABLE,
   stops: [...FLOORS],
-  wait: 4,
-  speed: 1.4,
   // Half a cycle apart, so one of the two is usually near any floor.
-  offset: side === 'pink' ? 0 : 16,
+  offset: side === 'pink' ? 0 : moverCycle(LIFT_TIMETABLE) / 2,
   closed: ['e', 'w', 's'],
   wallHeight: 2.5,
   materials: { floor: 'liftFloor', glass: 'liftGlass', frame: 'chrome', trim: side === 'pink' ? 'neonPink' : 'neonTealStrong', column: 'liftColumn' },
@@ -495,10 +497,9 @@ function frame(slot: ShopSlot) {
 /** A mannequin (a decoy: from afar it looks like a player): drawn parts plus one plain collider. */
 function mannequin(id: string, x: number, z: number, y: number, outfit: string): Solid[] {
   return [
-    // An invisible collider for the whole figure; the pieces below are what you see.
-    { ...boxAt(`${id}`, 'prop', 'mannequin', x, z, [0.5, 1.75, 0.35], y, { castShadow: false }), invisible: true },
-    boxAt(`${id}-legs`, 'decor', 'mannequin', x, z, [0.3, 1.0, 0.2], y),
-    boxAt(`${id}-body`, 'decor', outfit, x, z, [0.44, 0.62, 0.26], y + 1.02),
+    // Legs and body are the collider (paint splats on them exactly); arms and head are drawn only.
+    boxAt(`${id}`, 'prop', 'mannequin', x, z, [0.3, 1.0, 0.2], y),
+    boxAt(`${id}-body`, 'prop', outfit, x, z, [0.44, 0.62, 0.26], y + 1.02),
     boxAt(`${id}-arms`, 'decor', outfit, x, z, [0.62, 0.14, 0.18], y + 1.48),
     { id: `${id}-head`, role: 'decor', shape: 'sphere', material: 'mannequin', position: [x, y + 1.82, z], radius: 0.15 },
   ];
@@ -560,8 +561,11 @@ function interior(slot: ShopSlot): Solid[] {
   };
   const shelf = (id: string, u: number, v: number, len: number, h: number, items: string[]) => {
     out.push(box(id, 'prop', 'shelf', u, v, [len, h, 0.6]));
-    for (let i = 0; i < Math.floor(len / 0.8); i++)
-      out.push(box(`${id}-i${i}`, 'decor', items[i % items.length], u - len / 2 + 0.4 + i * 0.8, v, [0.5, 0.35, 0.65], h - 0.5));
+    // Goods in blocks of 1.2 m (one solid per block, a gap between): fewer, wider pieces keep the solid budget.
+    const n = Math.max(1, Math.floor(len / 1.2));
+    const step = len / n;
+    for (let i = 0; i < n; i++)
+      out.push(box(`${id}-i${i}`, 'decor', items[i % items.length], u - len / 2 + step * (i + 0.5), v, [step - 0.3, 0.35, 0.65], h - 0.5));
   };
   const table = (id: string, u: number, v: number) => {
     out.push(cyl(id, 'prop', 'tableTop', u, v, 0.55, 0.78));

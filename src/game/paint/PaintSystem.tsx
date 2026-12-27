@@ -31,7 +31,7 @@ import type { TeamId } from '../match/teams';
 import type { GameMap } from '../world/mapTypes';
 import type { PlayerEye } from '../player/Player';
 import { exposeGearTestHooks, exposePaintTestHooks } from '../player/testHooks';
-import { GearRuntime, type GearHost } from '../gear/gearRuntime';
+import { GearRuntime, NOT_IN_LIFT, type GearHost } from '../gear/gearRuntime';
 import { GearWorld } from '../gear/GearWorld';
 import { SHOT_GEAR, SHOT_KIND, type ShotKind } from '../gear/gearDefs';
 import { activeGear } from '../gear/inventory';
@@ -68,7 +68,8 @@ import { overMover } from '../world/movers';
 
 const ZERO = new Matrix4().makeScale(0, 0, 0);
 const Z_AXIS = new Vector3(0, 0, 1);
-/** A loose prop or an elevator cabin: paint bursts into droplets there but leaves no splat (it would not move with it). */
+/** A loose prop, an elevator cabin or a landing gate: paint bursts into droplets there but leaves no splat (it would not
+ * move or vanish with it). */
 const movesWithBody = (collider: { parent(): { isDynamic(): boolean; userData?: unknown } | null }) => {
   const body = collider.parent();
   return !!body && (body.isDynamic() || !!(body.userData as { mover?: string } | undefined)?.mover);
@@ -170,6 +171,7 @@ export function PaintSystem({ map, eye, match = null, movers = null }: { map: Ga
   const triggerSeen = useRef(0);
   const sinceStep = useRef(0);
   const hudSeen = useRef(-1);
+  const refusalsSeen = useRef(0);
   const chargeNotch = useRef(0);
   const sputter = useMemo(() => ({ t: 0 }), []);
 
@@ -1170,6 +1172,10 @@ export function PaintSystem({ map, eye, match = null, movers = null }: { map: Ga
       }
     } else if (eye.ready) gear.setBody(0, eye.feet.x, eye.feet.y, eye.feet.z, 1.7, false);
     if (!guest) gear.step(dt);
+    if (eye.refusals !== refusalsSeen.current) {
+      refusalsSeen.current = eye.refusals;
+      if (!spectator) gear.note(NOT_IN_LIFT);
+    }
     if (!spectator && gear.hudSerial !== hudSeen.current) {
       hudSeen.current = gear.hudSerial;
       const h = gear.playerHud();

@@ -453,9 +453,11 @@ export interface BouncePadDef {
  * centred on (x, z). Walls (drawn glass, no collider) stand on its `closed` sides; a solid column under the floor
  * fills the shaft below it, so nobody can be under the cabin. The shaft itself (fixed glass, jambs, openings) is
  * ordinary map solids around the footprint. validateMap checks it (moverProblems): sane numbers, each stop level
- * with a walkable floor beside an open side, and the shaft clear of every colliding solid, spawn, pickup, target
- * and flag. The bots' nav grid treats the shaft as solid (bots never ride it). The local player rides it
- * (Player.tsx carries the feet with the floor); the clock is the match clock (the host's on guests).
+ * with a walkable floor beside an open side, and the shaft clear of every colliding solid, every decor piece (it
+ * would z-fight with or poke through the moving cabin), spawn, pickup, target and flag; mines, shields and Bloop's
+ * pad are refused over it in play. The bots' nav grid treats the shaft as solid (bots never ride it). The local
+ * player rides it (Player.tsx carries the feet with the floor), landing gates close its doorways while the cabin is
+ * away; the clock follows the match clock (the host's on guests; moverRuntime.ts). Numbers are MOVERS in constants.
  */
 export interface MoverDef {
   id: string;

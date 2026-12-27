@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildNavGrid, nearestNode } from '../../bots/navGrid';
 import { NavSearch } from '../../bots/navPath';
 import { worldAabb } from '../mapGeometry';
-import { moverShaft } from '../movers';
+import { moverCycle, moverShaft } from '../movers';
 import { mallMap } from './mall';
 
 /** Starlight Mall's three floors must all be reachable by the bots, from both bases, by escalator and by store ramp. */
@@ -82,6 +82,11 @@ describe('Starlight Mall nav grid', () => {
     }
   });
 
+  it('runs the two elevators exactly half a cycle apart', () => {
+    const [pink, teal] = mallMap.movers!;
+    expect((teal.offset ?? 0) - (pink.offset ?? 0)).toBeCloseTo(moverCycle(pink) / 2, 9);
+  });
+
   it('is mirrored: every reachable node has a reachable twin on the other side', () => {
     let missing = 0;
     for (let i = 0; i < g.count; i++) {
@@ -93,6 +98,28 @@ describe('Starlight Mall nav grid', () => {
     expect(missing / g.reachableCount).toBeLessThan(0.08);
   });
 });
+
+type Aabb = { min: number[]; max: number[] };
+/**
+ * Pieces not joined to a floor: flood-fills from every piece standing on a floor level (its bottom at 0, 5 or 10 m,
+ * or sunk up to 1 m into it) through pieces whose boxes touch (within 3 cm), and returns the ids never reached.
+ */
+function unsupported(boxes: { id: string; b: Aabb }[]): string[] {
+  const t = 0.031;
+  const touch = (a: Aabb, c: Aabb) => [0, 1, 2].every((k) => a.min[k] <= c.max[k] + t && a.max[k] >= c.min[k] - t);
+  const held = boxes.map(({ b }) => [0, 5, 10].some((f) => b.min[1] <= f + t && b.min[1] >= f - 1));
+  const queue = held.flatMap((h, i) => (h ? [i] : []));
+  while (queue.length) {
+    const a = boxes[queue.pop()!].b;
+    boxes.forEach((o, j) => {
+      if (!held[j] && touch(a, o.b)) {
+        held[j] = true;
+        queue.push(j);
+      }
+    });
+  }
+  return boxes.filter((_, i) => !held[i]).map((x) => x.id);
+}
 
 /** The furniture is placed, never thinned out to make room: nothing sits on a pickup spot and nothing floats. */
 describe('Starlight Mall furniture', () => {
@@ -110,14 +137,16 @@ describe('Starlight Mall furniture', () => {
     }
   });
 
-  it('has nothing floating: every piece stands on a floor or touches another piece', () => {
-    const t = 0.031;
-    const touch = (a: (typeof boxes)[0]['b'], c: (typeof boxes)[0]['b']) => [0, 1, 2].every((k) => a.min[k] <= c.max[k] + t && a.max[k] >= c.min[k] - t);
-    const floating = boxes
-      .filter(({ b }) => ![0, 5, 10].some((f) => b.min[1] <= f + t && b.min[1] >= f - 1))
-      .filter((x) => !boxes.some((o) => o !== x && touch(x.b, o.b)))
-      .map((x) => x.s.id);
-    expect(floating).toEqual([]);
+  it('has nothing floating: every piece is joined to a floor through pieces that touch', () => {
+    expect(unsupported(boxes.map(({ s, b }) => ({ id: s.id, b })))).toEqual([]);
+  });
+
+  it('the floating check fails two floating pieces that only touch each other', () => {
+    const box = (id: string, y0: number, y1: number, x0 = 0, x1 = 1) => ({ id, b: { min: [x0, y0, 0], max: [x1, y1, 1] } as Aabb });
+    const stack = [box('table', 0, 1), box('vase', 1, 1.5)];
+    expect(unsupported(stack)).toEqual([]);
+    const pair = [box('table', 0, 1), box('shelf', 2, 2.1, 3, 4), box('book', 2.1, 2.4, 3, 4)];
+    expect(unsupported(pair)).toEqual(['shelf', 'book']);
   });
 
   it('names each shop from the SHOPS table: a rename changes its ids and its sign', () => {

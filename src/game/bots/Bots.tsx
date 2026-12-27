@@ -15,7 +15,7 @@ import { endTumble, fallBackToFlop, startTumble, stepTumble } from '../character
 import { useCharacterKit } from '../characters/useCharacterKit';
 import { useDeferredDispose } from '../characters/useRigDisposal';
 import { capsuleHalfHeight } from '../player/movementMath';
-import { CAPSULE_GROUPS, MOVE_QUERY_GROUPS } from '../paint/paintGroups';
+import { CAPSULE_GROUPS, MOVE_QUERY_GROUPS, PLAYER_MOVE_GROUPS } from '../paint/paintGroups';
 import { surfaceHeightAt } from '../world/surface';
 import type { MatchRuntime, Participant } from '../match/matchRuntime';
 import { isOut, isShielded, isTargetable } from '../match/splatState';
@@ -860,7 +860,10 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
           }
         }
       }
-      parts.controller.computeColliderMovement(parts.collider, desired, rapier.QueryFilterFlags.EXCLUDE_SENSORS, MOVE_QUERY_GROUPS);
+      // While carried, skip the cabin's floor slab like the player does: its collider still sits at the step's start
+      // height while the controller runs, so a descending bot's carried feet would start inside it and stick fast.
+      parts.controller.computeColliderMovement(
+        parts.collider, desired, rapier.QueryFilterFlags.EXCLUDE_SENSORS, ride?.riding ? PLAYER_MOVE_GROUPS : MOVE_QUERY_GROUPS);
       const moved = parts.controller.computedMovement();
       sim.grounded = !!ride?.riding || parts.controller.computedGrounded();
       // Like the player: running into a wall drops the into-wall speed, but climbing a step or ramp keeps it.

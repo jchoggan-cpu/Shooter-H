@@ -534,6 +534,27 @@ export const MOVERS = {
   maxWallHeight: 4,
   /** Spawns, pickups, targets and flags keep this far from a shaft (m). */
   clearance: 0.6,
+  /** Default height of the drawn cabin walls (m). */
+  wallHeight: 2.6,
+  /**
+   * Depth (m) of the cabin floor's top slab, the part only the player's controller skips (MOVER_FLOOR_GROUPS in
+   * paintGroups.ts). Deeper than CHARACTER.snapToGround and stepHeight, so the controller never snaps or steps onto
+   * the solid column below it while the carry holds the feet on the floor (a unit test keeps it so).
+   */
+  floorSlab: 0.5,
+  /** Headroom checked above the top stop's floor (m): a tall character standing in the cabin, plus a jump's start. */
+  headroom: 2.2,
+  /** The shaft volume starts this far above the lowest stop, so the floor the cabin rests on is not "in" it (m). */
+  shaftFloorGap: 0.02,
+  /** Landing gate panels: how far outside the footprint they stand and how thick they are (m). */
+  gateOut: 0.08,
+  gateThick: 0.04,
+  /** Map check: decor reaching this far below the shaft's bottom counts as in it (a floor tile in the shaft) (m)... */
+  decorBelow: 0.05,
+  /** ...a stop needs walkable floor this far outside an open side (m)... */
+  landingProbe: 0.5,
+  /** ...level with the stop within this (m). */
+  landingLevel: 0.05,
 } as const;
 
 /** Step 2.5 character skills (E): effect strengths. Cooldowns and durations are in characters.ts (SKILLS). */

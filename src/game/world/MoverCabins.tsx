@@ -94,7 +94,8 @@ export function MoverCabins({ map, runtime }: { map: GameMap; runtime: MoverRunt
     });
     // Landing gates: one fixed body holding a thin panel per open side and stop, switched on while the cabin is away.
     const gateBody = world.createRigidBody(rapier.RigidBodyDesc.fixed());
-    gateBody.userData = { role: 'world' };
+    // Marked as a mover part: paint bursts into droplets on a gate (no splat: it comes and goes), like on a cabin.
+    gateBody.userData = { role: 'world', mover: 'gates' };
     runtime.defs.forEach((d, i) => {
       for (const g of moverGates(d)) {
         const c = world.createCollider(rapier.ColliderDesc.cuboid(...g.half).setTranslation(...g.center).setCollisionGroups(PAINT_BLOCK_GROUPS), gateBody);

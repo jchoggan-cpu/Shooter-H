@@ -72,14 +72,16 @@ never "kill", "damage", "die").
   the cabin is away from that floor, and `MoverCabins.tsx` makes the bodies and gates and draws them with the player's
   camera blend. `Player.tsx` adds the carry to the step's move (so the camera blends it like walking); while the cabin
   travels the carry keeps the rider's centre `radius + CHARACTER.offset` inside every open side. The cabin floor's top
-  slab is in `MOVER_FLOOR_GROUPS`, which only the player's controller skips (`PLAYER_MOVE_GROUPS`): Rapier's
-  controller sticks fast walking across a collider on a kinematic body moved every step, so the carry holds the
-  player up there; the column below stays solid. The runtime keeps its own time, one step per prepare; with a match
+  slab is in `MOVER_FLOOR_GROUPS`, which the player's controller skips (`PLAYER_MOVE_GROUPS`), and a bot's only while
+  it is carried: Rapier's controller sticks fast walking across a collider on a kinematic body moved every step (and
+  the slab's collider is still at the step's start height while controllers run), so the carry holds them up there;
+  the column below stays solid. The runtime keeps its own time, one step per prepare; with a match
   clock (`match.match.elapsed`, frozen while paused, the host's on a guest) it is pulled towards it, snaps when far
   off, and stands still when the clock does (at once on the host, after `MOVERS.clockHold` on a guest, whose clock
   changes once a frame). The bots' nav grid treats each shaft as solid: bots never plan rides; a bot pushed in is
   carried and walked out at the next landing (`botCarry`). Mines, pop-up shields and Bloop's pad are refused over a
-  cabin (`GearRuntime.noPlace`, `Player.tsx`); paint on a cabin bursts into droplets without a splat.
+  cabin (`GearRuntime.noPlace`, `Player.tsx`) with a short toast ("Not over the elevator!"); paint on a cabin or a
+  shut gate bursts into droplets without a splat.
 
 - Step 3a input: every input source (keyboard / mouse hooks, `TouchControls.tsx`, test hooks; later the network)
   writes the one control-state shape in `src/input/inputState.ts` (`localControls`); game code reads that, never
@@ -141,8 +143,10 @@ never "kill", "damage", "die").
     match, standing still while the clock is frozen, a guest's once-a-frame clock followed smoothly with snaps only
     when far off, the carry's skin gap, the gates switching), and the floor slab deeper than the controller's step and
     snap; Starlight Mall's nav grid reaching all three floors, both stores, both flags and the staff hallway from each
-    base, by escalator and store ramp, its mirror symmetry and the shafts off the bridges, and its furniture (within
-    1400 solids, room round every pickup spot, nothing floating, shop names shaping ids and signs).
+    base, by escalator and store ramp, its mirror symmetry, the shafts off the bridges and the two lifts half a cycle
+    apart, and its furniture (within 1400 solids, room round every pickup spot, nothing floating: a flood fill from the
+    floors through touching pieces, shop names shaping ids and signs); the gear runtime refusing a mine over a
+    mover with the toast.
   - Player: look math, movement math (including the analog stick axis), key bindings (including ignoring
     Ctrl/Cmd/Alt shortcuts).
   - Touch and quality (Step 3a): touch-mode detection, joystick maths (dead zone, rescale, clamp, sprint, the
@@ -241,7 +245,7 @@ never "kill", "damage", "die").
 - **Mover glue not covered:** nothing automatically proves the Rapier side of `moverRuntime.ts` (the kinematic body's
   motion as the solver runs it, ragdolls riding), `MoverCabins.tsx` (the drawn cabin and gates, the gate colliders),
   the carry as applied in `Player.tsx` and `Bots.tsx` (Rapier's controller starting from the carried spot), the gear
-  and pad refusals as wired, or the droplets on a cabin. `scripts/smoke/elevator.mjs` (run by hand, not in CI; with a
+  and pad refusals and their toast as wired, or the droplets on a cabin or a gate. `scripts/smoke/elevator.mjs` (run by hand, not in CI; with a
   dev server running, `NODE_PATH=$(npm root -g) node scripts/smoke/elevator.mjs --url <server>`) rides the pink
   elevator 1 → 3 → 2 → 1 on the practice scene, walks at the door while it travels, walks off north and back in at
   every stop, then walks at floor 2's door with the cabin away (the gate), and prints the feet and cabin heights. It

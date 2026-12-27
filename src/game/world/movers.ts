@@ -11,16 +11,11 @@ import { surfaceHeightAt } from './surface';
 
 /** Movers a map may have (MOVERS.max in constants). */
 export const MAX_MOVERS = MOVERS.max;
-/** Default height of the drawn cabin walls (m). */
-export const DEFAULT_WALL_HEIGHT = 2.6;
-/**
- * Depth (m) of the cabin floor's top slab, the part only the player's controller skips (MOVER_FLOOR_GROUPS in
- * paintGroups.ts). Deeper than CHARACTER.snapToGround and stepHeight, so the controller never snaps or steps onto
- * the solid column below it while the carry holds the feet on the floor.
- */
-export const MOVER_FLOOR_SLAB = 0.5;
-/** Headroom checked above the top stop's floor (m): a tall character standing in the cabin, plus a jump's start. */
-export const SHAFT_HEADROOM = 2.2;
+/** Short names for MOVERS numbers used across the mover code (all tuning lives in constants). */
+export const DEFAULT_WALL_HEIGHT = MOVERS.wallHeight;
+/** The cabin floor's top slab depth (MOVERS.floorSlab). */
+export const MOVER_FLOOR_SLAB = MOVERS.floorSlab;
+export const SHAFT_HEADROOM = MOVERS.headroom;
 
 /** One leg of the timetable: wait at `from`, then travel to `to`. */
 export interface MoverLeg {
@@ -98,7 +93,7 @@ export const moverHalf = (def: Pick<MoverDef, 'size'>) => [def.size[0] / 2, def.
 export function moverShaft(def: MoverDef): { min: Vec3; max: Vec3 } {
   const [hx, hz] = moverHalf(def);
   const top = def.stops[def.stops.length - 1] + Math.max(SHAFT_HEADROOM, def.wallHeight ?? DEFAULT_WALL_HEIGHT);
-  return { min: [def.x - hx, def.stops[0] + 0.02, def.z - hz], max: [def.x + hx, top, def.z + hz] };
+  return { min: [def.x - hx, def.stops[0] + MOVERS.shaftFloorGap, def.z - hz], max: [def.x + hx, top, def.z + hz] };
 }
 
 /** How far below the floor's top the column under the cabin reaches, so the shaft below the cabin is always filled. */
@@ -208,9 +203,9 @@ export function moverExit(def: Pick<MoverDef, 'x' | 'z' | 'size' | 'closed'>, fe
   return best && { dx: best.dx, dz: best.dz };
 }
 
-/** Landing gate panels: how far outside the footprint they stand and how thick they are (m). */
-export const GATE_OUT = 0.08;
-export const GATE_THICK = 0.04;
+/** Landing gate panels: how far outside the footprint they stand and how thick they are (MOVERS). */
+export const GATE_OUT = MOVERS.gateOut;
+export const GATE_THICK = MOVERS.gateThick;
 
 /**
  * The landing gates of a mover: one thin panel across each open side at every stop, just outside the footprint,
@@ -239,10 +234,14 @@ export function moverGates(def: MoverDef): { stop: number; side: Side; center: V
 
 /** Whether (x, z) lies over a mover's footprint, widened by `margin` (gear that sits on the floor is refused there). */
 export function overMover(map: Pick<GameMap, 'movers'>, x: number, z: number, margin = 0): boolean {
-  return (map.movers ?? []).some((m) => {
-    const [hx, hz] = moverHalf(m);
-    return Math.abs(x - m.x) < hx + margin && Math.abs(z - m.z) < hz + margin;
-  });
+  const movers = map.movers;
+  if (!movers) return false;
+  // A plain loop: the player asks this on a skill press, gear on every mine or shield (no allocation).
+  for (let k = 0; k < movers.length; k++) {
+    const m = movers[k];
+    if (Math.abs(x - m.x) < m.size[0] / 2 + margin && Math.abs(z - m.z) < m.size[1] / 2 + margin) return true;
+  }
+  return false;
 }
 
 /**
@@ -285,15 +284,15 @@ export function moverProblems(map: GameMap): string[] {
     if (m.stops.length < 2) continue;
     const shaft = moverShaft(m);
     for (const { s, b, solid } of solids)
-      if ([0, 1, 2].every((k) => b.min[k] < shaft.max[k] - 1e-6 && b.max[k] > (k === 1 && !solid ? shaft.min[k] - 0.05 : shaft.min[k]) + 1e-6))
+      if ([0, 1, 2].every((k) => b.min[k] < shaft.max[k] - 1e-6 && b.max[k] > (k === 1 && !solid ? shaft.min[k] - MOVERS.decorBelow : shaft.min[k]) + 1e-6))
         out.push(`${at}'s shaft ${solid ? 'is blocked by' : 'holds decor'} "${s.id}"`);
     m.stops.forEach((y, i) => {
       const level = open.some((side) => {
         const [sx, sz] = SIDES[side];
-        const px = m.x + sx * (hx + 0.5);
-        const pz = m.z + sz * (hz + 0.5);
-        const g = surfaceHeightAt(map, px, pz, y + 0.05);
-        return g !== undefined && Math.abs(g - y) <= 0.05;
+        const px = m.x + sx * (hx + MOVERS.landingProbe);
+        const pz = m.z + sz * (hz + MOVERS.landingProbe);
+        const g = surfaceHeightAt(map, px, pz, y + MOVERS.landingLevel);
+        return g !== undefined && Math.abs(g - y) <= MOVERS.landingLevel;
       });
       if (!level) out.push(`${at} stop ${i} (${y} m) has no walkable floor level with it outside an open side`);
     });

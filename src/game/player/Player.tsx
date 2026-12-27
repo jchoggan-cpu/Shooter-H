@@ -111,9 +111,11 @@ export interface PlayerEye {
   feet: Vector3;
   moveScale: number;
   charge: number;
+  /** Skill presses refused because Bloop's pad would go down over an elevator (the paint system shows a toast). */
+  refusals: number;
 }
 
-export const newPlayerEye = (): PlayerEye => ({ position: new Vector3(), ready: false, fireBoost: 1, rig: null, shots: 0, collider: -1, feet: new Vector3(), moveScale: 1, charge: 0 });
+export const newPlayerEye = (): PlayerEye => ({ position: new Vector3(), ready: false, fireBoost: 1, rig: null, shots: 0, collider: -1, feet: new Vector3(), moveScale: 1, charge: 0, refusals: 0 });
 
 /** Between the physics step (-1) and default frame callbacks (0): sky, grass and scatter culling read this frame's camera. */
 const CAMERA_PRIORITY = -0.5;
@@ -465,8 +467,12 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
       s.special = 'none';
     }
     // Bloop's pad is never put down over an elevator (it would float in the shaft once the cabin moves on).
-    const padRefused = def.skill === 'bouncePad' && !!map && overMover(map, s.feet.x, s.feet.z, SKILL_TUNING.padRadius);
-    if (skillPressed && !padRefused && useSkill(sk, skillDef)) startSkill(s, p);
+    if (skillPressed) {
+      const padRefused = def.skill === 'bouncePad' && !!map?.movers && overMover(map, s.feet.x, s.feet.z, SKILL_TUNING.padRadius);
+      if (padRefused) {
+        if (eye) eye.refusals++;
+      } else if (useSkill(sk, skillDef)) startSkill(s, p);
+    }
     if (eye) eye.fireBoost = fireRateBoost(sk, def.skill === 'overclock');
     const sliding = s.special === 'slide' && sk.active > 0;
 
@@ -510,8 +516,9 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
     }
     const desired = { x: s.vel.x * dt, y: s.vertical.vy * dt, z: s.vel.z * dt };
 
-    // A moving platform (glass elevator) under the feet carries them first: the cabin is already where it is this
-    // step, so the capsule is put where the ride takes it, then the controller walks from there as usual. The carry
+    // A moving platform (glass elevator) under the feet carries them first: the runtime knows where the cabin's floor
+    // is this step and where it ends up (its kinematic body moves there by velocity during the step), so the capsule
+    // is put where the ride takes it, then the controller walks from there as usual, skipping the cabin floor slab. The carry
     // joins this step's move (prevFeet stays put), so the camera blends it like walking: no jitter.
     let carryX = 0;
     let carryY = 0;

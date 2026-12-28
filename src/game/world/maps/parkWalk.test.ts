@@ -180,6 +180,11 @@ describe.each(people)('$name in Rainbow Park', ({ r, h }) => {
       });
       walk(43, 0, s * 26, (w) => expect(w.push(-1, 0, () => w.feet.y < -4, 5), w.where()).toBe(true));
     });
+    it('finds the ladders from beside them', () => {
+      for (const [x, z] of [[40, s * 26], [10, s * 20], [34.6, pitZ]])
+        for (const off of [-0.8, 0.8])
+          walk(x, -4.2, z + off, (w) => expect(w.push(1, 0, () => w.feet.y > -1.15 && w.grounded, 6), w.where()).toBe(true));
+    });
     it('gets on to the ship by the gangplank and up the stairs to the helm', () => {
       walk(6, 0, s * 12, (w) => {
         expect(w.to(6, s * 2.4) && w.to(-3.4, s * 2.1) && w.to(-9, s * 2.1), w.where()).toBe(true);

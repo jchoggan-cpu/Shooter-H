@@ -101,7 +101,9 @@ export function stepClimb(s: ClimbState, climbs: readonly ClimbDef[] | undefined
   }
   const along = i.wishX * iz - i.wishZ * ix;
   const wantIn = Math.max(-2, Math.min(2, (d - CLIMB.gap) * 10));
-  const wantSide = along * CLIMB.sideSpeed * i.scale;
+  // Off to one side of it: drawn back in, so the shoulders clear the edges of the hole it goes up through.
+  const spare = Math.max(0, c.width / 2 - i.radius);
+  const wantSide = Math.abs(side) > spare + 0.02 ? -Math.sign(side) * CLIMB.sideSpeed : along * CLIMB.sideSpeed * i.scale;
   s.vx = ix * wantIn + iz * wantSide;
   s.vz = iz * wantIn - ix * wantSide;
   s.vy = push > CLIMB.keepPush ? CLIMB.speed * i.scale : push < -CLIMB.keepPush ? -CLIMB.speed * i.scale : 0;

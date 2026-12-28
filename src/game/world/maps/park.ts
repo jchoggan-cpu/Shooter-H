@@ -469,8 +469,8 @@ function undergroundLooks(): KitPieceDef[] {
     shrooms(40.8, s * 10.4, 0.7, 2);
     shrooms(21.3, s * 13, 0.8, 0.2);
     // The ladders: up to the trapdoor, and up the two shafts.
-    out.push({ kind: `ladder:0.9:${(PIT_FLOOR - y).toFixed(2)}`, material: 'pitProp', position: [TRAP[2] - 0.05, y, (s * (TRAP[1] + TRAP[3])) / 2], yaw: Math.PI / 2, ...quiet });
-    for (const [x, z] of [STUMP, HOUSE]) out.push({ kind: `ladder:0.9:${-y}`, material: 'pitProp', position: [x + SHAFT - 0.06, y, s * z], yaw: Math.PI / 2, ...quiet });
+    out.push({ kind: `ladder:1.2:${(PIT_FLOOR - y).toFixed(2)}`, material: 'pitProp', position: [TRAP[2] - 0.05, y, (s * (TRAP[1] + TRAP[3])) / 2], yaw: Math.PI / 2, ...quiet });
+    for (const [x, z] of [STUMP, HOUSE]) out.push({ kind: `ladder:1.2:${-y}`, material: 'pitProp', position: [x + SHAFT - 0.06, y, s * z], yaw: Math.PI / 2, ...quiet });
     // Above ground: the stump and the leaves over its hole, toadstools and bushes round both.
     out.push({ kind: 'stump:1.35:1.6:1.6', material: 'trunk', position: [STUMP[0] + STUMP_SHIFT, 0, s * STUMP[1]] }, { kind: 'leafCover:1.25', material: 'cloth', position: [STUMP[0] + 0.25, 0, s * STUMP[1]], castShadow: false });
     for (const [x, z, k, t] of [[37.7, 27.6, 1.2, 0], [38.2, 24, 1, 1], [40.4, 28.6, 1.1, 2], [8.0, 21.9, 0.9, 1], [8.1, 18.1, 0.85, 2]]) out.push({ kind: 'bush', material: 'leaf', position: [x, 0, s * z], scale: k, yaw: x * 3, tint: LEAVES[t] });
@@ -483,9 +483,9 @@ function undergroundLooks(): KitPieceDef[] {
 }
 
 const tunnelClimbs: ClimbDef[] = [1, -1].flatMap((s): ClimbDef[] => [
-  { id: `trapdoor-ladder-${s > 0 ? 's' : 'n'}`, position: [TRAP[2] - 0.05, CAVE_FLOOR, (s * (TRAP[1] + TRAP[3])) / 2], into: [1, 0], width: 1, height: PIT_FLOOR - CAVE_FLOOR },
-  { id: `stump-ladder-${s > 0 ? 's' : 'n'}`, position: [STUMP[0] + SHAFT - 0.06, CAVE_FLOOR, s * STUMP[1]], into: [1, 0], width: 1, height: -CAVE_FLOOR },
-  { id: `house-ladder-${s > 0 ? 's' : 'n'}`, position: [HOUSE[0] + SHAFT - 0.06, CAVE_FLOOR, s * HOUSE[1]], into: [1, 0], width: 1, height: -CAVE_FLOOR },
+  { id: `trapdoor-ladder-${s > 0 ? 's' : 'n'}`, position: [TRAP[2] - 0.05, CAVE_FLOOR, (s * (TRAP[1] + TRAP[3])) / 2], into: [1, 0], width: 1.7, height: PIT_FLOOR - CAVE_FLOOR },
+  { id: `stump-ladder-${s > 0 ? 's' : 'n'}`, position: [STUMP[0] + SHAFT - 0.06, CAVE_FLOOR, s * STUMP[1]], into: [1, 0], width: 1.7, height: -CAVE_FLOOR },
+  { id: `house-ladder-${s > 0 ? 's' : 'n'}`, position: [HOUSE[0] + SHAFT - 0.06, CAVE_FLOOR, s * HOUSE[1]], into: [1, 0], width: 1.7, height: -CAVE_FLOOR },
 ]);
 
 // ---------------------------------------------------------------------------------------------

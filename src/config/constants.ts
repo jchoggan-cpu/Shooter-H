@@ -1012,6 +1012,19 @@ export const QUALITY = {
 } as const;
 
 /**
+ * Detailed map props (map.detail, src/game/world/detail/) by quality tier: how finely they are built (`level`, taken
+ * when the map loads), how near the camera must be for shelf goods and small trims to be drawn (m) and for a group to be drawn at all (`far`), the picture
+ * sheet's size (pixels), and whether the carousel casts a shadow.
+ */
+export const DETAIL = {
+  tiers: {
+    high: { level: 2, near: 20, far: 60, atlas: 2048, shadows: true },
+    medium: { level: 1, near: 11, far: 34, atlas: 1024, shadows: false },
+    low: { level: 0, near: 0, far: 28, atlas: 1024, shadows: false },
+  },
+} as const;
+
+/**
  * Step 3b home Wi-Fi multiplayer (src/net/). One PC runs `npm run host` (a small relay at /net, scripts/host/); the
  * browser that presses "Host a game" runs the whole game (physics, bots, gear, paint hits, the match) and the other
  * devices join as guests. Guests move and fire on their own device straight away and tell the host; the host sends

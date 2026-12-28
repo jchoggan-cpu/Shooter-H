@@ -1,3 +1,7 @@
+import type { CarouselDef } from './detail/carousel';
+import type { EscalatorDef } from './detail/escalator';
+import type { PropDef } from './detail/propTypes';
+
 /**
  * Maps are plain data: a list of primitive solids plus a theme. Keeping them as data means a new
  * map never needs new rendering code, and every map can be checked by the same unit tests
@@ -86,11 +90,26 @@ export interface MaterialDef {
   };
   /** Uneven colour, stains and grain drawn in the shader, so a big plain surface doesn't read as flat plastic. */
   wear?: WearDef;
+  /** Square tiles with dark joints drawn over the surface's upward faces only (a floor slab's underside stays plain). */
+  tiles?: TilesDef;
   /**
    * Opt out of the theme's surface cover (`false`, e.g. glowing windows, interiors) or override its
    * amount for this material (0..1; see CoverDef.amount, e.g. 0.05 to dust its tops only patchily).
    */
   cover?: false | number;
+}
+
+/** A tiled floor in world space (materials.ts): each tile a little different in tone, tilt and shine; no textures. */
+export interface TilesDef {
+  /** Edge of a tile in metres. */
+  size: number;
+  /** Colour mixed over the surface's own (amount 0..1), so its stains stay visible. */
+  color: string;
+  amount: number;
+  /** Colour of the joints. */
+  joint: string;
+  /** Roughness of a clean tile, 0..1 (low = polished). */
+  roughness: number;
 }
 
 /** Procedural wear in world space (materials.ts): no textures, no extra solids, the same on every device. */
@@ -543,6 +562,18 @@ export interface GameMap {
   bouncePads?: BouncePadDef[];
   /** Moving platforms (glass elevators), see MoverDef. */
   movers?: MoverDef[];
+  /**
+   * Detailed procedural props, drawn only (world/detail/): furniture, goods, signs, machines, escalator steps, a turning
+   * carousel. What blocks people under a prop is an ordinary solid, usually `invisible: true` (collider only: paint and
+   * bots' sight then meet the drawn prop instead).
+   */
+  detail?: MapDetailDef;
+}
+
+export interface MapDetailDef {
+  props: PropDef[];
+  escalators?: EscalatorDef[];
+  carousels?: CarouselDef[];
 }
 
 export const hasCollider = (s: Solid) => s.role === 'boundary' || (s.collider ?? s.role !== 'decor');

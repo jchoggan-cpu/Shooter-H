@@ -9,6 +9,20 @@ export interface SurfaceHit {
   /** The hit instance's geometry and world transform, so a decal can be fitted to its real shape. */
   geometry: BufferGeometry | null;
   matrix: Matrix4;
+  /** Set when the surface moves: a splat on it travels along. */
+  motion: SurfaceMotion | null;
+}
+
+/** A drawn surface that moves on the map's shared clock (carousel, escalator steps). */
+export interface SurfaceMotion {
+  /** The clock it moves on: the same number means it has not moved. */
+  now(): number;
+  /** Writes where the surface is now. */
+  place(out: Matrix4): Matrix4;
+  /** Writes how far it has been carried since time 0, never wrapping (a splat moves by the change in this). */
+  carried(out: Matrix4): Matrix4;
+  /** Whether something riding along at `p` has left the surface (gone under a comb plate). */
+  gone?(p: Vector3): boolean;
 }
 
 interface Entry {
@@ -17,6 +31,9 @@ interface Entry {
   /** World transform of this instance. */
   matrix: Matrix4;
   sphere: Sphere;
+  motion: SurfaceMotion | null;
+  /** The motion's clock when `matrix` was written. */
+  stamp: number;
 }
 
 /** Cut-out or see-through materials (foliage cards, window films): paint flies through them. */
@@ -29,7 +46,7 @@ const solidLooking = (m: Material | Material[]) => [m].flat().every((x) => !x.tr
  * sphere first, and only the few it passes near are ray-cast triangle by triangle.
  */
 class PaintSurfaces {
-  private readonly sources = new Map<InstancedMesh, number[]>();
+  private readonly sources = new Map<InstancedMesh, { ids: number[]; motion: SurfaceMotion | null }>();
   private entries: Entry[] = [];
   private dirty = false;
   private readonly raycaster = new Raycaster();
@@ -39,12 +56,12 @@ class PaintSurfaces {
   private readonly instance = new Matrix4();
   private readonly origin = new Vector3();
   private readonly direction = new Vector3();
-  private readonly result: SurfaceHit = { distance: 0, point: new Vector3(), normal: new Vector3(), geometry: null, matrix: new Matrix4() };
+  private readonly result: SurfaceHit = { distance: 0, point: new Vector3(), normal: new Vector3(), geometry: null, matrix: new Matrix4(), motion: null };
 
-  /** Adds these instances of a mesh; returns the function that removes them again. */
-  register(mesh: InstancedMesh, ids: number[]): () => void {
+  /** Adds these instances of a mesh; returns the function that removes them again. `motion`: they all move that way. */
+  register(mesh: InstancedMesh, ids: number[], motion: SurfaceMotion | null = null): () => void {
     if (!solidLooking(mesh.material)) return () => {};
-    this.sources.set(mesh, ids);
+    this.sources.set(mesh, { ids, motion });
     this.dirty = true;
     return () => {
       this.sources.delete(mesh);
@@ -59,7 +76,7 @@ class PaintSurfaces {
 
   private rebuild() {
     this.entries = [];
-    for (const [mesh, ids] of this.sources) {
+    for (const [mesh, { ids, motion }] of this.sources) {
       mesh.updateWorldMatrix(true, false);
       const geometry = mesh.geometry;
       if (!geometry.boundingSphere) geometry.computeBoundingSphere();
@@ -67,7 +84,7 @@ class PaintSurfaces {
         if (id >= mesh.count) continue;
         mesh.getMatrixAt(id, this.instance);
         const matrix = new Matrix4().multiplyMatrices(mesh.matrixWorld, this.instance);
-        this.entries.push({ mesh, id, matrix, sphere: geometry.boundingSphere!.clone().applyMatrix4(matrix) });
+        this.entries.push({ mesh, id, matrix, sphere: geometry.boundingSphere!.clone().applyMatrix4(matrix), motion, stamp: NaN });
       }
     }
     this.dirty = false;
@@ -91,6 +108,10 @@ class PaintSurfaces {
     let best: Intersection | null = null;
     let bestEntry: Entry | null = null;
     for (const e of this.entries) {
+      if (e.motion && e.stamp !== e.motion.now()) {
+        e.stamp = e.motion.now();
+        e.sphere.copy(e.mesh.geometry.boundingSphere!).applyMatrix4(e.motion.place(e.matrix));
+      }
       const c = e.sphere.center;
       if (!segmentNearSphere(from, dir, length, c.x, c.y, c.z, e.sphere.radius)) continue;
       const probe = this.probe;
@@ -115,6 +136,7 @@ class PaintSurfaces {
     r.distance = best.distance;
     r.geometry = bestEntry.mesh.geometry;
     r.matrix.copy(bestEntry.matrix);
+    r.motion = bestEntry.motion;
     r.point.copy(best.point);
     if (best.face) r.normal.copy(best.face.normal).applyNormalMatrix(this.normalMatrix.getNormalMatrix(bestEntry.matrix)).normalize();
     else r.normal.set(-dir.x, -dir.y, -dir.z);

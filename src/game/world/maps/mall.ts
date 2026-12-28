@@ -1,4 +1,8 @@
 import { boundary, boxAt, coneAt, cylinderAt, groundSlab, prefixIds, ramp } from '../mapBuilders';
+import { GAMES } from '../detail/atlas';
+import type { CarouselDef } from '../detail/carousel';
+import type { EscalatorDef } from '../detail/escalator';
+import type { PropDef } from '../detail/propTypes';
 import { moverCycle } from '../movers';
 import type { EffectDef, GameMap, MaterialDef, MoverDef, PickupSpot, PointLightDef, Rect, Solid, SpawnPoint, TargetDef, Vec3 } from '../mapTypes';
 
@@ -21,52 +25,57 @@ import type { EffectDef, GameMap, MaterialDef, MoverDef, PickupSpot, PointLightD
  * clothes with fitting rooms, gadgets, bakery. Floor 3: arcade, cinema lobby with a popcorn machine, ball pit and a
  * food court along the whole south side.
  *
+ * What blocks people is this file's plain solids; most furniture solids are `invisible` (collider only) and drawn by the
+ * detailed props standing on them (map.detail, see world/detail/): shelves of goods, machines, signs, railings, the
+ * escalators' moving steps and the turning carousel. Move a solid and its prop together (mall.test.ts checks they match).
+ *
  * The building is 80 x 44 m inside an 84 m square map; the space outside its walls is just ground nobody can reach.
  */
 const SIZE = 84;
 
 /**
- * Shop names: placeholders (the family may rename them; one edit here). Nothing in the game draws text, so a name
- * shapes its shop's sign instead: one "letter" block per letter, some burnt out, (4 to 9) with heights taken from the letters,
- * and it names the shop's solids (ids). Each row runs west (pink) to east (teal); `theme` picks the interior.
+ * Shop names (invented; the family may rename them: one edit here). The name is written on the shop's sign in letters
+ * the sign can draw (strokeFont.ts) and names the shop's solids (ids). Each row runs west (pink) to east (teal);
+ * `theme` picks the interior, `sign` the kind of sign, `glow` its two colours, `icon` its hanging emblem.
  */
 const SHOPS = {
   f1North: [
-    { name: 'Pet Shop', theme: 'pets', neon: 'neonBlue' },
-    { name: 'Ice Cream', theme: 'icecream', neon: 'neonPink' },
-    { name: 'Shoes', theme: 'shoes', neon: 'neonOrange' },
+    { name: 'Paws & Gills', theme: 'pets', sign: 'neon', glow: ['#4aa8d0', '#e0a040'], icon: 'paw' },
+    { name: 'Scoop Loop', theme: 'icecream', sign: 'script', glow: ['#e8508c', '#58c8e0'], icon: 'cone' },
+    { name: 'Sole Mates', theme: 'shoes', sign: 'channel', glow: ['#e0783a', '#8a3a1c'], icon: 'shoe' },
   ],
   f1South: [
-    { name: 'Candy Shop', theme: 'candy', neon: 'neonPink' },
-    { name: 'Books', theme: 'books', neon: 'neonGreen' },
-    { name: 'Pretzels', theme: 'pretzels', neon: 'neonYellow' },
+    { name: 'Gumdrop Alley', theme: 'candy', sign: 'bulbs', glow: ['#ff70a8', '#58c8e0'], icon: 'candy' },
+    { name: 'Dog-Ear Books', theme: 'books', sign: 'lightbox', glow: ['#b8d0a0', '#20301e'], icon: 'book' },
+    { name: 'Twisty Knot', theme: 'pretzels', sign: 'script', glow: ['#e8a83a', '#e0603a'], icon: 'pretzel' },
   ],
   f2North: [
-    { name: 'Toy Store', theme: 'toys', neon: 'neonYellow' },
-    { name: 'Sports', theme: 'sports', neon: 'neonGreen' },
-    { name: 'Music', theme: 'music', neon: 'neonPurple' },
+    { name: 'Wobble Toys', theme: 'toys', sign: 'bulbs', glow: ['#ffcf3a', '#e8508c'], icon: 'block' },
+    { name: 'Second Wind', theme: 'sports', sign: 'channel', glow: ['#68b878', '#1f5a34'], icon: 'ball' },
+    { name: 'Flip Side', theme: 'music', sign: 'neon', glow: ['#9a70e0', '#e8508c'], icon: 'record' },
   ],
   f2South: [
-    { name: 'Clothes', theme: 'clothes', neon: 'neonPink' },
-    { name: 'Gadgets', theme: 'gadgets', neon: 'neonBlue' },
-    { name: 'Bakery', theme: 'bakery', neon: 'neonOrange' },
+    { name: 'Loose Threads', theme: 'clothes', sign: 'script', glow: ['#ff6fa8', '#b080f0'], icon: 'shirt' },
+    { name: 'Gizmo Shed', theme: 'gadgets', sign: 'lightbox', glow: ['#9ac8d8', '#182a34'], icon: 'gadget' },
+    { name: 'Crumb Corner', theme: 'bakery', sign: 'channel', glow: ['#e0a060', '#7a3a1c'], icon: 'cake' },
   ],
   f3North: [
-    { name: 'Arcade', theme: 'arcade', neon: 'neonPurple' },
-    { name: 'Cinema', theme: 'cinema', neon: 'neonYellow' },
-    { name: 'Ball Pit', theme: 'ballpit', neon: 'neonBlue' },
+    { name: 'Blip Arcade', theme: 'arcade', sign: 'neon', glow: ['#58e0d0', '#e058c0'], icon: 'joystick' },
+    { name: 'Moonbeam Cinema', theme: 'cinema', sign: 'bulbs', glow: ['#ffd060', '#e8508c'], icon: 'film' },
+    { name: 'Splosh Pit', theme: 'ballpit', sign: 'script', glow: ['#58c0f0', '#ffcf3a'], icon: 'balls' },
   ],
   /** Floor 3's south side is one open food court with stalls along the back. */
   f3South: [
-    { name: 'Noodles', theme: 'stall', neon: 'neonOrange' },
-    { name: 'Pizza', theme: 'stall', neon: 'neonPink' },
-    { name: 'Tacos', theme: 'stall', neon: 'neonGreen' },
+    { name: 'Slurp House', theme: 'stall', sign: 'neon', glow: ['#e8783a', '#e0b040'], icon: 'noodles' },
+    { name: 'Big Wedge', theme: 'stall', sign: 'bulbs', glow: ['#ff6a5a', '#e0b040'], icon: 'pizza' },
+    { name: 'Taco Comet', theme: 'stall', sign: 'script', glow: ['#68c878', '#e8c040'], icon: 'tacos' },
   ],
 } as const;
+type Shop = (typeof SHOPS)[keyof typeof SHOPS][number];
 type Theme = (typeof SHOPS)[keyof typeof SHOPS][number]['theme'];
 /** Shops whose ceiling light is out (their signs and screens still glow). */
 const DARK_SHOPS: ReadonlySet<Theme> = new Set<Theme>(['toys', 'cinema', 'pretzels', 'arcade']);
-type Neon = (typeof SHOPS)[keyof typeof SHOPS][number]['neon'];
+
 
 // ---------------------------------------------------------------------------------------------
 // Layout numbers (metres)
@@ -117,6 +126,43 @@ const SHAFT = { x0: LIFT.x - LIFT.hx - 0.1, x1: LIFT.x + LIFT.hx + 0.1, z0: -7, 
 // ---------------------------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------------------------
+
+/** Detailed props placed so far; `half` collects those of the mirrored half on their own. */
+const props: PropDef[] = [];
+let sink = props;
+const put = (kind: string, group: string, x: number, y: number, z: number, yaw = 0, o: Partial<PropDef> = {}) => void sink.push({ kind, group, position: [x, y, z], yaw, ...o });
+/** A solid that only blocks (a prop is drawn there instead). */
+const hidden = (s: Solid): Solid => ({ ...s, invisible: true });
+
+/** The teal store's own colours for the pink store's props. */
+const TEAL_PROPS: Record<string, string> = { '#7d3a58': '#2a6a68', '#e8508c': '#22b8b0', '#ff8ab8': '#8af0e8', '#5a1f3a': '#0f4a48', '#8a3034': '#2a6470', '#8a4a66': '#33706e' };
+/** Props whose front is local +x are turned, not reflected, to face the other way. */
+const FACES_X = new Set(['sofa']);
+/** Builds the pink half's solids and props, and their mirror images for the teal half. */
+function halves(build: () => Solid[]): Solid[] {
+  const mine: PropDef[] = [];
+  sink = mine;
+  const solids = build();
+  sink = props;
+  const swap = (c?: string) => (c && TEAL_PROPS[c]) ?? c;
+  for (const p of mine) {
+    const yaw = p.yaw ?? 0;
+    props.push(
+      { ...p, group: `p-${p.group}` },
+      {
+        ...p,
+        group: `t-${p.group}`,
+        position: [-p.position[0], p.position[1], p.position[2]],
+        yaw: FACES_X.has(p.kind) ? Math.PI - yaw : -yaw,
+        color: swap(p.color),
+        color2: swap(p.color2),
+        text: p.text === STORE_NAMES.pink ? STORE_NAMES.teal : p.text,
+      },
+    );
+  }
+  return bothSides(solids);
+}
+const STORE_NAMES = { pink: 'Blush & Co', teal: 'Tide & Co' };
 
 /** Mirror solids across x = 0 (pink half to teal half). */
 function mirrorX(prefix: string, solids: Solid[]): Solid[] {
@@ -179,8 +225,8 @@ function atriumHoles(middle: Rect[]): Rect[] {
   return out;
 }
 
-/** A waist-high glass railing (glass panel with a chrome handrail) along a straight line on a floor. */
-function railing(id: string, a: [number, number], b: [number, number], y: number, height = 1.1): Solid[] {
+/** A waist-high glass railing along a straight line on a floor; its posts and round rails are a prop. */
+function railing(id: string, a: [number, number], b: [number, number], y: number, height = 1.1, dressed = true): Solid[] {
   const dx = b[0] - a[0];
   const dz = b[1] - a[1];
   const len = Math.hypot(dx, dz);
@@ -188,11 +234,8 @@ function railing(id: string, a: [number, number], b: [number, number], y: number
   const yaw = Math.atan2(-dz, dx);
   const cx = (a[0] + b[0]) / 2;
   const cz = (a[1] + b[1]) / 2;
-  const rot: Vec3 = [0, yaw, 0];
-  return [
-    { id, role: 'cover', shape: 'box', material: 'glass', position: [cx, y + height / 2, cz], size: [len, height, 0.08], rotation: rot, castShadow: false },
-    { id: `${id}-hand`, role: 'decor', shape: 'box', material: 'chrome', position: [cx, y + height + 0.03, cz], size: [len + 0.04, 0.06, 0.12], rotation: rot },
-  ];
+  if (dressed) put('rails', `rails${y}`, cx, y, cz, yaw, { size: [Math.round(len * 1000) / 1000, height, 0] });
+  return [{ id, role: 'cover', shape: 'box', material: 'glass', position: [cx, y + height / 2, cz], size: [len, height, 0.08], rotation: [0, yaw, 0], castShadow: false }];
 }
 
 /** Railings round the atrium on one floor, leaving `gaps` (x ranges) open on the north and south straight edges. */
@@ -217,12 +260,22 @@ function atriumRailings(id: string, y: number, north: [number, number][], south:
       const t0 = -Math.PI / 2 + (Math.PI * k) / N;
       const t1 = -Math.PI / 2 + (Math.PI * (k + 1)) / N;
       const p = (t: number): [number, number] => [end * (ATRIUM_HALF_X + r * Math.cos(t)), r * Math.sin(t)];
-      // (glass only on the curves: a handrail per short segment costs a solid each for little to see)
-      out.push(...railing(`${id}-arc${end > 0 ? 'e' : 'w'}${k}`, p(t0), p(t1), y).filter((r) => !r.id.endsWith('-hand')));
+      out.push(...railing(`${id}-arc${end > 0 ? 'e' : 'w'}${k}`, p(t0), p(t1), y, 1.1, false));
+    }
+    put('railsRound', `rails${y}`, end * ATRIUM_HALF_X, y, 0, end > 0 ? 0 : Math.PI, { size: [r, 1.1, 0] });
+    put('fasciaRound', `rails${y}`, end * ATRIUM_HALF_X, y, 0, end > 0 ? 0 : Math.PI, { size: [ATRIUM_R, 0, 0], color2: y === FLOORS[1] ? '#7a58b0' : '#3a8fb8' });
+  }
+  // A moulded lip with a light line under the slab's edge along the straight sides, clear of bridges and lift shafts.
+  for (const [side, gaps] of [
+    [-1, north],
+    [1, south],
+  ] as const) {
+    let cursor = -ATRIUM_HALF_X;
+    for (const [g0, g1] of [...gaps, [ATRIUM_HALF_X, ATRIUM_HALF_X] as [number, number]].sort((a, b) => a[0] - b[0])) {
+      if (g0 - cursor > 0.2) put('fascia', `rails${y}`, (cursor + g0) / 2, y, side * ATRIUM_R, side < 0 ? Math.PI : 0, { size: [Math.round((g0 - cursor) * 1000) / 1000, 0, 0], color2: y === FLOORS[1] ? '#7a58b0' : '#3a8fb8' });
+      cursor = Math.max(cursor, g1);
     }
   }
-  // Glowing fascia under the slab edge along the straight sides.
-  for (const z of [-ATRIUM_R, ATRIUM_R]) out.push(boxAt(`${id}-fascia${z > 0 ? 's' : 'n'}`, 'decor', 'neonPurple', 0, z, [ATRIUM_HALF_X * 2, 0.08, 0.06], y - 0.3));
   return out;
 }
 
@@ -289,24 +342,7 @@ function underRamp(id: string, x: number, z: number, width: number, run: number,
     const b = sign * run * t1;
     const c = (a + b) / 2;
     const len = Math.abs(b - a) - 0.02;
-    out.push(boxAt(`${id}${i}`, 'prop', 'escSide', alongX ? x + c : x, alongX ? z : z + c, alongX ? [len, h, width] : [width, h, len], base));
-  }
-  return out;
-}
-
-/** Thin dark slats across a ramp so it reads as escalator steps (no collider). */
-function slats(id: string, x: number, z: number, width: number, run: number, rise: number, dir: '+x' | '-x' | '+z' | '-z', base: number): Solid[] {
-  const sign = dir[0] === '+' ? 1 : -1;
-  const alongX = dir[1] === 'x';
-  const angle = Math.atan2(rise, run);
-  const rot: Vec3 = alongX ? [0, 0, sign * angle] : [-sign * angle, 0, 0];
-  const out: Solid[] = [];
-  const n = Math.floor(Math.hypot(run, rise) / 0.8);
-  for (let i = 1; i < n; i++) {
-    const k = i / n;
-    const px = alongX ? x + sign * run * k : x;
-    const pz = alongX ? z : z + sign * run * k;
-    out.push({ id: `${id}${i}`, role: 'decor', shape: 'box', material: 'escSlat', position: [px, base + rise * k + 0.012, pz], size: alongX ? [0.07, 0.02, width - 0.1] : [width - 0.1, 0.02, 0.07], rotation: rot });
+    out.push(boxAt(`${id}${i}`, 'prop', 'rampSide', alongX ? x + c : x, alongX ? z : z + c, alongX ? [len, h, width] : [width, h, len], base));
   }
   return out;
 }
@@ -435,6 +471,7 @@ function shaft(): Solid[] {
     out.push(span(`shaft-over${f}`, 'cover', 'glass', cx - doorHalf, cx + doorHalf, za, zb, f + 2.6, y1, { castShadow: false }));
     out.push(span(`shaft-lintel${f}`, 'decor', 'neonPink', cx - doorHalf, cx + doorHalf, za - 0.02, zb + 0.02, f + 2.6, f + 2.7));
   }
+  FLOORS.forEach((f, i) => put('liftDoor', `rails${f}`, cx, f, za - 0.03, 0, { size: [doorHalf * 2 + 0.1, 0, 0], variant: i }));
   out.push(span('shaft-crown', 'decor', 'neonPink', x0, x1, z0 - 0.1, z1, top, top + 0.12));
   return out;
 }
@@ -464,7 +501,7 @@ interface ShopSlot {
   id: string;
   name: string;
   theme: Theme;
-  neon: Neon;
+  shop: Shop;
   /** Centre x of the shop, its front wall's z, +1 if the shop lies south of its front (z grows inward), and depth. */
   cx: number;
   front: number;
@@ -496,34 +533,14 @@ function frame(slot: ShopSlot) {
   return { at, box, cyl, ball, cone };
 }
 
-/** A mannequin (a decoy: from afar it looks like a player): drawn parts plus one plain collider. */
-function mannequin(id: string, x: number, z: number, y: number, outfit: string): Solid[] {
-  return [
-    // Legs and body are the collider (paint splats on them exactly); arms and head are drawn only.
-    boxAt(`${id}`, 'prop', 'mannequin', x, z, [0.3, 1.0, 0.2], y),
-    boxAt(`${id}-body`, 'prop', outfit, x, z, [0.44, 0.62, 0.26], y + 1.02),
-    boxAt(`${id}-arms`, 'decor', outfit, x, z, [0.62, 0.14, 0.18], y + 1.48),
-    { id: `${id}-head`, role: 'decor', shape: 'sphere', material: 'mannequin', position: [x, y + 1.82, z], radius: 0.15 },
-  ];
+/** A mannequin (a decoy: from afar it looks like a player): one plain collider under the drawn figure. */
+function mannequin(id: string, group: string, x: number, z: number, y: number, yaw: number, color: string, variant: number): Solid[] {
+  put('mannequin', group, x, y, z, yaw, { color, variant });
+  return [hidden(boxAt(id, 'prop', 'plain', x, z, [0.44, 1.8, 0.3], y))];
 }
 
-/** A sign over a shop's door: a dark board with a neon frame and a block per letter of its name (some no longer glow). */
-function sign(slot: ShopSlot): Solid[] {
-  const z = slot.front - slot.dir * 0.2;
-  const y = slot.y + 3.35;
-  const out: Solid[] = [
-    boxAt(`${slot.id}-sign`, 'decor', 'signBoard', slot.cx, z, [6.2, 0.95, 0.1], y),
-    boxAt(`${slot.id}-sign-top`, 'decor', slot.neon, slot.cx, z - slot.dir * 0.03, [6.3, 0.06, 0.06], y + 0.95),
-  ];
-  const letters = slot.name.replace(/[^A-Za-z]/g, '').toUpperCase();
-  const n = Math.max(4, Math.min(9, letters.length));
-  for (let i = 0; i < n; i++) {
-    const code = letters.charCodeAt(i % Math.max(1, letters.length)) || 65;
-    const h = 0.38 + (code % 5) * 0.05;
-    out.push(boxAt(`${slot.id}-sign-l${i}`, 'decor', code % 4 === 1 ? 'neonDead' : i === 0 ? 'neonWhite' : slot.neon, slot.cx - 2.3 + (4.6 * i) / (n - 1), z - slot.dir * 0.06, [0.42, h, 0.05], y + (0.95 - h) / 2));
-  }
-  return out;
-}
+/** Which stroke of a sign no longer lights (the next one flickers): a run-down mall never has every tube working. */
+const SIGN_FAULTS: Record<string, number> = { 'Paws & Gills': 6, 'Second Wind': 4, 'Loose Threads': 3, 'Blip Arcade': 5, 'Crumb Corner': 8 };
 
 /** One shop: front wall with door and windows, sign, ceiling light and the themed interior. */
 function shop(slot: ShopSlot, openFront = false): Solid[] {
@@ -539,9 +556,17 @@ function shop(slot: ShopSlot, openFront = false): Solid[] {
         { at: slot.cx + 6.6, width: 3, kind: 'window' },
       ], 'shopFront'),
     );
-    out.push(...sign(slot));
-    // Neon trim along the storefront's top.
-    out.push(boxAt(`${slot.id}-trim`, 'decor', slot.neon, slot.cx, slot.front - slot.dir * 0.17, [slot.width - 0.6, 0.06, 0.04], slot.y + 3.15));
+    const wallZ = slot.front - slot.dir * 0.15;
+    const yaw = slot.dir > 0 ? 0 : Math.PI;
+    const row = `front-${slot.id.split('-')[0]}`;
+    const { shop } = slot;
+    put('shopfront', row, slot.cx, slot.y, slot.front, yaw, { size: [slot.width, top - slot.y, 0], color: ['#4e4238', '#3f4a48', '#54403c'][Math.round(slot.cx / 20) + 1], color2: shop.sign === 'neon' ? '#8a8d92' : '#a8803c' });
+    put('sign', row, slot.cx, slot.y + 3.34, wallZ, yaw, { size: [Math.min(6.8, 2.4 + shop.name.length * 0.38), 0, 0], text: shop.name, style: shop.sign, color: shop.glow[0], color2: shop.glow[1], variant: SIGN_FAULTS[shop.name] });
+    put('blade', row, slot.cx - slot.dir * 4.05, slot.y + 3.0, wallZ - slot.dir * 0.12, yaw, { text: `icon-${shop.icon}`, color: shop.glow[0] });
+    // Its light lies on the polished floor outside.
+    put('sheen', row, slot.cx, slot.y, slot.front - slot.dir * 2.3, yaw, { size: [9, 0, 4.2], color: shop.glow[0] });
+    // Posters on the piers between shops.
+    put('poster', row, slot.cx + slot.dir * 8.95, slot.y + 1.75, wallZ - slot.dir * 0.02, yaw, { size: [0.9, 1.35, 0], style: 'ad', variant: Math.abs(Math.round(slot.cx)) + Math.round(slot.y / 5) + (slot.dir > 0 ? 1 : 0) });
   }
   // A ceiling light panel inside (out in DARK_SHOPS).
   const { box } = frame(slot);
@@ -550,253 +575,329 @@ function shop(slot: ShopSlot, openFront = false): Solid[] {
   return out;
 }
 
-/** The furniture of each shop theme, in the shop's local frame (see frame). */
+/** The furniture of each shop theme, in the shop's local frame (see frame): hidden colliders with the props drawn on them. */
 function interior(slot: ShopSlot): Solid[] {
-  const { box, cyl, ball, cone, at } = frame(slot);
+  const { box, cyl, ball, at } = frame(slot);
   const D = slot.depth;
+  const top = slot.y === FLOORS[2] ? ROOF_Y - FLOORS[2] : 5 - SLAB_T;
   const out: Solid[] = [];
-  /** v of something `th` m thick hung flat against the shop's back wall (touching it). */
-  const onWall = (th: number) => D + 0.15 - th / 2;
-  const counter = (id: string, u: number, v: number, len: number, mat = 'counter') => {
-    out.push(box(id, 'prop', mat, u, v, [len, 1.1, 0.8]));
-    out.push(box(`${id}-top`, 'decor', 'counterTop', u, v, [len + 0.1, 0.06, 0.9], 1.1));
-  };
-  const shelf = (id: string, u: number, v: number, len: number, h: number, items: string[]) => {
-    out.push(box(id, 'prop', 'shelf', u, v, [len, h, 0.6]));
-    // Goods in blocks of 1.2 m (one solid per block, a gap between): fewer, wider pieces keep the solid budget.
-    const n = Math.max(1, Math.floor(len / 1.2));
-    const step = len / n;
-    for (let i = 0; i < n; i++)
-      out.push(box(`${id}-i${i}`, 'decor', items[i % items.length], u - len / 2 + step * (i + 0.5), v, [step - 0.3, 0.35, 0.65], h - 0.5));
-  };
-  const table = (id: string, u: number, v: number) => {
-    out.push(cyl(id, 'prop', 'tableTop', u, v, 0.55, 0.78));
-    out.push(cyl(`${id}-c1`, 'prop', 'chair', u + 0.95, v, 0.22, 0.45));
-    out.push(cyl(`${id}-c2`, 'prop', 'chair', u - 0.95, v, 0.22, 0.45));
-  };
-  const mq = (id: string, u: number, v: number, outfit: string) => {
+  /** Props face the shop's door; `turn` turns them from that. Their local +x is the shop's -u when it lies north. */
+  const facing = slot.dir > 0 ? 0 : Math.PI;
+  const prop = (kind: string, u: number, v: number, o: Partial<PropDef> = {}, base = 0, turn = 0) => {
     const [x, z] = at(u, v);
-    out.push(...mannequin(`${slot.id}-${id}`, x, z, slot.y, outfit));
+    put(kind, slot.id, x, slot.y + base, z, facing + turn, o);
   };
+  const solidBox = (id: string, u: number, v: number, size: Vec3, base = 0) => out.push(hidden(box(id, 'prop', 'plain', u, v, size, base)));
+  const solidCyl = (id: string, u: number, v: number, r: number, h: number, base = 0) => out.push(hidden(cyl(id, 'prop', 'plain', u, v, r, h, base)));
+  /** v of something flat on the shop's back wall (its middle, `th` thick). */
+  const onWall = (th: number) => D + 0.15 - th / 2;
+  const counter = (id: string, u: number, v: number, len: number, o: Partial<PropDef> = {}, till = true) => {
+    solidBox(id, u, v, [len, 1.14, 0.8]);
+    prop('counter', u, v, { size: [len, 1.1, 0.8], ...o });
+    if (till) prop('register', u + len / 2 - 0.45, v, {}, 1.15);
+  };
+  const shelf = (id: string, u: number, v: number, w: number, h: number, d: number, goods: string, style?: 'wall', turn = 0) => {
+    const across = Math.abs(Math.sin(turn)) > 0.5;
+    solidBox(id, u, v, across ? [d, h, w] : [w, h, d]);
+    prop('shelf', u, v, { size: [w, h, d], color2: goods, style, variant: Math.round(Math.abs(u * 3 + v)) }, 0, turn);
+  };
+  const table = (id: string, u: number, v: number, color = '#8a3a36') => {
+    const [x, z] = at(u, v);
+    out.push(...cafeSolids(`${slot.id}-${id}`, x, z, slot.y));
+    prop('cafe', u, v, { color, variant: Math.abs(Math.round(u + v)) % 2 });
+  };
+  const mq = (id: string, u: number, v: number, color: string, variant: number, turn = 0) => {
+    const [x, z] = at(u, v);
+    out.push(...mannequin(`${slot.id}-${id}`, slot.id, x, z, slot.y, facing + turn, color, variant));
+  };
+  /** The whole room's floor. */
+  const floor = (kind: 'floor' | 'carpet', o: Partial<PropDef> = {}) => prop(kind, 0, D / 2 + 0.15, { size: [slot.width - 0.36, 0, D - 0.02], ...o });
+  const lamps = (us: number[], v: number, drop: number, color: string, out_ = -1) => us.forEach((u, i) => prop('pendant', u, v, { size: [0, drop, 0], color, variant: i === out_ ? 1 : 0 }, top));
+
   switch (slot.theme) {
     case 'pets':
-      // Fish tanks on stands: chest-high, glowing water.
+      floor('floor', { color: '#2f3a3c', color2: '#7c8a84' });
+      // Fish tanks on stands: head-high, glowing water.
       for (const [i, u] of [-6.5, -0.5].entries()) {
-        out.push(box(`tank${i}`, 'prop', 'tankStand', u, 3.6, [3, 0.8, 0.9]));
-        out.push(box(`tank${i}-water`, 'decor', 'water', u, 3.6, [2.9, 0.75, 0.8], 0.8));
-        for (let f = 0; f < 3; f++) out.push(box(`tank${i}-fish${f}`, 'decor', f % 2 ? 'fishOrange' : 'fishYellow', u - 0.9 + f * 0.9, 3.6 + (f - 1) * 0.15, [0.25, 0.12, 0.06], 1.05 + f * 0.12));
+        solidBox(`tank${i}`, u, 3.6, [3, 1.64, 0.9]);
+        prop('tank', u, 3.6, { size: [3, 0.8, 0.9] });
       }
-      out.push(box('tankBack', 'prop', 'tankStand', 0, D - 0.6, [12, 0.9, 0.9]));
-      out.push(box('tankBack-water', 'decor', 'water', 0, D - 0.6, [11.8, 1.2, 0.8], 0.9));
-      out.push(cyl('cage', 'prop', 'chrome', 7.5, 2.5, 0.6, 1.8));
-      out.push(cone('cage-top', 'decor', 'chrome', 7.5, 2.5, 0.65, 0.4, 1.8));
-      counter('till', -7.5, 6.5, 2.4);
+      solidBox('tankBack', 0, D - 0.6, [12, 2.19, 0.9]);
+      prop('tank', 0, D - 0.6, { size: [12, 0.9, 0.9], variant: 1 });
+      solidCyl('cage', 7.5, 2.5, 0.56, 2.1);
+      prop('cage', 7.5, 2.5);
+      counter('till', -7.5, 6.5, 2.4, { color: '#4a5a4a' });
+      shelf('feed', 8.6, 7.4, 2.6, 1.9, 0.5, 'jars', 'wall', Math.PI / 2);
       break;
     case 'icecream':
-      counter('counter', 0, D - 2, 9, 'counterPink');
-      for (let i = 0; i < 6; i++) out.push(box(`tub${i}`, 'decor', ['scoopPink', 'scoopMint', 'scoopVanilla', 'scoopChoc'][i % 4], -3.75 + i * 1.5, D - 2, [1.2, 0.08, 0.6], 1.14));
-      for (const [i, [u, v]] of [
-        [-6, 2.5],
-        [6, 2.5],
-        [-3, 5],
-        [3, 5],
-      ].entries())
-        table(`t${i}`, u, v);
-      // A giant cone upside down, with its scoop.
-      out.push({ ...cone('cone', 'prop', 'wafer', -8, D - 1.6, 0.7, 2.2, 0), rotation: [Math.PI, 0, 0] });
-      out.push(ball('scoop', 'prop', 'scoopPink', -8, D - 1.6, 0.8, 2.5));
-      out.push(ball('scoop2', 'decor', 'scoopMint', -8, D - 1.6, 0.6, 3.2));
+      floor('floor', { color: '#6a3a48', color2: '#b0a490' });
+      counter('counter', 0, D - 2, 9, { color: '#8a4a62' });
+      prop('tubs', -0.7, D - 2.02, { size: [6.8, 0, 0] }, 1.15);
+      prop('menuBoard', 0, onWall(0.1), { size: [4.4, 1.7, 0], text: 'icecream' }, 2.7);
+      lamps([-3, 0, 3], D - 2, 1.3, '#a8506e');
+      for (const [i, [u, v]] of [[-6, 2.5], [6, 2.5], [-3, 5], [3, 5]].entries()) table(`t${i}`, u, v, ['#a84a68', '#3f7a78'][i % 2]);
+      // The giant cone and its scoops.
+      solidCyl('cone', -8, D - 1.6, 0.62, 2.2);
+      out.push(hidden(ball('scoop', 'prop', 'plain', -8, D - 1.6, 0.8, 2.55)));
+      out.push(hidden(ball('scoop2', 'prop', 'plain', -8, D - 1.6, 0.6, 3.25)));
+      prop('giantCone', -8, D - 1.6);
       break;
     case 'shoes':
-      shelf('rack1', -3.5, 3, 7, 1.3, ['shoeRed', 'shoeBlue', 'shoeWhite']);
-      shelf('rack2', 3.5, 6, 7, 1.3, ['shoeBlue', 'shoeWhite', 'shoeRed']);
-      for (let i = 0; i < 3; i++) out.push(box(`bench${i}`, 'prop', 'bench', -7 + i * 7, D - 1, [2, 0.45, 0.6]));
-      out.push(box('wallShelf', 'prop', 'shelf', 0, D - 0.3, [16, 2.2, 0.4]));
-      mq('mq1', 8, 2.5, 'outfitTeal');
+      floor('floor', { style: 'planks', color: '#33241a' });
+      shelf('rack1', -3.5, 3, 7, 1.3, 0.6, 'shoes');
+      shelf('rack2', 3.5, 6, 7, 1.3, 0.6, 'shoes');
+      for (let i = 0; i < 3; i++) {
+        solidBox(`bench${i}`, -7 + i * 7, D - 1.2, [2, 0.45, 0.6]);
+        prop('bench', -7 + i * 7, D - 1.2, { size: [2, 0.45, 0.6], color: '#7a3a34' });
+      }
+      shelf('wallShelf', 0, D - 0.06, 16, 2.2, 0.4, 'shoes', 'wall');
+      counter('till', 7.6, 3.2, 2, { color: '#5a4636' });
+      mq('mq1', 5.4, 1.9, '#3a8f8a', 1);
+      lamps([-5, 0, 5], 4.6, 1.0, '#8a4a2a', 1);
       break;
     case 'candy':
+      floor('floor', { color: '#8a4a62', color2: '#c0b098' });
       for (const [i, u] of [-7, 0, 7].entries()) {
-        out.push(cyl(`pop${i}`, 'decor', 'stick', u, 2.2, 0.06, 1.8));
-        out.push({ ...cyl(`pop${i}-disc`, 'prop', i % 2 ? 'candyBlue' : 'candyPink', u, 2.2, 0.55, 0.18, 1.8), rotation: [Math.PI / 2, 0, 0] });
+        solidCyl(`pop${i}`, u, 2.2, 0.1, 1.85);
+        out.push(hidden({ ...cyl(`pop${i}-disc`, 'prop', 'plain', u, 2.2, 0.55, 0.18, 2.26), rotation: [Math.PI / 2, 0, 0] }));
+        prop('lolly', u, 2.2, { color: ['#c8507e', '#3f88b8', '#c87a2e'][i] });
       }
-      for (let i = 0; i < 4; i++) out.push(box(`bin${i}`, 'prop', ['candyPink', 'candyYellow', 'candyBlue', 'candyGreen'][i], -6 + i * 4, 4.6, [1.4, 1.1, 1.0]));
-      out.push(cyl('gumball-stand', 'prop', 'candyRed', 8.5, D - 1.2, 0.4, 0.9));
-      out.push(ball('gumball', 'prop', 'liftGlass', 8.5, D - 1.2, 0.6, 1.5));
-      counter('till', -1, D - 1, 4, 'counterPink');
+      for (let i = 0; i < 4; i++) {
+        solidBox(`bin${i}`, -6 + i * 4, 4.6, [1.4, 1.1, 1.0]);
+        prop('sweets', -6 + i * 4, 4.6, { color: ['#a84468', '#a87a2a', '#33708c', '#4a7a44'][i], variant: i });
+      }
+      solidCyl('gumball-stand', 8.5, D - 1.2, 0.4, 1.0);
+      out.push(hidden(ball('gumball', 'prop', 'plain', 8.5, D - 1.2, 0.6, 1.5)));
+      prop('gumball', 8.5, D - 1.2);
+      counter('till', -1, D - 1, 4, { style: 'glass', color: '#7a3450', color2: 'jars' });
+      shelf('jars', -7, D - 0.1, 4.6, 2.2, 0.45, 'jars', 'wall');
+      shelf('jars2', 5, D - 0.1, 3.4, 2.2, 0.45, 'jars', 'wall');
       break;
     case 'books':
-      for (const [i, u] of [-6, 6].entries()) shelf(`case${i}`, u, 2.3, 5, 2.0, ['bookRed', 'bookBlue', 'bookGreen', 'bookYellow']);
-      for (const [i, u] of [-6, 6].entries()) shelf(`caseB${i}`, u, 4.8, 5, 2.0, ['bookBlue', 'bookYellow', 'bookRed']);
-      out.push(box('reading', 'prop', 'tableTop', 0, 3.2, [2.6, 0.75, 1.2]));
-      out.push(box('beanbag1', 'prop', 'candyBlue', -1.8, 5.2, [1, 0.6, 1]));
+      floor('floor', { style: 'planks', color: '#2c2018' });
+      for (const [i, u] of [-6, 6].entries()) {
+        shelf(`case${i}`, u, 2.3, 5, 2.0, 0.6, 'books');
+        shelf(`caseB${i}`, u, 4.8, 5, 2.0, 0.6, 'books');
+      }
+      solidBox('reading', 0, 3.2, [2.6, 0.75, 1.2]);
+      prop('readingTable', 0, 3.2, { size: [2.6, 0.75, 1.2], color: '#5a3a24' });
+      solidBox('beanbag1', -1.8, 5.2, [0.95, 0.6, 0.95]);
+      prop('beanbag', -1.8, 5.2, { color: '#3c5f86' }, 0, 0.5);
+      solidBox('beanbag2', 1.9, 5.3, [0.95, 0.6, 0.95]);
+      prop('beanbag', 1.9, 5.3, { color: '#8a5030' }, 0, -0.6);
       // The staff door is at the back in the middle: keep it clear.
+      for (const u of [-6, 6]) shelf(`wallCase${u}`, u, D - 0.06, 6, 2.2, 0.4, 'books', 'wall');
+      lamps([-6, 0, 6], 3.4, 1.2, '#2f5a40', 2);
       break;
     case 'pretzels':
-      counter('counter', 0, D - 1.6, 8, 'counter');
-      for (let i = 0; i < 3; i++) out.push({ ...cyl(`pretzel${i}`, 'decor', 'wafer', -2.5 + i * 2.5, D - 1.6, 0.35, 0.08, 1.2), rotation: [Math.PI / 2, 0, 0] });
-      for (const [i, [u, v]] of [
-        [-6.5, 2.5],
-        [6.5, 2.5],
-        [-6.5, 5],
-        [6.5, 5],
-      ].entries())
-        table(`t${i}`, u, v);
-      out.push(cyl('pot', 'prop', 'pot', 0, 3, 0.5, 0.8));
-      out.push(ball('plant', 'decor', 'plant', 0, 3, 0.7, 1.4));
+      floor('floor', { color: '#4a3628', color2: '#a08c6c' });
+      counter('counter', 0, D - 1.6, 8, { style: 'glass', color: '#6b4428', color2: 'bread' });
+      prop('menuBoard', 2.6, onWall(0.1), { size: [3.4, 1.5, 0], text: 'pretzels' }, 2.6);
+      prop('pretzel', -2.4, onWall(0.24), { size: [1.7, 0, 0] }, 1.75);
+      for (const [i, [u, v]] of [[-6.5, 2.5], [6.5, 2.5], [-6.5, 5], [6.5, 5]].entries()) table(`t${i}`, u, v, '#7a4a24');
+      solidCyl('pot', 0, 3, 0.5, 0.8);
+      prop('planter', 0, 3, { size: [0.5, 0.8, 0] });
       break;
     case 'toys':
+      floor('floor', { color: '#34506a', color2: '#a08a52' });
       // The giant teddy bear, sitting in the middle.
-      out.push(ball('teddy-body', 'prop', 'fur', 0, 5.5, 1.3, 1.3));
-      out.push(ball('teddy-head', 'prop', 'fur', 0, 5.5, 0.85, 3.2));
-      out.push(ball('teddy-earL', 'decor', 'fur', -0.65, 5.5, 0.32, 3.9));
-      out.push(ball('teddy-earR', 'decor', 'fur', 0.65, 5.5, 0.32, 3.9));
-      out.push(ball('teddy-snout', 'decor', 'furLight', 0, 5.5 - 0.75, 0.3, 3.05));
-      out.push(ball('teddy-armL', 'decor', 'fur', -1.25, 5.0, 0.45, 1.8));
-      out.push(ball('teddy-armR', 'decor', 'fur', 1.25, 5.0, 0.45, 1.8));
-      out.push(ball('teddy-legL', 'decor', 'fur', -0.8, 4.4, 0.5, 0.45));
-      out.push(ball('teddy-legR', 'decor', 'fur', 0.8, 4.4, 0.5, 0.45));
-      out.push(box('teddy-bow', 'decor', 'candyRed', 0, 5.5 - 0.65, [0.6, 0.2, 0.15], 2.45));
-      // Its face: two shiny button eyes and a nose on the snout (the snout faces the door).
-      for (const s of [-1, 1]) out.push(ball(`teddy-eye${s > 0 ? 'R' : 'L'}`, 'decor', 'eyeBlack', s * 0.32, 5.5 - 0.72, 0.11, 3.4));
-      out.push(ball('teddy-nose', 'decor', 'eyeBlack', 0, 5.5 - 1.02, 0.1, 3.12));
-      // A toy rocket and a toy train by the window, a big bouncy ball.
-      out.push(cyl('rocket', 'prop', 'shoeWhite', -7.5, 5.5, 0.45, 2.2));
-      out.push(cone('rocket-nose', 'decor', 'candyRed', -7.5, 5.5, 0.45, 0.9, 2.2));
-      out.push(box('rocket-fins', 'decor', 'candyBlue', -7.5, 5.5, [1.5, 0.6, 0.08]));
-      out.push(box('rocket-window', 'decor', 'neonBlue', -7.5, 5.5 - 0.44, [0.36, 0.36, 0.04], 1.4));
-      out.push(box('train', 'prop', 'candyGreen', 2.5, 2.2, [1.6, 0.9, 0.8]));
-      out.push(box('train-cab', 'prop', 'candyGreen', 3.1, 2.2, [0.5, 0.6, 0.8], 0.9));
-      out.push(cyl('train-chimney', 'decor', 'darkMetal', 2.1, 2.2, 0.14, 0.45, 0.9));
-      out.push(box('train-car', 'prop', 'candyYellow', 4.4, 2.2, [1.4, 0.7, 0.8]));
-      out.push(ball('bouncy', 'prop', 'candyPink', -3.2, 3.0, 0.6, 0.6));
+      out.push(hidden(ball('teddy-body', 'prop', 'plain', 0, 5.5, 1.2, 1.2)));
+      out.push(hidden(ball('teddy-head', 'prop', 'plain', 0, 5.5, 0.85, 3.0)));
+      for (const s of [-1, 1]) solidBox(`teddy-leg${s}`, s * 0.8, 4.55, [0.9, 0.9, 1.3]);
+      prop('teddy', 0, 5.5);
+      solidCyl('rocket', -7.5, 5.5, 0.5, 2.4);
+      prop('rocket', -7.5, 5.5);
+      // (this shop lies north of its front, so the train's local +x runs toward -u)
+      solidBox('train', 4.4, 2.2, [1.6, 0.92, 0.8]);
+      solidBox('train-cab', 3.86, 2.2, [0.6, 0.55, 0.8], 0.92);
+      solidBox('train-car', 2.5, 2.2, [1.4, 0.7, 0.8]);
+      prop('train', 4.4, 2.2);
+      out.push(hidden(ball('bouncy', 'prop', 'plain', -3.2, 3.0, 0.6, 0.6)));
+      prop('bigBall', -3.2, 3.0, { size: [0.6, 0, 0] });
       // Toy blocks stacked as cover.
-      for (const [i, [u, v, m, base]] of ([
-        [-7, 2.5, 'candyRed', 0],
-        [-6, 2.5, 'candyBlue', 0],
-        [-6.5, 2.5, 'candyYellow', 1],
-        [7, 3, 'candyGreen', 0],
-        [7, 3, 'candyPink', 1],
-      ] as const).entries())
-        out.push(box(`block${i}`, 'prop', m, u, v, [1, 1, 1], base));
-      shelf('shelf', 6, D - 0.6, 6, 2.0, ['candyRed', 'candyBlue', 'candyYellow']);
+      for (const [i, [u, v, color, base]] of ([[-7, 2.5, '#b8453c', 0], [-6, 2.5, '#3c6a9c', 0], [-6.5, 2.5, '#c98a2e', 0.98], [7, 3, '#3f7f58', 0], [7, 3, '#b05a80', 0.98]] as const).entries()) {
+        solidBox(`block${i}`, u, v, [0.98, 0.98, 0.98], base);
+        prop('toyBlock', u, v, { color, variant: i }, base, base ? 0.12 : 0);
+      }
+      shelf('shelf', 6, D - 0.2, 6, 2.0, 0.6, 'toys', 'wall');
+      shelf('shelf2', -5.6, D - 0.2, 6, 2.0, 0.6, 'toys', 'wall');
+      counter('till', 7.4, 5.6, 2.4, { color: '#8a5a24' });
       break;
     case 'sports':
-      shelf('balls', -5, 3, 6, 1.4, ['candyRed', 'shoeWhite', 'candyYellow']);
-      out.push(ball('bigball', 'prop', 'basketball', 5, 3, 1.0, 1.0));
-      for (let i = 0; i < 2; i++) out.push(box(`tread${i}`, 'prop', 'darkMetal', -4 + i * 8, 6.3, [1, 1.3, 2]));
-      mq('mq1', 0, 5, 'outfitGreen');
-      mq('mq2', 8, 6.5, 'outfitPink');
-      out.push(box('hoop-board', 'decor', 'shoeWhite', 0, onWall(0.06), [1.8, 1.1, 0.06], 2.6));
+      floor('floor', { style: 'planks', color: '#3a2818' });
+      shelf('balls', -5, 3, 6, 1.4, 0.6, 'balls');
+      out.push(hidden(ball('bigball', 'prop', 'plain', 5, 3, 1.0, 1.0)));
+      prop('bigBall', 5, 3, { size: [1, 0, 0], style: 'hoop' });
+      for (let i = 0; i < 2; i++) {
+        solidBox(`tread${i}`, -4 + i * 8, 6.3, [0.9, 1.3, 1.9]);
+        prop('treadmill', -4 + i * 8, 6.3);
+      }
+      mq('mq1', 0, 5, '#4a8a54', 1);
+      mq('mq2', 8, 6.5, '#b04a78', 0, 0.4);
+      prop('wallHoop', 0, onWall(0.06), {}, 3.1);
+      shelf('kit', -6.6, D - 0.1, 5.4, 2.0, 0.45, 'shoes', 'wall');
+      shelf('kit2', 6.6, D - 0.1, 5.4, 2.0, 0.45, 'folded', 'wall');
       break;
     case 'music':
-      // Drum kit and a piano on a little stage, speakers, guitar stands.
+      floor('floor', { color: '#241c2c', color2: '#5a4a66' });
+      // Drum kit on a little stage, a piano, speakers, guitars and crates of records.
       out.push(box('stage', 'prop', 'stage', 4, D - 2.2, [7, 0.35, 3.4]));
-      for (const [i, u] of [2.8, 4, 5.2].entries()) out.push(cyl(`drum${i}`, 'decor', i === 1 ? 'candyRed' : 'shoeWhite', u, D - 2.2, 0.35, 0.45, 0.35));
-      out.push(box('piano', 'prop', 'piano', -4, 4, [2.2, 1.1, 1.0]));
-      out.push(box('piano-keys', 'decor', 'shoeWhite', -4, 3.45, [2.0, 0.05, 0.25], 0.9));
-      for (const [i, u] of [-8, 8].entries()) out.push(box(`speaker${i}`, 'prop', 'speaker', u, 2.5, [1, 1.6, 0.9]));
-      for (let i = 0; i < 4; i++) out.push(box(`guitar${i}`, 'decor', ['candyRed', 'candyBlue', 'wafer', 'darkMetal'][i], -8 + i * 1.1, onWall(0.12), [0.4, 1.1, 0.12], 0.8));
+      solidCyl('drums', 4, D - 2.1, 0.95, 0.95, 0.35);
+      prop('drums', 4, D - 2.1, {}, 0.35);
+      solidBox('piano', -4, 4.2, [1.7, 1.1, 0.75]);
+      solidCyl('stool', -4, 3.38, 0.22, 0.56);
+      prop('piano', -4, 4.0);
+      for (const [i, u] of [-8, 8].entries()) {
+        solidBox(`speaker${i}`, u, 2.5, [1, 1.6, 0.9]);
+        prop('speaker', u, 2.5);
+      }
+      prop('guitars', -5, onWall(0.12), { size: [8.2, 0, 0] }, 0.75);
+      solidBox('crates', 4, 3.1, [3.2, 0.95, 0.9]);
+      prop('crates', 4, 3.1, { size: [3.2, 0.85, 0.9] });
+      for (const [i, u] of [2, 6].entries()) prop('poster', u, onWall(0.08), { size: [1.2, 1.8, 0], style: 'ad', variant: i + 1 }, 2.6);
       break;
     case 'clothes':
+      floor('floor', { style: 'planks', color: '#33241a' });
       for (const [i, v] of [2.6, 5.4].entries()) {
-        out.push(box(`rack${i}`, 'prop', 'clothes1', -4, v, [5, 1.55, 0.5]));
-        out.push(box(`rack${i}-bar`, 'decor', 'chrome', -4, v, [5.2, 0.05, 0.05], 1.55));
+        solidBox(`rack${i}`, -4, v, [5, 1.58, 0.5]);
+        prop('rail', -4, v, { size: [5, 1.58, 0], variant: i });
       }
-      out.push(box('rack2', 'prop', 'clothes2', 3, 3.2, [0.5, 1.55, 3]));
+      solidBox('rack2', 3, 3.2, [0.5, 1.58, 3]);
+      prop('rail', 3, 3.2, { size: [3, 1.58, 0], variant: 4 }, 0, Math.PI / 2);
       // Fitting rooms along the back: booths with curtains (open fronts face the shop).
       for (let i = 0; i < 3; i++) {
         const u = 3 + i * 2.2;
-        out.push(box(`fit${i}-wall`, 'prop', 'shopWall', u - 1.1, D - 1.1, [0.12, 2.3, 2.2]));
-        out.push(box(`fit${i}-curtain`, 'decor', i % 2 ? 'outfitTeal' : 'outfitPink', u, D - 2.15, [2.1, 2.1, 0.04], 0.1));
+        solidBox(`fit${i}-wall`, u - 1.1, D - 1.1, [0.12, 2.3, 2.2]);
+        prop('booth', u, D - 1.1, { color: i % 2 ? '#33706e' : '#8a3a5c', variant: i === 2 ? 1 : 0 });
       }
-      out.push(box('fit-wallEnd', 'prop', 'shopWall', 3 + 3 * 2.2 - 1.1, D - 1.1, [0.12, 2.3, 2.2]));
-      mq('mq1', -8, 2.5, 'outfitPink');
-      mq('mq2', -8, 5, 'outfitTeal');
-      mq('mq3', 0, 2, 'outfitGreen');
+      solidBox('fit-wallEnd', 3 + 3 * 2.2 - 1.1, D - 1.1, [0.12, 2.3, 2.2]);
+      mq('mq1', -8, 2.5, '#b04a78', 1, -0.3);
+      mq('mq2', -8, 5, '#3a8f8a', 0);
+      mq('mq3', 0, 2, '#5a8a4a', 2, 0.25);
+      shelf('folded', -5.5, D - 0.1, 6, 2.0, 0.45, 'folded', 'wall');
+      solidCyl('hats', 0.2, 6.2, 0.3, 1.7);
+      prop('hatTree', 0.2, 6.2);
+      counter('till', -1, D - 1.4, 2.2, { color: '#5a3a4a' });
       break;
     case 'gadgets':
-      for (const [i, [u, v]] of [
-        [-5, 3],
-        [5, 3],
-        [0, 6],
-      ].entries()) {
-        out.push(box(`table${i}`, 'prop', 'gadgetTable', u, v, [3, 0.95, 1.4]));
-        for (let k = 0; k < 3; k++) out.push(box(`table${i}-pad${k}`, 'decor', 'screen', u - 1 + k, v, [0.6, 0.03, 0.4], 0.96));
+      floor('floor', { color: '#25292e', color2: '#4a5056' });
+      for (const [i, [u, v]] of [[-5, 3], [5, 3], [0, 6]].entries()) {
+        solidBox(`table${i}`, u, v, [3, 0.95, 1.4]);
+        prop('gadgetTable', u, v, { size: [3, 0.95, 1.4], variant: i });
       }
-      for (let i = 0; i < 4; i++) out.push(box(`tv${i}`, 'decor', 'screen', -6 + i * 4, onWall(0.06), [3, 1.7, 0.06], 1.6));
+      for (let i = 0; i < 4; i++) prop('tv', -6 + i * 4, onWall(0.07), { size: [3, 1.7, 0], variant: i }, 2.45);
+      for (const u of [-7.2, 7.2]) shelf(`shelf${u}`, u, 6.4, 3, 1.8, 0.6, 'gadgets');
+      lamps([-5, 0, 5], 4.4, 1.0, '#33424c');
       break;
     case 'bakery':
-      counter('counter', 0, D - 1.8, 10, 'counter');
-      for (let i = 0; i < 5; i++) out.push(cyl(`cake${i}`, 'decor', i % 2 ? 'scoopPink' : 'scoopVanilla', -4 + i * 2, D - 1.8, 0.3, 0.3, 1.16));
-      out.push(cyl('bigcake', 'prop', 'scoopVanilla', 6, 3, 1.0, 0.9));
-      out.push(cyl('bigcake2', 'prop', 'scoopPink', 6, 3, 0.75, 0.7, 0.9));
-      out.push(cyl('bigcake3', 'decor', 'candyRed', 6, 3, 0.12, 0.25, 1.6));
-      table('t0', -2, 3);
-      table('t1', 1.5, 5);
+      floor('floor', { color: '#5a3a2a', color2: '#b8a88a' });
+      counter('counter', 0, D - 1.8, 10, { style: 'glass', color: '#7a5030', color2: 'bread' });
+      prop('cakes', -0.7, D - 1.8, { size: [8.4, 0, 0] }, 1.15);
+      prop('menuBoard', 0, onWall(0.1), { size: [4.4, 1.7, 0], text: 'bakery' }, 2.7);
+      solidCyl('bigcake', 6, 3, 1.0, 0.85);
+      solidCyl('bigcake2', 6, 3, 0.72, 0.62, 0.85);
+      solidCyl('bigcake3', 6, 3, 0.42, 0.3, 1.47);
+      prop('bigCake', 6, 3);
+      table('t0', -2, 3, '#7a4a30');
+      table('t1', 1.5, 5, '#7a4a30');
+      lamps([-3.5, 0, 3.5], D - 1.8, 1.4, '#7a4a28');
       break;
-    case 'arcade':
-      // Rows of arcade cabinets with glowing screens.
-      for (let r = 0; r < 2; r++)
-        for (let i = 0; i < 4; i++) {
-          const u = -7.5 + i * 2.2 + (r ? 8 : 0);
-          const v = r ? 3 : 6.2;
-          out.push(box(`cab${r}${i}`, 'prop', i % 2 ? 'cabinetA' : 'cabinetB', u, v, [0.9, 1.9, 0.8]));
-          out.push(box(`cab${r}${i}-screen`, 'decor', i % 2 ? 'neonBlue' : 'neonPink', u, v - 0.41, [0.7, 0.5, 0.02], 1.2));
-        }
-      out.push(box('claw', 'prop', 'liftGlass', 8, 6.5, [1.4, 2.1, 1.4]));
-      out.push(box('claw-base', 'decor', 'candyRed', 8, 6.5, [1.45, 0.8, 1.45]));
-      for (const [k, m] of ['candyYellow', 'candyBlue', 'candyGreen'].entries()) out.push(ball(`claw-prize${k}`, 'decor', m, 7.7 + k * 0.3, 6.5 + (k - 1) * 0.3, 0.2, 1.0));
-      // A dance machine: a glowing stage with four coloured arrow pads and its screen.
-      out.push(box('dance', 'prop', 'darkMetal', -6, 2.6, [2.2, 0.25, 1.8]));
-      for (const [k, [du, dv, m]] of ([
-        [-0.5, -0.4, 'neonPink'],
-        [0.5, -0.4, 'neonBlue'],
-        [-0.5, 0.4, 'neonGreen'],
-        [0.5, 0.4, 'neonYellow'],
-      ] as const).entries())
-        out.push(box(`dance-pad${k}`, 'decor', m, -6 + du, 2.6 + dv, [0.7, 0.03, 0.6], 0.25));
-      out.push(box('dance-screen', 'prop', 'cabinetA', -6, 3.7, [2.2, 2.4, 0.4]));
-      out.push(box('dance-screen-glow', 'decor', 'screen', -6, 3.7 - 0.21, [1.6, 1.0, 0.02], 1.2));
-      // The prize counter at the back.
-      counter('prizes', 3, D - 1.2, 4, 'counterPink');
-      out.push(span(`${slot.id}-floorGlow`, 'decor', 'neonPurple', slot.cx - 9, slot.cx + 9, ...([at(0, 1.2)[1] - 0.05, at(0, 1.2)[1] + 0.05].sort((a, b) => a - b) as [number, number]), slot.y + 0.006, slot.y + 0.02));
-      break;
-    case 'cinema':
-      // Ticket counter, the giant popcorn machine, queue rails and posters.
-      counter('tickets', 0, D - 1.8, 7, 'counterPink');
-      out.push(box('popcorn', 'prop', 'popcornRed', -6.5, 4.5, [1.6, 1.0, 1.2]));
-      out.push(box('popcorn-glass', 'prop', 'liftGlass', -6.5, 4.5, [1.6, 1.4, 1.2], 1.0));
-      out.push(box('popcorn-pile', 'decor', 'popcorn', -6.5, 4.5, [1.5, 0.6, 1.1], 1.02));
-      out.push(box('popcorn-roof', 'decor', 'popcornRed', -6.5, 4.5, [1.8, 0.3, 1.4], 2.4));
-      for (let i = 0; i < 2; i++) out.push(box(`queue${i}`, 'prop', 'chrome', 3.5, 2.5 + i * 2, [5, 0.9, 0.08]));
-      for (let i = 0; i < 4; i++) out.push(box(`poster${i}`, 'decor', ['posterA', 'posterB', 'posterC', 'posterA'][i], -7.5 + i * 5, onWall(0.05), [1.6, 2.4, 0.05], 1.2));
-      break;
-    case 'ballpit': {
-      // Low padded walls round a pit full of balls (you wade through them: no colliders inside).
-      const [u0, u1, v0, v1] = [-5.5, 5.5, 2, D - 1.5];
-      out.push(box('pit-n', 'cover', 'pad', 0, v0, [u1 - u0, 0.8, 0.4]));
-      out.push(box('pit-s', 'cover', 'pad', 0, v1, [u1 - u0, 0.8, 0.4]));
-      out.push(box('pit-w', 'cover', 'padB', u0, (v0 + v1) / 2, [0.4, 0.8, v1 - v0 - 0.4]));
-      out.push(box('pit-e', 'cover', 'padB', u1, (v0 + v1) / 2, [0.4, 0.8, v1 - v0 - 0.4]));
-      const colours = ['candyRed', 'candyBlue', 'candyYellow', 'candyGreen', 'candyPink'];
-      let k = 0;
-      // A coloured layer of balls with bigger ones on top.
-      out.push(box('pit-balls', 'decor', 'candyBlue', 0, (v0 + v1) / 2, [u1 - u0 - 0.4, 0.35, v1 - v0 - 0.4]));
-      for (let u = u0 + 1; u < u1 - 0.5; u += 2)
-        for (let v = v0 + 1; v < v1 - 0.5; v += 2.2) out.push(ball(`b${k}`, 'decor', colours[k++ % 5], u, v + (k % 2) * 0.5, 0.45, 0.4));
-      out.push(box('slide', 'prop', 'candyYellow', 7.5, v1 - 1, [1.2, 2.2, 1.6]));
+    case 'arcade': {
+      floor('carpet');
+      const cabinet = (id: string, kind: string, u: number, v: number, size: Vec3, o: Partial<PropDef> = {}, turn = 0) => {
+        const across = Math.abs(Math.sin(turn)) > 0.5;
+        solidBox(id, u, v, across ? [size[2], size[1], size[0]] : size);
+        prop(kind, u, v, o, 0, turn);
+      };
+      // Four upright games in a row, back to back with four more.
+      for (let i = 0; i < 4; i++) {
+        cabinet(`cab0${i}`, 'upright', -7.5 + i * 2.2, 6.2, [0.9, 1.9, 0.8], { variant: i });
+        if (i > 0) cabinet(`cab1${i}`, 'upright', -7.5 + i * 2.2, 7.02, [0.9, 1.9, 0.8], { variant: (i + 4) % GAMES.length }, Math.PI);
+      }
+      for (const [i, u] of [0.5, 1.75].entries()) cabinet(`racer${i}`, 'racer', u, 3, [0.9, 1.78, 1.9], { color: ['#a82a24', '#2a5a9a'][i] });
+      for (const [i, u] of [4.6, 5.9].entries()) cabinet(`pin${i}`, 'pinball', u, 2.9, [0.76, 1.85, 1.4], { color: ['#45206a', '#7a2a20'][i] });
+      cabinet('whack', 'whack', -2.4, 2.8, [1.1, 1.9, 1.0]);
+      cabinet('claw0', 'claw', 8, 6.5, [1.4, 2.1, 1.4]);
+      cabinet('claw1', 'claw', 8.9, 3.2, [1.4, 2.1, 1.4], { color: '#1f6a74' }, Math.PI / 2);
+      cabinet('puck', 'puck', 3.6, 5.9, [1.3, 0.85, 2.4], {}, Math.PI / 2);
+      for (const [i, v] of [7.9, 8.98].entries()) cabinet(`hoops${i}`, 'hoops', -8.72, v, [1.0, 2.4, 2.2], { color: ['#b8501c', '#2f5a8a'][i] }, -Math.PI / 2);
+      cabinet('changer', 'changer', -0.4, D - 0.1, [0.6, 1.5, 0.4]);
+      // A dance machine: a lit stage and its tall screen.
+      solidBox('dance', -6, 2.6, [2.2, 0.25, 1.8]);
+      solidBox('dance-screen', -6, 3.72, [2.0, 2.4, 0.42]);
+      prop('dance', -6, 3);
+      // The prize counter at the back, soft toys behind.
+      counter('prizes', 3, D - 1.2, 4, { style: 'glass', color: '#4a2a6a', color2: 'toys' });
+      shelf('prizeShelf', 7.4, D - 0.1, 4, 2.2, 0.45, 'toys', 'wall');
       break;
     }
-    case 'stall':
-      counter('counter', 0, D - 1.6, 8, 'counterPink');
-      out.push(box('menu', 'decor', 'screen', 0, onWall(0.05), [5, 1.2, 0.05], 2.4));
+    case 'cinema':
+      floor('carpet');
+      // Ticket counter, the giant popcorn machine, queue ropes and posters.
+      counter('tickets', 0, D - 1.8, 7, { color: '#6a2434' });
+      prop('register', -2.9, D - 1.8, {}, 1.15);
+      prop('menuBoard', 0, onWall(0.1), { size: [5, 1.9, 0], text: 'cinema' }, 3.0);
+      solidBox('popcorn', -6.5, 4.5, [1.6, 2.4, 1.2]);
+      prop('popcornCart', -6.5, 4.5);
+      for (let i = 0; i < 2; i++) {
+        solidBox(`queue${i}`, 3.5, 2.5 + i * 2, [5, 0.95, 0.1]);
+        prop('ropes', 3.5, 2.5 + i * 2, { size: [5, 0, 0] });
+      }
+      for (const [i, u] of [-8.2, -5.2, 5.2, 8.2].entries()) prop('poster', u, onWall(0.05), { variant: i }, 2.3);
+      solidBox('sofa', -8.9, 7, [1.0, 1.2, 2.6]);
+      prop('sofa', -8.85, 7, { color: '#6a2434' }, 0, slot.dir > 0 ? 0 : Math.PI);
       break;
+    case 'ballpit': {
+      floor('floor', { color: '#2f4a5a', color2: '#7a8a7a' });
+      // Low padded walls round a pit full of balls (you wade through them: no colliders inside).
+      const [u0, u1, v0, v1] = [-5.5, 5.5, 2, D - 1.5];
+      const mid = (v0 + v1) / 2;
+      const long = v1 - v0 - 0.4;
+      for (const [id, v] of [['n', v0], ['s', v1]] as const) {
+        out.push(hidden(box(`pit-${id}`, 'cover', 'plain', 0, v, [u1 - u0, 0.8, 0.4])));
+        prop('pad', 0, v, { size: [u1 - u0 + 0.4, 0.8, 0.4], color: '#33708c', color2: '#a84a6e' });
+      }
+      for (const [id, u] of [['w', u0], ['e', u1]] as const) {
+        out.push(hidden(box(`pit-${id}`, 'cover', 'plain', u, mid, [0.4, 0.8, long])));
+        prop('pad', u, mid, { size: [long, 0.8, 0.4], color: '#a84a6e', color2: '#33708c' }, 0, Math.PI / 2);
+      }
+      prop('pitBalls', 0, mid, { size: [u1 - u0 - 0.4, 0.48, long] });
+      solidBox('slide', 7.5, v1 - 1, [1.2, 2.2, 1.4]);
+      solidBox('slide-chute', 6.2, v1 - 1, [1.5, 0.7, 0.86], 0.55);
+      prop('slide', 7.5, v1 - 1, {}, 0, slot.dir > 0 ? 0 : Math.PI);
+      for (const [i, v] of [3, 5.4].entries()) {
+        solidBox(`bench${i}`, -8.6, v, [0.6, 0.45, 2]);
+        prop('bench', -8.6, v, { size: [2, 0.45, 0.6], color: '#33606e' }, 0, Math.PI / 2);
+      }
+      lamps([-3, 3], mid, 1.6, '#a84a6e');
+      break;
+    }
+    case 'stall': {
+      const { glow, icon, sign } = slot.shop;
+      const n = SHOPS.f3South.findIndex((s) => s.name === slot.name);
+      counter('counter', 0, D - 1.6, 8.6, { color: ['#7a3a22', '#7a2a2a', '#33603a'][n] });
+      prop('stallArch', 0, D - 1.6, { size: [8.3, 0, 0], color: glow[0] });
+      prop('giantFood', 0, D - 1.6, { variant: n }, 3.36);
+      prop('menuBoard', 0, onWall(0.1), { size: [4.2, 1.6, 0], text: icon }, 2.3);
+      prop('sign', 0, onWall(0), { size: [6, 0, 0], text: slot.name, style: sign, color: glow[0], color2: glow[1] }, 3.7);
+      shelf('back', -3.6, D - 0.06, 2.4, 1.9, 0.4, 'jars', 'wall');
+      shelf('back2', 3.6, D - 0.06, 2.4, 1.9, 0.4, 'mixed', 'wall');
+      prop('sheen', 0, D - 3.4, { size: [9, 0, 3.4], color: glow[0] });
+      break;
+    }
   }
   return out;
 }
 
 /** A shop's id: its row and a slug of its name (so ids follow a rename). */
 const shopId = (row: string, name: string) => `${row}-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
+
+/** Colliders of a café table and its two chairs. */
+const cafeSolids = (id: string, x: number, z: number, y: number): Solid[] => [
+  hidden(cylinderAt(id, 'prop', 'plain', x, z, 0.56, 0.78, y)),
+  hidden(cylinderAt(`${id}-c1`, 'prop', 'plain', x + 0.95, z, 0.22, 0.45, y)),
+  hidden(cylinderAt(`${id}-c2`, 'prop', 'plain', x - 0.95, z, 0.22, 0.45, y)),
+];
 
 /** Every shop row, west (pink) to east (teal). */
 function shops(): Solid[] {
@@ -815,7 +916,7 @@ function shops(): Solid[] {
     const top = row.y + (row.y === FLOORS[2] ? ROOF_Y - FLOORS[2] : 5 - SLAB_T);
     const depth = Math.abs(row.back - row.front) - 0.15;
     SHOPS[row.key].forEach((s, i) => {
-      const slot: ShopSlot = { id: shopId(row.key, s.name), name: s.name, theme: s.theme, neon: s.neon, cx: xs[i], front: row.front, dir: row.dir, depth, width: widths[i], y: row.y };
+      const slot: ShopSlot = { id: shopId(row.key, s.name), name: s.name, theme: s.theme, shop: s, cx: xs[i], front: row.front, dir: row.dir, depth, width: widths[i], y: row.y };
       out.push(...shop(slot, row.open));
     });
     // Dividers between the shops (not in the open food court).
@@ -827,17 +928,19 @@ function shops(): Solid[] {
       }
     else {
       // Food court: pillars along the front edge, a glowing canopy over each stall, tables everywhere.
-      for (const x of [-20, -DIVIDER_X, 0, DIVIDER_X, 20]) out.push(span(`${row.key}-pillar${x}`, 'structure', 'shopFront', x - 0.3, x + 0.3, FRONT_Z - 0.3, FRONT_Z + 0.3, row.y, top));
-      SHOPS[row.key].forEach((s, i) => {
-        out.push(boxAt(`${shopId(row.key, s.name)}-canopy`, 'decor', s.neon, xs[i], BZ - 0.6, [8.4, 0.08, 1.2], row.y + 3.2));
-      });
+      for (const x of [-20, -DIVIDER_X, 0, DIVIDER_X, 20]) {
+        out.push(hidden(span(`${row.key}-pillar${x}`, 'structure', 'plain', x - 0.3, x + 0.3, FRONT_Z - 0.3, FRONT_Z + 0.3, row.y, top)));
+        put('pillar', `f3-court${Math.sign(x)}`, x, row.y, FRONT_Z, 0, { size: [0.6, top - row.y, 0], color: '#6a5648', color2: '#d9682a' });
+      }
       const tables: Solid[] = [];
       for (const x of [-24, -17, -10, -3, 3, 10, 17, 24])
         for (const [j, z] of [14.5, 17].entries()) {
           if (Math.abs(x) === 3 && j === 0) continue;
-          tables.push(cylinderAt(`fc-table${x}-${j}`, 'prop', 'tableTop', x, z + (Math.abs(x) % 2), 0.6, 0.78, row.y));
-          tables.push(cylinderAt(`fc-chair${x}-${j}a`, 'prop', 'chair', x + 1, z + (Math.abs(x) % 2), 0.22, 0.45, row.y));
-          tables.push(cylinderAt(`fc-chair${x}-${j}b`, 'prop', 'chair', x - 1, z + (Math.abs(x) % 2), 0.22, 0.45, row.y));
+          const tz = z + (Math.abs(x) % 2);
+          const id = `fc-table${x}-${j}`;
+          tables.push(...cafeSolids(id, x, tz, row.y));
+          put('cafe', `f3-court${x < -8 ? -1 : x > 8 ? 1 : 0}`, x, row.y, tz, 0, { color: ['#8a3a36', '#3a6a6a', '#8a6a2a'][Math.abs(x) % 3], variant: Math.abs(x + j) % 2 });
+          if (j === 1) put('pendant', `f3-court${x < -8 ? -1 : x > 8 ? 1 : 0}`, x, top, tz - 1.2, 0, { size: [0, 2.3, 0], color: ['#6a2f2c', '#2f4a48'][Math.abs(x) % 2], variant: Math.abs(x) === 17 ? 1 : 0 });
         }
       out.push(...tables);
     }
@@ -846,7 +949,7 @@ function shops(): Solid[] {
   out.push(...wall('hall-wall', 'x', HALL_WALL_Z, -STORE_X + 0.2, STORE_X - 0.2, 0, 5 - SLAB_T, [{ at: 0, width: 1.4, kind: 'door', height: 2.5 }], 'shopWall', 0.4));
   out.push(span('hall-floor', 'decor', 'hallFloor', -STORE_X, STORE_X, HALL_WALL_Z + 0.2, BZ, 0.004, 0.012, { castShadow: false }));
   for (let i = 0; i < 6; i++) out.push(span(`hall-light${i}`, 'decor', i % 3 === 1 ? 'ceilLightDead' : 'ceilLight', -25 + i * 10 - 1.5, -25 + i * 10 + 1.5, 20.3, 20.9, 4.5, 4.55));
-  out.push(span('hall-door-sign', 'decor', 'neonYellow', -0.7, 0.7, HALL_WALL_Z - 0.25, HALL_WALL_Z - 0.2, 2.6, 2.75));
+  put('exitSign', 'f1South-dog-ear-books', 0, 2.82, HALL_WALL_Z - 0.2);
   return out;
 }
 
@@ -856,6 +959,7 @@ function shops(): Solid[] {
 
 function storeHalf(): Solid[] {
   const out: Solid[] = [];
+  const PINK = '#7d3a58';
   // The store wall to the mall on every floor: a wide opening in the middle; floor 1 also has the staff hallway door.
   FLOORS.forEach((y, f) => {
     const top = y + (f === 2 ? ROOF_Y - FLOORS[2] : 5 - SLAB_T);
@@ -866,6 +970,8 @@ function storeHalf(): Solid[] {
     out.push(span(`store-arch${f}`, 'decor', 'neonPinkStrong', -STORE_X + 0.2, -STORE_X + 0.28, -6, 6, y + 3.8, y + 3.95));
     out.push(span(`store-archL${f}`, 'decor', 'neonPinkStrong', -STORE_X + 0.2, -STORE_X + 0.28, -6.1, -5.95, y, y + 3.9));
     out.push(span(`store-archR${f}`, 'decor', 'neonPinkStrong', -STORE_X + 0.2, -STORE_X + 0.28, 5.95, 6.1, y, y + 3.9));
+    // The store's name over the opening, facing the mall.
+    put('sign', `store-front${f}`, -STORE_X + 0.2, y + (f === 2 ? 4.05 : 3.76), 0, -Math.PI / 2, { size: [f === 2 ? 7.5 : 6, 0, 0], text: STORE_NAMES.pink, style: f === 2 ? 'script' : 'channel', color: '#ff8ab8', color2: f === 2 ? '#e8508c' : '#5a1f3a' });
     // Carpet and a ceiling light panel inside.
     out.push(span(`store-carpet${f}`, 'decor', 'carpetPink', -BX + 0.2, -STORE_X - 0.4, -11.6, BZ - 0.2, y + 0.006, y + 0.014, { castShadow: false }));
     out.push(span(`store-ceil${f}`, 'decor', 'ceilLight', -35.6, -34.4, -8, 8, top - 0.06, top - 0.01));
@@ -886,8 +992,6 @@ function storeHalf(): Solid[] {
   // Balustrades: r1's open (east) side, r2's east side; handrails on top.
   out.push(alongRamp('store-r1-bal', 'cover', 'glass', -37.45, r1.z, 0.08, run, 5, r1.dir, r1.base, 1.0, 0.5));
   out.push(alongRamp('store-r2-bal', 'cover', 'glass', -35.05, r2.z, 0.08, run, 5, r2.dir, r2.base, 1.0, 0.5));
-  out.push(alongRamp('store-r1-hand', 'decor', 'chrome', -37.45, r1.z, 0.1, run, 5, r1.dir, r1.base, 1.05, 0.06));
-  out.push(alongRamp('store-r2-hand', 'decor', 'chrome', -35.05, r2.z, 0.1, run, 5, r2.dir, r2.base, 1.05, 0.06));
   // Railings round the openings the ramps come up through.
   out.push(...railing('store-f2-div', [-37.3, STORE_RAMP_HIGH_Z], [-37.3, STORE_RAMP_LOW_Z], FLOORS[1]));
   out.push(...railing('store-f2-end', [-BX, STORE_RAMP_LOW_Z + 0.05], [-37.3, STORE_RAMP_LOW_Z + 0.05], FLOORS[1]));
@@ -897,61 +1001,78 @@ function storeHalf(): Solid[] {
 
   // Store furniture: floor 1 (spawn floor) keeps the middle clear for the spawns.
   const furn: Solid[] = [];
+  const shelving = (id: string, floorNo: number, x: number, z: number, w: number, h: number, d: number, goods: string, variant: number) => {
+    // Along the outer wall, its front toward the mall.
+    furn.push(hidden(boxAt(id, 'prop', 'plain', x, z, [d, h, w], FLOORS[floorNo])));
+    put('shelf', `store${floorNo}`, x, FLOORS[floorNo], z, -Math.PI / 2, { size: [w, h, d], color2: goods, style: 'wall', variant });
+  };
   const y1 = FLOORS[0];
   for (const z of [-10, 10]) {
-    furn.push(boxAt(`f1-counter${z}`, 'prop', 'counterPink', -35, z, [4, 1.1, 1]));
-    furn.push(boxAt(`f1-counter${z}-top`, 'decor', 'counterTop', -35, z, [4.1, 0.06, 1.1], 1.1));
+    furn.push(hidden(boxAt(`f1-counter${z}`, 'prop', 'plain', -35, z, [4, 1.14, 1])));
+    put('counter', 'store0', -35, y1, z, z > 0 ? 0 : Math.PI, { size: [4, 1.1, 1], style: 'glass', color: PINK, color2: 'hats', variant: z > 0 ? 1 : 6 });
+    put('register', 'store0', -33.6, y1 + 1.15, z, z > 0 ? 0 : Math.PI);
   }
-  for (const [i, z] of [-15, 14, 17].entries()) furn.push(...mannequin(`f1-mq${i}`, -33, z, y1, i % 2 ? 'outfitPink' : 'outfitTeal'));
-  furn.push(boxAt('f1-display', 'prop', 'shelf', -38.8, 6, [1, 2.2, 6]));
-  furn.push(boxAt('f1-display2', 'prop', 'shelf', -38.8, 15, [1, 2.2, 6]));
+  for (const [i, z] of [-15, 14, 17].entries()) furn.push(...mannequin(`f1-mq${i}`, 'store0', -33, z, y1, -Math.PI / 2 + i * 0.3, i % 2 ? '#b04a78' : '#3a8f8a', i));
+  shelving('f1-display', 0, -38.8, 6, 6, 2.2, 1, 'hats', 2);
+  shelving('f1-display2', 0, -38.8, 15, 6, 2.2, 1, 'shoes', 5);
   // Floor 2: the flag floor. Racks and mannequins either side of the flag, which stands at (-35.5, 0).
   const y2 = FLOORS[1];
+  const rail = (id: string, x: number, z: number, w: number, along: 'x' | 'z', variant: number) => {
+    furn.push(hidden(boxAt(id, 'prop', 'plain', x, z, along === 'x' ? [w, 1.58, 0.5] : [0.5, 1.58, w], y2)));
+    put('rail', 'store1', x, y2, z, along === 'x' ? 0 : Math.PI / 2, { size: [w, 1.58, 0], variant });
+  };
   for (const [i, z] of [-8, 8].entries()) {
-    furn.push(boxAt(`f2-rack${i}`, 'prop', 'clothes1', -35.5, z, [4, 1.55, 0.5], y2));
-    furn.push(...mannequin(`f2-mq${i}`, -32.5, z * 0.6, y2, i ? 'outfitPink' : 'outfitGreen'));
+    rail(`f2-rack${i}`, -35.5, z, 4, 'x', i + 1);
+    furn.push(...mannequin(`f2-mq${i}`, 'store1', -32.5, z * 0.6, y2, -Math.PI / 2, i ? '#b04a78' : '#5a8a4a', i + 1));
   }
-  furn.push(boxAt('f2-rack3', 'prop', 'clothes2', -36, 15, [0.5, 1.55, 4], y2));
-  furn.push(boxAt('f2-rack4', 'prop', 'clothes1', -33, 18.5, [3, 1.55, 0.5], y2));
+  rail('f2-rack3', -36, 15, 4, 'z', 5);
+  rail('f2-rack4', -33, 18.5, 3, 'x', 7);
+  shelving('f2-shelf', 1, -39.2, 9, 5, 2.0, 0.6, 'folded', 3);
   furn.push(cylinderAt('f2-podium', 'decor', 'neonPinkStrong', -35.5, 0, 1.4, 0.03, y2 + 0.01));
-  // Floor 3: home and furniture: sofas and beds.
+  // Floor 3: home and furniture: sofas, a bed, a lamp.
   const y3 = FLOORS[2];
   for (const [i, z] of [-8, 0, 8].entries()) {
-    furn.push(boxAt(`f3-sofa${i}`, 'prop', i % 2 ? 'sofaB' : 'sofaA', -36.5, z, [1.0, 0.8, 2.6], y3));
-    furn.push(boxAt(`f3-sofa${i}-back`, 'prop', i % 2 ? 'sofaB' : 'sofaA', -37.15, z, [0.3, 1.3, 2.6], y3));
+    furn.push(hidden(boxAt(`f3-sofa${i}`, 'prop', 'plain', -36.5, z, [1.0, 0.8, 2.6], y3)));
+    furn.push(hidden(boxAt(`f3-sofa${i}-back`, 'prop', 'plain', -37.15, z, [0.3, 1.3, 2.6], y3)));
+    put('sofa', 'store2', -36.5, y3, z, 0, { color: i % 2 ? '#4a6a8a' : '#8a4a66' });
   }
-  furn.push(boxAt('f3-bed', 'prop', 'sofaA', -35, 15, [2.2, 0.7, 3], y3));
-  furn.push(boxAt('f3-bed-pillow', 'decor', 'shoeWhite', -35, 16.2, [1.8, 0.2, 0.5], y3 + 0.7));
-  furn.push(boxAt('f3-lamp', 'decor', 'ceilLight', -33, 18, [0.5, 1.6, 0.5], y3));
+  furn.push(hidden(boxAt('f3-bed', 'prop', 'plain', -35, 15, [2.2, 0.75, 3], y3)));
+  put('bed', 'store2', -35, y3, 15, 0, { color: '#8a4a66' });
+  furn.push(hidden(cylinderAt('f3-lamp', 'prop', 'plain', -33, 18, 0.18, 1.6, y3)));
+  put('lamp', 'store2', -33, y3, 18);
+  shelving('f3-shelf', 2, -39.2, 9, 5, 2.0, 0.6, 'books', 4);
+  for (const [f, y] of FLOORS.entries()) {
+    const top = f === 2 ? ROOF_Y : y + 5 - SLAB_T;
+    for (const z of [-5, 5]) put('banner', `store${f}`, -39.45, y + 2.9, z * 0.62, -Math.PI / 2, { size: [1.5, 2.2, 0], variant: 0, text: 'ad0' });
+    for (const z of [-10, 0, 10, 18]) put('downlight', `store${f}`, -32.3, top, z, 0, { variant: z === 10 && f === 1 ? 1 : 0 });
+  }
   out.push(...furn);
   return out;
 }
 
-/** Escalators at the pink end of the atrium: floor 1 -> 2 (south lane... north of the axis) and floor 2 -> 3. */
+/** Escalators at the pink end of the atrium: floor 1 -> 2 (north of the axis) and floor 2 -> 3. */
+const ESCALATOR_LEGS = [
+  { n: 'a', x: ESC_LOW_X, z: ESC_A_Z, dir: '+x', base: FLOORS[0] },
+  { n: 'b', x: ESC_HIGH_X, z: ESC_B_Z, dir: '-x', base: FLOORS[1] },
+] as const;
+/** Their drawn steps, rails and cladding: the pink end's run up, the teal end's down (for looks: nobody is carried). */
+const escalators: EscalatorDef[] = ESCALATOR_LEGS.flatMap((l) =>
+  ([1, -1] as const).map((m): EscalatorDef => ({
+    id: `${m > 0 ? 'p' : 't'}-esc-${l.n}`,
+    position: [m * l.x, l.base, l.z],
+    dir: (l.dir === '+x') === m > 0 ? 1 : -1,
+    run: ESC_RUN,
+    rise: 5,
+    width: 2,
+    travel: m > 0 ? 'up' : 'down',
+  })),
+);
 function escalatorsHalf(): Solid[] {
   const out: Solid[] = [];
-  const legs = [
-    { n: 'a', x: ESC_LOW_X, z: ESC_A_Z, dir: '+x' as const, base: FLOORS[0] },
-    { n: 'b', x: ESC_HIGH_X, z: ESC_B_Z, dir: '-x' as const, base: FLOORS[1] },
-  ];
-  for (const l of legs) {
-    out.push(ramp(`esc-${l.n}`, 'escStep', l.x, l.z, 2.0, ESC_RUN, 5, l.dir, l.base));
-    out.push(...underRamp(`esc-${l.n}-truss`, l.x, l.z, 2.4, ESC_RUN, 5, l.dir, l.base, 5));
-    out.push(...slats(`esc-${l.n}-slat`, l.x, l.z, 2.0, ESC_RUN, 5, l.dir, l.base));
-    for (const s of [-1, 1]) {
-      const z = l.z + s * 1.07;
-      out.push(alongRamp(`esc-${l.n}-bal${s}`, 'cover', 'glass', l.x, z, 0.1, ESC_RUN, 5, l.dir, l.base, 1.0, 0.25));
-      out.push(alongRamp(`esc-${l.n}-hand${s}`, 'decor', 'escHand', l.x, z, 0.14, ESC_RUN, 5, l.dir, l.base, 1.06, 0.08));
-      out.push(alongRamp(`esc-${l.n}-skirt${s}`, 'decor', 'escSide', l.x, l.z + s * 1.17, 0.1, ESC_RUN, 5, l.dir, l.base, 0.05, 1.0));
-      out.push(alongRamp(`esc-${l.n}-glow${s}`, 'decor', 'neonBlue', l.x, l.z + s * 1.17, 0.12, ESC_RUN, 5, l.dir, l.base, -0.9, 1.0));
-    }
-    // Comb plates (yellow) at both ends.
-    const lowX = l.dir === '+x' ? l.x : l.x - ESC_RUN;
-    const highX = l.dir === '+x' ? l.x + ESC_RUN : l.x;
-    const lowY = l.base;
-    const highY = l.base + 5;
-    out.push(boxAt(`esc-${l.n}-combLow`, 'decor', 'neonYellow', l.dir === '+x' ? lowX - 0.2 : highX + 0.2, l.z, [0.3, 0.02, 1.9], l.dir === '+x' ? lowY : lowY));
-    out.push(boxAt(`esc-${l.n}-combHigh`, 'decor', 'neonYellow', l.dir === '+x' ? highX + 0.2 : lowX - 0.2, l.z, [0.3, 0.02, 1.9], highY));
+  for (const l of ESCALATOR_LEGS) {
+    out.push(hidden(ramp(`esc-${l.n}`, 'plain', l.x, l.z, 2.0, ESC_RUN, 5, l.dir, l.base)));
+    out.push(...underRamp(`esc-${l.n}-truss`, l.x, l.z, 2.4, ESC_RUN, 5, l.dir, l.base, 5).map(hidden));
+    for (const s of [-1, 1]) out.push(alongRamp(`esc-${l.n}-bal${s}`, 'cover', 'glass', l.x, l.z + s * 1.07, 0.06, ESC_RUN, 5, l.dir, l.base, 1.0, 0.25));
   }
   // Railings round the openings on the upper floors.
   const [ax0, az0, ax1, az1] = escHoleF2;
@@ -965,67 +1086,59 @@ function escalatorsHalf(): Solid[] {
   return out;
 }
 
-/** Walkway furniture on the pink half (mirrored): kiosks and benches on floor 1, planters and benches above. */
+/** Walkway furniture on the pink half (mirrored): barrows, a map board and machines on floor 1, planters and benches above. */
 function walkwayHalf(): Solid[] {
   const out: Solid[] = [];
-  // Floor 1 kiosks, two each side, with striped canopies.
-  for (const z of [-9.5, 9.5])
-    for (const x of [-8.6, -16]) {
-      out.push(boxAt(`kiosk${x}${z}`, 'prop', 'kiosk', x, z, [2.4, 1.15, 1.2]));
-      out.push(boxAt(`kiosk${x}${z}-top`, 'decor', 'counterTop', x, z, [2.5, 0.06, 1.3], 1.15));
-      for (const s of [-1, 1]) out.push(boxAt(`kiosk${x}${z}-post${s}`, 'decor', 'chrome', x + s * 1.1, z, [0.06, 1.2, 0.06], 1.15));
-      out.push(boxAt(`kiosk${x}${z}-canopy`, 'decor', x === -8.6 ? 'awningRed' : 'awningBlue', x, z, [2.7, 0.12, 1.5], 2.35));
-    }
-  // Floor 2 and 3: planters and benches along the walkways.
+  // Floor 1 barrows, two each side, with striped awnings.
+  [-9.5, 9.5].forEach((z, j) =>
+    [-8.6, -16].forEach((x, i) => {
+      out.push(hidden(boxAt(`kiosk${x}${z}`, 'prop', 'plain', x, z, [2.4, 1.14, 1.2])));
+      put('kiosk', `walk0${z < 0 ? 'n' : 's'}`, x, 0, z, z < 0 ? Math.PI : 0, { color: i ? '#33566e' : '#7c3434', variant: i + j * 2 });
+    }),
+  );
+  out.push(hidden(boxAt('directory', 'prop', 'plain', -12.3, 9.5, [1, 2.1, 0.3])));
+  put('directory', 'walk0s', -12.3, 0, 9.5);
+  // Floor 2 and 3: planters, benches and litter bins along the walkways.
   for (const [f, y] of [
     [2, FLOORS[1]],
     [3, FLOORS[2]],
   ] as const)
     for (const z of [-10.3, 10.3]) {
-      out.push(cylinderAt(`planter${f}${z}`, 'cover', 'pot', -22, z, 0.6, 0.9, y));
-      out.push({ id: `planter${f}${z}-leaves`, role: 'decor', shape: 'sphere', material: 'plant', position: [-22, y + 1.4, z], radius: 0.75 });
-      out.push(boxAt(`bench${f}${z}`, 'prop', 'bench', -12, z + (z > 0 ? 0.8 : -0.8), [2.2, 0.45, 0.6], y));
+      const group = `walk${f - 1}${z < 0 ? 'n' : 's'}`;
+      out.push(hidden(cylinderAt(`planter${f}${z}`, 'cover', 'plain', -22, z, 0.6, 0.9, y)));
+      put('planter', group, -22, y, z, f, { size: [0.6, 0.9, 0] });
+      const bz = z + (z > 0 ? 0.8 : -0.8);
+      out.push(hidden(boxAt(`bench${f}${z}`, 'prop', 'plain', -12, bz, [2.2, 0.45, 0.6], y)));
+      put('bench', group, -12, y, bz);
+      out.push(hidden(cylinderAt(`bin${f}${z}`, 'prop', 'plain', -10.4, bz, 0.27, 0.9, y)));
+      put('bin', group, -10.4, y, bz, z > 0 ? 0 : Math.PI);
     }
-  // Floor 1: fountain at the round end of the atrium, a planter by each escalator foot.
-  out.push(cylinderAt('fountain', 'cover', 'fountainStone', -12.5, 0, 2.2, 0.6));
-  out.push(cylinderAt('fountain-water', 'decor', 'water', -12.5, 0, 2.0, 0.05, 0.5));
-  out.push(cylinderAt('fountain-mid', 'cover', 'fountainStone', -12.5, 0, 0.45, 1.3, 0));
-  out.push(cylinderAt('fountain-bowl', 'decor', 'fountainStone', -12.5, 0, 0.9, 0.15, 1.3));
-  for (let i = 0; i < 3; i++) {
-    const a = (i / 3) * Math.PI * 2;
-    out.push(cylinderAt(`fountain-jet${i}`, 'decor', 'jet', -12.5 + Math.cos(a) * 1.3, Math.sin(a) * 1.3, 0.05, 1.1, 0.5));
+  // Drinks machines against the store's wall, floors 1 and 3.
+  for (const y of [FLOORS[0], FLOORS[2]]) {
+    out.push(hidden(boxAt(`vending${y}`, 'prop', 'plain', -29.4, -8.8, [0.8, 1.9, 1.0], y)));
+    put('vending', `walk${y / 5}n`, -29.4, y, -8.8, -Math.PI / 2, { color: y ? '#7a2f34' : '#2f5a7a' });
   }
-  out.push(cylinderAt('fountain-top', 'decor', 'jet', -12.5, 0, 0.08, 1.2, 1.45));
+  // Recessed lamps under every ceiling, some out; banners hanging in the round ends of the atrium.
+  for (const [f, y] of [FLOORS[1] - SLAB_T, FLOORS[2] - SLAB_T, ROOF_Y].entries())
+    for (const x of [-26, -20, -14, -8, -2])
+      for (const z of [-11.1, -8.0, 8.0, 11.1]) put('downlight', `walk${f}${z < 0 ? 'n' : 's'}`, x, y, z, 0, { variant: (x + f * 2 + Math.round(z)) % 5 === 0 ? 1 : 0 });
+  for (const z of [-4.6, 4.6]) put('banner', 'fountain', -14.2, 8.1, z, z > 0 ? 0.5 : Math.PI - 0.5, { size: [1.5, 2.3, 0], variant: 0 });
+  // Floor 1: fountain at the round end of the atrium.
+  out.push(hidden(cylinderAt('fountain', 'cover', 'plain', -12.5, 0, 2.2, 0.6)));
+  out.push(hidden(cylinderAt('fountain-mid', 'cover', 'plain', -12.5, 0, 0.45, 1.3, 0)));
+  put('fountain', 'fountain', -12.5, 0, 0, 0, { shadow: true });
   return out;
 }
 
-/** The carousel in the middle of floor 1: one round collider, the horses and canopy drawn on it. */
+/**
+ * The carousel in the middle of floor 1: a closed ride. One round collider (paint flies between the animals and lands
+ * on what is drawn) with a shallow cone where the roof is; carousel.ts draws and turns it inside its fence.
+ */
+const CAROUSEL_AT: Vec3 = [0, 0, 1.2];
+const carousels: CarouselDef[] = [{ id: 'carousel', position: CAROUSEL_AT }];
 function carousel(): Solid[] {
-  const cx = 0;
-  const cz = 1.2;
-  const out: Solid[] = [
-    cylinderAt('carousel', 'prop', 'carouselBase', cx, cz, 4, 3.4, 0, { castShadow: false }),
-    cylinderAt('carousel-deck', 'decor', 'carouselBase', cx, cz, 4.05, 0.45),
-    cylinderAt('carousel-deckGlow', 'decor', 'neonYellow', cx, cz, 4.1, 0.06, 0.45),
-    cylinderAt('carousel-pole', 'decor', 'chrome', cx, cz, 0.45, 4.6, 0.45),
-    coneAt('carousel-roof', 'decor', 'carouselRoof', cx, cz, 4.4, 1.6, 3.6),
-    cylinderAt('carousel-rim', 'decor', 'carouselRoofB', cx, cz, 4.42, 0.4, 3.4),
-    cylinderAt('carousel-rimGlow', 'decor', 'neonPink', cx, cz, 4.45, 0.06, 3.38),
-    { id: 'carousel-topper', role: 'decor', shape: 'sphere', material: 'neonYellow', position: [cx, 5.35, cz], radius: 0.3 },
-  ];
-  out[0] = { ...out[0], invisible: true };
-  const horses = ['horseA', 'horseB', 'horseC', 'horseA', 'horseB', 'horseC', 'horseA', 'horseB'];
-  horses.forEach((m, i) => {
-    const a = (i / horses.length) * Math.PI * 2;
-    const x = cx + Math.cos(a) * 3.1;
-    const z = cz + Math.sin(a) * 3.1;
-    const yaw = -a;
-    const h = 1.2 + (i % 2) * 0.3;
-    out.push(cylinderAt(`horse${i}-pole`, 'decor', 'chrome', x, z, 0.04, 3.0, 0.45));
-    out.push({ id: `horse${i}`, role: 'decor', shape: 'box', material: m, position: [x, h, z], size: [0.3, 0.45, 1.2], rotation: [0, yaw, 0] });
-    out.push({ id: `horse${i}-head`, role: 'decor', shape: 'box', material: m, position: [x + Math.cos(a + Math.PI / 2) * 0.55, h + 0.4, z + Math.sin(a + Math.PI / 2) * 0.55], size: [0.24, 0.5, 0.35], rotation: [0, yaw, 0] });
-  });
-  return out;
+  const [cx, , cz] = CAROUSEL_AT;
+  return [hidden(cylinderAt('carousel', 'prop', 'plain', cx, cz, 4, 3.5)), hidden(coneAt('carousel-roof', 'prop', 'plain', cx, cz, 4, 0.9, 3.5))];
 }
 
 /** A bare air duct and a rusty pipe under each floor's ceiling along both walkways (drawn only, out of reach). */
@@ -1062,7 +1175,7 @@ const solids: Solid[] = [
   ...shell(),
   ...atrium(),
   ...shops(),
-  ...bothSides([...storeHalf(), ...escalatorsHalf(), ...walkwayHalf(), ...shaft(), ...rubbishHalf()]),
+  ...halves(() => [...storeHalf(), ...escalatorsHalf(), ...walkwayHalf(), ...shaft(), ...rubbishHalf()]),
   ...carousel(),
   ...services(),
 ];
@@ -1074,10 +1187,13 @@ const solids: Solid[] = [
 const neon = (color: string, intensity = 2.2): MaterialDef => ({ color, emissive: color, emissiveIntensity: intensity, cover: false });
 
 const PALETTE: Record<string, MaterialDef> = {
+  /** Never seen: colliders whose looks are props. */
+  plain: { color: '#808080' },
   boundary: { color: '#000000' },
   outside: { color: '#1c1b1f', roughness: 0.9 },
   // Bare, stained concrete with damp patches that catch the lights (also the ceilings, seen from below).
-  floorTile: { color: '#b9b2a8', roughness: 0.75, texture: { set: 'dirty_concrete', tile: 3.2, normalScale: 0.7 }, wear: { color: '#1f1c19', amount: 0.55, scale: 3.4, roughness: -0.45 } },
+  // (underneath they stay concrete: that is the ceiling below)
+  floorTile: { color: '#b9b2a8', roughness: 0.75, texture: { set: 'dirty_concrete', tile: 3.2, normalScale: 0.5 }, wear: { color: '#1f1c19', amount: 0.5, scale: 3.4, roughness: -0.45 }, tiles: { size: 0.75, color: '#6a5a50', amount: 0.62, joint: '#17120f', roughness: 0.26 } },
   hallFloor: { color: '#a49d92', roughness: 0.8, texture: { set: 'concrete_pavement', tile: 2 }, wear: { color: '#171513', amount: 0.6, scale: 1.8, roughness: -0.4 } },
   ceiling: { color: '#8d877e', texture: { set: 'dirty_concrete', tile: 4 }, wear: { color: '#2a2620', amount: 0.6, scale: 4 } },
   outerWall: { color: '#d8c8b6', texture: { set: 'brick_wall_10' }, wear: { color: '#1d1a17', amount: 0.45, scale: 3, streaks: 0.5 } },
@@ -1091,7 +1207,7 @@ const PALETTE: Record<string, MaterialDef> = {
   darkMetal: { color: '#2e2d31', roughness: 0.55, metalness: 0.5 },
   escStep: { color: '#77797d', roughness: 0.55, metalness: 0.6, texture: { set: 'metal_plate', tile: 0.5 }, wear: { color: '#2a211b', amount: 0.5, scale: 1.2 } },
   escSlat: { color: '#25252e', roughness: 0.5, metalness: 0.5 },
-  escSide: { color: '#8f8f8d', metalness: 0.45, texture: { set: 'rusty_metal_02', tile: 1.6 }, wear: { color: '#1d1a18', amount: 0.4, streaks: 0.4 } },
+  rampSide: { color: '#8f8f8d', metalness: 0.45, texture: { set: 'rusty_metal_02', tile: 1.6 }, wear: { color: '#1d1a18', amount: 0.4, streaks: 0.4 } },
   escHand: { color: '#1b1b22', roughness: 0.35 },
   rampFloor: { color: '#8d8587', roughness: 0.75, texture: { set: 'anti_skid_tiles', tile: 1.2, normalScale: 0.8 }, wear: { color: '#1d1a1a', amount: 0.4 } },
   carpetPink: { color: '#65333f', roughness: 1, wear: { color: '#2b1a20', amount: 0.6, scale: 1.8, grain: 0.7 } },
@@ -1277,4 +1393,5 @@ export const mallMap: GameMap = {
   ffaSpawns,
   flags: { pink: [-35.5, 5, 0], teal: [35.5, 5, 0] },
   movers: [elevator('pink'), elevator('teal')],
+  detail: { props, escalators, carousels },
 };

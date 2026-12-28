@@ -40,6 +40,10 @@ never "kill", "damage", "die").
 - Game logic that can be expressed as pure functions (look math, map building and validation, movement) lives
   in plain `.ts` files with `*.test.ts` next to them, so it is testable without WebGL.
 
+- Plain colours read as flat plastic: give big surfaces `wear` (`WearDef` in `mapTypes.ts`, drawn in `materials.ts`:
+  patches, wall streaks, fine grain, damp or dull spots; no textures or extra solids) and, to keep a bright colour
+  but show real relief, `texture.reliefOnly`. Starlight Mall is deliberately dark and run-down (its `faded()` greys
+  every plain prop colour; some lights are out), Rainbow Park sunny with long shadows. Players must stay easy to spot.
 - Only CC0 assets go in `public/`; every one is recorded with its authors in `assets/lock/`. Sources: Poly Haven
   (map textures and models) and Quaternius' Universal Animation Library (the character rig and its animations),
   fetched from a GitHub mirror pinned by commit with the source files' SHA-256 and the CC0 licence text checked

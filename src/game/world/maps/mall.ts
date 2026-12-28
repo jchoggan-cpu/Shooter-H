@@ -3,7 +3,7 @@ import { moverCycle } from '../movers';
 import type { EffectDef, GameMap, MaterialDef, MoverDef, PickupSpot, PointLightDef, Rect, Solid, SpawnPoint, TargetDef, Vec3 } from '../mapTypes';
 
 /**
- * Starlight Mall: a three-floor indoor mall on an evening, mirrored left / right between the teams. The pink
+ * Starlight Mall: a run-down three-floor indoor mall after dark, mirrored left / right between the teams. The pink
  * department store fills the west end (x < -30), the teal one the east end; each team spawns on its store's ground
  * floor, keeps its flag on floor 2 inside it, and has a private switchback ramp linking all three floors in the
  * store's north corner.
@@ -27,7 +27,7 @@ const SIZE = 84;
 
 /**
  * Shop names: placeholders (the family may rename them; one edit here). Nothing in the game draws text, so a name
- * shapes its shop's sign instead: one glowing "letter" block per letter (4 to 9) with heights taken from the letters,
+ * shapes its shop's sign instead: one "letter" block per letter, some burnt out, (4 to 9) with heights taken from the letters,
  * and it names the shop's solids (ids). Each row runs west (pink) to east (teal); `theme` picks the interior.
  */
 const SHOPS = {
@@ -64,6 +64,8 @@ const SHOPS = {
   ],
 } as const;
 type Theme = (typeof SHOPS)[keyof typeof SHOPS][number]['theme'];
+/** Shops whose ceiling light is out (their signs and screens still glow). */
+const DARK_SHOPS: ReadonlySet<Theme> = new Set<Theme>(['toys', 'cinema', 'pretzels', 'arcade']);
 type Neon = (typeof SHOPS)[keyof typeof SHOPS][number]['neon'];
 
 // ---------------------------------------------------------------------------------------------
@@ -371,7 +373,7 @@ function shell(): Solid[] {
     span('roof-s', 'prop', 'ceiling', -40, 40, sky[3], 22, ROOF_Y, ROOF_Y + 0.4),
     span('roof-w', 'prop', 'ceiling', -40, sky[0], sky[1], sky[3], ROOF_Y, ROOF_Y + 0.4),
     span('roof-e', 'prop', 'ceiling', sky[2], 40, sky[1], sky[3], ROOF_Y, ROOF_Y + 0.4),
-    // The skylight: glass that stops jumpers, lets the evening light in and casts no shadow; frames every 4.6 m.
+    // The skylight: glass that stops jumpers, lets the moonlight in and casts no shadow; frames every 4.6 m.
     span('skylight', 'prop', 'skyGlass', sky[0], sky[2], sky[1], sky[3], ROOF_Y + 0.25, ROOF_Y + 0.35, { castShadow: false }),
   );
   for (let i = 0; i <= 8; i++) {
@@ -386,7 +388,7 @@ function shell(): Solid[] {
     span('outer-w', 'structure', 'outerWall', -40, -BX, -BZ, BZ, 0, ROOF_Y),
     span('outer-e', 'structure', 'outerWall', BX, 40, -BZ, BZ, 0, ROOF_Y),
   );
-  // Shiny ground floor: one big decor overlay over the slab (the slab itself is the plain ground under the map).
+  // Stained concrete ground floor: one big decor overlay over the slab (the slab itself is the plain ground under the map).
   // (cut round the elevator shafts, so it never hides the cabin floor standing at floor 1)
   const shaftHoles: Rect[] = withMirror([[SHAFT.x0, SHAFT.z0, SHAFT.x1, SHAFT.z1]]);
   out.push(...slab('f1-floor', 'floorTile', -BX, BX, -BZ, BZ, 0.005, shaftHoles).map((t) => ({ ...t, role: 'decor' as const, castShadow: false, position: [t.position[0], -0.0075, t.position[2]] as Vec3, size: [(t as { size: Vec3 }).size[0], 0.025, (t as { size: Vec3 }).size[2]] as Vec3 })));
@@ -505,7 +507,7 @@ function mannequin(id: string, x: number, z: number, y: number, outfit: string):
   ];
 }
 
-/** A sign over a shop's door: a dark board with a neon frame and a glowing block per letter of its name. */
+/** A sign over a shop's door: a dark board with a neon frame and a block per letter of its name (some no longer glow). */
 function sign(slot: ShopSlot): Solid[] {
   const z = slot.front - slot.dir * 0.2;
   const y = slot.y + 3.35;
@@ -518,7 +520,7 @@ function sign(slot: ShopSlot): Solid[] {
   for (let i = 0; i < n; i++) {
     const code = letters.charCodeAt(i % Math.max(1, letters.length)) || 65;
     const h = 0.38 + (code % 5) * 0.05;
-    out.push(boxAt(`${slot.id}-sign-l${i}`, 'decor', i === 0 ? 'neonWhite' : slot.neon, slot.cx - 2.3 + (4.6 * i) / (n - 1), z - slot.dir * 0.06, [0.42, h, 0.05], y + (0.95 - h) / 2));
+    out.push(boxAt(`${slot.id}-sign-l${i}`, 'decor', code % 4 === 1 ? 'neonDead' : i === 0 ? 'neonWhite' : slot.neon, slot.cx - 2.3 + (4.6 * i) / (n - 1), z - slot.dir * 0.06, [0.42, h, 0.05], y + (0.95 - h) / 2));
   }
   return out;
 }
@@ -541,9 +543,9 @@ function shop(slot: ShopSlot, openFront = false): Solid[] {
     // Neon trim along the storefront's top.
     out.push(boxAt(`${slot.id}-trim`, 'decor', slot.neon, slot.cx, slot.front - slot.dir * 0.17, [slot.width - 0.6, 0.06, 0.04], slot.y + 3.15));
   }
-  // A glowing ceiling panel inside.
+  // A ceiling light panel inside (out in DARK_SHOPS).
   const { box } = frame(slot);
-  out.push(box('ceilLight', 'decor', 'ceilLight', 0, slot.depth / 2, [slot.width - 6, 0.05, 2.2], top - slot.y - 0.06));
+  out.push(box('ceilLight', 'decor', DARK_SHOPS.has(slot.theme) ? 'ceilLightDead' : 'ceilLight', 0, slot.depth / 2, [slot.width - 6, 0.05, 1.1], top - slot.y - 0.06));
   out.push(...interior(slot));
   return out;
 }
@@ -843,7 +845,7 @@ function shops(): Solid[] {
   // Floor 1: the staff hallway behind the south shops, store to store, with one door in the middle.
   out.push(...wall('hall-wall', 'x', HALL_WALL_Z, -STORE_X + 0.2, STORE_X - 0.2, 0, 5 - SLAB_T, [{ at: 0, width: 1.4, kind: 'door', height: 2.5 }], 'shopWall', 0.4));
   out.push(span('hall-floor', 'decor', 'hallFloor', -STORE_X, STORE_X, HALL_WALL_Z + 0.2, BZ, 0.004, 0.012, { castShadow: false }));
-  for (let i = 0; i < 6; i++) out.push(span(`hall-light${i}`, 'decor', 'ceilLight', -25 + i * 10 - 1.5, -25 + i * 10 + 1.5, 20.3, 20.9, 4.5, 4.55));
+  for (let i = 0; i < 6; i++) out.push(span(`hall-light${i}`, 'decor', i % 3 === 1 ? 'ceilLightDead' : 'ceilLight', -25 + i * 10 - 1.5, -25 + i * 10 + 1.5, 20.3, 20.9, 4.5, 4.55));
   out.push(span('hall-door-sign', 'decor', 'neonYellow', -0.7, 0.7, HALL_WALL_Z - 0.25, HALL_WALL_Z - 0.2, 2.6, 2.75));
   return out;
 }
@@ -866,7 +868,7 @@ function storeHalf(): Solid[] {
     out.push(span(`store-archR${f}`, 'decor', 'neonPinkStrong', -STORE_X + 0.2, -STORE_X + 0.28, 5.95, 6.1, y, y + 3.9));
     // Carpet and a ceiling light panel inside.
     out.push(span(`store-carpet${f}`, 'decor', 'carpetPink', -BX + 0.2, -STORE_X - 0.4, -11.6, BZ - 0.2, y + 0.006, y + 0.014, { castShadow: false }));
-    out.push(span(`store-ceil${f}`, 'decor', 'ceilLight', -38, -32, -8, 8, top - 0.06, top - 0.01));
+    out.push(span(`store-ceil${f}`, 'decor', 'ceilLight', -35.6, -34.4, -8, 8, top - 0.06, top - 0.01));
   });
 
   // Private ramps in the north corner: floor 1 -> 2 along the outer wall, floor 2 -> 3 beside it going back.
@@ -972,7 +974,7 @@ function walkwayHalf(): Solid[] {
       out.push(boxAt(`kiosk${x}${z}`, 'prop', 'kiosk', x, z, [2.4, 1.15, 1.2]));
       out.push(boxAt(`kiosk${x}${z}-top`, 'decor', 'counterTop', x, z, [2.5, 0.06, 1.3], 1.15));
       for (const s of [-1, 1]) out.push(boxAt(`kiosk${x}${z}-post${s}`, 'decor', 'chrome', x + s * 1.1, z, [0.06, 1.2, 0.06], 1.15));
-      out.push(boxAt(`kiosk${x}${z}-canopy`, 'decor', x === -8.6 ? 'neonPink' : 'neonBlue', x, z, [2.7, 0.12, 1.5], 2.35));
+      out.push(boxAt(`kiosk${x}${z}-canopy`, 'decor', x === -8.6 ? 'awningRed' : 'awningBlue', x, z, [2.7, 0.12, 1.5], 2.35));
     }
   // Floor 2 and 3: planters and benches along the walkways.
   for (const [f, y] of [
@@ -1026,14 +1028,43 @@ function carousel(): Solid[] {
   return out;
 }
 
+/** A bare air duct and a rusty pipe under each floor's ceiling along both walkways (drawn only, out of reach). */
+function services(): Solid[] {
+  const out: Solid[] = [];
+  FLOORS.forEach((y, f) => {
+    const top = f === 2 ? ROOF_Y : y + 5 - SLAB_T;
+    for (const s of [-1, 1]) {
+      const id = `${f}${s > 0 ? 's' : 'n'}`;
+      out.push(span(`duct${id}`, 'decor', 'duct', -29.79, 29.79, s * 9.1 - 0.35, s * 9.1 + 0.35, top - 0.42, top));
+      for (const x of [-13.5, 13.5]) out.push(span(`duct${id}-band${x}`, 'decor', 'darkMetal', x - 0.05, x + 0.05, s * 9.1 - 0.39, s * 9.1 + 0.39, top - 0.46, top));
+      out.push({ id: `pipe${id}`, role: 'decor', shape: 'cylinder', material: 'pipe', position: [0, top - 0.09, s * 9.85], radius: 0.09, height: 59.58, rotation: [0, 0, Math.PI / 2] });
+    }
+  });
+  return out;
+}
+
+/** Rubbish bags slumped in corners nobody needs to walk through (drawn only; one half, mirrored). */
+function rubbishHalf(): Solid[] {
+  return (
+    [
+      [-29.3, 0, -11.4, 0.4],
+      [-28.7, 0, -11.5, 2.1],
+      [-29.3, 0, 11.4, 1.2],
+      [-29.3, 5, -11.4, 2.8],
+      [-29.3, 10, -11.4, 0.9],
+    ] as const
+  ).map(([x, y, z, yaw], i) => ({ id: `rubbish${i}`, role: 'decor', shape: 'model', model: 'trashbag', position: [x, y, z] as Vec3, rotation: [0, yaw, 0] as Vec3 }));
+}
+
 const solids: Solid[] = [
   ...boundary(SIZE),
   groundSlab('ground', SIZE, 'outside'),
   ...shell(),
   ...atrium(),
   ...shops(),
-  ...bothSides([...storeHalf(), ...escalatorsHalf(), ...walkwayHalf(), ...shaft()]),
+  ...bothSides([...storeHalf(), ...escalatorsHalf(), ...walkwayHalf(), ...shaft(), ...rubbishHalf()]),
   ...carousel(),
+  ...services(),
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -1042,46 +1073,46 @@ const solids: Solid[] = [
 
 const neon = (color: string, intensity = 2.2): MaterialDef => ({ color, emissive: color, emissiveIntensity: intensity, cover: false });
 
-const MATERIALS: Record<string, MaterialDef> = {
+const PALETTE: Record<string, MaterialDef> = {
   boundary: { color: '#000000' },
-  outside: { color: '#3a3446', roughness: 0.9 },
-  // Polished cream floor tiles that pick up the neon and lights (also the ceilings, seen from below).
-  floorTile: { color: '#d9d1db', roughness: 0.28, metalness: 0.02 },
-  hallFloor: { color: '#8a8f99', roughness: 0.7, texture: { set: 'concrete_pavement', tile: 2 } },
-  ceiling: { color: '#e8e0f0', roughness: 0.8 },
-  outerWall: { color: '#e9dccb', roughness: 0.75 },
-  wall: { color: '#f2ead9', roughness: 0.8 },
-  shopWall: { color: '#f1e8f6', roughness: 0.8 },
-  shopFront: { color: '#4a3d6e', roughness: 0.4, metalness: 0.3 },
-  storeWall: { color: '#ffd6ea', roughness: 0.6 },
-  glass: { color: '#bfe8ff', roughness: 0.08, metalness: 0.1, opacity: 0.18 },
-  skyGlass: { color: '#c8b6ff', roughness: 0.05, opacity: 0.12 },
-  chrome: { color: '#e4e8f0', roughness: 0.18, metalness: 0.9 },
-  darkMetal: { color: '#3a3848', roughness: 0.4, metalness: 0.6 },
-  escStep: { color: '#8a8e9a', roughness: 0.35, metalness: 0.7, texture: { set: 'metal_plate', tile: 0.5 } },
+  outside: { color: '#1c1b1f', roughness: 0.9 },
+  // Bare, stained concrete with damp patches that catch the lights (also the ceilings, seen from below).
+  floorTile: { color: '#b9b2a8', roughness: 0.75, texture: { set: 'dirty_concrete', tile: 3.2, normalScale: 0.7 }, wear: { color: '#1f1c19', amount: 0.55, scale: 3.4, roughness: -0.45 } },
+  hallFloor: { color: '#a49d92', roughness: 0.8, texture: { set: 'concrete_pavement', tile: 2 }, wear: { color: '#171513', amount: 0.6, scale: 1.8, roughness: -0.4 } },
+  ceiling: { color: '#8d877e', texture: { set: 'dirty_concrete', tile: 4 }, wear: { color: '#2a2620', amount: 0.6, scale: 4 } },
+  outerWall: { color: '#d8c8b6', texture: { set: 'brick_wall_10' }, wear: { color: '#1d1a17', amount: 0.45, scale: 3, streaks: 0.5 } },
+  wall: { color: '#cfc5b5', texture: { set: 'concrete_wall_006', tile: 3.5 }, wear: { color: '#2a2621', amount: 0.45, streaks: 0.5 } },
+  shopWall: { color: '#e6cdb4', texture: { set: 'painted_brick', tile: 2.2 }, wear: { color: '#2b2620', amount: 0.45, streaks: 0.5 } },
+  shopFront: { color: '#a3a9b0', metalness: 0.35, texture: { set: 'rusty_metal_02', tile: 2.2 }, wear: { color: '#17181a', amount: 0.55, scale: 2, streaks: 0.45 } },
+  storeWall: { color: '#dcb2bc', texture: { set: 'concrete_wall_006', tile: 3.5 }, wear: { color: '#33262a', amount: 0.45, streaks: 0.5 } },
+  glass: { color: '#9fb0b0', roughness: 0.22, metalness: 0.1, opacity: 0.2 },
+  skyGlass: { color: '#7f8d99', roughness: 0.2, opacity: 0.22 },
+  chrome: { color: '#9a9c9d', roughness: 0.42, metalness: 0.75, wear: { color: '#4a3527', amount: 0.55, scale: 0.7, roughness: 0.3 } },
+  darkMetal: { color: '#2e2d31', roughness: 0.55, metalness: 0.5 },
+  escStep: { color: '#77797d', roughness: 0.55, metalness: 0.6, texture: { set: 'metal_plate', tile: 0.5 }, wear: { color: '#2a211b', amount: 0.5, scale: 1.2 } },
   escSlat: { color: '#25252e', roughness: 0.5, metalness: 0.5 },
-  escSide: { color: '#d8dbe4', roughness: 0.3, metalness: 0.6 },
+  escSide: { color: '#8f8f8d', metalness: 0.45, texture: { set: 'rusty_metal_02', tile: 1.6 }, wear: { color: '#1d1a18', amount: 0.4, streaks: 0.4 } },
   escHand: { color: '#1b1b22', roughness: 0.35 },
-  rampFloor: { color: '#d9a8c4', roughness: 0.5, texture: { set: 'anti_skid_tiles', tile: 1.2, normalScale: 0.5 } },
-  carpetPink: { color: '#f7b9d6', roughness: 0.95 },
-  ceilLight: { color: '#fff6e6', emissive: '#fff1d8', emissiveIntensity: 1.6 },
-  signBoard: { color: '#231a3a', roughness: 0.5 },
+  rampFloor: { color: '#8d8587', roughness: 0.75, texture: { set: 'anti_skid_tiles', tile: 1.2, normalScale: 0.8 }, wear: { color: '#1d1a1a', amount: 0.4 } },
+  carpetPink: { color: '#65333f', roughness: 1, wear: { color: '#2b1a20', amount: 0.6, scale: 1.8, grain: 0.7 } },
+  ceilLight: { color: '#d8d2bd', emissive: '#ffe9bf', emissiveIntensity: 0.75, wear: { color: '#6b5c3c', amount: 0.5, scale: 1.5 } },
+  signBoard: { color: '#1a1718', roughness: 0.7, wear: { color: '#3a2c20', amount: 0.5, scale: 0.8 } },
   counter: { color: '#c8956a', roughness: 0.6, texture: { set: 'weathered_planks', tile: 1.2, normalScale: 0.4 } },
-  counterPink: { color: '#ff8fc4', roughness: 0.45 },
-  counterTop: { color: '#fafafa', roughness: 0.2, metalness: 0.2 },
-  shelf: { color: '#f4efe6', roughness: 0.6 },
-  tableTop: { color: '#ffffff', roughness: 0.3 },
-  chair: { color: '#ff6fae', roughness: 0.5 },
+  counterPink: { color: '#8d4a66', roughness: 0.7, texture: { set: 'painted_brick', tile: 1.6, normalScale: 0.4, reliefOnly: true }, wear: { color: '#2a1c20', amount: 0.55, scale: 0.9, streaks: 0.4 } },
+  counterTop: { color: '#8c8a86', roughness: 0.4, metalness: 0.2, wear: { color: '#3b342c', amount: 0.55, scale: 0.6 } },
+  shelf: { color: '#8a8378', texture: { set: 'weathered_planks', tile: 1.4, reliefOnly: true }, wear: { color: '#33291f', amount: 0.55, scale: 1 } },
+  tableTop: { color: '#8f8b84', roughness: 0.55, wear: { color: '#38302a', amount: 0.6, scale: 0.5 } },
+  chair: { color: '#7a3438', roughness: 0.75, wear: { color: '#2a1816', amount: 0.55, scale: 0.4 } },
   bench: { color: '#9a6a44', roughness: 0.6, texture: { set: 'weathered_planks', tile: 1 } },
-  kiosk: { color: '#7a5cff', roughness: 0.4 },
-  pot: { color: '#e8e0d4', roughness: 0.6 },
-  plant: { color: '#3f9a4a', roughness: 0.8 },
-  fountainStone: { color: '#d6d2e0', roughness: 0.4, texture: { set: 'concrete_wall_006', tile: 2, normalScale: 0.5 } },
-  water: { color: '#5fd8ff', emissive: '#2aa8e0', emissiveIntensity: 0.7, roughness: 0.05, opacity: 0.6 },
-  jet: { color: '#cff4ff', emissive: '#9fe8ff', emissiveIntensity: 1.2, opacity: 0.5 },
-  carouselBase: { color: '#ffd23f', roughness: 0.4, metalness: 0.3 },
-  carouselRoof: { color: '#ff4fa3', roughness: 0.5 },
-  carouselRoofB: { color: '#ffffff', roughness: 0.4 },
+  kiosk: { color: '#8b8f95', metalness: 0.3, texture: { set: 'rusty_painted_metal', tile: 1.6 }, wear: { color: '#1b1c1f', amount: 0.4, scale: 1 } },
+  pot: { color: '#8c8378', texture: { set: 'dirty_concrete', tile: 1.5 } },
+  plant: { color: '#5a6238', texture: { set: 'forrest_ground_01', tile: 1.4, normalScale: 1.5 }, wear: { color: '#5b4526', amount: 0.6, scale: 0.6 } },
+  fountainStone: { color: '#a39d95', texture: { set: 'concrete_moss', tile: 2 }, wear: { color: '#23251e', amount: 0.45, scale: 1.2, streaks: 0.4 } },
+  water: { color: '#35505a', emissive: '#1b4552', emissiveIntensity: 0.35, roughness: 0.08, opacity: 0.75 },
+  jet: { color: '#9fb6bd', emissive: '#6f8f98', emissiveIntensity: 0.35, opacity: 0.35 },
+  carouselBase: { color: '#8c6d2c', roughness: 0.65, metalness: 0.2, wear: { color: '#33251a', amount: 0.65, scale: 0.9 } },
+  carouselRoof: { color: '#7d2d45', roughness: 0.85, wear: { color: '#2b1a1c', amount: 0.6, scale: 1.2 } },
+  carouselRoofB: { color: '#a69c8c', roughness: 0.75, wear: { color: '#4a3a2a', amount: 0.6, scale: 0.8 } },
   horseA: { color: '#ffffff', roughness: 0.4 },
   horseB: { color: '#ffb3d9', roughness: 0.4 },
   horseC: { color: '#9fe7ff', roughness: 0.4 },
@@ -1089,7 +1120,7 @@ const MATERIALS: Record<string, MaterialDef> = {
   outfitPink: { color: '#ff5fa8', roughness: 0.7 },
   outfitTeal: { color: '#19b8b0', roughness: 0.7 },
   outfitGreen: { color: '#7bd657', roughness: 0.7 },
-  clothes1: { color: '#8f6bff', roughness: 0.85 },
+  clothes1: { color: '#6b6480', roughness: 0.85 },
   clothes2: { color: '#ffb347', roughness: 0.85 },
   tankStand: { color: '#2d3a5a', roughness: 0.4 },
   fishOrange: neon('#ff8a2a', 1.2),
@@ -1119,7 +1150,7 @@ const MATERIALS: Record<string, MaterialDef> = {
   piano: { color: '#15151a', roughness: 0.2, metalness: 0.3 },
   speaker: { color: '#22222a', roughness: 0.6 },
   gadgetTable: { color: '#f4f4f8', roughness: 0.25 },
-  screen: { color: '#6fd8ff', emissive: '#3ab8ff', emissiveIntensity: 1.4 },
+  screen: { color: '#4d8fa3', emissive: '#2f7f99', emissiveIntensity: 0.9 },
   cabinetA: { color: '#3a1f7a', roughness: 0.4 },
   cabinetB: { color: '#7a1f5a', roughness: 0.4 },
   popcornRed: { color: '#e8303a', roughness: 0.5 },
@@ -1133,20 +1164,37 @@ const MATERIALS: Record<string, MaterialDef> = {
   sofaB: { color: '#5a8ac2', roughness: 0.9 },
   liftFloor: { color: '#3a3050', roughness: 0.3, metalness: 0.4 },
   eyeBlack: { color: '#111118', roughness: 0.15, metalness: 0.2 },
-  liftColumn: { color: '#6a3fb8', emissive: '#3a1a80', emissiveIntensity: 0.4, roughness: 0.1, opacity: 0.45 },
+  liftColumn: { color: '#3b4750', emissive: '#18242c', emissiveIntensity: 0.4, roughness: 0.3, opacity: 0.5 },
   liftGlass: { color: '#d8f0ff', roughness: 0.05, metalness: 0.1, opacity: 0.25 },
-  neonPink: neon('#ff4fa3'),
-  neonPinkStrong: neon('#ff4fa3', 3),
-  neonTealStrong: neon('#16d8cf', 3),
-  neonBlue: neon('#3ab8ff'),
-  neonYellow: neon('#ffcf3a'),
-  neonGreen: neon('#5cff8a'),
-  neonOrange: neon('#ff8a2a'),
-  neonPurple: neon('#a86bff'),
-  neonWhite: neon('#ffffff', 1.8),
-  carpetTeal: { color: '#a8ece6', roughness: 0.95 },
-  storeWallTeal: { color: '#c8f4f0', roughness: 0.6 },
+  neonPink: neon('#d8417f', 1.5),
+  neonPinkStrong: neon('#e8468f', 2),
+  neonTealStrong: neon('#14b8b0', 2),
+  neonBlue: neon('#3a8fb8', 1.4),
+  neonYellow: neon('#d99a2b', 1.4),
+  neonGreen: neon('#4fae6b', 1.3),
+  neonOrange: neon('#d9682a', 1.5),
+  neonPurple: neon('#7a58b0', 1.2),
+  neonWhite: neon('#e8dcc0', 1.3),
+  carpetTeal: { color: '#275552', roughness: 1, wear: { color: '#142726', amount: 0.6, scale: 1.8, grain: 0.7 } },
+  storeWallTeal: { color: '#a3d0cb', texture: { set: 'concrete_wall_006', tile: 3.5 }, wear: { color: '#1f302f', amount: 0.45, streaks: 0.5 } },
+  // Unlit tubes and panels: a run-down mall never has every light working.
+  neonDead: { color: '#3d3837', roughness: 0.5 },
+  ceilLightDead: { color: '#5d5a52', roughness: 0.6, wear: { color: '#2c2822', amount: 0.6, scale: 1 } },
+  awningRed: { color: '#7c3a3a', roughness: 0.95, wear: { color: '#2e1d1b', amount: 0.6, scale: 0.7, grain: 0.5 } },
+  awningBlue: { color: '#3d5a70', roughness: 0.95, wear: { color: '#1c262e', amount: 0.6, scale: 0.7, grain: 0.5 } },
+  duct: { color: '#9b9c9c', metalness: 0.5, texture: { set: 'box_profile_metal_sheet', tile: 1.6 }, wear: { color: '#33241a', amount: 0.55, scale: 1.4 } },
+  pipe: { color: '#a88f80', metalness: 0.4, texture: { set: 'rusty_metal_02', tile: 1 } },
 };
+
+/** The shop goods and toys keep their colours, but faded and dusty: greyer, darker, with grime in patches. */
+function faded(def: MaterialDef): MaterialDef {
+  if (def.texture || def.wear || def.emissive || (def.opacity ?? 1) < 1) return def;
+  const c = [1, 3, 5].map((i) => parseInt(def.color.slice(i, i + 2), 16));
+  const grey = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+  const color = `#${c.map((v, i) => Math.round((grey + (v - grey) * 0.62) * [0.68, 0.64, 0.6][i]).toString(16).padStart(2, '0')).join('')}`;
+  return { ...def, color, roughness: Math.max(def.roughness ?? 0.85, 0.6), wear: { color: '#2b2520', amount: 0.45, scale: 0.8 } };
+}
+const MATERIALS: Record<string, MaterialDef> = Object.fromEntries(Object.entries(PALETTE).map(([k, d]) => [k, k === 'boundary' || k === 'eyeBlack' ? d : faded(d)]));
 
 /** The teal store's own colours: the mirrored pieces of the pink store swap to these. */
 const TEAL_SWAP: Record<string, string> = {
@@ -1158,19 +1206,20 @@ const TEAL_SWAP: Record<string, string> = {
 const coloured = solids.map((s) => (s.shape !== 'model' && s.id.startsWith('t-') && TEAL_SWAP[s.material] ? { ...s, material: TEAL_SWAP[s.material] } : s));
 
 // Eight lights: the two store ground floors (spawns), the two flag floors, the atrium, and the shop rows above.
+// Tired sodium and fluorescent light: pools with dimmer stretches between, bright enough to read players everywhere.
 const pointLights: PointLightDef[] = [
-  { position: [-35, 3.8, 0], color: '#ffd9ec', intensity: 60, distance: 18 },
-  { position: [35, 3.8, 0], color: '#d4fff8', intensity: 60, distance: 18 },
-  { position: [-35, 8.8, 0], color: '#ffd9ec', intensity: 50, distance: 16 },
-  { position: [35, 8.8, 0], color: '#d4fff8', intensity: 50, distance: 16 },
-  { position: [0, 4.2, -9.5], color: '#ffe2b8', intensity: 70, distance: 24 },
-  { position: [0, 4.2, 9.5], color: '#ffe2b8', intensity: 70, distance: 24 },
-  { position: [0, 13.6, -12], color: '#e6d0ff', intensity: 70, distance: 24 },
-  { position: [0, 13.6, 12], color: '#ffd8b0', intensity: 70, distance: 24 },
+  { position: [-35, 3.8, 0], color: '#ffc9b8', intensity: 34, distance: 17 },
+  { position: [35, 3.8, 0], color: '#bfe8e0', intensity: 34, distance: 17 },
+  { position: [-35, 8.8, 0], color: '#ffc9b8', intensity: 30, distance: 16 },
+  { position: [35, 8.8, 0], color: '#bfe8e0', intensity: 30, distance: 16 },
+  { position: [0, 3.9, -10.4], color: '#ffb469', intensity: 44, distance: 24 },
+  { position: [0, 3.9, 10.4], color: '#ffb469', intensity: 44, distance: 24 },
+  { position: [0, 13.6, -12], color: '#c3d2cf', intensity: 44, distance: 24 },
+  { position: [0, 13.6, 12], color: '#ffb469', intensity: 44, distance: 24 },
 ];
 
 /** Soft light shafts down through the skylight. */
-const effects: EffectDef[] = [-12, 0, 12].map((x) => ({ kind: 'lightShaft', from: [x, 15, 0], to: [x * 0.8, 1, 0], radius: [3.2, 4.2], color: '#d8c8ff', intensity: 0.05 }));
+const effects: EffectDef[] = [-12, 0, 12].map((x) => ({ kind: 'lightShaft', from: [x, 15, 0], to: [x * 0.8, 1, 0], radius: [3.2, 4.2], color: '#a9bccb', intensity: 0.09 }));
 
 const targets: TargetDef[] = [
   { kind: 'balloon', position: [-6.5, 3.2, -3.5], color: '#ff4fa3' },
@@ -1202,21 +1251,23 @@ const ffaSpawns: SpawnPoint[] = [
 export const mallMap: GameMap = {
   id: 'mall',
   name: 'Starlight Mall',
-  description: 'Three glowing floors round a tall atrium: escalators, a glass elevator, shops to hide in.',
+  description: 'A run-down mall after dark: three gritty floors round a tall atrium, escalators, glass elevators, shops to hide in.',
   size: SIZE,
   materials: Object.fromEntries(Object.entries(MATERIALS).map(([k, v]) => [k, { ...v, cover: false as const }])),
   theme: {
-    // An evening sky (seen through the skylight), the mall lit warm from inside.
-    sky: '#3a2466',
-    fog: { color: '#2a1d44', near: 70, far: 220 },
-    hemisphere: { sky: '#ffeedd', ground: '#5a3f70', intensity: 0.42 },
-    // Evening light from high over the skylight: it lights the atrium and casts the bridges' and ribs' shadows.
-    sun: { position: [10, 80, 18], color: '#e8d8ff', intensity: 0.9 },
-    rimLight: { color: '#b8a0ff', intensity: 0.12 },
+    // An overcast night seen through the dirty skylight; the mall is lit by its own few working lamps.
+    sky: '#10151c',
+    fog: { color: '#14161a', near: 30, far: 190 },
+    hemisphere: { sky: '#c9cfd0', ground: '#4a4138', intensity: 0.62 },
+    // Moonlight from high over the skylight: it lights the atrium and casts the bridges' and ribs' shadows.
+    sun: { position: [10, 80, 18], color: '#b9cde0', intensity: 1.1 },
+    rimLight: { color: '#8fa6b8', intensity: 0.12 },
     pointLights,
-    stars: { count: 600, radius: 300, color: '#ffffff' },
-    environment: { hdri: 'lobby', intensity: 0.35 },
-    post: { aoIntensity: 1.8, aoRadius: 1.2, bloomIntensity: 0.45, bloomThreshold: 0.92, vignette: 0.35, saturation: 0.3 },
+    stars: { count: 150, radius: 300, color: '#9fb0c0' },
+    environment: { hdri: 'warehouse', intensity: 0.42 },
+    particles: { kind: 'dust', count: 900, color: '#cbbfa8', size: 0.03 },
+    // Less of the painterly brush than the other maps, so the concrete and rust read as real; deeper corners.
+    post: { aoIntensity: 2.6, aoRadius: 1.6, bloomIntensity: 0.4, bloomThreshold: 0.9, vignette: 0.45, saturation: 0.05, paintStrength: 0.3, paintTexture: 0.12, paintInk: 0.35, paintSplitTone: 0.2 },
   },
   solids: coloured,
   effects,

@@ -81,12 +81,32 @@ export interface MaterialDef {
     tile?: number;
     /** Strength of the surface relief, default 1. */
     normalScale?: number;
+    /** Use only the photo's relief and shine, and keep `color` exactly (painted planks, coloured plaster). Default false. */
+    reliefOnly?: boolean;
   };
+  /** Uneven colour, stains and grain drawn in the shader, so a big plain surface doesn't read as flat plastic. */
+  wear?: WearDef;
   /**
    * Opt out of the theme's surface cover (`false`, e.g. glowing windows, interiors) or override its
    * amount for this material (0..1; see CoverDef.amount, e.g. 0.05 to dust its tops only patchily).
    */
   cover?: false | number;
+}
+
+/** Procedural wear in world space (materials.ts): no textures, no extra solids, the same on every device. */
+export interface WearDef {
+  /** Colour of the stained, faded or dirty patches. */
+  color: string;
+  /** How strongly the patches replace the surface's own colour, 0..1. */
+  amount: number;
+  /** Size of the patches in metres. Default 2.5. */
+  scale?: number;
+  /** Vertical run-down streaks on walls in the same colour, 0..1. Default 0. */
+  streaks?: number;
+  /** Fine light / dark speckle (rubber crumb, sand, concrete), 0..1; fades out with distance. Default 0. */
+  grain?: number;
+  /** Changes the roughness inside the patches: below 0 = damp and shiny, above 0 = dull. Default 0. */
+  roughness?: number;
 }
 
 export interface PointLightDef {

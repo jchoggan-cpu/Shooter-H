@@ -69,7 +69,7 @@ export function MoverCabins({ map, runtime }: { map: GameMap; runtime: MoverRunt
     const made = new Map<string, MeshStandardMaterial>();
     const get = (key: string | undefined, fallback: string) => {
       const k = key ?? fallback;
-      if (!made.has(k)) made.set(k, makeMaterial(map.materials[k] ?? { color: '#cccccc' }));
+      if (!made.has(k)) made.set(k, makeMaterial(map.materials[k] ?? { color: '#cccccc' }, true));
       return made.get(k)!;
     };
     return { made, per: runtime.defs.map((d) => ({ floor: get(d.materials.floor, d.materials.floor), glass: get(d.materials.glass, d.materials.glass), frame: get(d.materials.frame, d.materials.frame), trim: get(d.materials.trim, d.materials.frame), column: get(d.materials.column, d.materials.glass) })) };

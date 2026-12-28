@@ -8,7 +8,7 @@ import { activeGear, type Inventory } from '../game/gear/inventory';
 import { useGameStore } from '../state/gameStore';
 import { applyInv, applyWorld, pickupToast } from './gearSync';
 import { net } from './link';
-import { playFlag } from '../game/paint/paintAudio';
+import { playDeflect, playFlag } from '../game/audio/gameSounds';
 import { ByteWriter, decodeSnapshot, encodePose, freshPose, freshSnapshot, type NetEvent, type Snapshot } from './protocol';
 import { applyEntity, applyFlags, applyPoints, feedFrom, type EntityChange } from './snapshot';
 import { session } from './session';
@@ -66,6 +66,7 @@ export function NetGuest({ match, runtime, paintGround }: { match: MatchRuntime;
       case 'hit': {
         const p = st.point.set(ev.x, ev.y, ev.z);
         if (ev.r === 'shielded') {
+          playDeflect(ev.v === me ? null : p);
           runtime.burst(p, st.point.clone().set(-ev.dx, 0.4, -ev.dz).normalize(), '#ffffff', 5, 1.6);
           return;
         }

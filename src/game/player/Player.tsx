@@ -16,6 +16,7 @@ import { endTumble, fallBackToFlop, RagdollBudget, startTumble, stepTumble } fro
 import { fireRateBoost, freshSkill, hoverGravityScale, onPad, pounceVelocity, slideSpeed, stompKnock, superJumpSpeed, tickSkill, useSkill, type BouncePad } from '../characters/skills';
 import { useCharacterKit } from '../characters/useCharacterKit';
 import { useDeferredDispose } from '../characters/useRigDisposal';
+import { playBoing, playSmallBoing } from '../audio/gameSounds';
 import type { MatchRuntime } from '../match/matchRuntime';
 import { isOut, isShielded } from '../match/splatState';
 import { CAPSULE_GROUPS, MOVE_QUERY_GROUPS, PLAYER_MOVE_GROUPS } from '../paint/paintGroups';
@@ -111,11 +112,13 @@ export interface PlayerEye {
   feet: Vector3;
   moveScale: number;
   charge: number;
+  /** How the body moves after the latest step, for its sounds (audio/Soundscape.tsx), in Practice too. */
+  motion: { vy: number; grounded: boolean; crouched: boolean; special: Special };
   /** Skill presses refused because Bloop's pad would go down over an elevator (the paint system shows a toast). */
   refusals: number;
 }
 
-export const newPlayerEye = (): PlayerEye => ({ position: new Vector3(), ready: false, fireBoost: 1, rig: null, shots: 0, collider: -1, feet: new Vector3(), moveScale: 1, charge: 0, refusals: 0 });
+export const newPlayerEye = (): PlayerEye => ({ position: new Vector3(), ready: false, fireBoost: 1, rig: null, shots: 0, collider: -1, feet: new Vector3(), moveScale: 1, charge: 0, motion: { vy: 0, grounded: true, crouched: false, special: 'none' }, refusals: 0 });
 
 /** Between the physics step (-1) and default frame callbacks (0): sky, grass and scatter culling read this frame's camera. */
 const CAMERA_PRIORITY = -0.5;
@@ -509,11 +512,14 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
       else if (onPad(bp, s.feet.x, s.feet.y, s.feet.z, s.vertical.vy)) {
         s.vertical = { ...s.vertical, vy: SKILL_TUNING.padLaunch, coyote: 0 };
         fx.current.padSquash = 1;
+        // (Its first bounce is part of the skill's own sound.)
+        if (bp.life < skillDef.duration - 0.2) playSmallBoing(null);
       }
     }
     // The map's own trampolines (map.bouncePads): land or walk on one and fly; crouch (or being painted out) stays down.
     const padVy = padBounce(map?.bouncePads, s.feet.x, s.feet.y, s.feet.z, s.vertical.vy, s.crouched || out, dt);
     if (padVy !== null) {
+      playBoing(null, padVy ** 2 / (2 * Math.abs(PHYSICS.gravity[1])));
       s.vertical = { ...s.vertical, vy: padVy, coyote: 0 };
       s.takeoffs++;
     }
@@ -592,6 +598,10 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
     if (eye) {
       eye.position.set(s.feet.x, s.feet.y + view.current.eye, s.feet.z);
       eye.feet.copy(s.feet);
+      eye.motion.vy = s.vertical.vy;
+      eye.motion.grounded = s.grounded;
+      eye.motion.crouched = s.crouched;
+      eye.motion.special = sk.active > 0 || s.special === 'stomp' ? s.special : 'none';
       eye.ready = true;
     }
     // The HUD's skill badge, only when what it shows changes.

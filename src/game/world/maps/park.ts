@@ -238,7 +238,7 @@ function shipHalf(): Solid[] {
   out.push(boxAt('ship-stripe-e', 'decor', 'trim', (1.5 + BOW) / 2, BEAM + 0.17, [BOW - 1.5, 0.24, 0.08], 1.95));
   out.push(boxAt('ship-stripe-stern', 'decor', 'trim', (STERN + BREAK) / 2, BEAM + 0.13, [BREAK - STERN, 0.2, 0.1], 4.6));
   // The confetti horns stand on boxes by the rail.
-  for (const x of HORNS) out.push(boxAt(`ship-horn-box${x}`, 'prop', 'plank', x, 3.05, [0.72, 0.5, 0.85], DECK));
+  for (const x of HORNS) out.push(boxAt(`ship-horn-box${x}`, 'prop', 'timber', x, 3.05, [0.72, 0.5, 0.85], DECK));
   out.push({ id: 'ship-barrel', role: 'prop', shape: 'model', model: 'Barrel_01', position: [13.4, DECK, 0.8] });
   return out;
 }
@@ -260,9 +260,11 @@ function shipLooks(): KitPieceDef[] {
     { kind: line([[STERN, BEAM - 0.25, QD - 0.2], [STERN + 0.8, BEAM, QD - 0.2], [-10, BEAM, QD - 0.2], [BREAK, BEAM, QD - 0.2]]), material: 'hull', position: [0, 0, 0] },
     { kind: line([[BREAK, BEAM, h], [-4, BEAM, h], [-1.5, BEAM, h]]), material: 'hull', position: [0, 0, 0] },
     { kind: line([[1.5, BEAM, h], [6, BEAM, h], [10, BEAM, h], [BOW, BEAM, h], [13.3, 3.3, h], [14.2, 2.42, h], [15.1, 1.5, h], [15.9, 0.72, h], [16.65, 0.08, h]]), material: 'hull', position: [0, 0, 0] },
-    { kind: 'figurehead', material: 'toy', position: [16.9, 2.75, 0], scale: 1.1 },
-    { kind: 'streamer:3', material: 'flagRed', position: [2.5, DECK + 11.1, 0] },
-    { kind: 'streamer:2.4', material: 'flag', position: [9.5, DECK + 8.75, 0] },
+    { kind: 'figurehead', material: 'toy', position: [16.9, 1.75, 0], scale: 1.1 },
+    { kind: `railCap:${(BEAM * 2).toFixed(1)}:0.9`, material: 'timber', position: [STERN + 0.1, QD, 0], yaw: Math.PI / 2 },
+    { kind: 'railCap:2.6:0.9', material: 'timber', position: [BREAK - 0.1, QD, 0], yaw: Math.PI / 2 },
+    { kind: 'streamer:3', material: 'cloth', tint: '#e8503a', position: [2.5, DECK + 11.1, 0] },
+    { kind: 'streamer:2.4', material: 'cloth', tint: '#ffcf3a', position: [9.5, DECK + 8.75, 0] },
     // Sails lie along the ship (both teams see them face on), above everyone's heads on deck.
     { kind: `sail:2.15:5.5:-5.7:5.7:-4.5:10.3:2.15:9.3`, material: 'sail', position: [0, 0, 0] },
     { kind: `sail:9.2:5.4:3.6:5.5:4.4:8.1:9.2:7.5`, material: 'sail', position: [0, 0, 0] },
@@ -277,12 +279,12 @@ function shipLooks(): KitPieceDef[] {
     { kind: 'lanternFrame:0.5', material: 'brass', position: [0, DECK - 0.2, 0], castShadow: false },
     { kind: 'lanternGlow:0.5', material: 'lampGlow', position: [0, DECK - 0.2, 0], castShadow: false },
   ];
-  for (const m of MASTS) out.push({ kind: `nest:${NEST.hx}:${NEST.hz}:${NEST.wall}:${NEST.gap}`, material: 'plank', position: [m.x, DECK + m.nest, 0] });
+  for (const m of MASTS) out.push({ kind: `nest:${NEST.hx}:${NEST.hz}:${NEST.wall}:${NEST.gap}`, material: 'timber', position: [m.x, DECK + m.nest, 0] });
   for (const sz of [1, -1]) {
     const yaw = sz > 0 ? 0 : Math.PI;
     for (const m of MASTS) out.push({ kind: `net:${NET_W}:${m.nest}`, material: 'rope', position: [m.x, DECK, sz * NET_Z], paint: false });
-    for (const x of [-11.6, -9.9, -5.2, -3.2, 3.2, 5.4, 8.4, 10.6]) out.push({ kind: 'porthole', material: 'toy', position: [x, 1.2, sz * (BEAM + 0.16)], yaw });
-    for (const x of [-12, -10.3]) out.push({ kind: 'porthole', material: 'toy', position: [x, 3.6, sz * (BEAM + 0.16)], yaw });
+    for (const x of [-11.6, -9.9, -5.2, -3.2, 3.2, 5.4, 8.4, 10.6]) out.push({ kind: 'porthole', material: 'toy', position: [x, 1.2, sz * (BEAM + 0.16)], yaw, castShadow: false });
+    for (const x of [-12, -10.3]) out.push({ kind: 'porthole', material: 'toy', position: [x, 3.6, sz * (BEAM + 0.16)], yaw, castShadow: false });
     out.push({ kind: 'anchor', material: 'iron', position: [12.0, 0.75, sz * (BEAM + 0.24)], yaw });
     for (const x of HORNS) out.push({ kind: 'horn', material: 'toy', position: [x, DECK + 0.5, sz * 3.05], yaw });
     for (const x of [STERN + 0.12]) {
@@ -292,7 +294,7 @@ function shipLooks(): KitPieceDef[] {
     out.push({ kind: 'bunting:8', material: 'cloth', position: [BREAK + 0.3, DECK + 0.98, sz * (BEAM + 0.06)], castShadow: false });
     for (const [, x0, z0, x1, z1, y] of RAILS) {
       const l = Math.hypot(x1 - x0, z1 - z0);
-      out.push({ kind: `railCap:${l.toFixed(2)}:0.9`, material: 'plank', position: [(x0 + x1) / 2, y, (sz * (z0 + z1)) / 2], yaw: -Math.atan2(sz * (z1 - z0), x1 - x0) });
+      out.push({ kind: `railCap:${l.toFixed(2)}:0.9`, material: 'timber', position: [(x0 + x1) / 2, y, (sz * (z0 + z1)) / 2], yaw: -Math.atan2(sz * (z1 - z0), x1 - x0) });
     }
   }
   return out;
@@ -321,6 +323,8 @@ const CAVE_ROOF = -1.4;
 const SHAFT = 0.9;
 const STUMP: [number, number] = [40, 26];
 const HOUSE: [number, number] = [10, 20];
+/** The stump's ring sits this far towards its opening, so its back wall stops even Big Bonk over the hole. */
+const STUMP_SHIFT = 0.45;
 const hole = ([x, z]: [number, number]): Rect => [x - SHAFT, z - SHAFT, x + SHAFT, z + SHAFT];
 const mirrorRect = (r: Rect): Rect => [r[0], -r[3], r[2], -r[1]];
 
@@ -397,22 +401,22 @@ function wayOuts(): Solid[] {
   for (let i = 0; i < n; i++) {
     const t = 0.78 + (i / (n - 1)) * (Math.PI * 2 - 1.56);
     const r = 1.52;
-    out.push({ id: `stump-bark${i}`, role: 'cover', invisible: true, shape: 'box', material: 'trunk', position: [sx + Math.cos(t) * r, 0.75, sz + Math.sin(t) * r], size: [0.26, 1.5, 1.02], rotation: [0, -t, 0] });
+    out.push({ id: `stump-bark${i}`, role: 'cover', invisible: true, shape: 'box', material: 'trunk', position: [sx + STUMP_SHIFT + Math.cos(t) * r, 0.75, sz + Math.sin(t) * r], size: [0.26, 1.5, 1.02], rotation: [0, -t, 0] });
   }
   // The garden house: three plank walls, a doorway towards +x, a shingled roof. A rug hides the hole.
   const [hx, hz] = HOUSE;
   const w = 1.45;
-  out.push(boxAt('house-back', 'structure', 'houseWall', hx - w, hz, [0.14, 2.36, w * 2]));
+  out.push(boxAt('house-back', 'structure', 'houseWall', hx - 1.02, hz, [0.14, 2.36, w * 2]));
   for (const s of [-1, 1]) {
-    out.push(boxAt(`house-side${s}`, 'structure', 'houseWall', hx, hz + s * (w - 0.07), [w * 2 - 0.14, 2.36, 0.14]));
+    out.push(boxAt(`house-side${s}`, 'structure', 'houseWall', hx + 0.215, hz + s * (w - 0.07), [2.33, 2.36, 0.14]));
     out.push(boxAt(`house-front${s}`, 'structure', 'houseWall', hx + w, hz + s * 1.09, [0.14, 2.36, 0.72]));
-    out.push({ id: `house-roof${s}`, role: 'structure', shape: 'box', material: 'pinkRoof', position: [hx, 2.72, hz + s * 0.86], size: [3.5, 0.12, 2.05], rotation: [s * 0.62, 0, 0] });
-    out.push(boxAt(`house-window${s}`, 'decor', 'porthole', hx - 0.2, hz + s * (w + 0.01), [0.8, 0.7, 0.05], 1.0));
-    out.push(boxAt(`house-sill${s}`, 'decor', 'white', hx - 0.2, hz + s * (w + 0.05), [1.0, 0.08, 0.16], 0.92), boxAt(`house-mull${s}`, 'decor', 'white', hx - 0.2, hz + s * (w + 0.03), [0.06, 0.74, 0.06], 0.98));
+    out.push({ id: `house-roof${s}`, role: 'structure', shape: 'box', material: 'pinkRoof', position: [hx + 0.215, 2.72, hz + s * 0.86], size: [3.1, 0.12, 2.05], rotation: [s * 0.62, 0, 0] });
+    out.push(boxAt(`house-window${s}`, 'decor', 'porthole', hx + 0.2, hz + s * (w + 0.01), [0.8, 0.7, 0.05], 1.0));
+    out.push(boxAt(`house-sill${s}`, 'decor', 'white', hx + 0.2, hz + s * (w + 0.05), [1.0, 0.08, 0.16], 0.92), boxAt(`house-mull${s}`, 'decor', 'white', hx + 0.2, hz + s * (w + 0.03), [0.06, 0.74, 0.06], 0.98));
   }
-  for (const e of [-1, 1]) out.push({ id: `house-gable${e}`, role: 'decor', castShadow: true, shape: 'box', material: 'houseWall', position: [hx + e * (w - 0.02), 2.36, hz], size: [0.1, 1.55, 1.55], rotation: [Math.PI / 4, 0, 0] });
+  for (const e of [-1, 1]) out.push({ id: `house-gable${e}`, role: 'decor', castShadow: true, shape: 'box', material: 'houseWall', position: [hx + (e > 0 ? w - 0.02 : -1.0), 2.36, hz], size: [0.1, 1.55, 1.55], rotation: [Math.PI / 4, 0, 0] });
   out.push(boxAt('house-lintel', 'decor', 'white', hx + w + 0.02, hz, [0.16, 0.14, 1.6], 2.06));
-  out.push(disc('house-rug', 'rug', hx, hz, 1.12, 0.045), disc('house-rug-ring', 'white', hx, hz, 1.26, 0.03));
+  out.push(disc('house-rug', 'rug', hx + 0.17, hz, 1.1, 0.045), disc('house-rug-ring', 'white', hx + 0.17, hz, 1.22, 0.03));
   return out;
 }
 
@@ -468,7 +472,7 @@ function undergroundLooks(): KitPieceDef[] {
     out.push({ kind: `ladder:0.9:${(PIT_FLOOR - y).toFixed(2)}`, material: 'pitProp', position: [TRAP[2] - 0.05, y, (s * (TRAP[1] + TRAP[3])) / 2], yaw: Math.PI / 2, ...quiet });
     for (const [x, z] of [STUMP, HOUSE]) out.push({ kind: `ladder:0.9:${-y}`, material: 'pitProp', position: [x + SHAFT - 0.06, y, s * z], yaw: Math.PI / 2, ...quiet });
     // Above ground: the stump and the leaves over its hole, toadstools and bushes round both.
-    out.push({ kind: 'stump:1.35:1.6:1.6', material: 'trunk', position: [STUMP[0], 0, s * STUMP[1]] }, { kind: 'leafCover:1.25', material: 'cloth', position: [STUMP[0], 0, s * STUMP[1]] });
+    out.push({ kind: 'stump:1.35:1.6:1.6', material: 'trunk', position: [STUMP[0] + STUMP_SHIFT, 0, s * STUMP[1]] }, { kind: 'leafCover:1.25', material: 'cloth', position: [STUMP[0] + 0.25, 0, s * STUMP[1]], castShadow: false });
     for (const [x, z, k, t] of [[37.7, 27.6, 1.2, 0], [38.2, 24, 1, 1], [40.4, 28.6, 1.1, 2], [8.0, 21.9, 0.9, 1], [8.1, 18.1, 0.85, 2]]) out.push({ kind: 'bush', material: 'leaf', position: [x, 0, s * z], scale: k, yaw: x * 3, tint: LEAVES[t] });
   }
   // The caves: crystals under the sandbox, toadstools under the bow.
@@ -1033,18 +1037,19 @@ export const parkMap: GameMap = {
     pinkBucket: { color: '#ff4fa3', roughness: 0.5 },
     tealBucket: { color: '#16b8b0', roughness: 0.5 },
     // The ship: purple hull, yellow trim, warm planks.
-    hull: { color: '#6d4bc4', texture: { set: 'weathered_planks', tile: 1.6, normalScale: 1.3, reliefOnly: true }, wear: { color: '#3d2c74', amount: 0.6, scale: 1.6, streaks: 0.5 } },
+    hull: { color: '#7d4fb4', texture: { set: 'weathered_planks', tile: 1.6, normalScale: 1.3, reliefOnly: true }, wear: { color: '#53306a', amount: 0.55, scale: 1.6, streaks: 0.45 } },
     trim: { color: '#d9a92f', texture: { set: 'weathered_planks', tile: 1.2, normalScale: 1, reliefOnly: true }, wear: { color: '#8a6426', amount: 0.6, scale: 1.1, streaks: 0.45 } },
     deck: { color: '#e8b98a', texture: { set: 'wooden_rough_planks', tile: 2.2 } },
     plank: { color: '#f0c49a', texture: { set: 'weathered_planks', tile: 1.4 } },
-    mast: { color: '#c08a5a', texture: { set: 'weathered_planks', tile: 1 } },
+    mast: { color: '#c48a52', texture: { set: 'weathered_planks', tile: 1, normalScale: 1, reliefOnly: true }, wear: { color: '#7e5230', amount: 0.55, scale: 0.8, streaks: 0.4 } },
+    // Oiled boards: the nests, rail caps and horn boxes.
+    timber: { color: '#d9a468', texture: { set: 'weathered_planks', tile: 1.1, normalScale: 1.1, reliefOnly: true }, wear: { color: '#8f6238', amount: 0.55, scale: 0.7, streaks: 0.4 } },
     porthole: { color: '#2b2b55', emissive: '#5fd8ff', emissiveIntensity: 0.15, roughness: 0.3 },
     chest: { color: '#b8733c', texture: { set: 'weathered_planks', tile: 0.8 } },
     // Neutral pennants (no team colour on the shared ground in the middle).
     flag: { color: '#ffcf3a', roughness: 0.9 },
-    flagRed: { color: '#e8503a', roughness: 0.9 },
-    slide: { color: '#9660e8', roughness: 0.35, wear: { color: '#6a43ad', amount: 0.55, scale: 1.4, roughness: 0.25 } },
-    slideSide: { color: '#6f3bc9', roughness: 0.45, wear: { color: '#472a85', amount: 0.5, scale: 1.2 } },
+    slide: { color: '#b06ad6', roughness: 0.35, wear: { color: '#6a43ad', amount: 0.55, scale: 1.4, roughness: 0.25 } },
+    slideSide: { color: '#8a48b8', roughness: 0.45, wear: { color: '#472a85', amount: 0.5, scale: 1.2 } },
     tube: { color: '#b07cff', opacity: 0.35, roughness: 0.2 },
     rainbowRed: { color: '#e04444', texture: { set: 'concrete_wall_006', tile: 2, normalScale: 0.6, reliefOnly: true }, wear: { color: '#8f2c2e', amount: 0.5, scale: 1.3, streaks: 0.3 } },
     rainbowOrange: { color: '#e68a2e', texture: { set: 'concrete_wall_006', tile: 2, normalScale: 0.6, reliefOnly: true }, wear: { color: '#9a5822', amount: 0.5, scale: 1.3, streaks: 0.3 } },

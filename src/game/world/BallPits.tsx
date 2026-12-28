@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useRapier } from '@react-three/rapier';
-import { CanvasTexture, Color, DynamicDrawUsage, Group, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, RepeatWrapping, SphereGeometry, SRGBColorSpace } from 'three';
+import { CanvasTexture, Color, DynamicDrawUsage, Group, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, OctahedronGeometry, PlaneGeometry, RepeatWrapping, SphereGeometry, SRGBColorSpace } from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { BALL_PIT } from '../../config/constants';
 import type { MatchRuntime } from '../match/matchRuntime';
@@ -19,9 +19,12 @@ const COLOURS = ['#f0483e', '#ff9a2e', '#ffd93a', '#4cc35a', '#2f9bea', '#9a5cf0
 /** Loose balls hanging in the space below the surface, drawn only for a camera down among them. */
 const DEEP = 420;
 
-/** Round balls that stay cheap: 80 triangles, smooth normals. */
-function ballGeometry(radius: number) {
-  const g = new IcosahedronGeometry(radius, 1);
+/** Beyond this from a pit's middle its balls are drawn with fewer triangles (m). */
+const FAR = 17;
+
+/** Round balls that stay cheap: 80 triangles near, 32 far away, smooth normals. */
+function ballGeometry(radius: number, far = false) {
+  const g = far ? new OctahedronGeometry(radius * 1.06, 1) : new IcosahedronGeometry(radius, 1);
   g.deleteAttribute('uv');
   g.deleteAttribute('normal');
   const m = mergeVertices(g);
@@ -89,6 +92,7 @@ export function BallPits({ map, match, eye, density = 1 }: { map: GameMap; match
     const radius = BALL_PIT.ballRadius * (density < 0.5 ? 1.25 : 1);
     const spacing = BALL_PIT.spacing * (density < 0.5 ? 1.25 : 1);
     const geometry = ballGeometry(radius);
+    const farGeometry = ballGeometry(radius, true);
     const material = new MeshStandardMaterial({ color: '#ffffff', roughness: 0.32 });
     const deepMaterial = material.clone();
     // Never right in the eye: they shrink away close to the camera.
@@ -157,7 +161,7 @@ export function BallPits({ map, match, eye, density = 1 }: { map: GameMap; match
       }
       return { def, mesh, deep, bed, lid, star, rest, off: new Float32Array(n * 3), vel: new Float32Array(n * 3), count: n, awake: false, swing: 0 };
     });
-    return { pits, people: new WorldPeople(), dispose: () => [geometry, material, deepMaterial, texture, starGeometry, starMaterial, lidGeometry, ...extra, ...pits.flatMap((p) => [p.mesh, p.deep])].forEach((x) => x.dispose()) };
+    return { pits, geometry, farGeometry, people: new WorldPeople(), dispose: () => [geometry, farGeometry, material, deepMaterial, texture, starGeometry, starMaterial, lidGeometry, ...extra, ...pits.flatMap((p) => [p.mesh, p.deep])].forEach((x) => x.dispose()) };
   }, [map, density]);
   useEffect(() => () => kit.dispose(), [kit]);
 
@@ -213,6 +217,7 @@ export function BallPits({ map, match, eye, density = 1 }: { map: GameMap; match
       const cam = camera.position;
       const inside = cam.x > rect[0] && cam.x < rect[2] && cam.z > rect[1] && cam.z < rect[3];
       p.deep.visible = inside && cam.y > floor - 0.2 && cam.y < surface + 0.1;
+      p.mesh.geometry = Math.hypot(cam.x - (rect[0] + rect[2]) / 2, cam.y - surface, cam.z - (rect[1] + rect[3]) / 2) > FAR ? kit.farGeometry : kit.geometry;
       // Who is in there.
       let any = false;
       let through = false;

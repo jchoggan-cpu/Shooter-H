@@ -1,71 +1,151 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
-import { Color, Euler, InstancedMesh, Matrix4, Quaternion, Vector3, type MeshStandardMaterial } from 'three';
+import { useFrame } from '@react-three/fiber';
+import { BufferAttribute, Color, Euler, Group, InstancedMesh, Matrix4, Quaternion, Vector3, type BufferGeometry, type MeshStandardMaterial } from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { paintSurfaces } from '../paint/paintSurfaces';
 import { kitGeometry } from './kitShapes';
 import type { GameMap, KitPieceDef } from './mapTypes';
 
+/** Shapes repeated at least this often stay instanced; rarer ones are baked together per material, to save draw calls. */
+const INSTANCE_FROM = 8;
+/** Below the ground (map.underground) things are drawn only for a camera lower than this (m): nothing shows them above. */
+export const UNDER_EYE = 0.6;
+
+const matrixOf = (() => {
+  const q = new Quaternion();
+  const e = new Euler();
+  const s = new Vector3();
+  const p = new Vector3();
+  return (d: KitPieceDef, m: Matrix4) => {
+    if (Array.isArray(d.scale)) s.set(...d.scale);
+    else s.setScalar(d.scale ?? 1);
+    return m.compose(p.set(...d.position), q.setFromEuler(e.set(0, d.yaw ?? 0, 0)), s);
+  };
+})();
+
+/** Several pieces of any kinds as one geometry in world space, tints worked into the vertex colours. */
+function bake(pieces: KitPieceDef[]): BufferGeometry {
+  const m = new Matrix4();
+  const c = new Color();
+  const parts = pieces.map((p) => {
+    const g = kitGeometry(p.kind).clone().applyMatrix4(matrixOf(p, m));
+    if (p.tint) {
+      c.set(p.tint);
+      const col = g.getAttribute('color') as BufferAttribute;
+      for (let i = 0; i < col.count; i++) col.setXYZ(i, col.getX(i) * c.r, col.getY(i) * c.g, col.getZ(i) * c.b);
+    }
+    return g;
+  });
+  const out = mergeGeometries(parts)!;
+  parts.forEach((g) => g.dispose());
+  out.computeBoundingSphere();
+  return out;
+}
+
+interface Batch {
+  key: string;
+  material: string;
+  shadow: boolean;
+  /** Same shape many times (drawn instanced), or null: `baked`. */
+  kind: string | null;
+  pieces: KitPieceDef[];
+  under: boolean;
+}
+
+/** Which pieces are drawn together. */
+export function kitBatches(map: GameMap): Batch[] {
+  const count = new Map<string, number>();
+  const own = (p: KitPieceDef) => `${p.kind}|${p.material}`;
+  for (const p of map.kit ?? []) count.set(own(p), (count.get(own(p)) ?? 0) + 1);
+  const below = map.underground?.below ?? -Infinity;
+  const out = new Map<string, Batch>();
+  for (const p of map.kit ?? []) {
+    // (Roof fittings hang from just above `below`.)
+    const under = p.position[1] <= below + 0.7;
+    const kind = count.get(own(p))! >= INSTANCE_FROM && !under ? p.kind : null;
+    const shadow = p.castShadow !== false;
+    const key = `${kind ?? 'baked'}|${p.material}|${shadow}|${under}`;
+    const b = out.get(key);
+    if (b) b.pieces.push(p);
+    else out.set(key, { key, material: p.material, shadow, kind, pieces: [p], under });
+  }
+  return [...out.values()];
+}
+
 /**
- * The map's procedural shapes (map.kit, kitShapes.ts), instanced: one draw call per shape, material and shadow
- * setting. Vertex colours and each piece's tint multiply the material's colour. Paint lands on them as drawn.
+ * The map's procedural shapes (map.kit, kitShapes.ts). Common ones (trees) are instanced, the rest baked into one mesh
+ * per material. Vertex colours and each piece's tint multiply the material's colour. Paint lands on them as drawn.
  */
 export function KitPieces({ map, materials }: { map: GameMap; materials: Record<string, MeshStandardMaterial> }) {
-  const groups = useMemo(() => {
-    const out = new Map<string, KitPieceDef[]>();
-    for (const p of map.kit ?? []) {
-      const key = `${p.kind}|${p.material}|${p.castShadow !== false}|${p.paint !== false}`;
-      const list = out.get(key);
-      if (list) list.push(p);
-      else out.set(key, [p]);
-    }
-    return [...out.entries()];
-  }, [map]);
+  const batches = useMemo(() => kitBatches(map), [map]);
   // The same material with vertex colours on (its own copy: solids share the plain one).
   const coloured = useMemo(() => {
     const out: Record<string, MeshStandardMaterial> = {};
-    for (const p of map.kit ?? []) {
-      if (out[p.material]) continue;
-      const source = materials[p.material];
+    for (const { material } of batches) {
+      if (out[material]) continue;
+      const source = materials[material];
       const m = source.clone();
       m.onBeforeCompile = source.onBeforeCompile;
       const key = source.customProgramCacheKey();
       m.customProgramCacheKey = () => `${key}-kit`;
       m.vertexColors = true;
-      out[p.material] = m;
+      out[material] = m;
     }
     return out;
-  }, [map, materials]);
+  }, [batches, materials]);
   useLayoutEffect(() => () => Object.values(coloured).forEach((m) => m.dispose()), [coloured]);
+
+  // What paint hits: every piece by its own shape (never drawn), so a ray only tests the few it passes near.
+  useLayoutEffect(() => {
+    const byKind = new Map<string, KitPieceDef[]>();
+    for (const p of map.kit ?? []) {
+      if (p.paint === false) continue;
+      const k = `${p.kind}|${p.material}`;
+      if (!byKind.has(k)) byKind.set(k, []);
+      byKind.get(k)!.push(p);
+    }
+    const m = new Matrix4();
+    const offs = [...byKind.values()].map((pieces) => {
+      const probe = new InstancedMesh(kitGeometry(pieces[0].kind), coloured[pieces[0].material], pieces.length);
+      pieces.forEach((p, i) => probe.setMatrixAt(i, matrixOf(p, m)));
+      return paintSurfaces.register(probe, pieces.map((_, i) => i));
+    });
+    return () => offs.forEach((off) => off());
+  }, [map, coloured]);
+
+  const under = useRef<Group>(null);
+  useFrame(({ camera }) => {
+    if (under.current) under.current.visible = camera.position.y < UNDER_EYE;
+  });
   return (
     <>
-      {groups.map(([key, pieces]) => (
-        <KitGroup key={key} pieces={pieces} material={coloured[pieces[0].material]} />
-      ))}
+      {batches.filter((b) => !b.under).map((b) => <KitBatch key={b.key} batch={b} material={coloured[b.material]} />)}
+      <group ref={under}>
+        {batches.filter((b) => b.under).map((b) => <KitBatch key={b.key} batch={b} material={coloured[b.material]} />)}
+      </group>
     </>
   );
 }
 
-function KitGroup({ pieces, material }: { pieces: KitPieceDef[]; material: MeshStandardMaterial }) {
+function KitBatch({ batch, material }: { batch: Batch; material: MeshStandardMaterial }) {
+  const { kind, pieces, shadow } = batch;
   const ref = useRef<InstancedMesh>(null);
-  const geometry = kitGeometry(pieces[0].kind);
+  const baked = useMemo(() => (kind ? null : bake(pieces)), [kind, pieces]);
+  useLayoutEffect(() => () => baked?.dispose(), [baked]);
   useLayoutEffect(() => {
+    if (!kind) return;
     const mesh = ref.current!;
     const m = new Matrix4();
-    const q = new Quaternion();
-    const e = new Euler();
     const c = new Color();
-    const s = new Vector3();
     pieces.forEach((p, i) => {
-      if (Array.isArray(p.scale)) s.set(...p.scale);
-      else s.setScalar(p.scale ?? 1);
-      mesh.setMatrixAt(i, m.compose(new Vector3(...p.position), q.setFromEuler(e.set(0, p.yaw ?? 0, 0)), s));
+      mesh.setMatrixAt(i, matrixOf(p, m));
       mesh.setColorAt(i, c.set(p.tint ?? '#ffffff'));
     });
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.computeBoundingSphere();
-    if (pieces[0].paint === false) return;
-    return paintSurfaces.register(mesh, pieces.map((_, i) => i));
-  }, [pieces, geometry]);
-  // The geometry is shared and kept (kitShapes.ts), so it is not disposed with the mesh.
-  return <instancedMesh ref={ref} args={[geometry, material, pieces.length]} castShadow={pieces[0].castShadow !== false} receiveShadow dispose={null} />;
+  }, [kind, pieces]);
+  if (baked) return <mesh geometry={baked} material={material} castShadow={shadow} receiveShadow dispose={null} />;
+  // The shape's geometry is shared and kept (kitShapes.ts), so it is not disposed with the mesh.
+  return <instancedMesh ref={ref} args={[kitGeometry(kind!), material, pieces.length]} castShadow={shadow} receiveShadow dispose={null} />;
 }

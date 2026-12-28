@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { Color, DynamicDrawUsage, Euler, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Vector3 } from 'three';
+import { Bone, Box3, Euler, Matrix4, MeshStandardMaterial, Quaternion, Skeleton, SkinnedMesh, Sphere, Vector3 } from 'three';
 import type { MatchRuntime } from '../match/matchRuntime';
 import type { PlayerEye } from '../player/Player';
 import type { GameMap, SwingerDef } from './mapTypes';
 import { SWINGERS } from '../../config/constants';
 import { paintSweep } from './paintSweep';
-import { swingerGeometry } from './swingerShapes';
+import { swingersGeometry } from './swingerShapes';
 import { pushSwinger, restSwinger, segmentToSphere, stepSwinger, SWINGER_KINDS, swingerHitPoint, type SwingerState } from './swingers';
 import { exposeParkTestHooks } from '../player/testHooks';
 import { WorldPeople } from './worldPeople';
@@ -17,36 +17,33 @@ const STEP = 1 / 60;
 export const swingerEvents: { listener: ((kind: SwingerDef['kind'], x: number, y: number, z: number, strength: number) => void) | null } = { listener: null };
 
 /**
- * The playground things that move (map.swingers): instanced per shape, nudged by paint (paintSweep.ts) and by people
- * running into them, settled by swingers.ts. Looks only, on each device; a set where everything sleeps costs no
- * matrix work or upload.
+ * The playground things that move (map.swingers): one draw call per half of the map (swingersGeometry), nudged by paint (paintSweep.ts) and by people
+ * running into them, settled by swingers.ts. Looks only, on each device; what sleeps costs no work.
  */
 export function Swingers({ map, match, eye, onPaint }: { map: GameMap; match: MatchRuntime | null; eye: PlayerEye; onPaint?: (x: number, y: number, z: number, color: string) => void }) {
   const kit = useMemo(() => {
     const defs = map.swingers ?? [];
     const material = new MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.55, metalness: 0.05 });
-    const byShape = new Map<string, number[]>();
-    defs.forEach((d, i) => {
-      const key = `${d.kind}:${d.variant ?? 0}`;
-      const list = byShape.get(key);
-      if (list) list.push(i);
-      else byShape.set(key, [i]);
-    });
-    const slot = new Int32Array(defs.length);
-    const meshOf: InstancedMesh[] = [];
-    const meshes = [...byShape.values()].map((ids) => {
-      const d = defs[ids[0]];
-      const mesh = new InstancedMesh(swingerGeometry(d.kind, d.variant ?? 0), material, ids.length);
-      mesh.instanceMatrix.setUsage(DynamicDrawUsage);
-      mesh.castShadow = mesh.receiveShadow = true;
-      ids.forEach((id, k) => {
-        slot[id] = k;
-        meshOf[id] = mesh;
-        mesh.setColorAt(k, new Color(defs[id].tint ?? '#ffffff'));
+    // One skinned mesh per half of the map (so the half behind the camera is culled): each thing is a "bone".
+    const halves = [defs.map((_, i) => i).filter((i) => defs[i].position[2] >= 0), defs.map((_, i) => i).filter((i) => defs[i].position[2] < 0)].filter((ids) => ids.length);
+    const boneOf: Bone[] = [];
+    const meshes = halves.map((ids) => {
+      const mesh = new SkinnedMesh(swingersGeometry(ids.map((i) => defs[i])), material);
+      const bones = ids.map((i) => {
+        const bone = (boneOf[i] = new Bone());
+        bone.matrixAutoUpdate = false;
+        return bone;
       });
+      // Bones placed straight in the world (no parents), with nothing to undo at rest.
+      mesh.bind(new Skeleton(bones, bones.map(() => new Matrix4())), new Matrix4());
+      mesh.castShadow = mesh.receiveShadow = true;
+      const box = new Box3();
+      for (const i of ids) box.expandByPoint(new Vector3(...defs[i].position));
+      mesh.boundingSphere = box.getBoundingSphere(new Sphere());
+      mesh.boundingSphere.radius += 3.5; // room for what hangs and swings
       return mesh;
     });
-    return { defs, states: defs.map((d, i): SwingerState => restSwinger(d, i)), slot, meshOf, meshes, material, people: new WorldPeople(), calm: new Float32Array(defs.length), late: 0 };
+    return { defs, states: defs.map((d, i): SwingerState => restSwinger(d, i)), boneOf, meshes, material, people: new WorldPeople(), calm: new Float32Array(defs.length), late: 0 };
   }, [map]);
   const tmp = useMemo(() => ({ m: new Matrix4(), q: new Quaternion(), qy: new Quaternion(), e: new Euler(), p: new Vector3(), s: new Vector3(), at: { x: 0, y: 0, z: 0 }, up: new Vector3(0, 1, 0) }), []);
 
@@ -68,23 +65,20 @@ export function Swingers({ map, match, eye, onPaint }: { map: GameMap; match: Ma
     const k = d.scale ?? 1;
     // A longer or shorter hang stretches the ropes only a little (lengths stay near the shape's own).
     tmp.s.set(k, d.length ? d.length / SWINGER_KINDS[d.kind].length : k, k);
-    kit.meshOf[i].setMatrixAt(kit.slot[i], tmp.m.compose(tmp.p.set(...d.position), tmp.q, tmp.s));
-    kit.meshOf[i].instanceMatrix.needsUpdate = true;
+    kit.boneOf[i].matrixWorld.copy(tmp.m.compose(tmp.p.set(...d.position), tmp.q, tmp.s));
   };
 
   useLayoutEffect(() => {
     kit.defs.forEach((_, i) => place(i));
-    for (const m of kit.meshes) {
-      m.computeBoundingSphere();
-      // Room for the swing, so nothing is culled mid-swing.
-      m.boundingSphere!.radius += 2;
-    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kit]);
   useEffect(
     () => () => {
       kit.material.dispose();
-      for (const m of kit.meshes) m.dispose();
+      for (const m of kit.meshes) {
+        m.geometry.dispose();
+        m.skeleton.dispose();
+      }
     },
     [kit],
   );

@@ -565,9 +565,8 @@ export interface SwingerDef {
   scale?: number;
   /** Hanging length from the pivot (swing, tyre, rope), default per kind. */
   length?: number;
-  /** Shape variant (riders: 0 snail, 1 whale). */
+  /** Shape variant (riders: 0 snail, 1 whale; other kinds: colours). */
   variant?: number;
-  tint?: string;
 }
 
 /** Soft clouds drifting round the sky (map.clouds, Clouds.tsx): purely looks, no shadows. */

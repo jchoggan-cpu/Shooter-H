@@ -15,13 +15,13 @@ function crownBlobs(variant: number, detail: number): BufferGeometry {
   const wide = [1, 0.82, 1.12][variant % 3];
   const tall = [1, 1.3, 0.86][variant % 3];
   const blobs: [number, number, number, number][] = [[0, 0.35 * tall, 0, 1.55]];
-  const n = detail > 1 ? 7 : 4;
+  const n = detail > 1 ? 5 : 4;
   for (let i = 0; i < n; i++) {
     const t = (i / n) * Math.PI * 2 + r() * 0.7;
-    const d = (1.15 + r() * 0.45) * wide;
-    blobs.push([Math.cos(t) * d, (-0.35 + r() * 0.9) * tall, Math.sin(t) * d, 0.95 + r() * 0.4]);
+    const d = (1.2 + r() * 0.35) * wide;
+    blobs.push([Math.cos(t) * d, (-0.35 + r() * 0.9) * tall, Math.sin(t) * d, (detail > 1 ? 1.12 : 0.95) + r() * 0.35]);
   }
-  if (detail > 1) blobs.push([0.35, 1.55 * tall, -0.2, 1.05], [-0.55, 1.15 * tall, 0.5, 0.95]);
+  if (detail > 1) blobs.push([0.1, 1.45 * tall, 0, 1.15]);
   else blobs.push([0, 1.3 * tall, 0, 1.1]);
   const g = mergeGeometries(
     blobs.map(([x, y, z, s], i) => lump(detail, 0.17, i * 3.1 + variant).scale(s, s * 0.88, s).translate(x, y, z)),
@@ -36,11 +36,11 @@ function trunk(variant: number): BufferGeometry {
   const bend = 0.18 * (variant % 2 ? -1 : 1);
   const at = (y: number): Vec3 => [Math.sin(y * 0.8) * bend, y, Math.sin(y * 0.6 + 1) * bend * 0.6 - 0.1 * bend];
   const radii: [number, number][] = [[-0.1, 0.5], [0.25, 0.36], [0.8, 0.29], [1.7, 0.26], [2.7, 0.23], [3.9, 0.15]];
-  for (let i = 0; i + 1 < radii.length; i++) b.bar(at(radii[i][0]), at(radii[i + 1][0]), radii[i][1], '#ffffff', radii[i + 1][1], 9);
+  for (let i = 0; i + 1 < radii.length; i++) b.bar(at(radii[i][0]), at(radii[i + 1][0]), radii[i][1], '#ffffff', radii[i + 1][1], 8);
   for (let i = 0; i < 5; i++) {
     // Roots.
     const t = (i / 5) * Math.PI * 2 + r();
-    b.bar([Math.cos(t) * 0.22, 0.3, Math.sin(t) * 0.22], [Math.cos(t) * 0.85, -0.06, Math.sin(t) * 0.85], 0.16, '#e4dccf', 0.05, 6);
+    b.bar([Math.cos(t) * 0.22, 0.3, Math.sin(t) * 0.22], [Math.cos(t) * 0.85, -0.06, Math.sin(t) * 0.85], 0.16, '#e4dccf', 0.05, 5);
   }
   for (let i = 0; i < 5; i++) {
     const t = (i / 5) * Math.PI * 2 + r() * 0.6;
@@ -48,8 +48,8 @@ function trunk(variant: number): BufferGeometry {
     const p = at(y);
     const reach = 1.1 + r() * 0.5;
     const mid: Vec3 = [p[0] + Math.cos(t) * reach * 0.6, y + 0.55, p[2] + Math.sin(t) * reach * 0.6];
-    b.bar(p, mid, 0.13, '#efe6d8', 0.09, 6);
-    b.bar(mid, [p[0] + Math.cos(t) * reach * 1.15, y + 1.35, p[2] + Math.sin(t) * reach * 1.15], 0.09, '#efe6d8', 0.04, 5);
+    b.bar(p, mid, 0.13, '#efe6d8', 0.09, 5);
+    b.bar(mid, [p[0] + Math.cos(t) * reach * 1.15, y + 1.35, p[2] + Math.sin(t) * reach * 1.15], 0.09, '#efe6d8', 0.04, 4);
   }
   return b.build();
 }
@@ -404,10 +404,10 @@ function leafCover(r: number): BufferGeometry {
   const b = new ShapeBuilder();
   const rnd = seededRandom(5);
   const greens = ['#5f8f3c', '#7aa848', '#4f7c36', '#94b552', '#a8863c'];
-  for (let i = 0; i < 46; i++) {
+  for (let i = 0; i < 34; i++) {
     const t = rnd() * Math.PI * 2;
     const d = Math.sqrt(rnd()) * r;
-    b.ball([0.34, 0.012, 0.2], greens[i % 5], [Math.cos(t) * d, 0.03 + (i % 7) * 0.006, Math.sin(t) * d], [(rnd() - 0.5) * 0.3, rnd() * 6, (rnd() - 0.5) * 0.3], 7);
+    b.ball([0.42, 0.012, 0.25], greens[i % 5], [Math.cos(t) * d, 0.03 + (i % 7) * 0.006, Math.sin(t) * d], [(rnd() - 0.5) * 0.3, rnd() * 6, (rnd() - 0.5) * 0.3], 6);
   }
   return b.build();
 }
@@ -415,8 +415,7 @@ function leafCover(r: number): BufferGeometry {
 /** A round brass-framed porthole facing +z. */
 function porthole(): BufferGeometry {
   const b = new ShapeBuilder();
-  b.cyl(0.3, 0.3, 0.05, '#3d5a8a', [0, 0, 0], [Math.PI / 2, 0, 0], 18).ball([0.28, 0.28, 0.05], '#6fb4dc', [0, 0, 0.02], undefined, 14).ring(0.32, 0.055, '#ffc94a', [0, 0, 0.03], undefined, undefined, 22, 7);
-  for (let i = 0; i < 6; i++) b.ball(0.03, '#fff0b8', [Math.cos((i / 6) * 6.283) * 0.32, Math.sin((i / 6) * 6.283) * 0.32, 0.08], undefined, 6);
+  b.cyl(0.3, 0.3, 0.05, '#3d5a8a', [0, 0, 0], [Math.PI / 2, 0, 0], 14).ball([0.28, 0.28, 0.05], '#6fb4dc', [0, 0, 0.02], undefined, 8).ring(0.32, 0.055, '#ffc94a', [0, 0, 0.03], undefined, undefined, 16, 5);
   return b.build();
 }
 

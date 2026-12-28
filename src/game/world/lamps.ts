@@ -36,7 +36,7 @@ export function lampLit(material: MeshStandardMaterial, def: MaterialDef, map: G
             float fall = max( 0.0, 1.0 - d / lampReach[i] );
             lampSum += lampLight[i] * fall * fall * ( 0.35 + 0.65 * max( 0.0, dot( lampN, to / max( d, 0.01 ) ) ) );
           }
-          totalEmissiveRadiance += diffuseColor.rgb * lampSum;
+          totalEmissiveRadiance += diffuseColor.rgb * lampSum * 3.2;
         }`,
       );
   };

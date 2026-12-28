@@ -58,7 +58,7 @@ export function Game() {
   const sceneKey = teamScene ? `match-${matchId}` : `${mode}-menu`;
   const match = useMemo(() => {
     if (!teamScene) return null;
-    const { teamSize, botLevel, handicap, characterId, quality: q, net: netState, matchMode } = useGameStore.getState();
+    const { teamSize, ffaSize, botLevel, handicap, characterId, quality: q, net: netState, matchMode } = useGameStore.getState();
     const ragdollCap = tierSettings(q, useGameStore.getState().lowFx).ragdolls;
     // Step 3b: a home Wi-Fi round uses the host's line-up (the host's lobby), this device playing its own place.
     const setup = net.setup;
@@ -68,7 +68,7 @@ export function Game() {
       const mine = roster[setup.me];
       return new MatchRuntime(map, { teamSize: setup.teamSize, level: botLevel, playerHits: mine?.hitsToOut ?? MATCH.hitsToOut, ragdollCap, roster, me: setup.me, authority: netState.role === 'host', mode: setup.mode });
     }
-    return new MatchRuntime(map, { teamSize, level: botLevel, playerHits: playerHitsToOut(getCharacter(characterId), handicap), ragdollCap, mode: matchMode });
+    return new MatchRuntime(map, { teamSize, ffaSize, level: botLevel, playerHits: playerHitsToOut(getCharacter(characterId), handicap), ragdollCap, mode: matchMode });
     // A new match only when the scene key (match id) or the map changes, not when options change mid-round.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, sceneKey]);

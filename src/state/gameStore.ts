@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { CTF, MATCH, PAINT, type BotLevelId, type QualityTier } from '../config/constants';
+import { CTF, FFA, MATCH, PAINT, type BotLevelId, type QualityTier } from '../config/constants';
 import { DEFAULT_CHARACTER, getCharacter, isCharacterId, playerHitsToOut, type CharacterId } from '../game/characters/characters';
 import type { MatchWinner } from '../game/match/matchState';
 import type { TeamId } from '../game/world/mapTypes';
@@ -43,15 +43,22 @@ function initialName(): string {
 
 export type GameMode = 'team' | 'practice';
 /**
- * The rules a team round is played by: `'splat'` Team Splat (paint-outs score, the default) or `'flag'` Capture the
- * Flag (captures score). Picked on the start screen and remembered on the device; more modes can be added here.
+ * The rules a round is played by: `'splat'` Team Splat (paint-outs score for the team, the default), `'flag'` Capture
+ * the Flag (captures score) or `'ffa'` Free-for-All (no teams: each paint-out scores for the shooter). Picked on the
+ * start screen and remembered on the device; more modes can be added here.
  */
-export type MatchMode = 'splat' | 'flag';
-export const MATCH_MODES: readonly MatchMode[] = ['splat', 'flag'];
+export type MatchMode = 'splat' | 'flag' | 'ffa';
+export const MATCH_MODES: readonly MatchMode[] = ['splat', 'flag', 'ffa'];
 export const isMatchMode = (v: unknown): v is MatchMode => MATCH_MODES.includes(v as MatchMode);
+/** Whether a mode has teams (Free-for-All has none: everyone is on their own). */
+export const hasTeams = (mode: MatchMode) => mode !== 'ffa';
 /** A mode's round settings: the score to win, the round length, and its name. */
 export const modeRules = (mode: MatchMode) =>
-  mode === 'flag' ? { scoreToWin: CTF.capturesToWin, duration: CTF.duration, name: 'Capture the Flag' } : { scoreToWin: MATCH.scoreToWin, duration: MATCH.duration, name: 'Team Splat' };
+  mode === 'flag'
+    ? { scoreToWin: CTF.capturesToWin, duration: CTF.duration, name: 'Capture the Flag' }
+    : mode === 'ffa'
+      ? { scoreToWin: FFA.scoreToWin, duration: FFA.duration, name: 'Free-for-All' }
+      : { scoreToWin: MATCH.scoreToWin, duration: MATCH.duration, name: 'Team Splat' };
 
 /** The match mode saved on this device (`splat-squad:matchMode`), or `?matchMode=` for one visit. */
 function initialMatchMode(): MatchMode {
@@ -93,6 +100,9 @@ export interface FeedLine {
   /** Capture the Flag lines: what happened to the `flag` team's flag (absent: a paint-out). */
   kind?: 'grab' | 'capture' | 'return' | 'home';
   flag?: TeamId;
+  /** Each name's paint colour (their team's, or in Free-for-All their own). */
+  byColor: string;
+  victimColor: string;
 }
 
 export interface AwardLine {
@@ -101,7 +111,30 @@ export interface AwardLine {
   /** Null when nobody has earned it yet. */
   name: string | null;
   team: TeamId | null;
+  /** The winner's paint colour (null when nobody has earned it). */
+  color: string | null;
   value: number;
+}
+
+/** Free-for-All: one place in the ranking (best first; equal points share a place number). */
+export interface RankLine {
+  /** 1 for first place; places sharing points share the number. */
+  place: number;
+  index: number;
+  name: string;
+  color: string;
+  points: number;
+  paintOuts: number;
+  timesOut: number;
+}
+
+/** Free-for-All HUD: one leaderboard row (written when the scores change). */
+export interface BoardRow {
+  index: number;
+  place: number;
+  name: string;
+  color: string;
+  points: number;
 }
 
 export interface MatchResult {
@@ -114,6 +147,9 @@ export interface MatchResult {
   /** The mode the round was played in (absent: Team Splat), and in Capture the Flag the player's flag numbers. */
   mode?: MatchMode;
   flagMine?: { grabs: number; captures: number; returns: number };
+  /** Free-for-All: everyone ranked (best first), and this device's place index in it (-1: only watching). */
+  ranking?: RankLine[];
+  myIndex?: number;
 }
 
 /** One flag as the Capture the Flag HUD shows it: at home, carried (by whom), or dropped (whole seconds left). */
@@ -170,7 +206,7 @@ export interface MyStatus {
   splats: number;
   hitsToOut: number;
   /** Painted out: by whom, and whole seconds until back in (null while in play). */
-  out: { by: string; byTeam: TeamId; respawnIn: number } | null;
+  out: { by: string; byTeam: TeamId; byColor: string; respawnIn: number } | null;
   shielded: boolean;
   paintOuts: number;
 }
@@ -192,6 +228,8 @@ export interface GameState {
   /** Team rounds: Team Splat or Capture the Flag (remembered on the device). */
   matchMode: MatchMode;
   teamSize: number;
+  /** Free-for-All on one device: players in all (the player plus bots, FFA.sizes). */
+  ffaSize: number;
   botLevel: BotLevelId;
   /** Splats that paint the player out (2 = Dad mode, 4 = Kid mode), applied on top of the character's own number. */
   handicap: number;
@@ -217,6 +255,9 @@ export interface GameState {
   roundMode: MatchMode;
   /** Capture the Flag only: both flags and the player's part (written on changes). */
   flags: FlagHud;
+  /** Free-for-All only: everyone's points, best first (written when they change), and this device's place index. */
+  board: BoardRow[];
+  myIndex: number;
   me: MyStatus;
   /** Bumped each time the player is splatted, with the hit's direction relative to the view (radians, 0 = ahead,
    *  positive = to the right) and the paint colour, for the screen-edge splotch. */
@@ -251,6 +292,7 @@ export interface GameState {
   setMode: (mode: GameMode) => void;
   setMatchMode: (mode: MatchMode) => void;
   setTeamSize: (n: number) => void;
+  setFfaSize: (n: number) => void;
   setBotLevel: (level: BotLevelId) => void;
   setHandicap: (n: number) => void;
   setCharacter: (id: CharacterId) => void;
@@ -265,6 +307,7 @@ export interface GameState {
   setClock: (clock: number) => void;
   setFeed: (feed: FeedLine[]) => void;
   setFlags: (flags: FlagHud) => void;
+  setBoard: (board: BoardRow[], myIndex: number) => void;
   setRoundMode: (mode: MatchMode) => void;
   setMe: (me: Partial<MyStatus>) => void;
   flashSplat: (angle: number, color: string) => void;
@@ -299,6 +342,7 @@ export const useGameStore = create<GameState>()((set) => ({
   mode: 'team',
   matchMode: initialMatchMode(),
   teamSize: MATCH.defaultTeamSize,
+  ffaSize: FFA.defaultSize,
   botLevel: 'rookie',
   handicap: MATCH.defaultHandicap,
   phase: 'setup',
@@ -308,6 +352,8 @@ export const useGameStore = create<GameState>()((set) => ({
   clock: MATCH.duration,
   feed: [],
   flags: freshFlagHud(),
+  board: [],
+  myIndex: 0,
   roundMode: 'splat',
   characterId: startCharacter,
   thirdPerson: false,
@@ -349,6 +395,7 @@ export const useGameStore = create<GameState>()((set) => ({
     set({ matchMode });
   },
   setTeamSize: (n) => set({ teamSize: pick(MATCH.teamSizes, n, MATCH.defaultTeamSize) }),
+  setFfaSize: (n) => set({ ffaSize: pick(FFA.sizes, n, FFA.defaultSize) }),
   setBotLevel: (botLevel) => set({ botLevel }),
   setHandicap: (n) => set({ handicap: pick(MATCH.handicaps, n, MATCH.defaultHandicap) }),
   setCharacter: (id) => {
@@ -376,6 +423,7 @@ export const useGameStore = create<GameState>()((set) => ({
       clock: modeRules(mode).duration,
       feed: [],
       flags: freshFlagHud(),
+      board: [],
       roundMode: mode,
       me: freshMe(playerHitsToOut(getCharacter(s.characterId), s.handicap)),
       result: null,
@@ -391,6 +439,7 @@ export const useGameStore = create<GameState>()((set) => ({
   setClock: (clock) => set({ clock }),
   setFeed: (feed) => set({ feed }),
   setFlags: (flags) => set({ flags }),
+  setBoard: (board, myIndex) => set({ board, myIndex }),
   setRoundMode: (roundMode) => set({ roundMode }),
   setMe: (me) => set((s) => ({ me: { ...s.me, ...me } })),
   flashSplat: (angle, color) => set((s) => ({ splatFlash: { n: s.splatFlash.n + 1, angle, color } })),

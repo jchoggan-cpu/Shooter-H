@@ -303,6 +303,44 @@ export const CTF = {
   laneFirst: 30,
 } as const;
 
+/**
+ * Free-for-All (the `'ffa'` game mode): no teams, everyone can splat everyone else, a paint-out scores 1 point for
+ * the shooter (matchState.ts). Spawn spots are `map.ffaSpawns` or derived from the nav grid (world/ffaSpawns.ts).
+ */
+export const FFA = {
+  /** First to this many points (paint-outs) wins; otherwise the highest score when the clock runs out (equal top
+   *  scores share first place). */
+  scoreToWin: 10,
+  /** Round length (s). */
+  duration: 300,
+  /** Players in all (the player plus bots) offered on the start screen; the most a home Wi-Fi round fills up to. */
+  sizes: [4, 6, 8] as readonly number[],
+  defaultSize: 6,
+  maxSize: 8,
+  /**
+   * Everyone's own paint colour by place index (`paintColorOf`, match/teams.ts), so every device agrees with no
+   * network data: bright, clearly different, told apart by lightness too (colour-blind aware), Pink and Teal first.
+   * The names go with them in the HUD and results.
+   */
+  colors: ['#ff2d95', '#14e0c8', '#ffd21f', '#8b5cf6', '#ff7a1a', '#2f6bff', '#8ee000', '#f4f1ea'] as readonly string[],
+  colorNames: ['Pink', 'Teal', 'Yellow', 'Purple', 'Orange', 'Blue', 'Lime', 'White'] as readonly string[],
+  /** Spawn spots: at least `minSpawns`, each `spawnApart` m (flat) from every other, `fromPickup` m from pickups and
+   *  `fromFlag` m from flag pads on the same floor (within `sameFloor` m up or down), and at least half of them
+   *  `fromBase` m from every team spawn (ffaSpawns.ts). Derived spots aim for `deriveCount`. */
+  minSpawns: 8,
+  spawnApart: 8,
+  fromPickup: 3,
+  fromFlag: 4,
+  fromBase: 10,
+  sameFloor: 2,
+  deriveCount: 12,
+  /** Bots never hang about this close to a spawn spot (m): roam points and goals are kept out of it. */
+  spawnKeepOut: 4,
+  /** Roam points spread over the map for bots (farthest-point sampled from the nav grid), and the lanes among them. */
+  roamPoints: 16,
+  lanes: 5,
+} as const;
+
 /** Paint-bots: body, movement and thinking. Per-level numbers are in BOT_LEVELS. */
 export const BOTS = {
   /** Capsule radius and total height (m) of a medium bot: a little slimmer and shorter than the player (a chunky
@@ -983,7 +1021,7 @@ export const NET = {
   /** WebSocket path on the same port as the game. */
   path: '/net',
   /** Bumped when messages change shape: an old page and a new host refuse each other politely. */
-  version: 2,
+  version: 3,
   /** Everyone in one game, the host included (two teams of four). */
   maxPlayers: 8,
   /** Longest name a player can pick (characters). */

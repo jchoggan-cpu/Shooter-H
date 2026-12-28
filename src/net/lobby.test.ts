@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MATCH, NET } from '../config/constants';
+import { FFA, MATCH, NET } from '../config/constants';
 import { getCharacter, playerHitsToOut } from '../game/characters/characters';
 import { BOT_NAMES } from '../game/match/teams';
 import {
@@ -8,6 +8,7 @@ import {
   cleanName,
   cleanToken,
   createLobby,
+  fitFfaSize,
   joinLobby,
   leaveLobby,
   lobbyMessage,
@@ -189,7 +190,7 @@ describe('teams and options', () => {
     expect(l.players[1].handicap).toBe(4);
     for (let i = 2; i <= 5; i++) joinLobby(l, i, `P${i}`, 'pip');
     setOptions(l, { teamSize: 2, mapId: 'yard', level: 'tricky' });
-    expect(l.options).toEqual({ mapId: 'yard', teamSize: 3, level: 'tricky', mode: 'splat' });
+    expect(l.options).toEqual({ mapId: 'yard', teamSize: 3, level: 'tricky', mode: 'splat', ffaSize: FFA.defaultSize });
   });
   it('the game mode: Team Splat by default, Capture the Flag when the host picks it, sent to everyone, only in the lobby', () => {
     const l = fresh();
@@ -283,5 +284,65 @@ describe('pause by anyone', () => {
   it('outside play nothing pauses (and a stale pause clears)', () => {
     expect(pauseRule({ by: null }, { kind: 'pause', who: 'Piper', playing: false }).by).toBeNull();
     expect(pauseRule({ by: 'Piper' }, { kind: 'pause', who: 'Jason', playing: false }).by).toBeNull();
+  });
+});
+
+describe('lobby: Free-for-All', () => {
+  it('starts with the default player count, picks one, and never goes below the people in the room', () => {
+    const l = fresh();
+    expect(l.options.ffaSize).toBe(FFA.defaultSize);
+    setOptions(l, { mode: 'ffa', ffaSize: 4 });
+    expect(l.options).toMatchObject({ mode: 'ffa', ffaSize: 4 });
+    setOptions(l, { ffaSize: 5 });
+    expect(l.options.ffaSize).toBe(4);
+    for (let id = 1; id <= 4; id++) joinLobby(l, id, `Kid ${id}`, 'pip', `token-kid-${id}`);
+    // Five people: the next offered count that fits.
+    expect(l.options.ffaSize).toBe(6);
+    setOptions(l, { ffaSize: 4 });
+    expect(l.options.ffaSize).toBe(6);
+    expect(fitFfaSize(l, 8)).toBe(8);
+  });
+
+  it('gives every person a place in joining order (host first) and fills up with paint-bots to the count', () => {
+    const l = fresh();
+    setOptions(l, { mode: 'ffa', ffaSize: 6 });
+    joinLobby(l, 1, 'Ana', 'pip', 'token-ana-123');
+    joinLobby(l, 2, 'Pip', 'whiskers', 'token-pip-123');
+    // Teams don't matter in Free-for-All: both guests on one team still get places.
+    moveTeam(l, 1, 'teal');
+    moveTeam(l, 2, 'teal');
+    const roster = startRound(l, () => 0.5);
+    expect(roster).toHaveLength(6);
+    expect(roster.slice(0, 3).map((r) => [r.name, r.human])).toEqual([
+      ['Jason', true],
+      ['Ana', true],
+      ['Pip', true],
+    ]);
+    expect(roster.slice(3).every((r) => !r.human && r.client === -1)).toBe(true);
+    expect(new Set(roster.map((r) => r.name)).size).toBe(6);
+    expect(l.players.map((p) => p.slot)).toEqual([0, 1, 2]);
+  });
+
+  it('a host that only runs the game takes no place; eight people fill the round with no bots', () => {
+    const l = fresh();
+    setOptions(l, { mode: 'ffa', ffaSize: 4 });
+    setHostPlays(l, false);
+    for (let id = 1; id <= 8; id++) joinLobby(l, id, `Kid ${id}`, 'pip', `token-kid-${id}`);
+    expect(l.options.ffaSize).toBe(8);
+    const roster = startRound(l, () => 0.5);
+    expect(roster).toHaveLength(8);
+    expect(roster.every((r) => r.human)).toBe(true);
+    expect(roster.some((r) => r.name === 'Jason')).toBe(false);
+  });
+
+  it('a late joiner or a paint-bot taking over keeps the place, and so its score and colour (same index)', () => {
+    const l = fresh();
+    setOptions(l, { mode: 'ffa', ffaSize: 4 });
+    joinLobby(l, 1, 'Ana', 'pip', 'token-ana-123');
+    startRound(l, () => 0.5);
+    const slot = l.players.find((p) => p.name === 'Ana')!.slot;
+    leaveLobby(l, 1);
+    const back = joinLobby(l, 7, 'Ana', 'pip', 'token-ana-123');
+    expect(back.ok && back.player.slot).toBe(slot);
   });
 });

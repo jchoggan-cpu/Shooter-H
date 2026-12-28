@@ -157,6 +157,18 @@ export function applyFlags(state: FlagMatchState, wire: readonly FlagWire[], cap
   return changed;
 }
 
+/**
+ * Guest, Free-for-All: the host's points per place copied into the mirror's list, in place (whole numbers, never
+ * negative; places the host did not send, or not numbers, stay as they were; extra entries are ignored).
+ */
+export function applyPoints(points: number[], pts: readonly unknown[]): void {
+  const n = Math.min(points.length, pts.length);
+  for (let i = 0; i < n; i++) {
+    const v = pts[i];
+    if (typeof v === 'number' && Number.isFinite(v)) points[i] = Math.max(0, Math.round(v));
+  }
+}
+
 /** Guest: the host's results as this device's results screen shows them (its own numbers are its place's, `me`). */
 export function guestResult(m: OverMsg, me: number): MatchResult {
   const [paintOuts, timesOut, splatsPlaced] = m.stats[me] ?? [0, 0, 0];
@@ -165,6 +177,11 @@ export function guestResult(m: OverMsg, me: number): MatchResult {
     const [grabs, captures, returns] = m.flagStats?.[me] ?? [0, 0, 0];
     result.mode = 'flag';
     result.flagMine = { grabs, captures, returns };
+  }
+  if (m.mode === 'ffa') {
+    result.mode = 'ffa';
+    result.ranking = m.ranking ?? [];
+    result.myIndex = me;
   }
   return result;
 }

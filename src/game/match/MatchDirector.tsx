@@ -16,6 +16,8 @@ export function MatchDirector({ match }: { match: MatchRuntime }) {
     s.setScores({ ...match.match.scores });
     s.setFeed([]);
     s.setFlags(freshFlagHud());
+    // Free-for-All: everyone on 0 points, in order (empty in team modes).
+    s.setBoard(match.mode === 'ffa' ? match.board() : [], match.me);
     s.setRoundMode(match.mode);
     s.setMe({ splats: 0, hitsToOut: match.player.rules.hitsToOut, out: null, paintOuts: 0 });
     match.syncHud();

@@ -14,6 +14,11 @@ export interface MatchRules {
    * captures score (`captureScored`); paint-outs still count in the stats, awards and feed. Default true.
    */
   paintOutsScore?: boolean;
+  /**
+   * Free-for-All: a paint-out scores 1 point for the shooter themselves (`MatchState.points`), not a team; the first
+   * to `scoreToWin` wins, at the bell the highest points (equal top points share first place). Default false.
+   */
+  perPlace?: boolean;
 }
 
 export interface ParticipantStats {
@@ -50,12 +55,16 @@ export interface MatchState {
   elapsed: number;
   timeLeft: number;
   scores: Record<TeamId, number>;
+  /** Free-for-All: each place's points (paint-outs scored), by roster index; all 0 and unused in team modes. */
+  points: number[];
   stats: ParticipantStats[];
   feed: FeedEntry[];
   feedSerial: number;
   over: boolean;
   winner: MatchWinner | null;
-  /** Why it ended: a team reached the score, or the timer ran out. */
+  /** Free-for-All: the places that finished first (one, or several sharing the top points), set when it ends. */
+  leaders: number[];
+  /** Why it ended: a team (or in Free-for-All someone) reached the score, or the timer ran out. */
   endReason: 'score' | 'time' | null;
 }
 
@@ -64,11 +73,13 @@ export function createMatch(participants: number, rules: MatchRules): MatchState
     elapsed: 0,
     timeLeft: rules.duration,
     scores: { pink: 0, teal: 0 },
+    points: Array.from({ length: participants }, () => 0),
     stats: Array.from({ length: participants }, () => ({ paintOuts: 0, timesOut: 0, splatsPlaced: 0, splatsLanded: 0 })),
     feed: [],
     feedSerial: 0,
     over: false,
     winner: null,
+    leaders: [],
     endReason: null,
   };
 }
@@ -86,6 +97,7 @@ export function tickMatch(m: MatchState, dt: number): boolean {
   m.timeLeft = 0;
   m.over = true;
   m.winner = leader(m.scores);
+  m.leaders = topPlaces(m.points);
   m.endReason = 'time';
   return true;
 }
@@ -111,8 +123,67 @@ export function recordPaintOut(m: MatchState, shooter: number, victim: number, r
   m.stats[victim].timesOut++;
   pushFeed(m, { id: ++m.feedSerial, by: shooter, victim, at: m.elapsed }, rules);
   if (rules.paintOutsScore === false) return false;
+  if (rules.perPlace) {
+    m.points[shooter]++;
+    if (m.points[shooter] < rules.scoreToWin) return false;
+    m.over = true;
+    m.winner = 'tie';
+    m.leaders = [shooter];
+    m.endReason = 'score';
+    return true;
+  }
   m.scores[team]++;
   return reachedScore(m, team, rules);
+}
+
+/** Free-for-All: the places with the most points (all of them while everyone has the same; empty with nobody). */
+export function topPlaces(points: readonly number[]): number[] {
+  let best = -Infinity;
+  for (const p of points) best = Math.max(best, p);
+  const out: number[] = [];
+  points.forEach((p, i) => {
+    if (p === best) out.push(i);
+  });
+  return out;
+}
+
+/**
+ * Free-for-All ranking (pure): every place, best first, by points, then fewer times painted out, then more splats
+ * landed, then the lower index. Places with equal points share a place number (1, 1, 3 ...): points alone decide
+ * who shares first.
+ */
+export function ffaRanking(points: readonly number[], stats: readonly ParticipantStats[]): { index: number; place: number }[] {
+  const order = points.map((_, i) => i);
+  const st = (i: number) => stats[i] ?? { paintOuts: 0, timesOut: 0, splatsPlaced: 0, splatsLanded: 0 };
+  order.sort((a, b) => points[b] - points[a] || st(a).timesOut - st(b).timesOut || st(b).splatsLanded - st(a).splatsLanded || a - b);
+  const out: { index: number; place: number }[] = [];
+  order.forEach((index, k) => {
+    const place = k > 0 && points[order[k - 1]] === points[index] ? out[k - 1].place : k + 1;
+    out.push({ index, place });
+  });
+  return out;
+}
+
+/**
+ * Free-for-All awards: Most Paint-Outs, Most Paint Spread and Best Dodger (painted out the fewest times among those
+ * who scored; ties go to more points, then the lower index). An award nobody has earned has winner -1.
+ */
+export function ffaAwards(m: MatchState): Award[] {
+  const best = (score: (i: number) => number[]) => bestOf(m.stats.length, score);
+  const outs = best((i) => [m.stats[i].paintOuts, m.stats[i].splatsLanded]);
+  const dodger = best((i) => [(m.points[i] ?? 0) > 0 ? 1 : 0, -m.stats[i].timesOut, m.points[i] ?? 0]);
+  const outsValue = m.stats[outs]?.paintOuts ?? 0;
+  const dodgeValue = m.stats[dodger]?.timesOut ?? 0;
+  return [
+    { title: 'Most Paint-Outs', detail: plural(outsValue, 'paint-out', 'paint-outs'), winner: outsValue > 0 ? outs : -1, value: outsValue },
+    spreadAward(m),
+    {
+      title: 'Best Dodger',
+      detail: `${plural(dodgeValue, 'time', 'times')} painted out`,
+      winner: (m.points[dodger] ?? 0) > 0 ? dodger : -1,
+      value: dodgeValue,
+    },
+  ];
 }
 
 /** Adds a line to the feed, keeping only the newest `rules.feedSize`. */

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { MATCH, TEAM_COLORS } from '../config/constants';
+import { boardPills, ordinal, placeLine, textOn, topAndMe, type PlaceRow } from '../game/match/ffaText';
 import { formatClock } from '../game/match/matchState';
 import { TEAM_NAMES } from '../game/match/teams';
 import { modeRules, useGameStore, type FeedLine } from '../state/gameStore';
@@ -18,6 +19,7 @@ export function TeamHud({ watching = false }: { watching?: boolean }) {
   const mode = useGameStore((s) => s.roundMode);
   const flag = mode === 'flag';
   const rules = modeRules(mode);
+  if (mode === 'ffa') return <FfaHud watching={watching} />;
   return (
     <div className={flag ? 'hud team-hud flag-mode' : 'hud team-hud'}>
       {!watching && <Crosshair />}
@@ -48,6 +50,68 @@ export function TeamHud({ watching = false }: { watching?: boolean }) {
   );
 }
 
+/**
+ * Free-for-All HUD: no team pills. The scoreboard shows your own place and points ("2nd · 4 pts") in your colour, the
+ * clock with "Free-for-All · first to 10", and the leader (or, when you lead, who is chasing you); under it, on wider
+ * screens, a small leaderboard of the top three plus you. No flag chips.
+ */
+function FfaHud({ watching }: { watching: boolean }) {
+  const board = useGameStore((s) => s.board);
+  const myIndex = useGameStore((s) => s.myIndex);
+  const clock = useGameStore((s) => s.clock);
+  const rules = modeRules('ffa');
+  const me = watching ? -1 : myIndex;
+  const { mine, other } = boardPills(board, me);
+  return (
+    <div className="hud team-hud ffa-mode">
+      {!watching && <Crosshair />}
+      <div className="scoreboard" aria-live="polite">
+        <BoardPill row={mine} you={!watching} side="left" />
+        <div className="clock">
+          <strong>{formatClock(clock)}</strong>
+          <span className="clock-mode">
+            {rules.name} · first to {rules.scoreToWin}
+          </span>
+        </div>
+        <BoardPill row={other} you={false} side="right" />
+      </div>
+      <ol className="ffa-board" aria-label="Leaderboard">
+        {topAndMe(board, me).map((r) => (
+          <li key={r.index} className={r.index === me ? 'me' : undefined} style={{ ['--paint' as string]: r.color }}>
+            <span className="ffa-place">{ordinal(r.place)}</span>
+            <span className="ffa-dot" aria-hidden />
+            <span className="ffa-name">{r.index === me ? 'You' : r.name}</span>
+            <strong>{r.points}</strong>
+          </li>
+        ))}
+      </ol>
+      <SplatFeed />
+      {!watching && <MyHud />}
+    </div>
+  );
+}
+
+/** One scoreboard pill in Free-for-All: a place's colour, its place and points (yours says "You"). */
+function BoardPill({ row, you, side }: { row: PlaceRow | null; you: boolean; side: 'left' | 'right' }) {
+  if (!row) return <div className={`score ffa-pill ${side} empty`} />;
+  return (
+    <div className={`score ffa-pill ${side}${you ? ' mine' : ''}`} style={{ background: row.color, color: textOn(row.color) }} data-ffa-pill={side}>
+      {you ? (
+        <>
+          <span>You</span>
+          <strong className="ffa-pill-line">{placeLine(row)}</strong>
+        </>
+      ) : (
+        <>
+          <span className="ffa-pill-place">{ordinal(row.place)}</span>
+          <span className="ffa-pill-name">{row.name}</span>
+          <strong>{row.points}</strong>
+        </>
+      )}
+    </div>
+  );
+}
+
 /** What is about this device's own player: splats on you, paint-outs, tank, skill, gear, painted out. */
 function MyHud() {
   const me = useGameStore((s) => s.me);
@@ -68,7 +132,7 @@ function MyHud() {
       <GearCard />
       <EdgeSplotch />
       {me.shielded && <div className="shield-glow" aria-hidden />}
-      {me.out && <PaintedOut by={me.out.by} color={TEAM_COLORS[me.out.byTeam]} respawnIn={me.out.respawnIn} />}
+      {me.out && <PaintedOut by={me.out.by} color={me.out.byColor ?? TEAM_COLORS[me.out.byTeam]} respawnIn={me.out.respawnIn} />}
     </>
   );
 }
@@ -89,7 +153,8 @@ function SplatFeed() {
 }
 
 function FeedText({ f }: { f: FeedLine }) {
-  const who = <b style={{ color: TEAM_COLORS[f.byTeam] }}>{f.by}</b>;
+  // Each name in its paint colour: the team's, or in Free-for-All the person's own.
+  const who = <b style={{ color: f.byColor ?? TEAM_COLORS[f.byTeam] }}>{f.by}</b>;
   const flag = f.flag ? <b style={{ color: TEAM_COLORS[f.flag] }}>{TEAM_NAMES[f.flag]}</b> : null;
   switch (f.kind) {
     case 'grab':
@@ -115,7 +180,7 @@ function FeedText({ f }: { f: FeedLine }) {
     default:
       return (
         <>
-          {who} painted out <b style={{ color: TEAM_COLORS[f.victimTeam] }}>{f.victim}</b>
+          {who} painted out <b style={{ color: f.victimColor ?? TEAM_COLORS[f.victimTeam] }}>{f.victim}</b>
         </>
       );
   }

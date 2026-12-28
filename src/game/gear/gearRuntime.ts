@@ -1,5 +1,5 @@
 import { GEAR } from '../../config/constants';
-import type { TeamId } from '../match/teams';
+import { rivalSides, type Side } from '../match/teams';
 import { spreadDirection, type Vec3Like } from '../paint/ballistics';
 import {
   blasterDef,
@@ -159,7 +159,7 @@ export class GearRuntime {
 
   constructor(
     readonly spots: readonly PickupSpotLike[],
-    teams: readonly TeamId[],
+    teams: readonly Side[],
     public host: GearHost,
     private rand: () => number = Math.random,
   ) {
@@ -185,7 +185,7 @@ export class GearRuntime {
     this.items = spots.length ? createItems(spots, GEAR.counts, fullAmount, rand) : [];
   }
 
-  teamOf(i: number): TeamId {
+  teamOf(i: number): Side {
     return this.bodies[i]?.team ?? 'pink';
   }
 
@@ -301,7 +301,7 @@ export class GearRuntime {
       let near = false;
       if (m.status === 'armed')
         for (const b of this.bodies)
-          if (!b.out && b.team !== m.team && inTriggerRange(m, def, b.x, b.y, b.z)) {
+          if (!b.out && rivalSides(b.team, m.team) && inTriggerRange(m, def, b.x, b.y, b.z)) {
             near = true;
             break;
           }
@@ -592,7 +592,7 @@ export class GearRuntime {
 
   /** Other-team paint hit a mine: it pops harmlessly (a balloon still splashes). */
   hitMine(mine: Mine, kind: ShotKind, owner: number, x: number, y: number, z: number, normal: Vec3Like = UP): void {
-    if (this.teamOf(owner) === mine.team) return;
+    if (!rivalSides(this.teamOf(owner), mine.team)) return;
     if (kind === SHOT_KIND.balloon) this.balloonSplash(x, y, z, owner, normal);
     if (defuseMine(mine)) {
       this.worldSerial++;
@@ -614,7 +614,7 @@ export class GearRuntime {
       this.host.splat(b.index, owner, b.x, b.y + b.height * 0.5, b.z, b.x - x, b.z - z);
     }
     for (const s of this.shields) {
-      if (s.gone || s.team === team) continue;
+      if (s.gone || !rivalSides(s.team, team)) continue;
       if (Math.hypot(s.x - x, s.z - z) > radius + wet.width / 2) continue;
       if (hitShield(s, team, shieldHits) === 'popped') {
         this.worldSerial++;
@@ -622,7 +622,7 @@ export class GearRuntime {
       }
     }
     for (const m of this.mines) {
-      if (m.status === 'gone' || m.team === team || Math.hypot(m.x - x, m.z - z) > radius) continue;
+      if (m.status === 'gone' || !rivalSides(m.team, team) || Math.hypot(m.x - x, m.z - z) > radius) continue;
       defuseMine(m);
       this.worldSerial++;
     }
@@ -641,7 +641,7 @@ export class GearRuntime {
     const ox = x + normal.x * GEAR.splashLift;
     const oy = y + normal.y * GEAR.splashLift;
     const oz = z + normal.z * GEAR.splashLift;
-    for (const s of this.shields) if (!s.gone && s.team === b.team && shieldBlocks(s, wet, ox, oy, oz, b.x, by, b.z)) return false;
+    for (const s of this.shields) if (!s.gone && !rivalSides(s.team, b.team) && shieldBlocks(s, wet, ox, oy, oz, b.x, by, b.z)) return false;
     return this.host.clear(ox, oy, oz, b.x, by, b.z);
   }
 

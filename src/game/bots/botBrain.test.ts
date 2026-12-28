@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { BOT_LEVELS, BOTS, BRAIN, GEAR, MOVE, PAINT } from '../../config/constants';
+import { BOT_LEVELS, BOTS, BRAIN, FFA, GEAR, MOVE, PAINT } from '../../config/constants';
+import { ffaSpots } from '../world/ffaSpawns';
 import { teamSpawns } from '../match/teams';
 import { MAPS } from '../world/maps';
 import { aimPoint, arriveRadiusFor, createMemory, goForItem, inViewCone, nextGoal, onStuck, resetBrain, think, yawToward, type BrainConfig, type BrainInput, type SeenEnemy } from './botBrain';
-import { buildTeamGoals, keepOutOfBase, type TeamGoals } from './botGoals';
+import { buildFfaGoals, buildTeamGoals, keepOutOfBase, type TeamGoals } from './botGoals';
 import { buildNavGrid } from './navGrid';
 
 const CFG: BrainConfig = { lowPaint: BOTS.lowPaint, minRange: BOTS.minRange, chaseTime: BOTS.chaseTime, muzzleSpeed: PAINT.muzzleSpeed, gravity: PAINT.gravity, aimShare: BOTS.aimShare, fireHeight: 1.17 };
@@ -344,5 +345,57 @@ describe('bot brain: gear pickups (Step 2.6)', () => {
     expect(m.goalKind).toBe('pickup');
     think(m, input([], { time: 0.2, x: 6, z: 4.2 }), GOALS, lvl, CFG, fixed(0.5));
     expect(m.goalKind).not.toBe('pickup');
+  });
+});
+
+describe('Free-for-All goals and thinking', () => {
+  it('roam points spread over the whole of every map, clear of the spawn spots, all reachable', () => {
+    for (const map of MAPS) {
+      const g = buildNavGrid(map);
+      const spots = ffaSpots(map, g).map((s) => s.position);
+      const goals = buildFfaGoals(g, spots, { count: FFA.roamPoints, lanes: FFA.lanes, keepOut: FFA.spawnKeepOut });
+      expect(goals.attack.length, map.id).toBe(FFA.roamPoints);
+      expect(goals.lanes.length, map.id).toBe(FFA.lanes);
+      expect(goals.guard, map.id).toEqual([]);
+      expect(goals.retreatAway).toBe(true);
+      for (const p of goals.attack) for (const s of spots) expect(Math.hypot(p[0] - s[0], p[2] - s[2]), map.id).toBeGreaterThanOrEqual(FFA.spawnKeepOut);
+      // Not just one end: points in at least three of the map's four quarters, and across both team halves.
+      const quarters = new Set(goals.attack.map((p) => `${p[0] >= 0}${p[2] >= 0}`));
+      expect(quarters.size, map.id).toBeGreaterThanOrEqual(3);
+      const pink = teamSpawns(map, 'pink').map((s) => s.position);
+      const teal = teamSpawns(map, 'teal').map((s) => s.position);
+      const nearer = (p: number[], a: number[][], b: number[][]) => Math.min(...a.map((s) => Math.hypot(p[0] - s[0], p[2] - s[2]))) < Math.min(...b.map((s) => Math.hypot(p[0] - s[0], p[2] - s[2])));
+      expect(goals.attack.some((p) => nearer(p, pink, teal)), map.id).toBe(true);
+      expect(goals.attack.some((p) => nearer(p, teal, pink)), map.id).toBe(true);
+      goals.attackLane.forEach((l) => expect(l).toBeLessThan(goals.lanes.length));
+    }
+  });
+
+  const FFA_GOALS = buildFfaGoals(buildNavGrid(MAPS.find((m) => m.id === 'training')!), [[0, 0, 0]], { count: 8, lanes: 3, keepOut: FFA.spawnKeepOut });
+
+  it('every bot roams (no guards), lane first, then roam points, never a spawn spot', () => {
+    for (const r of [0.01, 0.5, 0.95]) {
+      const m = createMemory();
+      resetBrain(m, FFA_GOALS, BOT_LEVELS.tricky, 0, fixed(r));
+      expect(m.goalKind).toBe('lane');
+      for (let k = 0; k < 6; k++) {
+        nextGoal(m, FFA_GOALS, k + 1, fixed(r));
+        expect(['lane', 'attack']).toContain(m.goalKind);
+        expect(Math.hypot(m.goalX, m.goalZ)).toBeGreaterThanOrEqual(FFA.spawnKeepOut - 1e-6);
+      }
+    }
+  });
+
+  it('targets the nearest rival it can see, and refilling under fire backs off away from them', () => {
+    const lvl = BOT_LEVELS.buddy;
+    const m = createMemory();
+    resetBrain(m, FFA_GOALS, lvl, 0, fixed(0.9));
+    think(m, input([enemy(3, 20, 10), enemy(6, 4, 14), enemy(2, -9, 10, false)]), FFA_GOALS, lvl, CFG, fixed(0.9));
+    expect(m.target).toBe(6);
+    const r = createMemory();
+    think(r, input([enemy(5, 0, 4)], { shots: 0, reloading: true, x: 0, z: 10 }), FFA_GOALS, lvl, CFG, fixed(0.5));
+    expect(r.goalKind).toBe('retreat');
+    // Away from the rival at z 4 (not towards the map's centre at z 0).
+    expect(r.goalZ).toBeGreaterThan(10);
   });
 });

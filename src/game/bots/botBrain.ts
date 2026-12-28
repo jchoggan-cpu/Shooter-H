@@ -475,8 +475,9 @@ export function think(m: BotMemory, inp: BrainInput, goals: TeamGoals, level: Bo
       // Refilling with someone in sight: back off towards home.
       m.mode = 'refill';
       if (m.goalKind !== 'retreat') {
-        const hx = goals.home[0] - inp.x;
-        const hz = goals.home[2] - inp.z;
+        // Free-for-All has no home: straight away from whoever is in sight.
+        const hx = goals.retreatAway ? inp.x - e.x : goals.home[0] - inp.x;
+        const hz = goals.retreatAway ? inp.z - e.z : goals.home[2] - inp.z;
         const hl = Math.hypot(hx, hz) || 1;
         setGoal(m, 'retreat', { x: inp.x + (hx / hl) * BRAIN.retreatDistance, y: inp.y, z: inp.z + (hz / hl) * BRAIN.retreatDistance });
       }

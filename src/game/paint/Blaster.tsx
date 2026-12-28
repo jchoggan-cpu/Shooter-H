@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Euler, Group, Mesh, MeshStandardMaterial, Object3D, Quaternion, Vector3, type Material } from 'three';
-import { BLASTER, CAMERA, GEAR, PAINT, TEAM_COLORS } from '../../config/constants';
+import { BLASTER, CAMERA, GEAR, PAINT } from '../../config/constants';
 import { blasterDef, type MainGearId } from '../gear/gearDefs';
 import { gearParts, type MovingName } from '../gear/gearModels';
 import type { GearRuntime } from '../gear/gearRuntime';
@@ -47,7 +47,7 @@ export function Blaster({ runtime, gear }: { runtime: PaintRuntime; gear: GearRu
 
   const materials = useMemo(() => {
     const opts = { viewDepth: VIEW_DEPTH, rimColor: '#ffe0b0', rimStrength: 0.5, rimPower: 2.5 };
-    const paintColor = TEAM_COLORS[runtime.match?.roster[runtime.match.me]?.team ?? 'pink'] ?? PAINT.color;
+    const paintColor = runtime.match?.paintColor(runtime.match.me) ?? PAINT.color;
     return {
       body: stylize(new MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0 }), opts),
       paint: stylize(new MeshStandardMaterial({ color: paintColor, roughness: 0.15, emissive: paintColor, emissiveIntensity: 0.15 }), opts),

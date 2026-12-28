@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { encode } from 'uqr';
 import { askTiltPermission } from '../input/tiltInput';
-import { BOT_LEVELS, MATCH, NET, TEAM_COLORS, type BotLevelId } from '../config/constants';
+import { BOT_LEVELS, FFA, MATCH, NET, TEAM_COLORS, type BotLevelId } from '../config/constants';
 import { getCharacter } from '../game/characters/characters';
-import { TEAM_NAMES, TEAMS } from '../game/match/teams';
+import { ffaColor, TEAM_NAMES, TEAMS } from '../game/match/teams';
 import { MAPS } from '../game/world/maps';
 import type { LobbyPlayerMsg } from '../net/protocol';
 import { session, useNetUi } from '../net/session';
 import { modeRules, useGameStore } from '../state/gameStore';
 import { CharacterPicker } from './CharacterPicker';
-import { Choice, FlagHelp, HANDICAP_LABEL, MODES } from './StartScreen';
+import { Choice, FfaHelp, FlagHelp, HANDICAP_LABEL, MODES } from './StartScreen';
 
 /**
  * Step 3b, the home Wi-Fi screens before a round: the host's lobby (the address to type on the phones, with a QR
@@ -62,11 +62,11 @@ function NameField({ onDone }: { onDone?: () => void }) {
   );
 }
 
-function PlayerChip({ p, me, onTap, children, round }: { p: LobbyPlayerMsg; me: boolean; onTap?: () => void; children?: React.ReactNode; round: boolean }) {
+function PlayerChip({ p, me, onTap, children, round, color }: { p: LobbyPlayerMsg; me: boolean; onTap?: () => void; children?: React.ReactNode; round: boolean; color?: string }) {
   const c = getCharacter(p.character);
   const note = p.host ? 'host' : !p.connected ? 'gone' : p.away ? 'away' : round && p.slot < 0 ? 'next round' : null;
   return (
-    <li className={`lobby-player${me ? ' me' : ''}`} style={{ borderColor: TEAM_COLORS[p.team] }}>
+    <li className={`lobby-player${me ? ' me' : ''}`} style={{ borderColor: color ?? TEAM_COLORS[p.team] }}>
       <button type="button" className="lobby-player-name" onClick={onTap} disabled={!onTap} title={onTap ? 'Tap to switch team' : undefined}>
         <strong>{p.name}</strong>
         <span>
@@ -79,7 +79,41 @@ function PlayerChip({ p, me, onTap, children, round }: { p: LobbyPlayerMsg; me: 
   );
 }
 
-function Teams({ players, myId, host, round }: { players: LobbyPlayerMsg[]; myId: number; host: boolean; round: boolean }) {
+/** The host's handicap chips for one person. */
+function HandicapChips({ p }: { p: LobbyPlayerMsg }) {
+  return (
+    <div className="handicap-chips" role="radiogroup" aria-label={`Splats to paint ${p.name} out`}>
+      {MATCH.handicaps.map((n) => (
+        <button key={n} type="button" role="radio" aria-checked={p.handicap === n} className={p.handicap === n ? 'chip selected' : 'chip'} onClick={() => session.setHandicap(p.id, n)}>
+          {HANDICAP_LABEL[n] ?? n}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Free-for-All: no team columns, one list of everyone, each edged in the colour they will paint with (places go in
+ * this order, `startRound`; during a round, their place's colour).
+ */
+function Everyone({ players, myId, host, round }: { players: LobbyPlayerMsg[]; myId: number; host: boolean; round: boolean }) {
+  const playing = players.filter((p) => !p.host || p.plays !== false);
+  return (
+    <div className="lobby-team lobby-ffa" data-testid="lobby-ffa">
+      <h3>Everyone for themselves</h3>
+      <ul>
+        {playing.map((p, k) => (
+          <PlayerChip key={p.id} p={p} me={p.id === myId} round={round} color={ffaColor(round && p.slot >= 0 ? p.slot : k)}>
+            {host && <HandicapChips p={p} />}
+          </PlayerChip>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function Teams({ players, myId, host, round, ffa = false }: { players: LobbyPlayerMsg[]; myId: number; host: boolean; round: boolean; ffa?: boolean }) {
+  if (ffa) return <Everyone players={players} myId={myId} host={host} round={round} />;
   return (
     <div className="lobby-teams">
       {TEAMS.map((team) => (
@@ -96,15 +130,7 @@ function Teams({ players, myId, host, round }: { players: LobbyPlayerMsg[]; myId
                   round={round}
                   onTap={host ? () => session.moveTeam(p.id) : p.id === myId ? () => session.askTeam(team === 'pink' ? 'teal' : 'pink') : undefined}
                 >
-                  {host && (
-                    <div className="handicap-chips" role="radiogroup" aria-label={`Splats to paint ${p.name} out`}>
-                      {MATCH.handicaps.map((n) => (
-                        <button key={n} type="button" role="radio" aria-checked={p.handicap === n} className={p.handicap === n ? 'chip selected' : 'chip'} onClick={() => session.setHandicap(p.id, n)}>
-                          {HANDICAP_LABEL[n] ?? n}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                  {host && <HandicapChips p={p} />}
                 </PlayerChip>
               ))}
           </ul>
@@ -169,9 +195,10 @@ function HostLobby() {
             <CharacterPicker />
           </>
         )}
-        {lobby && <Teams players={lobby.players} myId={0} host round={lobby.phase === 'round'} />}
+        {lobby && <Teams players={lobby.players} myId={0} host round={lobby.phase === 'round'} ffa={o?.mode === 'ffa'} />}
         <p className="hint">
-          {lobby?.players.filter((p) => !p.host || p.plays !== false).length ?? 1} of {NET.maxPlayers} players. Tap a name to move them to the other team; paint-bots fill the empty places.
+          {lobby?.players.filter((p) => !p.host || p.plays !== false).length ?? 1} of {NET.maxPlayers} players.{' '}
+          {o?.mode === 'ffa' ? 'Paint-bots fill up to the number of players.' : 'Tap a name to move them to the other team; paint-bots fill the empty places.'}
         </p>
         {o && (
           <>
@@ -192,6 +219,7 @@ function HostLobby() {
               ))}
             </div>
             {o.mode === 'flag' && <FlagHelp short />}
+            {o.mode === 'ffa' && <FfaHelp short />}
             <div className="map-picker" role="radiogroup" aria-label="Map">
               {MAPS.map((m) => (
                 <button key={m.id} type="button" role="radio" aria-checked={m.id === o.mapId} className={m.id === o.mapId ? 'map-card selected' : 'map-card'} onClick={() => session.setOptions({ mapId: m.id })}>
@@ -201,7 +229,11 @@ function HostLobby() {
               ))}
             </div>
             <div className="team-options">
-              <Choice label="Teams" options={MATCH.teamSizes.map((n) => ({ id: n, name: `${n} vs ${n}` }))} value={o.teamSize} onPick={(n) => session.setOptions({ teamSize: n })} />
+              {o.mode === 'ffa' ? (
+                <Choice label="Players (people and paint-bots)" options={FFA.sizes.map((n) => ({ id: n, name: `${n} players` }))} value={o.ffaSize} onPick={(n) => session.setOptions({ ffaSize: n })} />
+              ) : (
+                <Choice label="Teams" options={MATCH.teamSizes.map((n) => ({ id: n, name: `${n} vs ${n}` }))} value={o.teamSize} onPick={(n) => session.setOptions({ teamSize: n })} />
+              )}
               <Choice
                 label="Paint-bots"
                 options={(Object.keys(BOT_LEVELS) as BotLevelId[]).map((id) => ({ id, name: BOT_LEVELS[id].label }))}
@@ -217,9 +249,11 @@ function HostLobby() {
           Play
         </button>
         <div className="lobby-buttons">
-          <button type="button" className="secondary" onClick={() => session.balance()} disabled={!lobby}>
-            Balance teams
-          </button>
+          {o?.mode !== 'ffa' && (
+            <button type="button" className="secondary" onClick={() => session.balance()} disabled={!lobby}>
+              Balance teams
+            </button>
+          )}
           <button type="button" className="secondary" onClick={() => session.leave()}>
             Stop hosting
           </button>
@@ -290,12 +324,14 @@ function GuestLobby() {
             : `Waiting for ${host?.name ?? 'the host'} to press Play.`}
         </p>
         <p className="hint" data-testid="guest-options">
-          <b className="lobby-mode">{modeRules(lobby.options.mode ?? 'splat').name}</b> · {map?.name ?? 'Map'} · {lobby.options.teamSize} vs {lobby.options.teamSize} ·{' '}
+          <b className="lobby-mode">{modeRules(lobby.options.mode ?? 'splat').name}</b> · {map?.name ?? 'Map'} ·{' '}
+          {lobby.options.mode === 'ffa' ? `${lobby.options.ffaSize ?? FFA.defaultSize} players` : `${lobby.options.teamSize} vs ${lobby.options.teamSize}`} ·{' '}
           {BOT_LEVELS[lobby.options.level as BotLevelId]?.label ?? ''} paint-bots
         </p>
         {lobby.options.mode === 'flag' && <FlagHelp short />}
-        <Teams players={lobby.players} myId={myId} host={false} round={lobby.phase === 'round'} />
-        <p className="hint">Tap your own name to switch team.</p>
+        {lobby.options.mode === 'ffa' && <FfaHelp short />}
+        <Teams players={lobby.players} myId={myId} host={false} round={lobby.phase === 'round'} ffa={lobby.options.mode === 'ffa'} />
+        {lobby.options.mode !== 'ffa' && <p className="hint">Tap your own name to switch team.</p>}
         <NameField onDone={() => session.guestProfile()} />
         <CharacterPicker />
       </div>

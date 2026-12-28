@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { GEAR, PHYSICS } from '../../config/constants';
-import type { TeamId } from '../match/teams';
+import type { Side } from '../match/teams';
 import { balloonDef, blasterDef, mineDef, SHOT_KIND, shieldDef } from './gearDefs';
 import { GearRuntime, NOT_IN_LIFT, type GearFx, type GearHost } from './gearRuntime';
 import type { PickupSpotLike } from './pickups';
+import { shieldStops } from './shields';
 
 const dt = PHYSICS.timeStep;
 
@@ -13,7 +14,7 @@ const spots: PickupSpotLike[] = Array.from({ length: 10 }, (_, k) => ({
   gear: (['bloopPump', 'rapidSplatter', 'hoseSprayer', 'longDrip', 'waterBalloons', 'waterBalloons', 'splatMine', 'popShield'] as const)[k],
 }));
 
-function setup(teams: TeamId[] = ['pink', 'teal', 'pink']) {
+function setup(teams: Side[] = ['pink', 'teal', 'pink']) {
   const log = { spawned: [] as { kind: number; owner: number; tag: number; power: number; speed: number }[], splats: [] as [number, number][], fx: [] as GearFx[], paint: 0, pushes: 0 };
   let blocked = false;
   const host: GearHost = {
@@ -467,5 +468,59 @@ describe('gear runtime: splash sight lines', () => {
     splats.length = 0;
     g.hitSurface(SHOT_KIND.balloon, 0, 1, 0, 0, 1, 0);
     expect(splats).toEqual([]);
+  });
+});
+
+describe('gear runtime: Free-for-All (everyone on their own side)', () => {
+  const ffa = ['p0', 'p1', 'p2', 'p3'];
+
+  it('a balloon splash counts on everyone else in reach, never the thrower', () => {
+    const { g, log } = setup(ffa);
+    g.setBody(0, 0.2, 0, 0, 1.7, false);
+    g.setBody(1, 1, 0, 0, 1.7, false);
+    g.setBody(2, 0, 0, 1.5, 1.7, false);
+    g.setBody(3, 0.5, 0, 0, 1.7, true);
+    g.hitSurface(SHOT_KIND.balloon, 0, 1, 0, 0, 0, 0);
+    expect(log.splats.map((x) => x[0]).sort()).toEqual([1, 2]);
+  });
+
+  it('a mine goes off on anyone but its owner, and anyone but the owner can paint it down', () => {
+    const { g, log } = setup(ffa);
+    g.give(2, 'splatMine');
+    g.setBody(2, 0, 0, 0, 1.7, false);
+    expect(g.useExtra(2, origin, fwd, 0)).toBe(true);
+    const def = mineDef();
+    for (let t = 0; t < def.armTime! + 0.1; t += dt) g.step(dt);
+    // The owner walking over it: nothing.
+    for (let t = 0; t < def.popDelay! + 0.1; t += dt) g.step(dt);
+    expect(g.mines[0].status).toBe('armed');
+    g.setBody(2, 30, 0, 0, 1.7, false);
+    g.setBody(0, 1, 0, 0, 1.7, false);
+    for (let t = 0; t < def.popDelay! + 0.1; t += dt) g.step(dt);
+    expect(g.mines[0].status).toBe('gone');
+    expect(log.splats).toEqual([[0, 2]]);
+    g.give(1, 'splatMine');
+    g.setBody(1, 60, 0, 0, 1.7, false);
+    g.useExtra(1, origin, fwd, 0);
+    const m = g.mines[g.mines.length - 1];
+    g.hitMine(m, SHOT_KIND.ball, 1, 0, 0, 0);
+    expect(m.status).toBe('arming');
+    g.hitMine(m, SHOT_KIND.ball, 3, 0, 0, 0);
+    expect(m.status).toBe('gone');
+  });
+
+  it('a one-sided shield lets only its owner\'s paint through and is worn down by everyone else', () => {
+    const { g } = setup(ffa);
+    g.give(1, 'popShield');
+    g.setBody(1, 0, 0, 0, 1.7, false);
+    expect(g.useExtra(1, origin, fwd, 0)).toBe(true);
+    const s = g.shields[0];
+    expect(shieldStops(s, 'p1')).toBe(false);
+    for (const other of ['p0', 'p2', 'p3']) expect(shieldStops(s, other)).toBe(true);
+    const health = s.health;
+    g.hitShield(s, SHOT_KIND.ball, 1, 0, 1, -1.4);
+    expect(s.health).toBe(health);
+    g.hitShield(s, SHOT_KIND.ball, 3, 0, 1, -1.4);
+    expect(s.health).toBeLessThan(health);
   });
 });

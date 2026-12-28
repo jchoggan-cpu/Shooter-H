@@ -9,6 +9,7 @@ import { makeBotRig, makeCharacterRig } from '../game/characters/characterRigs';
 import { CHARACTERS, getCharacter, type CharacterId } from '../game/characters/characters';
 import { useCharacterKit } from '../game/characters/useCharacterKit';
 import { useDeferredDispose } from '../game/characters/useRigDisposal';
+import { TEAM_COLORS } from '../config/constants';
 
 /** Soft studio reflections for the glossy toy plastic (the game's maps bring their own). */
 export function StudioLight() {
@@ -67,7 +68,7 @@ function Shadow({ x, size }: { x: number; size: number }) {
 function Turntable({ id, x = 0, spin = true, bot }: { id: CharacterId; x?: number; spin?: boolean; bot?: number }) {
   const kit = useCharacterKit();
   const rig = useMemo<CharacterRig>(
-    () => (bot !== undefined ? makeBotRig(kit, botVariant(bot), bot % 2 ? 'teal' : 'pink') : makeCharacterRig(kit, id, 'pink', { shadows: false })),
+    () => (bot !== undefined ? makeBotRig(kit, botVariant(bot), bot % 2 ? TEAM_COLORS.teal : TEAM_COLORS.pink) : makeCharacterRig(kit, id, TEAM_COLORS.pink, { shadows: false })),
     [kit, id, bot],
   );
   const inp = useRef<RigInput>({ ...restInput(), aiming: false });

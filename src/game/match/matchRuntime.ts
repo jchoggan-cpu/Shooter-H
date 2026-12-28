@@ -1,8 +1,8 @@
 import { Vector3, type Object3D } from 'three';
 import { releaseCapture } from '../../hooks/usePointerLock';
-import { BOTS, CTF, MATCH, TEAM_COLORS, type BotLevelId } from '../../config/constants';
-import { matchRunning, modeRules, useGameStore, type AwardLine, type FeedLine, type FlagChip, type MatchMode } from '../../state/gameStore';
-import { buildTeamGoals, type TeamGoals } from '../bots/botGoals';
+import { BOTS, CTF, FFA, MATCH, TEAM_COLORS, type BotLevelId } from '../../config/constants';
+import { matchRunning, modeRules, useGameStore, type AwardLine, type BoardRow, type FeedLine, type FlagChip, type MatchMode, type RankLine } from '../../state/gameStore';
+import { buildFfaGoals, buildTeamGoals, type TeamGoals } from '../bots/botGoals';
 import { yawToward, wrapAngle } from '../bots/botBrain';
 import { buildNavGrid, type NavGrid } from '../bots/navGrid';
 import { playFlag, playPaintedOut } from '../paint/paintAudio';
@@ -10,9 +10,10 @@ import { RagdollBudget } from '../characters/ragdollState';
 import type { GameMap, SpawnPoint } from '../world/mapTypes';
 import type { Special } from '../characters/CharacterRig';
 import type { MatchResult } from '../../state/gameStore';
-import { addSkillShow, awards, createMatch, recordHit, recordPaintOut, recordSplat, tickMatch, type FeedEntry, type MatchRules, type MatchState } from './matchState';
+import { addSkillShow, awards, createMatch, ffaAwards, ffaRanking, recordHit, recordPaintOut, recordSplat, tickMatch, type FeedEntry, type MatchRules, type MatchState } from './matchState';
 import { carriedBy, createFlags, dropFlag, flagAwards, flagEventToMatch, stepFlags, type FlagEventKind, type FlagLander, type FlagListener, type FlagMatchState, type FlagPerson, type FlagRules } from './flagState';
 import { flagDropSpot, flagSpots } from '../world/flagPlacement';
+import { ffaSpots, ffaStartSpots } from '../world/ffaSpawns';
 import { flagGoal, flagPointer, type FlagGoalKind } from './flagPointer';
 import {
   dropShield,
@@ -25,7 +26,7 @@ import {
   type ParticipantState,
   type SplatResult,
 } from './splatState';
-import { buildRoster, otherTeam, pickSpawn, TEAM_NAMES, TEAMS, teamColor, teamSpawns, type RosterEntry, type TeamId } from './teams';
+import { buildFfaRoster, buildRoster, otherTeam, paintColorOf, pickSpawn, rivals, sideOf, TEAM_NAMES, TEAMS, teamSpawns, type RosterEntry, type Side, type TeamId } from './teams';
 
 /** The pointer's words for the other team's flag (built once). */
 const FLAG_LABEL: Record<TeamId, string> = { pink: `${TEAM_NAMES.pink} flag`, teal: `${TEAM_NAMES.teal} flag` };
@@ -152,6 +153,11 @@ export class MatchRuntime {
   private readonly flagPeople: FlagPerson[];
   readonly match: MatchState;
   readonly spawns: Record<TeamId, SpawnPoint[]>;
+  /** Free-for-All: the spawn spots everyone comes back at (the map's own or derived; empty in team modes). */
+  readonly ffaSpawns: SpawnPoint[];
+  /** Each place's side (`sideOf`: their team, or in Free-for-All their own) and paint colour (`paintColorOf`). */
+  readonly sides: Side[];
+  readonly colors: string[];
   readonly nav: NavGrid;
   readonly navMs: number;
   readonly goals: Record<TeamId, TeamGoals>;
@@ -197,34 +203,50 @@ export class MatchRuntime {
      * (from the host's lobby) replaces the one-device line-up, `me` is this device's place in it and `authority`
      * false makes it a guest's mirror.
      */
-    opts: { teamSize: number; level: BotLevelId; playerHits: number; ragdollCap?: number; roster?: RosterEntry[]; me?: number; authority?: boolean; mode?: MatchMode },
+    opts: { teamSize: number; ffaSize?: number; level: BotLevelId; playerHits: number; ragdollCap?: number; roster?: RosterEntry[]; me?: number; authority?: boolean; mode?: MatchMode },
     rand: () => number = Math.random,
   ) {
     this.mode = opts.mode ?? 'splat';
     const mr = modeRules(this.mode);
-    this.rules = { scoreToWin: mr.scoreToWin, duration: mr.duration, feedSize: MATCH.feedSize, ...(this.mode === 'flag' ? { paintOutsScore: false } : {}) };
+    this.rules = {
+      scoreToWin: mr.scoreToWin,
+      duration: mr.duration,
+      feedSize: MATCH.feedSize,
+      ...(this.mode === 'flag' ? { paintOutsScore: false } : {}),
+      ...(this.mode === 'ffa' ? { perPlace: true } : {}),
+    };
     this.ragdolls = new RagdollBudget(opts.ragdollCap);
     this.me = opts.me ?? 0;
     this.spectator = this.me < 0;
     this.authority = opts.authority ?? true;
-    this.roster = opts.roster ?? buildRoster(opts.teamSize, { level: opts.level, playerHits: opts.playerHits, botHits: MATCH.hitsToOut }, rand);
+    const line = { level: opts.level, playerHits: opts.playerHits, botHits: MATCH.hitsToOut };
+    this.roster = opts.roster ?? (this.mode === 'ffa' ? buildFfaRoster(opts.ffaSize ?? FFA.defaultSize, line, rand) : buildRoster(opts.teamSize, line, rand));
+    this.sides = this.roster.map((e) => sideOf(this.mode, e));
+    this.colors = this.roster.map((e) => paintColorOf(this.mode, e));
     this.spawns = { pink: teamSpawns(map, 'pink'), teal: teamSpawns(map, 'teal') };
     const nav = navGridFor(map);
     this.nav = nav.grid;
     this.navMs = nav.ms;
     const pos = (team: TeamId) => this.spawns[team].map((s) => s.position);
     const goalOpts = { lanes: BOTS.lanes, spawnKeepOut: BOTS.spawnKeepOut };
-    this.goals = {
-      pink: buildTeamGoals(this.nav, map.size, pos('pink'), pos('teal'), goalOpts),
-      teal: buildTeamGoals(this.nav, map.size, pos('teal'), pos('pink'), goalOpts),
-    };
+    this.ffaSpawns = this.mode === 'ffa' ? ffaSpots(map, this.nav) : [];
+    if (this.mode === 'ffa') {
+      // No teams: every bot roams the same points spread over the whole map (botGoals.ts).
+      const roam = buildFfaGoals(this.nav, this.ffaSpawns.map((s) => s.position), { count: FFA.roamPoints, lanes: FFA.lanes, keepOut: FFA.spawnKeepOut });
+      this.goals = { pink: roam, teal: roam };
+    } else
+      this.goals = {
+        pink: buildTeamGoals(this.nav, map.size, pos('pink'), pos('teal'), goalOpts),
+        teal: buildTeamGoals(this.nav, map.size, pos('teal'), pos('pink'), goalOpts),
+      };
+    this.ffaStart = this.mode === 'ffa' ? ffaStartSpots(this.ffaSpawns, this.roster.length) : [];
     this.match = createMatch(this.roster.length, this.rules);
     this.shots = this.roster.map(() => 0);
     const slot = { pink: 0, teal: 0 };
-    this.participants = this.roster.map((entry) => {
+    this.participants = this.roster.map((entry, i) => {
       const rules: ParticipantRules = { hitsToOut: entry.hitsToOut, respawnTime: MATCH.respawnTime, shieldTime: MATCH.shieldTime };
       const list = this.spawns[entry.team];
-      const sp = list[slot[entry.team]++ % list.length];
+      const sp = this.ffaStart[i] ?? list[slot[entry.team]++ % list.length];
       return {
         entry,
         rules,
@@ -281,8 +303,12 @@ export class MatchRuntime {
     else this.showSkill('pad', index, x, y, z, life);
   }
 
-  /** The spawn point a participant starts the match at (spread over the team's spawns). */
+  /** Free-for-All: where each place starts (spread over the spots, ffaStartSpots); empty in team modes. */
+  private readonly ffaStart: SpawnPoint[];
+
+  /** The spawn point a participant starts the match at (spread over the team's spawns, or the Free-for-All spots). */
   startSpawn(index: number): SpawnPoint {
+    if (this.ffaStart[index]) return this.ffaStart[index];
     if (!this.roster[index]) return this.spawns.pink[0];
     const team = this.roster[index].team;
     const nth = this.roster.filter((r) => r.team === team).findIndex((r) => r.index === index);
@@ -339,13 +365,26 @@ export class MatchRuntime {
     };
   }
 
-  /** Whether paint from `shooter` should pass straight through participant `victim` (own body, team-mate, painted out). */
+  /**
+   * Whether participants `a` and `b` are against each other (`rivals` in teams.ts: the other team, or in Free-for-All
+   * anyone else). Never yourself, never someone outside the roster.
+   */
+  rivals(a: number, b: number): boolean {
+    const ea = this.roster[a];
+    const eb = this.roster[b];
+    return !!ea && !!eb && rivals(this.mode, ea, eb);
+  }
+
+  /** Participant `index`'s paint colour (their team's, or in Free-for-All their own); Pink for anyone unknown. */
+  paintColor(index: number): string {
+    return this.colors[index] ?? TEAM_COLORS.pink;
+  }
+
+  /** Whether paint from `shooter` should pass straight through participant `victim` (own body, not a rival, painted out). */
   passesThrough(shooter: number, victim: number): boolean {
-    if (shooter === victim) return true;
     const v = this.participants[victim];
-    const s = this.participants[shooter];
-    if (!v || !s) return true;
-    return s.entry.team === v.entry.team || isOut(v.state);
+    if (!v || !this.rivals(shooter, victim)) return true;
+    return isOut(v.state);
   }
 
   /** Someone fired: their spawn shield drops at once. */
@@ -368,7 +407,7 @@ export class MatchRuntime {
     // A guest never decides: its paint is only for show, the host's copy of the same paint counts.
     if (!v || !s || this.match.over || !this.running || !this.authority) return 'ignored';
     if (__SPLAT_TESTHOOKS__ && victim === this.me && this.protectPlayer) return 'shielded';
-    const r = splatParticipant(v.state, s.entry.team, v.entry.team, v.rules);
+    const r = splatParticipant(v.state, this.sides[shooter], this.sides[victim], v.rules);
     v.state = r.state;
     if (r.result === 'shielded') this.netHooks?.hit(victim, shooter, point, dirX, dirZ, 'shielded');
     if (r.result !== 'splat' && r.result !== 'out') return r.result;
@@ -384,7 +423,7 @@ export class MatchRuntime {
     if (victim === this.me) {
       // Edge splotch: where the paint came from, relative to where the player looks (positive = right).
       const from = yawToward(-dirX, -dirZ);
-      store.flashSplat(-wrapAngle(from - v.yaw), teamColor(s.entry.team));
+      store.flashSplat(-wrapAngle(from - v.yaw), this.paintColor(shooter));
       store.setMe({ splats: r.state.target.hits });
     }
     if (r.result === 'out') {
@@ -395,7 +434,7 @@ export class MatchRuntime {
       playPaintedOut(victim === this.me ? 0 : v.feet.distanceTo(this.player.feet));
       this.showScores();
       this.netHooks?.score();
-      if (victim === this.me) store.setMe({ out: { by: s.entry.name, byTeam: s.entry.team, respawnIn: MATCH.respawnTime } });
+      if (victim === this.me) store.setMe({ out: { by: s.entry.name, byTeam: s.entry.team, byColor: this.paintColor(shooter), respawnIn: MATCH.respawnTime } });
       if (shooter === this.me) store.setMe({ paintOuts: this.match.stats[this.me].paintOuts });
       if (won) this.finish();
     }
@@ -428,12 +467,12 @@ export class MatchRuntime {
     if (shooter === this.me) store.addHit();
     if (victim === this.me) {
       const from = yawToward(-dirX, -dirZ);
-      store.flashSplat(-wrapAngle(from - v.yaw), teamColor(s.entry.team));
+      store.flashSplat(-wrapAngle(from - v.yaw), this.paintColor(shooter));
       store.setMe({ splats: t.hits });
     }
     if (result === 'out') {
       playPaintedOut(victim === this.me ? 0 : v.feet.distanceTo(this.player.feet));
-      if (victim === this.me) store.setMe({ out: { by: s.entry.name, byTeam: s.entry.team, respawnIn: MATCH.respawnTime } });
+      if (victim === this.me) store.setMe({ out: { by: s.entry.name, byTeam: s.entry.team, byColor: this.paintColor(shooter), respawnIn: MATCH.respawnTime } });
       if (shooter === this.me) store.setMe({ paintOuts: this.match.stats[this.me].paintOuts });
     }
   }
@@ -443,6 +482,24 @@ export class MatchRuntime {
     const store = useGameStore.getState();
     store.setScores({ ...this.match.scores });
     store.setFeed(this.match.feed.map((f) => this.feedLine(f)));
+    if (this.mode === 'ffa') store.setBoard(this.board(), this.me);
+  }
+
+  /** Free-for-All: everyone's points, best first (ffaRanking), as the leaderboard shows them. */
+  board(): BoardRow[] {
+    return ffaRanking(this.match.points, this.match.stats).map(({ index, place }) => ({
+      index,
+      place,
+      name: this.roster[index]?.name ?? '?',
+      color: this.paintColor(index),
+      points: this.match.points[index] ?? 0,
+    }));
+  }
+
+  /** Free-for-All: the full ranking for the results screen. */
+  ranking(): RankLine[] {
+    const m = this.match;
+    return this.board().map((r) => ({ ...r, paintOuts: m.stats[r.index]?.paintOuts ?? 0, timesOut: m.stats[r.index]?.timesOut ?? 0 }));
   }
 
   /**
@@ -466,8 +523,8 @@ export class MatchRuntime {
   }
 
   /**
-   * A Ground Stomp from `by` at (x, z): every other-team player or bot in play within reach is pushed away and
-   * knocked off balance for a moment (friendly fire is off, so team-mates are left alone). Anyone painted out or behind
+   * A Ground Stomp from `by` at (x, z): every rival (`rivals`) in play within reach is pushed away and knocked off
+   * balance for a moment (friendly fire is off, so team-mates are left alone). Anyone painted out or behind
    * a spawn shield is left alone too, and so is anyone `clear` says a wall hides. Returns how many it reached.
    */
   stomp(
@@ -485,10 +542,9 @@ export class MatchRuntime {
       return 0;
     }
     let n = 0;
-    const team = this.participants[by]?.entry.team;
     this.showSkill('stomp', by, x, y, z, 0.6);
     for (const p of this.participants) {
-      if (p.entry.team === team || isOut(p.state) || isShielded(p.state)) continue;
+      if (!this.rivals(by, p.entry.index) || isOut(p.state) || isShielded(p.state)) continue;
       const k = knockFn(p.feet.x - x, p.feet.z - z, p.feet.y - y);
       if (!k || !clear(p)) continue;
       p.knock.x = k.vx;
@@ -507,9 +563,17 @@ export class MatchRuntime {
     const v = this.roster[f.victim];
     if (f.kind) {
       const flag = f.flag ?? 'pink';
-      return { id: f.id, by: b?.name ?? '', byTeam: b?.team ?? flag, victim: '', victimTeam: flag, kind: f.kind, flag };
+      return { id: f.id, by: b?.name ?? '', byTeam: b?.team ?? flag, byColor: b ? this.paintColor(f.by) : TEAM_COLORS[flag], victim: '', victimTeam: flag, victimColor: TEAM_COLORS[flag], kind: f.kind, flag };
     }
-    return { id: f.id, by: b?.name ?? '?', byTeam: b?.team ?? 'pink', victim: v?.name ?? '?', victimTeam: v?.team ?? 'teal' };
+    return {
+      id: f.id,
+      by: b?.name ?? '?',
+      byTeam: b?.team ?? 'pink',
+      byColor: this.paintColor(f.by),
+      victim: v?.name ?? '?',
+      victimTeam: v?.team ?? 'teal',
+      victimColor: v ? this.paintColor(f.victim) : TEAM_COLORS.teal,
+    };
   }
 
   // ------------------------------------------------------------------------------------------
@@ -666,7 +730,8 @@ export class MatchRuntime {
       if (tickParticipant(p.state, dt, p.rules)) {
         const others: { x: number; z: number }[] = [];
         for (const o of this.participants) if (o !== p && !isOut(o.state)) others.push(o.feet);
-        const sp = pickSpawn(this.spawns[p.entry.team], others);
+        // Free-for-All: the spot farthest from everyone in play; team modes: the team's spawns, in order past 6 m.
+        const sp = this.mode === 'ffa' ? pickSpawn(this.ffaSpawns, others, Infinity) : pickSpawn(this.spawns[p.entry.team], others);
         p.feet.set(...sp.position);
         p.yaw = sp.yaw;
         p.epoch = (p.epoch + 1) & 0xff;
@@ -699,7 +764,7 @@ export class MatchRuntime {
       this.shown.outIn = outIn;
       if (outIn >= 0) {
         const by = this.roster[this.player.outBy] ?? this.roster[0];
-        store.setMe({ out: { by: by.name, byTeam: by.team, respawnIn: outIn } });
+        store.setMe({ out: { by: by.name, byTeam: by.team, byColor: this.paintColor(by.index), respawnIn: outIn } });
       } else if (wasOut) store.setMe({ out: null, splats: 0 });
     }
     const shielded = isShielded(me);
@@ -713,9 +778,10 @@ export class MatchRuntime {
     if (this.shown.ended) return;
     this.shown.ended = true;
     const m = this.match;
-    const lines: AwardLine[] = (this.flags ? flagAwards(m, this.flags) : awards(m)).map((a) => {
+    const list = this.flags ? flagAwards(m, this.flags) : this.mode === 'ffa' ? ffaAwards(m) : awards(m);
+    const lines: AwardLine[] = list.map((a) => {
       const who = a.winner >= 0 ? this.roster[a.winner] : null;
-      return { title: a.title, detail: a.detail, name: who?.name ?? null, team: who?.team ?? null, value: a.value };
+      return { title: a.title, detail: a.detail, name: who?.name ?? null, team: who?.team ?? null, color: who ? this.paintColor(a.winner) : null, value: a.value };
     });
     const s0 = m.stats[this.me] ?? { paintOuts: 0, timesOut: 0, splatsPlaced: 0 };
     const result: MatchResult = {
@@ -730,6 +796,11 @@ export class MatchRuntime {
       result.mode = 'flag';
       result.flagMine = { grabs: f0.grabs, captures: f0.captures, returns: f0.returns };
       flagPointer.show = false;
+    }
+    if (this.mode === 'ffa') {
+      result.mode = 'ffa';
+      result.ranking = this.ranking();
+      result.myIndex = this.me;
     }
     useGameStore.getState().endMatch(result);
     this.netHooks?.finished(

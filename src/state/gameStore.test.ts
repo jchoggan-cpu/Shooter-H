@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { getCharacter, playerHitsToOut } from '../game/characters/characters';
-import { CTF, MATCH } from '../config/constants';
-import { freshFlagHud, isMatchMode, MATCH_MODES, matchRunning, modeRules, useGameStore } from './gameStore';
+import { CTF, FFA, MATCH } from '../config/constants';
+import { freshFlagHud, hasTeams, isMatchMode, MATCH_MODES, matchRunning, modeRules, useGameStore } from './gameStore';
 
 describe('game store', () => {
   it('keeps the HUD numbers when the map already loaded is picked again', () => {
@@ -198,8 +198,27 @@ describe('game store: match modes', () => {
   it('gives each mode its score to win, length and name', () => {
     expect(modeRules('splat')).toEqual({ scoreToWin: MATCH.scoreToWin, duration: MATCH.duration, name: 'Team Splat' });
     expect(modeRules('flag')).toEqual({ scoreToWin: CTF.capturesToWin, duration: CTF.duration, name: 'Capture the Flag' });
-    expect(MATCH_MODES).toEqual(['splat', 'flag']);
+    expect(modeRules('ffa')).toEqual({ scoreToWin: FFA.scoreToWin, duration: FFA.duration, name: 'Free-for-All' });
+    expect(MATCH_MODES).toEqual(['splat', 'flag', 'ffa']);
     expect(isMatchMode('flag')).toBe(true);
+    expect(isMatchMode('ffa')).toBe(true);
+    expect(hasTeams('ffa')).toBe(false);
+    expect(hasTeams('flag')).toBe(true);
+  });
+
+  it('starts a Free-for-All round with its clock, an empty leaderboard, and a player count from FFA.sizes', () => {
+    const s = useGameStore.getState();
+    expect(s.ffaSize).toBe(FFA.defaultSize);
+    s.setFfaSize(8);
+    expect(useGameStore.getState().ffaSize).toBe(8);
+    s.setFfaSize(5);
+    expect(useGameStore.getState().ffaSize).toBe(FFA.defaultSize);
+    useGameStore.getState().setBoard([{ index: 0, place: 1, name: 'You', color: FFA.colors[0], points: 2 }], 0);
+    useGameStore.getState().startMatch('ffa');
+    const t = useGameStore.getState();
+    expect(t.roundMode).toBe('ffa');
+    expect(t.clock).toBe(FFA.duration);
+    expect(t.board).toEqual([]);
     expect(isMatchMode('team')).toBe(false);
   });
 });

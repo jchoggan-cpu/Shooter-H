@@ -11,7 +11,7 @@
  * Options: --port 4173 (the host server's port)  --url <base> (use a server that is already running instead, e.g.
  *          http://localhost:5173 for `npm run dev`)  --map training  --level rookie  --shots <folder>  --scale 1
  *          --guest-quality low (the iPhone guest's ?quality)  --only flag (just the lobby, the Capture the Flag round
- *          and "The host left")
+ *          and "The host left")  --only ffa (just the lobby, the Free-for-All round and "The host left")
  *          --secure (Step 3c: the guests open the secure address https://localhost:<secure port> and play over wss;
  *          the host stays on http; --secure-port 4443). Guest B plays with ?controls=classic either way, so its
  *          checks are the Step 3b ones (auto-splat would fire at people on its own).
@@ -34,7 +34,11 @@
  * A teleported home while carrying drops it on the host (no free capture), then, handed the flag on its own pad by
  * the host's hook, captures (score 1 on all three); A grabs it again and is painted out (the host's hook): the
  * flag drops and everyone sees it where the host dropped it; A grabs it again and its page goes away: the flag drops too; results
- * show Capture the Flag on all three. Closing the host shows "The
+ * show Capture the Flag on all three. Round 4, Free-for-All (the host plays again, the paint-bot held still): the host
+ * picks the mode and 4 players (no team columns), the guests see it; everyone has their own colour, the same on every
+ * device; paint-outs (the host's hooks) score for the painter and the points reach every device (leaderboard, the
+ * guest's own pill, feed); guest A's connection drops and it comes back to its place with its point and colour;
+ * results rank everyone on all three. Closing the host shows "The
  * host left". It prints the bandwidth, the round trip and the host's shot checks (localhost only: no real Wi-Fi).
  */
 import { spawn } from 'node:child_process';
@@ -53,7 +57,7 @@ const level = args.level ?? 'rookie';
 const shots = args.shots ?? null;
 const scale = Number(args.scale ?? 1);
 const guestQuality = args['guest-quality'] ?? 'low';
-/** `--only flag`: skip rounds 1 and 2. */
+/** `--only flag`: the lobby and the Capture the Flag round only; `--only ffa`: the lobby and the Free-for-All round only. */
 const only = args.only ?? null;
 const secure = 'secure' in args;
 const securePort = Number(args['secure-port'] ?? 4443);
@@ -534,6 +538,95 @@ async function flagRound() {
   }
 }
 
+/** Host-side: `by` paints `victim` out (hook splats, once the spawn shield is gone); true when the host says out. */
+const paintOutOnHost = async (victim, by) => {
+  await until(host, ([v]) => { const p = window.__match.state().people[v]; return p.status === 'ready' && p.shield <= 0; }, [victim], 60000);
+  return until(
+    host,
+    ([v, b]) => {
+      if (window.__match.state().people[v].status !== 'out') window.__match.splat(v, b);
+      return window.__match.state().people[v].status === 'out';
+    },
+    [victim, by],
+    20000,
+  );
+};
+
+/**
+ * Round 4, Free-for-All on home Wi-Fi, the host playing too: the host picks the mode (no team columns in the lobby),
+ * the guests see it; four places (three people, one paint-bot held still), every one with its own colour, the same on
+ * every device; paint-outs score for the painter and the points reach every device (leaderboard, the guest's own
+ * pill); a guest whose connection drops comes back to the same place with its points and colour; results rank
+ * everyone on all three.
+ */
+async function ffaRound() {
+  if ((await netOf(host)).lobby.players.find((p) => p.host)?.plays === false) {
+    await host.page.locator('[data-net=host-plays]').click();
+    await until(host, () => window.__net.inspect().lobby.players.find((p) => p.host)?.plays !== false, null, 20000);
+  }
+  await host.page.locator('[data-lobby-mode=ffa]').click();
+  await ev(host, () => window.__net.options({ ffaSize: 4 }));
+  check(await until(host, () => window.__net.inspect().lobby.options.mode === 'ffa' && window.__net.inspect().lobby.options.ffaSize === 4 && localStorage.getItem('splat-squad:matchMode') === 'ffa', null, 20000), 'the host picks Free-for-All for 4 players in the lobby (and it is remembered)');
+  check(await until(host, () => !!document.querySelector('[data-testid=lobby-ffa]') && !document.querySelector('.lobby-teams') && ![...document.querySelectorAll('.lobby-buttons button')].some((b) => /Balance/.test(b.textContent)), null, 10000), 'the host lobby lists everyone without team columns');
+  for (const g of guests) check(await until(g, () => /Free-for-All/.test(document.querySelector('[data-testid=guest-options] .lobby-mode')?.textContent ?? '') && !!document.querySelector('.overlay.lobby .ffa-help'), null, 20000), `${g.label} sees Free-for-All in its lobby`);
+  await shot(host, '40-ffa-host-lobby');
+  await shot(guestB, '41-ffa-guest-lobby-iphone');
+
+  await startRound('the Free-for-All round', all);
+  await ev(host, () => window.__match.setTimeLeft(1500));
+  await ev(host, () => window.__match.holdBots(true));
+  const s = await stateOf(host);
+  note(`roster: ${s.roster.map((r) => `${r.index} ${r.name}`).join(' · ')}`);
+  check(s.roster.length === 4 && s.people.filter((p) => p.human).length === 3 && s.spectator === false, 'four places: the host, two guests and one paint-bot');
+  const hostF = await ev(host, () => window.__match.ffa());
+  check(!!hostF && new Set(hostF.colors).size === 4, `everyone has their own colour (${hostF?.colors.join(' ')})`);
+  for (const d of all) {
+    const f = await ev(d, () => window.__match.ffa());
+    const st = await stateOf(d);
+    check(st.matchMode === 'ffa' && f && f.colors.join() === hostF.colors.join() && (await ev(d, () => !!document.querySelector('.team-hud.ffa-mode'))), `${d.label}: the round is Free-for-All with the same colours (HUD too)`);
+  }
+  const meH = (await netOf(host)).me;
+  const meA = (await netOf(guestA)).me;
+  const meB = (await netOf(guestB)).me;
+  const bot = s.people.findIndex((p) => !p.human);
+  await sleep(1500);
+  await shot(guestB, '42-ffa-round-iphone');
+  await shot(guestA, '43-ffa-round-guest');
+
+  // The host paints guest A out: one point for the host, seen everywhere.
+  check(await paintOutOnHost(meA, meH), 'the host paints guest A out');
+  for (const d of all) {
+    const ok = await until(d, ([h]) => window.__match.ffa().points[h] === 1 && window.__match.ffa().board.find((r) => r.index === h)?.place === 1, [meH], 20000);
+    check(ok, `${d.label} sees the host's point on its leaderboard`);
+  }
+  // Guest B paints out the paint-bot (judged by the host: here the host's hook lands it): guest B's own pill says so.
+  check(await paintOutOnHost(bot, meB), 'guest B paints the paint-bot out (on the host)');
+  check(await until(guestB, ([b]) => window.__match.ffa().points[b] === 1 && /1 pt/.test(document.querySelector('.ffa-pill.mine')?.textContent ?? ''), [meB], 20000), `guest B's own pill shows its point (${await ev(guestB, () => document.querySelector('.ffa-pill.mine')?.textContent ?? '')})`);
+  check(await until(guestA, ([h, b]) => window.__match.state().feed.filter((l) => / painted out /.test(l)).length >= 2 && window.__match.ffa().points[h] === 1 && window.__match.ffa().points[b] === 1, [meH, meB], 20000), "guest A's feed and points follow");
+  await shot(guestB, '44-ffa-scored-iphone');
+
+  // Guest A paints out guest B, then its connection drops: it comes back to the same place with its point and colour.
+  check(await paintOutOnHost(meB, meA), 'guest A paints guest B out');
+  check(await until(guestA, ([a]) => window.__match.ffa().points[a] === 1, [meA], 20000), 'guest A sees its own point');
+  const colorA = hostF.colors[meA];
+  const idA = (await netOf(guestA)).myId;
+  await ev(guestA, () => window.__net.drop());
+  check(await until(guestA, ([id]) => window.__net.inspect().status === 'open' && window.__net.inspect().myId !== id && window.__match?.state().phase === 'playing', [idA], 60000), 'guest A reconnects (a new relay id) after its connection drops');
+  check((await netOf(guestA)).me === meA, 'into the same place');
+  check(await until(guestA, ([a, c]) => window.__match.ffa().points[a] === 1 && window.__match.ffa().colors[a] === c, [meA, colorA], 20000), 'with its point and colour');
+
+  // Results: everyone ranked on all three.
+  await ev(host, () => window.__match.setTimeLeft(1));
+  for (const d of all) {
+    const ok = await until(d, () => document.querySelector('.overlay.end .round-mode')?.textContent === 'Free-for-All' && !!document.querySelector('[data-testid=ffa-ranking]') && /Most Paint-Outs/.test(document.querySelector('.overlay.end .awards')?.textContent ?? ''), null, 60000);
+    check(ok, `${d.label}: the results rank everyone in Free-for-All, with its awards`);
+  }
+  check(await until(guestB, () => /\(you\)/.test(document.querySelector('[data-testid=ffa-ranking]')?.textContent ?? ''), null, 10000), "guest B's results mark its own place");
+  await shot(host, '45-ffa-results-host');
+  await shot(guestB, '46-ffa-results-iphone');
+  await ev(host, () => window.__match.holdBots(false));
+}
+
 try {
   // -------------------------------------------------------------------------------------------------------------
   // Lobby
@@ -572,7 +665,7 @@ try {
   await shot(host, '01-host-lobby');
   await shot(guestB, '02-guest-lobby-iphone');
 
-  if (only !== 'flag') {
+  if (!only) {
   // -------------------------------------------------------------------------------------------------------------
   // Round 1
   // -------------------------------------------------------------------------------------------------------------
@@ -956,7 +1049,15 @@ try {
   }
   }
 
-  await flagRound();
+  if (!only || only === 'flag') await flagRound();
+  if (!only || only === 'ffa') {
+    if (!only) {
+      // Back to the lobby from the flag round's results.
+      await guestB.page.locator('.end-buttons .play').tap();
+      for (const d of all) check(await until(d, () => !!document.querySelector('.overlay.lobby'), null, 90000), `${d.label}: back in the lobby for Free-for-All`);
+    }
+    await ffaRound();
+  }
 
   // The host closes: guests see "The host left".
   {

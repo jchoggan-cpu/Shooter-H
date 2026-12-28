@@ -10,7 +10,7 @@ import { applyInv, applyWorld, pickupToast } from './gearSync';
 import { net } from './link';
 import { playFlag } from '../game/paint/paintAudio';
 import { ByteWriter, decodeSnapshot, encodePose, freshPose, freshSnapshot, type NetEvent, type Snapshot } from './protocol';
-import { applyEntity, applyFlags, feedFrom, type EntityChange } from './snapshot';
+import { applyEntity, applyFlags, applyPoints, feedFrom, type EntityChange } from './snapshot';
 import { session } from './session';
 
 /** Own gear moments a guest already made itself (its own pump and dry clicks): the host's copy is not played again. */
@@ -76,6 +76,7 @@ export function NetGuest({ match, runtime, paintGround }: { match: MatchRuntime;
         match.match.scores.pink = ev.pink;
         match.match.scores.teal = ev.teal;
         match.match.feed = feedFrom(ev.feed, match.match.elapsed);
+        if (ev.pts) applyPoints(match.match.points, ev.pts);
         match.showScores();
         return;
       }

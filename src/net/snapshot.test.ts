@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { freshTarget } from '../game/paint/targetState';
 import { createFlags, dropFlag, stepFlags, type FlagPerson } from '../game/match/flagState';
 import { decodeSnapshot, encodeSnapshot, flagFeedCode, freshEntity, freshSnapshot, type FlagWire } from './protocol';
-import { applyEntity, applyFlags, entityOf, feedFrom, feedTuple, flagsOf, guestResult, type SnapshotParticipant } from './snapshot';
+import { applyEntity, applyFlags, applyPoints, entityOf, feedFrom, feedTuple, flagsOf, guestResult, type SnapshotParticipant } from './snapshot';
 
 const person = (): SnapshotParticipant => ({
   state: { target: freshTarget(), shield: 0 },
@@ -161,5 +161,34 @@ describe('results on a guest', () => {
     expect(r.flagMine).toEqual({ grabs: 4, captures: 3, returns: 0 });
     // A place the host sent nothing for (should not happen): zeros, not a crash.
     expect(guestResult({ ...over, mode: 'flag' }, 5).flagMine).toEqual({ grabs: 0, captures: 0, returns: 0 });
+  });
+});
+
+describe('Free-for-All on a guest', () => {
+  it('copies the host\'s points per place into the mirror in place, ignoring junk and extra places', () => {
+    const points = [0, 0, 0, 0];
+    const same = points;
+    applyPoints(points, [3, 1, 0, 2, 9]);
+    expect(points).toBe(same);
+    expect(points).toEqual([3, 1, 0, 2]);
+    applyPoints(points, [4, 'x', -2, 2.6]);
+    expect(points).toEqual([4, 1, 0, 3]);
+    applyPoints(points, [5]);
+    expect(points).toEqual([5, 1, 0, 3]);
+  });
+
+  it('results: the host\'s ranking and the guest\'s own place index', () => {
+    const over = { winner: 'tie' as const, endReason: 'score' as const, scores: { pink: 0, teal: 0 }, awards: [], stats: [[10, 1, 40], [2, 5, 20]] as [number, number, number][] };
+    const ranking = [
+      { place: 1, index: 0, name: 'Ana', color: '#ff2d95', points: 10, paintOuts: 10, timesOut: 1 },
+      { place: 2, index: 1, name: 'Pip', color: '#14e0c8', points: 2, paintOuts: 2, timesOut: 5 },
+    ];
+    const r = guestResult({ ...over, mode: 'ffa', ranking }, 1);
+    expect(r.mode).toBe('ffa');
+    expect(r.ranking).toEqual(ranking);
+    expect(r.myIndex).toBe(1);
+    expect(r.mine).toEqual({ paintOuts: 2, timesOut: 5, splatsPlaced: 20 });
+    expect(guestResult({ ...over, mode: 'ffa' }, 0).ranking).toEqual([]);
+    expect(guestResult({ ...over, mode: 'splat' }, 0).ranking).toBeUndefined();
   });
 });

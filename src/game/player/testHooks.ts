@@ -199,10 +199,11 @@ export function exposeMatchTestHooks(match: MatchRuntime | null): (() => void) |
   if (!enabled) return;
   const store = useGameStore.getState;
   const hooks = {
-    start: (opts: { teamSize?: number; level?: 'rookie' | 'buddy' | 'tricky'; handicap?: number; matchMode?: 'splat' | 'flag' } = {}) => {
+    start: (opts: { teamSize?: number; ffaSize?: number; level?: 'rookie' | 'buddy' | 'tricky'; handicap?: number; matchMode?: 'splat' | 'flag' | 'ffa' } = {}) => {
       const s = store();
       if (opts.matchMode) s.setMatchMode(opts.matchMode);
       if (opts.teamSize) s.setTeamSize(opts.teamSize);
+      if (opts.ffaSize) s.setFfaSize(opts.ffaSize);
       if (opts.level) s.setBotLevel(opts.level);
       if (opts.handicap) s.setHandicap(opts.handicap);
       store().startMatch();
@@ -342,6 +343,24 @@ export function exposeMatchTestHooks(match: MatchRuntime | null): (() => void) |
     setReturnIn: (team: 'pink' | 'teal', seconds: number) => {
       const f = match?.flags?.flags[team];
       if (f && f.status === 'dropped') f.returnIn = seconds;
+    },
+    /**
+     * Free-for-All: everyone's points, paint colours and sides, who finished first, the spawn spots in use and what
+     * the leaderboard shows on this device; null in team modes.
+     */
+    ffa: () => {
+      if (!match || match.mode !== 'ffa') return null;
+      const s = store();
+      return {
+        points: [...match.match.points],
+        colors: [...match.colors],
+        sides: [...match.sides],
+        leaders: [...match.match.leaders],
+        spawns: match.ffaSpawns.map((sp) => ({ id: sp.id, position: [...sp.position] })),
+        board: s.board.map((r) => ({ ...r })),
+        myIndex: s.myIndex,
+        rivals: match.participants.map((_, i) => match.rivals(match.me, i)),
+      };
     },
     /** (dirX, dirZ): the way the paint travels (default: from the shooter towards the victim). */
     splat: (victim: number, by: number, dirX?: number, dirZ?: number) => {

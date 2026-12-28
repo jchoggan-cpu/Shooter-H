@@ -138,7 +138,7 @@ describe('auto-splat in every match mode (who counts as a target)', () => {
   ];
 
   it('marks only other-team people in play, not shielded and not away, as targets (flag carriers included)', () => {
-    const list = fillAutoCandidates(people, 0, 'pink', isTargetable, [], []);
+    const list = fillAutoCandidates(people, 0, 'splat', isTargetable, [], []);
     expect(list.map((c) => [c.index, c.enemy && c.targetable])).toEqual([
       [1, false],
       [2, true],
@@ -150,12 +150,12 @@ describe('auto-splat in every match mode (who counts as a target)', () => {
   });
 
   it('picks the enemy carrier behind a team-mate carrier, and nobody once only team-mates and the untargetable are left', () => {
-    const list = fillAutoCandidates(people, 0, 'pink', isTargetable, [], []);
+    const list = fillAutoCandidates(people, 0, 'splat', isTargetable, [], []);
     expect(pickAutoTarget({ x: 0, y: 1, z: 0 }, AHEAD, list, 30)?.index).toBe(2);
     const without = fillAutoCandidates(
       people.filter((p) => p.entry.index !== 2),
       0,
-      'pink',
+      'splat',
       isTargetable,
       [],
       [],
@@ -166,12 +166,18 @@ describe('auto-splat in every match mode (who counts as a target)', () => {
   it('reuses its pooled objects step after step', () => {
     const pool: AutoCandidate[] = [];
     const list: AutoCandidate[] = [];
-    fillAutoCandidates(people, 0, 'pink', isTargetable, pool, list);
+    fillAutoCandidates(people, 0, 'splat', isTargetable, pool, list);
     const first = [...list];
-    fillAutoCandidates(people, 3, 'teal', isTargetable, pool, list);
+    fillAutoCandidates(people, 3, 'flag', isTargetable, pool, list);
     expect(pool.length).toBe(5);
     expect(list[0]).toBe(first[0]);
     // Seen from teal 3: pink 0 and 1 are the enemies now.
     expect(list.filter((c) => c.enemy && c.targetable).map((c) => c.index)).toEqual([0, 1]);
+  });
+
+  it('in Free-for-All everyone else in play is a target, team field or not', () => {
+    const list = fillAutoCandidates(people, 0, 'ffa', isTargetable, [], []);
+    expect(list.filter((c) => c.enemy && c.targetable).map((c) => c.index)).toEqual([1, 2]);
+    expect(list.every((c) => c.enemy)).toBe(true);
   });
 });

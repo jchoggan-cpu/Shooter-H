@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useBeforePhysicsStep, useRapier, type RapierCollider, type RapierRigidBody } from '@react-three/rapier';
 import { Vector3, type Sprite } from 'three';
-import { ANIM, BOT_LEVELS, BOTS, BRAIN, CHARACTER, GEAR, NET, PAINT, PHYSICS, PLAYER, RAGDOLL, TEAM_COLORS, type BotLevel } from '../../config/constants';
+import { ANIM, BOT_LEVELS, BOTS, BRAIN, CHARACTER, GEAR, NET, PAINT, PHYSICS, PLAYER, RAGDOLL, type BotLevel } from '../../config/constants';
+import { rivalSides } from '../match/teams';
 import { balloonDef, blasterDef, mineDef } from '../gear/gearDefs';
 import { activeGear } from '../gear/inventory';
 import { choosePickup, extraUse, preferredSlot, steerAroundMines, wantsItem, type ExtraContext, type ItemSeen } from './botGear';
@@ -167,7 +168,7 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
           const level = BOT_LEVELS[p.entry.level];
           const sp = match.startSpawn(p.entry.index);
           const feet = new Vector3(sp.position[0], sp.position[1] + PLAYER.spawnLift, sp.position[2]);
-          const enemies = match.participants.filter((o) => o.entry.team !== p.entry.team).length;
+          const enemies = match.participants.filter((o) => match.rivals(p.entry.index, o.entry.index)).length;
           let seed = (p.entry.index * 2654435761) >>> 0;
           const rand = () => {
             seed = (seed + 0x6d2b79f5) >>> 0;
@@ -179,7 +180,7 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
           const human = p.entry.isPlayer;
           const def = human ? getCharacter(p.entry.character) : null;
           const variant = def ? characterVariant(def) : botVariant(nameSeed(p.entry.name));
-          const rig = def ? makeCharacterRig(charKit, def.id, p.entry.team) : makeBotRig(charKit, variant, p.entry.team);
+          const rig = def ? makeCharacterRig(charKit, def.id, match.paintColor(p.entry.index)) : makeBotRig(charKit, variant, match.paintColor(p.entry.index));
           const drive = human ? (net.drives.get(p.entry.index) ?? null) : null;
           const tankCfg = { tankSize: PAINT.tankSize, fireRate: PAINT.fireRate * level.fireFraction, reloadTime: PAINT.reloadTime };
           const seen = Array.from({ length: enemies }, () => ({ index: -1, x: 0, y: 0, z: 0, vx: 0, vz: 0, h: BOTS.height, targetable: false }));
@@ -445,7 +446,7 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
         sim.splatAt = match.match.elapsed;
         sim.vel.x += sim.hitDirX * ANIM.staggerPush;
         sim.vel.z += sim.hitDirZ * ANIM.staggerPush;
-        sim.rig.hit(point, sim.hitDirX, 0, sim.hitDirZ, TEAM_COLORS[match.roster[shooter].team], sim.yaw);
+        sim.rig.hit(point, sim.hitDirX, 0, sim.hitDirZ, match.paintColor(shooter), sim.yaw);
         sim.hitReactions++;
       };
       sim.p.onKnock = (dx, dz) => {
@@ -555,7 +556,7 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
     if (tgt && isTargetable(tgt.state) && inViewCone(sim.feet.x, sim.feet.z, sim.yaw, tgt.feet.x, tgt.feet.z, lvl.viewRange, cone)) canSee(sim, tgt, time);
     let n = 0;
     for (const o of match.participants) {
-      if (o.entry.team === sim.p.entry.team) continue;
+      if (!match.rivals(sim.index, o.entry.index)) continue;
       const targetable = isTargetable(o.state);
       // Out or shielded enemies are never aimed at; only the one it was chasing is noted (so it stops chasing).
       if (!targetable && o.entry.index !== sim.mem.target) continue;
@@ -612,14 +613,14 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
     const me = gear.people[sim.index];
     const d = sim.mem.out;
     const time = match.match.elapsed;
-    const team = sim.p.entry.team;
+    const team = match.sides[sim.index];
     // Blaster for the range.
     const dist = d.hasAim ? Math.hypot(d.aimX - sim.feet.x, d.aimZ - sim.feet.z) : Infinity;
     gear.choose(sim.index, preferredSlot(me.inv.main?.id ?? null, dist));
     // Mines noticed: enemy ones within sight distance.
     sim.mineCount = 0;
     for (const mine of gear.mines) {
-      if (mine.status === 'gone' || mine.team === team || sim.mineCount >= sim.mines.length) continue;
+      if (mine.status === 'gone' || !rivalSides(mine.team, team) || sim.mineCount >= sim.mines.length) continue;
       if (Math.hypot(mine.x - sim.feet.x, mine.z - sim.feet.z) > lvl.mineSight) continue;
       const m = sim.mines[sim.mineCount++];
       m.x = mine.x;
@@ -687,7 +688,7 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
     if (lvl.shootsGear && !d.hasAim) {
       let best = 14;
       for (const sh of gear.shields) {
-        if (sh.gone || sh.team === team) continue;
+        if (sh.gone || !rivalSides(sh.team, team)) continue;
         const dd = Math.hypot(sh.x - sim.feet.x, sh.z - sim.feet.z);
         if (dd < best) {
           best = dd;
@@ -1086,7 +1087,7 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
         inp.face = botFace({ out, stunned: inp.stunned, sinceSplat: match.match.elapsed - sim.splatAt, aiming: look.aiming });
       }
       inp.groundAt = groundAt;
-      sim.rig.holdGear(activeGear(gear.people[sim.index].inv), TEAM_COLORS[sim.p.entry.team]);
+      sim.rig.holdGear(activeGear(gear.people[sim.index].inv), match.paintColor(sim.index));
       sim.rig.update(inp);
       if (sim.tag) {
         sim.tag.position.set(inp.feet.x, inp.feet.y + sim.variant.height + 0.35, inp.feet.z);
@@ -1167,7 +1168,7 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
   return (
     <>
       {sims.map((s) => (
-        <BotBody key={s.index} rig={s.rig} team={s.p.entry.team} name={s.p.entry.name} friendly={s.p.entry.team === match.roster[match.me]?.team} tagRef={(t) => void (s.tag = t)} />
+        <BotBody key={s.index} rig={s.rig} color={match.paintColor(s.index)} name={s.p.entry.name} friendly={!match.spectator && !match.rivals(match.me, s.index)} tagRef={(t) => void (s.tag = t)} />
       ))}
     </>
   );

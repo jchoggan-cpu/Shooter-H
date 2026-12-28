@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useBeforePhysicsStep, useRapier, type RapierCollider, type RapierRigidBody } from '@react-three/rapier';
 import { Vector3 } from 'three';
-import { BOB, CAMERA, CHARACTER, MOVE, PHYSICS, PLAYER, RAGDOLL, SKILL_TUNING, THIRD_PERSON, TEAM_COLORS } from '../../config/constants';
+import { BOB, CAMERA, CHARACTER, MOVE, PHYSICS, PLAYER, RAGDOLL, SKILL_TUNING, THIRD_PERSON, PAINT } from '../../config/constants';
 import { useMouseLook } from '../../hooks/useMouseLook';
 import { useMoveInput } from '../../hooks/useMoveInput';
 import { mergedMoveKeys, stickAxis } from '../../input/inputState';
@@ -161,8 +161,9 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
   const kit = useCharacterKit();
   // In a match, this device's place in it (0 on one device; Step 3b: the roster place in a home Wi-Fi game).
   const me = match?.me ?? 0;
-  const team = match?.roster[me]?.team ?? 'pink';
-  const rig = useMemo(() => makeCharacterRig(kit, def.id, team), [kit, def, team]);
+  // Its paint colour: the team's, or in Free-for-All this place's own (`paintColorOf`).
+  const paint = match?.paintColor(me) ?? PAINT.color;
+  const rig = useMemo(() => makeCharacterRig(kit, def.id, paint), [kit, def, paint]);
   useDeferredDispose(rig);
   const skill = useRef(freshSkill());
   const pad = useRef<BouncePad | null>(null);
@@ -279,7 +280,7 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
       sim.current.hitDirX = dirX / len;
       sim.current.splatAt = match.match.elapsed;
       sim.current.hitDirZ = dirZ / len;
-      rig.hit(point, dirX / len, 0, dirZ / len, match.roster[_shooter] ? teamPaint(match, _shooter) : '#ffffff', look.current.yaw);
+      rig.hit(point, dirX / len, 0, dirZ / len, match.roster[_shooter] ? match.paintColor(_shooter) : '#ffffff', look.current.yaw);
     };
     me.onKnock = (dx, dz) => rig.stagger(dx, dz, look.current.yaw);
     return () => {
@@ -771,7 +772,6 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
 
 const tmpHips = new Vector3();
 /** A participant's team paint colour (for the blob a splat leaves). */
-const teamPaint = (match: MatchRuntime, index: number) => TEAM_COLORS[match.roster[index].team];
 
 /** Camera at the spawn's eyes while the physics world and map models load (the Player takes over after). */
 export function SpawnView({ spawn }: { spawn: SpawnPoint }) {

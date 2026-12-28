@@ -50,8 +50,8 @@ never "kill", "damage", "die").
 - Step 2.6 gear is procedural (`src/game/gear/gearModels.ts`): no downloaded models, sounds or icons. Gear numbers
   live in the `GEAR_DEFS` table (`gearDefs.ts`, balance-tested) and `GEAR` in constants; pickup spots are map data
   (`map.pickups`, checked by `validateMap`).
-- Game modes: a team round is played in one match mode (`MatchMode` in `gameStore.ts`: `'splat'` Team Splat, the
-  default, or `'flag'` Capture the Flag), picked on the start screen's mode cards and remembered on the device
+- Game modes: a round is played in one match mode (`MatchMode` in `gameStore.ts`: `'splat'` Team Splat, the
+  default, `'flag'` Capture the Flag or `'ffa'` Free-for-All; every mode works on every map), picked on the start screen's mode cards and remembered on the device
   (`splat-squad:matchMode`, `?matchMode=` for one visit); `startMatch` copies it into `roundMode` (a home Wi-Fi
   round passes the host's mode instead, `startMatch(mode)`), which the HUD (it names the mode under the clock),
   get-ready, pause and results screens read, and `MatchRuntime` takes it as `opts.mode` (its score to win, round
@@ -73,8 +73,30 @@ never "kill", "damage", "die").
   as the seams for home Wi-Fi: only the host steps the flag rules (from guests' checked poses); both flags ride in
   every snapshot (`FlagWire`, 9 bytes each, put into a guest's mirror by `applyFlags` in `net/snapshot.ts`), flag
   moments go as ordered `flag` events (sounds, `playFlag`) and flag feed lines in the score event (`flagFeedCode`).
-  Step 3c's auto-splat picks targets the same way in every mode (`fillAutoCandidates` in `input/autoSplat.ts`: other
-  team, in play, not shielded, not away; a flag carrier is a target like anyone else, team-mates never).
+  Step 3c's auto-splat picks targets the same way in every mode (`fillAutoCandidates` in `input/autoSplat.ts`: a
+  rival, in play, not shielded, not away; a flag carrier is a target like anyone else, team-mates never).
+- Free-for-All (`'ffa'`): everyone on their own side. Every "is this someone else's?" question (paint hits and
+  pass-through, splat rules, stomp, auto-splat, bot sight and targets, mines, shields, splashes, friendly name tags)
+  goes through one helper in `match/teams.ts`: `sideOf(mode, entry)` (the team in team modes, `p<index>` in
+  Free-for-All), `rivalSides(a, b)` and `rivals(mode, a, b)`; `MatchRuntime.rivals(i, j)`, `.sides` and
+  `.paintColor(i)` are the runtime's copies, and `GearRuntime` takes sides (`Side`), not teams. Paint colours come
+  from `paintColorOf(mode, entry)`: the team colour, or `FFA.colors[index]` (8 colours, pink and teal first, picked
+  far apart; `ffaColorName`), used for splats, the body tint, name tags, mines, shields, the feed, the HUD and the
+  results. Numbers are `FFA` in constants (10 to win, 300 s, 4 / 6 / 8 players, `ffaSize` in the
+  store, not remembered between visits). Scoring is `perPlace` in `matchState.ts` (`points[]`, `leaders`, a tie when the top
+  is shared, `ffaRanking`, `ffaAwards`: Most Paint-Outs, Most Paint Spread, Best Dodger); the HUD / results words are
+  pure in `match/ffaText.ts` (`placeLine` "2nd · 4 pts", `boardPills`, `topAndMe`, `winnerLine`, `textOn`). Spots are
+  `map.ffaSpawns` when given, else derived by farthest-point sampling on the nav grid (`world/ffaSpawns.ts`,
+  `derivedFfaSpawns`, cached per map); `ffaSpawnProblems` (8+, `FFA.spawnApart` apart, no team, standing on a
+  reachable surface, clear of solids, pickups, flag pads, bounce pads and elevators, at least half away from the team
+  bases) is run by `validateMap` for given spots and by `maps.test.ts` for the spots in use and the derived ones on
+  every map. A respawn takes the spot farthest from everyone (`pickSpawn`). Bots use `buildFfaGoals`
+  (`bots/botGoals.ts`: roam points spread over the map away from the spawn spots, retreat away from the rival, never
+  guarding a spawn). Home Wi-Fi: the host picks the mode and `LobbyOptionsMsg.ffaSize` in its lobby (one list of
+  everyone in their colour, no team columns); every person gets a place, joining order, host first, and paint-bots
+  fill to `ffaSize` (at most 8); the score event carries every place's points (`pts`, put into the guest's store by
+  `applyPoints`), a rejoin is sent the scores at hand-back, and `OverMsg.ranking` carries the results. `NET.version`
+  is 3 (with `RELAY_VERSION`).
 - Map looks are data too: `theme.cover` / `particles` / `skyBody` / `fog.density`, `map.scatter`, `map.grass`,
   `map.effects` (fire, hologram, lightShaft, screen); all documented in `mapTypes.ts` and checked by
   `validateMap`, including budgets (fire lights count toward the 8 point lights). Check performance with `?stats`.
@@ -86,9 +108,10 @@ never "kill", "damage", "die").
   move themselves, so they bounce too; a bounce counts in the test hooks' `takeoffs`), crouching stays down, bots walk
   over pads, and `BouncePads.tsx` draws them (instanced, rims in the team colour of their half, registered as paint
   surfaces; mounted in `Game.tsx` outside the decorations' Suspense; no collider: they lie on the map's own ground).
-  Rainbow Park (`maps/park.ts`) is the first map with them. `map.ffaSpawns` (no team) are hand-placed free-for-all
-  spots on Rainbow Park and Starlight Mall, checked in `maps.test.ts` by the rules the free-for-all mode's validator
-  applies (8+, 8 m apart, reachable, clear of solids, pickups, flags and elevators). `mirrorZ` (mapBuilders.ts) builds a map's second half,
+  Rainbow Park (`maps/park.ts`) is the first map with them. `map.ffaSpawns` (no team) are hand-placed Free-for-All
+  spots on Rainbow Park and Starlight Mall, checked by `validateMap` (`ffaSpawnProblems`); the other maps use derived
+  spots. Rainbow Park's south team spawns sit at z 35.2-35.5 so they are `CTF.fromSpawn` from the derived flag spot;
+  flag spot checks skip spawns more than `CTF.otherFloor` above or below (Starlight Mall's flags are a floor up). `mirrorZ` (mapBuilders.ts) builds a map's second half,
   with an optional material rename (park turns `pink…` materials into `teal…`).
 - Moving platforms are map data too: `map.movers` (`MoverDef` in `mapTypes.ts`; for now glass elevators). The
   timetable, the shaft volume, how a rider is carried and the checks are pure (`movers.ts`: `moverState`,
@@ -209,6 +232,20 @@ never "kill", "damage", "die").
     outside the enemy base, defend spots, the lane first and again for a new grab trip, range slack for the errand
     a bot is on, items on the way only when the goal allows a detour and an unreached item kept, walking urgent goals
     while firing, new paths only past `CTF.replan`, Team Splat's lane push without a flag goal).
+  - Free-for-All: the sides helper (`sideOf`, `rivals`, `rivalSides`: everyone a rival of everyone else, team modes
+    unchanged), the roster and colours (8 different, deterministic, pink and teal first, far apart), per-place
+    scoring (a point per paint-out, the win at 10, a shared top a tie, nothing after the win, the leaders), the
+    ranking (shared places, ties broken by times painted out and splats landed), the awards (Most Paint-Outs, Most
+    Paint Spread, Best Dodger, no winner with 0 points), the HUD and results words (`ffaText.ts`: ordinals, "2nd · 4
+    pts", the pills, top 3 plus you, "It's a tie between Ana and Pip!", readable text on every colour), the store's
+    mode and player count, the respawn farthest from everyone, the spots (`ffaSpots`: given and derived spots on every
+    map with no problems, and each rule refusing a bad spot: too few, too close, on a team, outside, in a solid, near a
+    pickup / flag / bounce pad, over an elevator), the bots' roam goals on every map (no guards, no spawn spots,
+    nearest rival, retreat away), auto-splat aiming at anyone else, gear (mines, shields and splashes hitting anyone
+    else and never their owner), gear sync of sides, the lobby (size kept in range, people in joining order then
+    bots to the count, at most 8, option changes) and the score / results on a guest (`applyPoints`, the ranking).
+    Merge checks: Rainbow Park's and Starlight Mall's flag spots, and an elevator ride or a bounce pad never moving a
+    carrier as far as `CTF.jumpDrop` in one step.
   - Characters (Step 2.5): roster ranges and balance (size against sturdiness and speed, the balance band,
     handicap clamping, friendly wording), skills (cooldowns, each skill's maths, timers stopping at dt 0),
     locomotion blend weights, play rate and stride phase, hip twist and turn in place, springs and hit sway, two-bone
@@ -294,6 +331,21 @@ never "kill", "damage", "die").
     same Puppets path as the bots and guests). A guest going away while carrying (`__net.away(true)`) is run in the
     smoke (the host drops the flag); a paint-bot taking over a carrier's place after the away timeout relies on the
     same `leftPlace` / away check in `matchRuntime.ts`, reasoned about, not run in a browser with a flag.
+- **Free-for-All glue not covered:** nothing automatically proves the Free-for-All parts of `matchRuntime.ts`
+  (sides, colours, start spots, respawns, the board written to the store), the colours as drawn (splat decals per
+  colour in `PaintSystem.tsx`, body tints and name tags in `Bots.tsx` / `Puppets.tsx` / `Player.tsx`, mines and
+  shields in `GearWorld.tsx`), the bots actually roaming and fighting everyone in `Bots.tsx`, the HUD (`FfaHud` in
+  `TeamHud.tsx`), the podium (`EndScreen.tsx`), the mode card and player count (`StartScreen.tsx`), the lobby list
+  (`Lobby.tsx`) or the `pts` glue in `NetHost.tsx` / `NetGuest.tsx`; the smoke scripts' `--mode ffa` and `--only ffa`
+  check the journey (see below), and the layout was judged by eye in screenshots (emulated iPhone 13 portrait and
+  landscape at device scale 2 with Tilt controls, 1280x720 desktop, village).
+  - Nor that Free-for-All is fun or fair: the derived spots are judged only by the validator and by eye in one
+    map's screenshots; bots score against each other in the smoke runs, but how often they camp, chase or flee is
+    unmeasured. At 800x450 the bottom row's gear card overlap of the Team Splat layout (above) applies here too.
+  - Home Wi-Fi Free-for-All was run only as a round with the host playing, two guests and one paint-bot held still,
+    with paint-outs made by the host's hooks (not by real paint from a guest); a paint-bot taking over a guest's
+    place after the away timeout keeps the place's points by design (the place index does not change), reasoned
+    about, not run in a browser in this mode.
 - **Character glue not covered:** nothing automatically proves `CharacterRig.ts` (clip blending on the real rig,
   procedural layers, foot planting, springs, faces, blobs), `ragdoll.ts` (Rapier bodies and joints), how the looks
   render (face decals, merged accessories), the skills as applied in `Player.tsx`, the third-person camera, or the picker preview.
@@ -428,7 +480,8 @@ never "kill", "damage", "die").
     HUD, and `onBack`: whether a carried flag hangs on the carrier's drawn body on that device), `giveFlag`,
     `sendHome` (both change the flag state directly, without a flag event: no feed line, sound or net event),
     `setReturnIn` and `holdBots` (paint-bots stand still and hold their fire, for the multiplayer
-    smoke's flag round).
+    smoke's flag round). Free-for-All adds `__match.ffa()` (points, colours, sides, leaders, the spots in use, the
+    leaderboard rows, this device's place and who its rivals are) and `ffaSize` in `__match.start`.
   - `?nopaint` compares with and without the painterly effect.
 - **No end-to-end test:** nothing automatically proves the main journey (spawn, move, shoot paint, see the splat).
   - Step 1 was smoke-tested by hand in headless Chromium with `window.__paint`: wall, ground, tree, model and
@@ -578,6 +631,24 @@ never "kill", "damage", "die").
     calls, 757-761k triangles); says nothing about a real phone GPU. After the review fixes (merged with Starlight
     Mall and Step 3c; hollow crawl tubes, new pad rules) one more run: 42 ok, 1 FAIL ("pause freezes bot animation",
     one of the known SwiftShader-flaky checks above); stuck 0, plan failures 0, rescues 0; 7768 nav nodes in 55 ms.
+  - Free-for-All: the Team Splat script's `--mode ffa` (`--players 4|6|8`, default 6; it skips the Step 2.5 / 2.6
+    look checks) checks the round starting in ffa mode with everyone in a different colour and on their own side, at
+    least 8 spots, the HUD (mode line, leaderboard pills, no flag chips), the pause screen, a bot painting out another
+    bot and scoring (feed line), the player painting out a bot and scoring (points, leaderboard, the player's pill),
+    bots walking, firing and taking gear, bots painting each other out on their own (soft), and the results (podium
+    plus the rest, the mode, Most Paint-Outs and Best Dodger, friendly words). The multiplayer script's `--only ffa`
+    runs the lobby and a Free-for-All round (see the script's header). Last runs (Free-for-All): `--mode ffa`
+    village 6 players Buddy, --seconds 60, --scale 1: 29 ok, 0 FAIL (bots made 10 paint-outs on their own; stuck 0,
+    2, 0, 0, 2); park and mall --seconds 40: 29 ok, 0 FAIL each; `--mode flag` park --seconds 40: 36 ok, 0 FAIL (soft:
+    no bot carried a flag nearer home); `--mode flag` mall --seconds 40, three runs: the first failed "bots walk"
+    (net moves 4, 0, 12, 1, 11, 49, 7 m: defenders stayed near their flag), the second failed "a carrier painted out
+    drops the flag at their feet" (the flag did drop there with its timer; the check now prints the carrier and splat
+    results), the third passed every check (37); plain Team Splat on mall --seconds 40: the first run stopped at the
+    gear checks (every item listed at the start had been taken by bots; the script now reads the items again after
+    holding the match), the second 44 ok, 0 FAIL. Multiplayer `--only ffa --scale 1`: 49 ok, 0 FAIL (an earlier run
+    failed only the reconnect check, which waited for a status name the session doesn't use; fixed in the script);
+    `--only flag --scale 1`: 60 ok, 0 FAIL; touch `--only portrait`: 54 ok, 0 FAIL. Not re-run: the full multiplayer
+    script, `--secure`, the tilt case and the other touch cases.
   - Decision: accepted for now; a browser smoke test that runs automatically in CI is still to come.
 
 ## Manual steps ledger

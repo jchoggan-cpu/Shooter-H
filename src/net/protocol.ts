@@ -110,8 +110,10 @@ export interface LobbyOptionsMsg {
   mapId: string;
   teamSize: number;
   level: BotLevelId;
-  /** The game mode the next round is played in (Team Splat or Capture the Flag). */
+  /** The game mode the next round is played in (Team Splat, Capture the Flag or Free-for-All). */
   mode: MatchMode;
+  /** Free-for-All: players in all (people plus paint-bots, FFA.sizes; never fewer than the people). */
+  ffaSize: number;
 }
 
 export interface LobbyMsg {
@@ -159,12 +161,14 @@ export interface OverMsg {
   winner: 'pink' | 'teal' | 'tie';
   endReason: 'score' | 'time';
   scores: Record<TeamId, number>;
-  awards: { title: string; detail: string; name: string | null; team: TeamId | null; value: number }[];
+  awards: { title: string; detail: string; name: string | null; team: TeamId | null; color: string | null; value: number }[];
   /** Per roster index: paint-outs, times painted out, splats placed. */
   stats: [number, number, number][];
   /** The round's game mode, and in Capture the Flag per roster index: grabs, captures, returns. */
   mode: MatchMode;
   flagStats?: [number, number, number][];
+  /** Free-for-All: everyone ranked by the host, best first (place, index, name, colour, points, paint-outs, times out). */
+  ranking?: { place: number; index: number; name: string; color: string; points: number; paintOuts: number; timesOut: number }[];
 }
 
 export interface NoticeMsg {
@@ -232,8 +236,8 @@ export type NetEvent =
   /** Paint that counted on someone (r: splat, out or shielded), travelling along (dx, dz). */
   | { k: 'hit'; v: number; s: number; x: number; y: number; z: number; dx: number; dz: number; r: 'splat' | 'out' | 'shielded' }
   /** The score and the feed: [id, by, victim] for a paint-out, [id, by, -1, flag line code] for a Capture the Flag line
-   *  (`flagFeedCode`). */
-  | { k: 'score'; pink: number; teal: number; feed: FeedTuple[] }
+   *  (`flagFeedCode`); in Free-for-All `pts`, every place's points by roster index. */
+  | { k: 'score'; pink: number; teal: number; feed: FeedTuple[]; pts?: number[] }
   /** Capture the Flag: something happened to the `t` team's flag, by participant `i` (-1: nobody), for the sounds. The
    *  flag state itself comes in the snapshots. */
   | { k: 'flag'; e: FlagEventKind; t: TeamId; i: number }

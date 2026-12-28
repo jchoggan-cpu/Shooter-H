@@ -1,6 +1,7 @@
 import { GearLineup } from './GearLineup';
 import { lazy, Suspense, useEffect } from 'react';
-import { BOT_LEVELS, CTF, MATCH, type BotLevelId } from '../config/constants';
+import { BOT_LEVELS, CTF, FFA, MATCH, type BotLevelId } from '../config/constants';
+import { boardPills, placeLine } from '../game/match/ffaText';
 import { formatClock } from '../game/match/matchState';
 import { MAPS } from '../game/world/maps';
 import { modeRules, useGameStore, type GameMode, type MatchMode } from '../state/gameStore';
@@ -17,10 +18,11 @@ const CharacterLineup = lazy(() => import('./CharacterPreview').then((m) => ({ d
 const lineupParam = new URLSearchParams(globalThis.location?.search ?? '').get('lineup');
 const showLineup = lineupParam !== null;
 
-/** The mode cards: a team round in one of its match modes (Team Splat, Capture the Flag), or Practice. */
+/** The mode cards: a round in one of its match modes (Team Splat, Capture the Flag, Free-for-All), or Practice. */
 export const MODES: { id: string; mode: GameMode; matchMode?: MatchMode; name: string; blurb: string }[] = [
   { id: 'splat', mode: 'team', matchMode: 'splat', name: 'Team Splat', blurb: `Pink vs Teal with paint-bots. First team to ${MATCH.scoreToWin} paint-outs wins!` },
   { id: 'flag', mode: 'team', matchMode: 'flag', name: 'Capture the Flag', blurb: `Grab the other team's flag and bring it home. ${CTF.capturesToWin} captures win!` },
+  { id: 'ffa', mode: 'team', matchMode: 'ffa', name: 'Free-for-All', blurb: `Everyone for themselves! First to ${FFA.scoreToWin} paint-outs wins.` },
   { id: 'practice', mode: 'practice', name: 'Practice', blurb: 'Pop balloons and paint the practice buddies at your own pace.' },
 ];
 
@@ -52,6 +54,34 @@ export function FlagHelp({ short = false }: { short?: boolean }) {
   );
 }
 
+/** How to play Free-for-All, in a few friendly lines (start screen, get-ready screen, lobby, docs). */
+export function FfaHelp({ short = false }: { short?: boolean }) {
+  if (short)
+    return (
+      <p className="hint flag-help ffa-help">
+        No teams: everyone is on their own, each with their own paint colour. Paint someone out to score a point. First
+        to {FFA.scoreToWin} wins!
+      </p>
+    );
+  return (
+    <ul className="hint flag-help ffa-help">
+      <li>
+        <b>No teams:</b> everyone is on their own, and everyone has their own paint colour.
+      </li>
+      <li>
+        <b>Score:</b> paint someone out to get a point. First to {FFA.scoreToWin} points wins, or the most points when
+        the time runs out.
+      </li>
+      <li>
+        <b>Painted out?</b> You come back somewhere far from everyone, with a moment of shield.
+      </li>
+      <li>
+        <b>Watch out:</b> mines, balloons and stomps get everyone but you!
+      </li>
+    </ul>
+  );
+}
+
 export const HANDICAP_LABEL: Record<number, string> = { 2: '2 (Dad mode)', 3: '3', 4: '4 (Kid mode)' };
 
 /** A row of toggle buttons (one picked). */
@@ -77,6 +107,7 @@ export function StartScreen({ onStart }: { onStart: () => void }) {
   const mode = useGameStore((s) => s.mode);
   const matchMode = useGameStore((s) => s.matchMode);
   const teamSize = useGameStore((s) => s.teamSize);
+  const ffaSize = useGameStore((s) => s.ffaSize);
   const botLevel = useGameStore((s) => s.botLevel);
   const handicap = useGameStore((s) => s.handicap);
   const touch = useGameStore((s) => s.touchMode);
@@ -153,7 +184,11 @@ export function StartScreen({ onStart }: { onStart: () => void }) {
         </div>
         {mode === 'team' && (
           <div className="team-options">
-            <Choice label="Teams" options={MATCH.teamSizes.map((n) => ({ id: n, name: `${n} vs ${n}` }))} value={teamSize} onPick={(n) => store().setTeamSize(n)} />
+            {matchMode === 'ffa' ? (
+              <Choice label="Players (you and paint-bots)" options={FFA.sizes.map((n) => ({ id: n, name: `${n} players` }))} value={ffaSize} onPick={(n) => store().setFfaSize(n)} />
+            ) : (
+              <Choice label="Teams" options={MATCH.teamSizes.map((n) => ({ id: n, name: `${n} vs ${n}` }))} value={teamSize} onPick={(n) => store().setTeamSize(n)} />
+            )}
             <Choice
               label="Paint-bots"
               options={(Object.keys(BOT_LEVELS) as BotLevelId[]).map((id) => ({ id, name: BOT_LEVELS[id].label }))}
@@ -179,6 +214,7 @@ export function StartScreen({ onStart }: { onStart: () => void }) {
           onPick={(p) => store().setTouchPref(p)}
         />
         {mode === 'team' && matchMode === 'flag' && <FlagHelp />}
+        {mode === 'team' && matchMode === 'ffa' && <FfaHelp />}
         {touch && <ControlsChoice />}
         {touch ? <TouchHelp /> : <KeyboardHelp />}
       </div>
@@ -278,7 +314,7 @@ function TouchHelp() {
         <li>
           {autoSplat ? (
             <>
-              <b>Auto-splat:</b> in Team Splat rounds, paint shoots by itself while the crosshair is on someone from the other team. The small{' '}
+              <b>Auto-splat:</b> in rounds with paint-bots, paint shoots by itself while the crosshair is on someone from the other team (in Free-for-All, anyone else). The small{' '}
               <b>Splat!</b> button shoots too.
             </>
           ) : (
@@ -302,7 +338,7 @@ function TouchHelp() {
       <li>
         {controls === 'thumbs' && autoSplat ? (
           <>
-            <b>Auto-splat:</b> in Team Splat rounds, paint shoots by itself while the crosshair is on someone from the other team. <b>Splat!</b> shoots too (slide it to aim).
+            <b>Auto-splat:</b> in rounds with paint-bots, paint shoots by itself while the crosshair is on someone from the other team (in Free-for-All, anyone else). <b>Splat!</b> shoots too (slide it to aim).
           </>
         ) : (
           <>
@@ -331,11 +367,15 @@ export function PauseScreen({ onResume }: { onResume: () => void }) {
     <div className="overlay pause">
       <h1>Paused</h1>
       <p className="round-mode">{modeRules(roundMode).name}</p>
-      <div className="pause-score">
-        <span className="team-pink">Pink {scores.pink}</span>
-        <span className="pause-clock">{formatClock(clock)}</span>
-        <span className="team-teal">{scores.teal} Teal</span>
-      </div>
+      {roundMode === 'ffa' ? (
+        <FfaPauseScore clock={clock} />
+      ) : (
+        <div className="pause-score">
+          <span className="team-pink">Pink {scores.pink}</span>
+          <span className="pause-clock">{formatClock(clock)}</span>
+          <span className="team-teal">{scores.teal} Teal</span>
+        </div>
+      )}
       <button type="button" className="play" onClick={onResume}>
         Resume
       </button>
@@ -358,6 +398,7 @@ export function ReadyScreen({ onStart }: { onStart: () => void }) {
       <h1>Get ready!</h1>
       <p className="round-mode">{modeRules(roundMode).name}</p>
       {roundMode === 'flag' && <FlagHelp short />}
+      {roundMode === 'ffa' && <FfaHelp short />}
       <button type="button" className="play" onClick={onStart}>
         {touch ? 'Tap to start' : 'Click to start'}
       </button>
@@ -365,6 +406,21 @@ export function ReadyScreen({ onStart }: { onStart: () => void }) {
         Back to menu
       </button>
       {refused && <p className="warn">The browser didn't capture the mouse. Wait a second and click again.</p>}
+    </div>
+  );
+}
+
+/** Free-for-All on the pause screen: your place and points, the clock, and the leader (or who is chasing you). */
+function FfaPauseScore({ clock }: { clock: number }) {
+  const board = useGameStore((s) => s.board);
+  const myIndex = useGameStore((s) => s.myIndex);
+  const watching = useGameStore((s) => s.net.role === 'host') && myIndex < 0;
+  const { mine, other } = boardPills(board, watching ? -1 : myIndex);
+  return (
+    <div className="pause-score ffa-pause" data-testid="ffa-pause">
+      <span style={{ color: mine?.color }}>{mine ? (watching ? `${mine.name} ${mine.points}` : `You: ${placeLine(mine)}`) : ''}</span>
+      <span className="pause-clock">{formatClock(clock)}</span>
+      <span style={{ color: other?.color }}>{other ? `${other.name} ${other.points}` : ''}</span>
     </div>
   );
 }

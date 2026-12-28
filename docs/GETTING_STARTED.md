@@ -64,11 +64,11 @@ npm run dev
 
 After a few seconds it prints a line like `Local: http://localhost:5173/`. Open that address in Chrome or
 Edge. Pick a mode: **Team Splat** (Pink against Teal with paint-bots; first team to 25 paint-outs, or the higher
-score after 5 minutes), **Capture the Flag** (see below) or **Practice** (balloons and practice buddies on Mountain
+score after 5 minutes), **Capture the Flag** (see below), **Free-for-All** (everyone for themselves, see below) or **Practice** (balloons and practice buddies on Mountain
 Pass and Training Ground). The game remembers the mode you picked last. Pick a
 character: click the names to see each one turn round in the preview, with bars for size, speed, jump, how sturdy
 they are, how much paint they carry and how fast they fire, and their special skill. Then pick a
-map, and for Team Splat and Capture the Flag the team size, how tricky the paint-bots are, and how many splats paint you out
+map (every game works on every map), and for Team Splat and Capture the Flag the team size (for Free-for-All how many players: 4, 6 or 8), how tricky the paint-bots are, and how many splats paint you out
 (2 "Dad mode", 3, or 4 "Kid mode"). Then click **Play**. The controls:
 
 - **W A S D**: move (forward, left, back, right)
@@ -115,6 +115,24 @@ The gear card at the bottom of the screen shows what you have and how much paint
 
 You can play Capture the Flag on one computer, phone or tablet, or all together on home Wi-Fi (section 7: the
 host picks it in the lobby).
+
+**Free-for-All** (no teams: everyone is on their own, the paint-bots too):
+
+- Everyone gets their own paint colour (pink, teal, yellow, purple, orange, blue, lime or white). Your splats, your
+  name tag and your place on the scoreboard are all in your colour, so you can see who splatted whom.
+- Paint someone out to score **1 point**. The first to **10 points** wins, or whoever has the most after 5 minutes.
+  If two or more are level at the top it's a tie ("It's a tie between Ana and Pip!").
+- When you come back after being painted out, you start at the spot farthest from everyone else.
+- Your toys work against everyone else: mines pop on anyone but you, your shield stops everyone else's paint, and a
+  stomp knocks anyone near you.
+- At the top of the screen the left badge shows **you** (your place and points, like "2nd · 4 pts") and the right
+  badge shows who is in the lead (or who is right behind you when you are leading). On a computer a small list below
+  shows the top 3 and you.
+- At the end the podium shows 1st, 2nd and 3rd in their colours, then everyone else, with prizes for **Most
+  Paint-Outs**, **Most Paint Spread** and the **Best Dodger** (painted out the fewest times).
+
+Free-for-All works on one device (pick 4, 6 or 8 players: paint-bots fill the rest) and on home Wi-Fi (section 7:
+everyone gets their own place, and paint-bots fill up to the number of players the host picked, up to 8).
 
 **Leave the Command Prompt open while you play**: closing it stops the game. To stop it on purpose, click the
 Command Prompt and press **Ctrl + C**.
@@ -191,7 +209,7 @@ Good to know:
 Phones and tablets use the **secure address** (it starts with `https://` and ends with `:4443`): it lets them move
 by tilting. The computer that hosts uses `http://localhost:4173/` as before.
 
-Everyone in the house in one round of Team Splat or Capture the Flag: the PC hosts, and each phone, iPad or other computer joins with
+Everyone in the house in one round of Team Splat, Capture the Flag or Free-for-All: the PC hosts, and each phone, iPad or other computer joins with
 Safari (or Chrome / Edge). Paint-bots fill any empty places. Up to 8 people.
 
 **Once:** do sections 1 to 4 (install Node.js, get the code, open a Command Prompt in the game folder, `npm ci`).
@@ -245,9 +263,11 @@ Safari (or Chrome / Edge). Paint-bots fill any empty places. Up to 8 people.
    moves you). If the question didn't come up, tap **Tilt on** (bottom right) during the round. If you tap Don't
    Allow, the game uses Thumbs for this visit (your Controls choice stays Tilt); to be asked again, close Safari
    completely (swipe it away in the app switcher) and open the game again. Android phones don't ask.
-6. On the PC, choose the game, **Team Splat** or **Capture the Flag** (the PC remembers it for next time; every phone
-   shows which one it is while it waits), then the map, the team size and the paint-bots. Names go to Pink or Teal by themselves: tap a name
-   to move it to the other team (or **Balance teams**). Each person has their own "splats to paint you out": 2 (Dad
+6. On the PC, choose the game, **Team Splat**, **Capture the Flag** or **Free-for-All** (the PC remembers it for next
+   time; every phone shows which one it is while it waits), then the map, the team size (Free-for-All: how many
+   players, 4, 6 or 8) and the paint-bots. Names go to Pink or Teal by themselves: tap a name
+   to move it to the other team (or **Balance teams**). In Free-for-All there are no teams: the lobby lists everyone
+   with the colour they will play in. Each person has their own "splats to paint you out": 2 (Dad
    mode), 3, or 4 (Kid mode). Press **Play**.
 7. Everyone sees **Get ready!** and a 3-2-1 countdown, then the round starts on every screen at once. Click (or tap
    **Tap to get ready**) to take the controls.

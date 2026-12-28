@@ -1,5 +1,7 @@
 import { AUTO_SPLAT } from '../config/constants';
 import type { FireMode } from '../game/gear/gearDefs';
+import { rivals, type TeamId } from '../game/match/teams';
+import type { MatchMode } from '../state/gameStore';
 
 /**
  * Step 3c auto-splat, pure (PaintSystem.tsx does the glue: who is where, the line-of-sight ray, the blaster in hand).
@@ -39,7 +41,7 @@ export interface AutoPick {
 
 /** Someone in the match as auto-splat reads them (MatchRuntime's `Participant` fits). */
 export interface AutoPerson {
-  entry: { index: number; team: string };
+  entry: { index: number; team: TeamId };
   /** Painted out or spawn-shielded people are not targetable (`isTargetable` in splatState.ts). */
   state: unknown;
   feet: Vec3Like;
@@ -49,14 +51,15 @@ export interface AutoPerson {
 
 /**
  * This step's candidates (pure, pooled: `pool` keeps one object per participant seen so far, `list` is refilled):
- * everyone but `me`, marked an enemy when on another team than `myTeam`, targetable when `targetable(state)` (not
+ * everyone but `me`, marked an enemy when they are `me`'s rival in `mode` (`rivals` in match/teams.ts: the other team,
+ * or in Free-for-All anyone else), targetable when `targetable(state)` (not
  * painted out, not shielded) and not away, aimed at `aimHeight` of their body. Works the same in every match mode:
  * in Capture the Flag a flag carrier is a target like anyone else, and team-mates never are.
  */
 export function fillAutoCandidates<P extends AutoPerson>(
   people: readonly P[],
   me: number,
-  myTeam: string,
+  mode: MatchMode,
   targetable: (state: P['state']) => boolean,
   pool: AutoCandidate[],
   list: AutoCandidate[],
@@ -64,6 +67,7 @@ export function fillAutoCandidates<P extends AutoPerson>(
   radius: number = AUTO_SPLAT.bodyRadius,
 ): AutoCandidate[] {
   list.length = 0;
+  const mine = people.find((p) => p.entry.index === me)?.entry;
   for (const p of people) {
     if (p.entry.index === me) continue;
     let c = pool[list.length];
@@ -72,7 +76,7 @@ export function fillAutoCandidates<P extends AutoPerson>(
       pool.push(c);
     }
     c.index = p.entry.index;
-    c.enemy = p.entry.team !== myTeam;
+    c.enemy = !!mine && rivals(mode, mine, p.entry);
     c.targetable = targetable(p.state) && !p.look.away;
     c.x = p.feet.x;
     c.y = p.feet.y + p.height * aimHeight;

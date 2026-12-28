@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { BOTS } from '../../config/constants';
+import { BOTS, TEAM_COLORS } from '../../config/constants';
 import { botVariant } from './botVariants';
 import { characterKit, type CharacterKit } from './characterKit';
 import { CHARACTERS } from './characters';
@@ -45,7 +45,7 @@ describe('looks on the real rig', () => {
     for (let seed = 0; seed < 12; seed++) {
       const v = botVariant(seed);
       if (v.size !== 'medium') continue;
-      const look = buildLook(kit, botLookSpec(v, 'teal'), blaster);
+      const look = buildLook(kit, botLookSpec(v, TEAM_COLORS.teal), blaster);
       const k = v.height / look.top;
       expect(Math.abs(look.headY * k - BOTS.eyeHeight)).toBeLessThan(0.08);
       const [r, u, f] = BOTS.muzzle;

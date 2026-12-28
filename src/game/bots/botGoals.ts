@@ -21,6 +21,8 @@ export interface TeamGoals {
    *  points are moved out of it (`keepOutOfBase`). */
   keepOut: number;
   enemySpawns: Vec3[];
+  /** Free-for-All: refilling with someone in sight backs off straight away from them (there is no home to go to). */
+  retreatAway?: boolean;
 }
 
 const node = (g: NavGrid, n: number): Vec3 => [g.x[n], g.y[n], g.z[n]];
@@ -97,4 +99,61 @@ export function keepOutOfBase(goals: Pick<TeamGoals, 'keepOut' | 'enemySpawns'>,
     if (!changed) break;
   }
   return moved;
+}
+
+/**
+ * Free-for-All goals (pure, built once per match): there are no bases or lanes, so the bots roam points spread over
+ * the whole map. `count` points are farthest-point sampled over the reachable nav nodes that are at least `keepOut`
+ * from every spawn spot (so nobody hangs about where others come back), starting nearest the map's centre; the first
+ * `lanes` of them are the "lanes" a bot heads for first, every point is an "attack" point tied to its nearest lane.
+ * No guard points; "home" is the map's centre and spawn spots are the keep-out (`keepOutOfBase` moves chase points
+ * out of them). Refilling bots back off away from whoever they see.
+ */
+export function buildFfaGoals(g: NavGrid, spawns: readonly Vec3[], opts: { count: number; lanes: number; keepOut: number }): TeamGoals {
+  const clearOfSpawns = (n: number) => spawns.every((p) => Math.hypot(g.x[n] - p[0], g.z[n] - p[2]) >= opts.keepOut);
+  const cand: number[] = [];
+  for (let n = 0; n < g.count; n++) if (g.reachable[n] && clearOfSpawns(n)) cand.push(n);
+  const chosen: number[] = [];
+  if (cand.length) {
+    let first = cand[0];
+    for (const n of cand) if (Math.hypot(g.x[n], g.z[n]) < Math.hypot(g.x[first], g.z[first])) first = n;
+    chosen.push(first);
+    const minD = new Float64Array(cand.length).fill(Infinity);
+    while (chosen.length < opts.count) {
+      const last = chosen[chosen.length - 1];
+      let best = -1;
+      let bestD = 0;
+      for (let k = 0; k < cand.length; k++) {
+        const n = cand[k];
+        // Height counts a little, so a second floor gets its own points.
+        minD[k] = Math.min(minD[k], Math.hypot(g.x[n] - g.x[last], g.z[n] - g.z[last], (g.y[n] - g.y[last]) * 2));
+        if (minD[k] > bestD) {
+          bestD = minD[k];
+          best = n;
+        }
+      }
+      if (best < 0 || bestD < 1) break;
+      chosen.push(best);
+    }
+  }
+  const points = chosen.map((n) => node(g, n));
+  const lanes = points.slice(0, Math.max(1, Math.min(opts.lanes, points.length)));
+  const attackLane = points.map((p) => {
+    let best = 0;
+    lanes.forEach((l, i) => {
+      if (Math.hypot(l[0] - p[0], l[2] - p[2]) < Math.hypot(lanes[best][0] - p[0], lanes[best][2] - p[2])) best = i;
+    });
+    return best;
+  });
+  return {
+    lanes: points.length ? lanes : [],
+    attack: points,
+    attackLane,
+    guard: [],
+    home: [0, 0, 0],
+    enemyHome: [0, 0, 0],
+    keepOut: opts.keepOut,
+    enemySpawns: spawns.map((p) => [p[0], p[1], p[2]]),
+    retreatAway: true,
+  };
 }

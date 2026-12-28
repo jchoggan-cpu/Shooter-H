@@ -317,7 +317,7 @@ class Session {
     net.role = 'host';
     net.sendGuests = (b) => this.send(routed(0, b), b[0] === MSG.snapshot);
     const s = game();
-    this.lobby = createLobby({ name: s.playerName || 'Host', character: s.characterId }, { mapId: s.mapId, teamSize: s.teamSize, level: s.botLevel, mode: s.matchMode });
+    this.lobby = createLobby({ name: s.playerName || 'Host', character: s.characterId }, { mapId: s.mapId, teamSize: s.teamSize, ffaSize: s.ffaSize, level: s.botLevel, mode: s.matchMode });
     this.hostHidden = typeof document !== 'undefined' && document.hidden;
     game().setNet({ role: 'host', started: false, pausedBy: null, countdown: null, hostAway: false });
     this.keepMode();
@@ -346,6 +346,7 @@ class Session {
     const s = game();
     if (o.mapId) s.setMapId(this.lobby.options.mapId);
     s.setTeamSize(this.lobby.options.teamSize);
+    s.setFfaSize(this.lobby.options.ffaSize);
     if (o.level) s.setBotLevel(o.level as BotLevelId);
     // The host's pick is remembered on this computer, like its start screen's.
     if (o.mode) s.setMatchMode(this.lobby.options.mode);
@@ -479,7 +480,7 @@ class Session {
   /** The round ended on the host: everyone sees the results. */
   finished(result: MatchResult, stats: [number, number, number][], flagStats?: [number, number, number][]) {
     if (net.role !== 'host') return;
-    const msg: OverMsg = { winner: result.winner, endReason: result.endReason, scores: result.scores, awards: result.awards, stats, mode: result.mode ?? 'splat', ...(flagStats ? { flagStats } : {}) };
+    const msg: OverMsg = { winner: result.winner, endReason: result.endReason, scores: result.scores, awards: result.awards, stats, mode: result.mode ?? 'splat', ...(flagStats ? { flagStats } : {}), ...(result.ranking ? { ranking: result.ranking } : {}) };
     net.sendGuests(encodeJson(MSG.over, msg));
   }
 

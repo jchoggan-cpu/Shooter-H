@@ -61,7 +61,7 @@ export function NetHost({ match, runtime }: { match: MatchRuntime; runtime: Pain
       },
       score: () => {
         const m = match.match;
-        net.eventsOut.push({ k: 'score', pink: m.scores.pink, teal: m.scores.teal, feed: m.feed.map(feedTuple) });
+        net.eventsOut.push({ k: 'score', pink: m.scores.pink, teal: m.scores.teal, feed: m.feed.map(feedTuple), ...(match.mode === 'ffa' ? { pts: [...m.points] } : {}) });
       },
       respawned: (index, sp) => {
         const p = match.participants[index];
@@ -93,6 +93,9 @@ export function NetHost({ match, runtime }: { match: MatchRuntime; runtime: Pain
       d.clock.reset();
       d.guard.reset(p.feet.x, p.feet.y, p.feet.z);
       net.eventsOut.push({ k: 'spawn', i: index, e: p.epoch, x: r2(p.feet.x), y: r2(p.feet.y), z: r2(p.feet.z), yaw: r2(p.yaw) });
+      // The scores and feed so far (in Free-for-All every place's points): a page that loaded the round again starts
+      // with the leaderboard as it is, not at zero.
+      match.netHooks?.score();
       flush();
     };
     // Capture the Flag: each flag moment goes to the guests in order (for the sounds; the state rides in snapshots).

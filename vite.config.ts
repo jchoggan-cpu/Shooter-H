@@ -24,7 +24,8 @@ const testHooksBuild = process.env.SPLAT_TESTHOOKS === '1';
 export default defineConfig(({ command }) => ({
   plugins: [react(), netRelay()],
   // The test hooks: on the dev server and in unit tests, and in the smoke build; a normal build drops them.
-  define: { __SPLAT_TESTHOOKS__: JSON.stringify(command === 'serve' || testHooksBuild) },
+  // Every build has its own id: online, a page left open across an update must not play with newer ones.
+  define: { __SPLAT_TESTHOOKS__: JSON.stringify(command === 'serve' || testHooksBuild), __SPLAT_BUILD__: JSON.stringify(Date.now().toString(36)) },
   server: { port: 5173, strictPort: true },
   build: {
     outDir: testHooksBuild ? 'dist-testhooks' : 'dist',

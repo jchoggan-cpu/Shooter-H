@@ -1643,6 +1643,23 @@ body {
   border-radius: 10px;
 }
 
+/* Online play: the invite button, and the link itself when the browser won't copy it. */
+.invite-button {
+  font-size: 1.15rem;
+}
+
+.invite-link {
+  margin: 0;
+  user-select: all;
+  word-break: break-all;
+  color: #ffe14d;
+}
+
+.name-field .room-code-input {
+  text-transform: uppercase;
+  letter-spacing: 0.15em;
+}
+
 .name-field {
   display: flex;
   flex-direction: column;

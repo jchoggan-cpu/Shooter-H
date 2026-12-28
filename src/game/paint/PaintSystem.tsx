@@ -802,8 +802,8 @@ export function PaintSystem({ map, eye, match = null, movers = null }: { map: Ga
     } else return;
     const offset = muzzleOffsetFor(index, origin);
     net.forGuest = true;
-    net.rewind = rewindFor(match.match.elapsed, f.t, NET.interpDelay, net.rewindCap);
-    stats.lastWantMs = Math.round(rewindFor(match.match.elapsed, f.t, NET.interpDelay, Infinity) * 1000);
+    net.rewind = rewindFor(match.match.elapsed, f.t, net.interpDelay, net.rewindCap);
+    stats.lastWantMs = Math.round(rewindFor(match.match.elapsed, f.t, net.interpDelay, Infinity) * 1000);
     stats.lastRewindMs = Math.round(net.rewind * 1000);
     try {
       if (f.gear === 'splatShot') {

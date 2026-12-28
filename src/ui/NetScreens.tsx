@@ -22,13 +22,29 @@ export function NetPlaying({ onStart, hud }: { onStart: () => void; hud: ReactEl
   const leaveLabel = net.role === 'host' ? 'Stop hosting' : 'Leave';
   const warn = refused && <p className="warn">The browser didn't capture the mouse. Wait a second and click again.</p>;
   const score = <PauseScore />;
+  const online = useNetUi((s) => s.online);
+  const hostLost = useNetUi((s) => s.hostLost);
+
+  // Online: the host's internet connection broke; the room waits for it.
+  if (hostLost)
+    return (
+      <div className="overlay pause" data-net="host-lost">
+        <h1>Hang on!</h1>
+        <p className="paused-by">{net.role === 'host' ? 'Your internet connection dropped. Getting back in…' : "The host's connection dropped. Waiting for them…"}</p>
+        <p>The game is paused and everyone keeps their place.</p>
+        {score}
+        <button type="button" className="secondary" onClick={() => session.leave()}>
+          {leaveLabel}
+        </button>
+      </div>
+    );
 
   if (net.hostAway)
     return (
       <div className="overlay pause" data-net="host-hidden">
         <h1>Paused</h1>
         <p className="paused-by">Waiting for the host's screen…</p>
-        <p>The game window on the computer is hidden or the computer went to sleep. It carries on when the window is back.</p>
+        <p>{online ? 'The host switched to another window or app. The game carries on when they are back.' : 'The game window on the computer is hidden or the computer went to sleep. It carries on when the window is back.'}</p>
         {score}
         <button type="button" className="secondary" onClick={() => session.leave()}>
           {leaveLabel}
@@ -149,18 +165,33 @@ function WatchBar() {
 }
 
 /** The host's game stopped (or a guest lost it for good): a friendly card back to the start screen. */
-export function HostLeftCard({ why }: { why: 'left' | 'lost' | 'stopped' }) {
+export function HostLeftCard({ why }: { why: 'left' | 'lost' | 'stopped' | 'idle' | 'updated' }) {
+  const role = useNetUi((s) => s.mode);
+  const online = useNetUi((s) => s.online);
   const text =
     why === 'left'
       ? 'The host left the game.'
+      : why === 'idle'
+        ? 'This room was open for a long time, so it closed. You can host a new game any time.'
+        : why === 'updated'
+          ? 'Splat Squad was just updated. Everyone in the game needs to reload the page, then the host starts a new game.'
+          : online && role === 'hosting'
+            ? "Your internet connection was gone too long, so the game closed. Check it, then host a new game and send a new invite."
+        : online
+          ? "Couldn't get back to the game. Check your internet connection. If the game is still going, the same invite link or code gets you back to your place."
       : why === 'lost'
         ? "Couldn't reach the host's computer for a minute, so a paint-bot is playing your place. Is the computer still on, and on the same Wi-Fi? Join again on this device to get your place back."
         : 'The game on this computer stopped (was the "npm run host" window closed?).';
   return (
     <div className="overlay pause" data-net="host-left">
-      <h1>{why === 'left' ? 'The host left' : 'Game over for now'}</h1>
+      <h1>{why === 'left' ? 'The host left' : why === 'updated' ? 'New version!' : 'Game over for now'}</h1>
       <p className="paused-by">{text}</p>
-      <button type="button" className="play" onClick={() => session.leave()}>
+      {why === 'updated' && (
+        <button type="button" className="play" onClick={() => globalThis.location.assign('/')}>
+          Reload
+        </button>
+      )}
+      <button type="button" className={why === 'updated' ? 'secondary' : 'play'} onClick={() => session.leave()}>
         Back to the start screen
       </button>
     </div>

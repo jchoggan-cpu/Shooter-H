@@ -39,16 +39,27 @@ export interface HelloMsg {
   t: 'hello';
   v: number;
   role: NetRole;
+  /** Online hosts: the secret that lets this page (only) take its room back after a broken connection, and the last
+   *  guest id it knows, so a restarted server doesn't hand an old one out again. */
+  key?: string;
+  lastId?: number;
+  /** Online: this page's build; a room holds one build only. */
+  build?: string;
 }
 
 /** Relay → client. */
 export type ServerMsg =
-  | { t: 'welcome'; id: number; role: NetRole }
-  | { t: 'refused'; reason: 'host-taken' | 'no-host' | 'full' | 'version' }
+  | { t: 'welcome'; id: number; role: NetRole; resumed?: boolean; guests?: number[] }
+  | { t: 'refused'; reason: 'host-taken' | 'no-host' | 'full' | 'version' | 'host-away' }
   /** To the host: a guest connected or went. */
   | { t: 'peer'; id: number; joined: boolean }
   /** To every guest: the host's page closed. */
-  | { t: 'host-left' };
+  | { t: 'host-left' }
+  /** Online: the host's connection broke (the room waits for it), it is back, "still here", the room is closing. */
+  | { t: 'host-away' }
+  | { t: 'host-back' }
+  | { t: 'hb' }
+  | { t: 'closing'; reason: string };
 
 export function parseServerMsg(text: string): ServerMsg | null {
   try {

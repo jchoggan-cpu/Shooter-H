@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useRapier, type RapierCollider, type RapierRigidBody } from '@react-three/rapier';
 import { Vector3, type Sprite } from 'three';
-import { ANIM, NET, PHYSICS } from '../config/constants';
+import { ANIM, PHYSICS } from '../config/constants';
 import { BotBody } from '../game/bots/BotBody';
 import { botFace, botVariant, characterVariant, nameSeed, type BotVariant } from '../game/characters/botVariants';
 import { restInput, type CharacterRig, type RigInput } from '../game/characters/CharacterRig';
@@ -122,7 +122,7 @@ export function Puppets({ match, runtime }: { match: MatchRuntime; runtime: Pain
     };
   });
   const step = () => {
-    const t = net.clock.now(performance.now() / 1000) - NET.interpDelay;
+    const t = net.clock.now(performance.now() / 1000) - net.interpDelay;
     const dt = match.running ? PHYSICS.timeStep : 0;
     for (const pp of puppets) {
       const f = net.feeds[pp.index];
@@ -156,7 +156,7 @@ export function Puppets({ match, runtime }: { match: MatchRuntime; runtime: Pain
     const now = match.match.elapsed;
     const dt = Math.min(0.1, Math.max(0, now - frame.last));
     frame.last = now;
-    const t = net.clock.now(performance.now() / 1000) - NET.interpDelay;
+    const t = net.clock.now(performance.now() / 1000) - net.interpDelay;
     for (const pp of puppets) {
       const f = net.feeds[pp.index];
       const p = pp.p;

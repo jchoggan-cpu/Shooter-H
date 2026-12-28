@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { useAfterPhysicsStep, useBeforePhysicsStep } from '@react-three/rapier';
 import { Vector3 } from 'three';
-import { NET, PHYSICS } from '../config/constants';
+import { PHYSICS } from '../config/constants';
 import type { MatchRuntime } from '../game/match/matchRuntime';
 import type { PaintRuntime } from '../game/paint/paintRuntime';
 import { activeGear, type Inventory } from '../game/gear/inventory';
@@ -218,7 +218,7 @@ export function NetGuest({ match, runtime, paintGround }: { match: MatchRuntime;
   useAfterPhysicsStep(() => {
     // This device's pose for the host: 30 a second while playing, twice a second otherwise (it still says "here").
     const local = performance.now() / 1000;
-    const every = match.running ? 1 / NET.poseRate : 0.5;
+    const every = match.running ? 1 / net.poseRate : 0.5;
     if (local - st.poseAt < every - PHYSICS.timeStep * 0.5) return;
     st.poseAt = local;
     const p = match.player;

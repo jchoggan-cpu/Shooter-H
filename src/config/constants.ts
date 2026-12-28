@@ -1083,4 +1083,12 @@ export const NET = {
   historySize: 90,
   /** Fire events arriving while paused count if fired before the pause, with this much clock slack (s). */
   pauseSlack: 0.05,
+  /**
+   * Online play (docs/ONLINE.md): the internet is slower and bumpier than home Wi-Fi, so everyone is drawn a little
+   * further behind and shots are judged further back. The host's page says "still here" every `hostBeat` s, takes the
+   * server for gone after `timeout` s of silence, and keeps trying to get back for `hostRetry` s (a little under the
+   * server's `hostGrace` in online/onlineRoom.mjs, which holds the room that long). Guests send their pose less often:
+   * the free server plan counts messages.
+   */
+  online: { interpDelay: 0.15, hostDelay: 0.1, maxRewind: 0.4, hostBeat: 2, hostRetry: 80, roomGone: 25, poseRate: 20 },
 } as const;

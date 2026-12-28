@@ -13,13 +13,15 @@
     "build": "vite build",
     "preview": "vite preview",
     "host": "node scripts/host/host.mjs",
+    "online": "npm run build && wrangler dev",
+    "check:online": "wrangler deploy --dry-run",
     "check:nohooks": "node scripts/host/testHookScan.mjs dist",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p online/tsconfig.json",
     "test": "vitest run",
     "assets:fetch": "node --use-env-proxy scripts/assets/fetch.mjs",
     "assets:registry": "node scripts/assets/registry.mjs",
     "assets:check": "node scripts/assets/registry.mjs --check",
-    "check": "npm run assets:check && npm run typecheck && npm run test && npm run build && npm run check:nohooks"
+    "check": "npm run assets:check && npm run typecheck && npm run test && npm run build && npm run check:nohooks && npm run check:online"
   },
   "dependencies": {
     "@pmndrs/assets": "1.7.0",
@@ -27,6 +29,7 @@
     "@react-three/postprocessing": "3.2.2",
     "@react-three/rapier": "2.2.0",
     "node-forge": "1.4.6",
+    "obscenity": "0.4.6",
     "postprocessing": "6.39.5",
     "react": "19.3.1",
     "react-dom": "19.3.1",
@@ -36,6 +39,7 @@
     "zustand": "5.0.16"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "5.20261223.1",
     "@gltf-transform/core": "4.5.1",
     "@gltf-transform/extensions": "4.5.1",
     "@gltf-transform/functions": "4.5.1",
@@ -49,6 +53,7 @@
     "sharp": "0.35.5",
     "typescript": "6.0.3",
     "vite": "8.3.5",
-    "vitest": "5.0.5"
+    "vitest": "5.0.5",
+    "wrangler": "4.177.0"
   }
 }

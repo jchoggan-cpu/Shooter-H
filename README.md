@@ -3,6 +3,9 @@
 A family-friendly first-person paintball game running in the browser, in a hand-painted art style: Team Splat
 (Pink against Teal with paint-bots) or Practice (balloons and practice buddies).
 
+Play with friends anywhere: the game runs online with private rooms and invite links; see
+[`docs/ONLINE.md`](docs/ONLINE.md).
+
 ## Run it
 
 New to this? Follow the step-by-step Windows guide in [`docs/GETTING_STARTED.md`](docs/GETTING_STARTED.md).

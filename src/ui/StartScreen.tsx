@@ -103,6 +103,8 @@ export function Choice<T extends string | number>({ label, options, value, onPic
 
 /** Start screen: game mode, map, and for Team Splat the team size, bot level and the player's handicap. */
 export function StartScreen({ onStart }: { onStart: () => void }) {
+  const online = useNetUi((s) => s.online);
+  const known = useNetUi((s) => s.known);
   const refused = useGameStore((s) => s.lockRefused);
   const mapId = useGameStore((s) => s.mapId);
   const mode = useGameStore((s) => s.mode);
@@ -127,15 +129,15 @@ export function StartScreen({ onStart }: { onStart: () => void }) {
         <h1 className="title">
           Splat <span>Squad</span>
         </h1>
-        {/* Step 3b: everyone in the house in one game, on the same Wi-Fi ("npm run host" on the computer). */}
+        {/* Step 3b: everyone in one game: on the same Wi-Fi ("npm run host" on the computer), or online with a room code. */}
         <div className="together" role="group" aria-label="Play together">
-          <button type="button" className="together-card" data-net="host" onClick={() => session.host()}>
+          <button type="button" className="together-card" data-net="host" disabled={!known} onClick={() => session.host()}>
             <strong>Host a game</strong>
-            <span>Play together on home Wi-Fi: phones and tablets join this computer.</span>
+            <span>{online ? 'Play with friends anywhere: send them an invite link.' : 'Play together on home Wi-Fi: phones and tablets join this computer.'}</span>
           </button>
-          <button type="button" className="together-card" data-net="join" onClick={() => useNetUi.setState({ mode: 'joining', status: 'idle', error: null, left: null })}>
+          <button type="button" className="together-card" data-net="join" disabled={!known} onClick={() => useNetUi.setState({ mode: 'joining', status: 'idle', error: null, left: null })}>
             <strong>Join a game</strong>
-            <span>Someone is hosting? Type the address from their screen.</span>
+            <span>{online ? 'Got a code from a friend? Type it here.' : 'Someone is hosting? Type the address from their screen.'}</span>
           </button>
         </div>
         <div className="mode-picker" role="radiogroup" aria-label="Game mode">

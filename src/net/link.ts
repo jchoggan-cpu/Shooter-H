@@ -89,6 +89,11 @@ export class NetLink {
   rewind = 0;
   /** The most it rewinds (s): `NET.maxRewind`; the smoke test raises it, as SwiftShader pages answer seconds late. */
   rewindCap: number = NET.maxRewind;
+  /** How far behind guests draw everyone, and the host moves guests (s): home Wi-Fi's, or the longer online ones. */
+  interpDelay: number = NET.interpDelay;
+  hostDelay: number = NET.hostDelay;
+  /** Guest: poses a second. */
+  poseRate: number = NET.poseRate;
   /** Everyone's recent positions, for judging guests' shots where they saw people (NetHost records them). */
   history: PositionHistory | null = null;
   /** Host: guests' skill requests (shield, stomp), checked for the skill they have and its cooldown. */

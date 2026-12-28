@@ -22,7 +22,10 @@ never "kill", "damage", "die").
   `npm run dev` attaches the same relay to the dev server (one-device play never opens a socket). `npm run host -- --testhooks` (the
   multiplayer smoke only) builds a copy with the `?testhooks` hooks into dist-testhooks/ and serves that; the hooks
   exist only where the build-time define `__SPLAT_TESTHOOKS__` is true (dev server, that build), never in dist/.
-- `npm run check` – asset checksums/registry + typecheck + unit tests + production build + a scan of dist/ proving it
+- `npm run online` – online play on this computer: builds, then runs the Cloudflare worker locally on
+  http://localhost:8787 (`docs/ONLINE.md`: setup, costs, how it works). Merging to `main` puts the game live.
+- `npm run check` – asset checksums/registry + typecheck + unit tests + production build + the online worker built without
+  deploying (`check:online`) + a scan of dist/ proving it
   has no test hooks (`npm run check:nohooks`, `scripts/host/testHookScan.mjs`; `npm run host` runs the same scan
   before serving dist/). CI runs exactly this.
 - `npm run assets:fetch` then `npm run assets:registry` – after adding ids to `assets/manifests/*.json`
@@ -180,6 +183,13 @@ never "kill", "damage", "die").
   `net`. Releases of the controls the game makes itself use `releaseCapture({ quiet: true })` so they don't pause
   everyone. The relay passes frames only; it never runs game code.
 
+- Online play (`docs/ONLINE.md`): the same game and session code over the internet. `online/worker.ts` (Cloudflare) serves
+  dist/ and runs one Durable Object per room code; `online/onlineRoom.mjs` wraps the home relay room with a host that may
+  come back (secret key, 90 s), limits and silence checks (tested in `src/net/onlineRoom.test.ts`). The page learns from
+  `/net-info` which kind it is (`useNetUi` `online` / `known`): never assume Wi-Fi addresses or "this computer" in texts.
+  Online numbers are `NET.online` and `ONLINE_LIMITS`; `net.interpDelay` / `hostDelay` / `poseRate` / `rewindCap` hold the
+  ones in use. The free plan counts messages: think before sending more. Whatever a guest must know has to survive a host's
+  dead connection: `hostResumed` in `session.ts` tells it all again (START, countdown, pause, results).
 - Step 3c easier phone controls: the touch **Controls** choice (`src/input/controlsMode.ts`; start and pause screens,
   remembered; `?controls=tilt|thumbs|classic` for one visit): Tilt (default; tilt moves, every non-button touch looks,
   auto-splat, the smaller see-through reduced button set: Fire, Jump, Skill, Extra, Switch, View, Re-centre, Pause,
@@ -466,6 +476,14 @@ never "kill", "damage", "die").
     a real iPhone camera on a real Command Prompt; Windows adapter names in the tests are typical ones, not read
     from a real PC.
   - The smoke checks the journey, not that it is fun or fair; screenshots are judged by eye.
+- **Online play not covered:** nothing automatic proves `online/worker.ts`, the online parts of `session.ts` or the invite
+  and join screens. `scripts/smoke/online.mjs` (by hand, about 5 minutes; see its header) runs them in Cloudflare's local
+  runtime with two games at once, 40-60 ms of lag each way, a dropped host, a dropped guest, a server restart, and
+  connections that die silently while the results or START are being sent. Last run: every check passed.
+  - **Not tested:** the real Cloudflare network, real homes' and phones' connections, how fair hits feel at real distances
+    (shots are judged at most `NET.online.maxRewind` back), more than two people in an online room, a phone as host going
+    to the messages app to send the invite (reasoned about only), the share sheet, the rate limit, running out of the free
+    plan, a slow guest (Cloudflare gives no send-queue size, so snapshots are never skipped for it as they are at home).
 - **Rendering not covered:** nothing proves the game renders, that maps look right or are fun to play, that the
   physics world runs, or that pointer lock works in a real browser.
   - Nor that any shader compiles and looks right: cover, sway, flames, holograms, grass, light shafts, screens,
@@ -632,6 +650,11 @@ never "kill", "damage", "die").
     camera turning a frame late at SwiftShader frame rates); one run's guest A did not reconnect when its page was
     opened again (no connection reached the relay; not seen again in the ten later runs that got that far, cause unknown, the script
     now prints the guest's network state if it happens).
+  - After online play was added, the full multiplayer script (home Wi-Fi) was run at --scale 1 five times: in two complete
+    runs and three cut short, the only failures not caused by stopping it were "guest B paints the bot out" (2 of 4 runs
+    that reached it) and once "guest B sees the paint-bot move"; both passed in other runs of the same code, and the hits
+    themselves landed every time (a 3-minute limit against bots that keep painting guest B out). The commit before passed
+    both in its one run.
   - Step 3c: the touch script's `tilt` case (`--only tilt`, see the script's header; `--url https://localhost:4443`
     with `npm run host -- --testhooks` running, or the dev server) and the multiplayer script's `--secure` option
     (guests on https / wss; guest B plays with `?controls=classic` in every run so its Step 3b checks are unchanged;
@@ -701,4 +724,5 @@ never "kill", "damage", "die").
 | Windows (the owner's PC, Step 3b): let Node.js accept connections from the home Wi-Fi for `npm run host`. Allow **Private** networks only, never Public | The Windows Security Alert on the first `npm run host` (tick Private, untick Public, Allow access); later: Start menu → "Allow an app through Windows Firewall" → Node.js JavaScript Runtime → Private | With `npm run host` running, a phone on the same Wi-Fi opens the printed address (e.g. `http://192.168.1.23:4173/`) and sees the start screen; `curl http://<that address>/net-info` from another computer returns JSON. Step 3c: the same program rule covers the secure port 4443 (`https://192.168.1.23:4443/` opens too); if the PC uses port rules instead (the owner was given a TCP 4173-only rule on 2026-12-27), add one for TCP 4443 on Private (`netsh advfirewall firewall add rule name="Splat Squad secure" dir=in action=allow protocol=TCP localport=4443 profile=private`, administrator Command Prompt). 4173 and 4443 are the only ports phones need (wss shares 4443) |
 | Windows (the owner's PC, Step 3b): keep the game window visible during a round (not minimised, not covered by the Command Prompt) and stop the PC sleeping or locking mid-round | Start → Settings → System → Power & battery (Power & sleep on Windows 10) → Screen and sleep: 30 minutes or Never when plugged in; Settings → Personalisation → Lock screen → Screen saver: off, or untick "On resume, display logon screen" | Start a round, leave the PC alone for longer than a round: the phones never show "Waiting for the host's screen" |
 | Each phone or tablet (Step 3c): accept the secure address's one-time certificate warning, and on iPhone / iPad allow Motion & Orientation for tilt | Open the `https://<PC address>:4443/` address `npm run host` prints. iPhone Safari: "This Connection Is Not Private" → Show Details → "visit this website" → Visit Website; Android Chrome: "Your connection is not private" → Advanced → Proceed. With Controls: Tilt, the first tap on Join / Play / Tap to get ready shows "...would like to access Motion & Orientation" → Allow. Again only when the console says "Made a new certificate" | The start screen loads on the https address with no "Tilt needs the secure address" note; in a round, tipping the phone forward walks forward and the small circle bottom left follows the tilt |
+| Online play: a Cloudflare account connected to this GitHub repository (once) | `docs/ONLINE.md`, "Setting it up" | The project's Deployments page shows a green deploy of the latest `main`; `https://splat-squad.<name>.workers.dev/net-info` answers `{"online":true,...}` |
 | Allow the cloud environment to reach CC0 asset hosts: `api.polyhaven.com`, `dl.polyhaven.org` and `raw.githubusercontent.com` (the character rig's pinned GitHub mirror) (only needed when fetching new assets; committed assets need nothing). `polyhaven.com`, `ambientcg.com` and `kenney.nl` were also allowed for browsing but no script uses them | claude.ai project settings → Cloud environment → Network access → Allowed domains | `curl -sI https://api.polyhaven.com/assets` returns 200 from a cloud session |

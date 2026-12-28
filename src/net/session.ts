@@ -7,6 +7,7 @@ import { isMatchMode, useGameStore, type GameMode, type MatchResult } from '../s
 import { net } from './link';
 import {
   autoBalance,
+  cleanName,
   backToLobby,
   createLobby,
   HOST_ID,
@@ -25,6 +26,7 @@ import {
 } from './lobby';
 import type { GuardedPose } from './poseGuard';
 import { guestResult } from './snapshot';
+import { newRoomCode, readRoomCode } from './roomCode';
 import { GuestRetry } from './guestRetry';
 import {
   decodeFire,
@@ -55,7 +57,7 @@ import {
 import type { TeamId } from '../game/world/mapTypes';
 
 /**
- * Step 3b: the home Wi-Fi game session in the browser: the WebSocket to the relay, the host's lobby and the guests'
+ * Step 3b: the play-together session in the browser (home Wi-Fi, and online play with room codes): the WebSocket to the relay, the host's lobby and the guests'
  * view of it, starting rounds, the synced countdown, pause by anyone, results, Play again, leaving and coming back.
  * The game loop's per-step traffic (snapshots, poses, shots, events) goes through `net` (link.ts); everything the
  * screens show is in `useNetUi`.
@@ -83,16 +85,24 @@ export interface NetUi {
    *  the dev server. */
   secureAddresses: NetAddress[];
   /** The "host left" card: why, or null. */
-  left: null | 'left' | 'lost' | 'stopped';
+  left: null | 'left' | 'lost' | 'stopped' | 'idle' | 'updated';
   /** Round trip to the host and back (ms; guests). */
   rtt: number;
   /** The host only runs the game this round (it plays no place): its screen watches. */
   watching: boolean;
   /** Who the watching screen follows (a roster index), or -1 for the whole map. */
   watch: number;
+  /** This page came from the internet version (online/worker.ts): games are rooms with codes, not Wi-Fi addresses. */
+  online: boolean;
+  /** Whether that is known yet (the server is asked at the start). */
+  known: boolean;
+  /** The online room's code ('' for none). */
+  room: string;
+  /** Online: the host's connection broke and the room is waiting for it (on the host: this page is trying). */
+  hostLost: boolean;
 }
 
-export const useNetUi = create<NetUi>(() => ({ mode: 'none', status: 'idle', error: null, myId: -1, lobby: null, addresses: [], secureAddresses: [], left: null, rtt: 0, watching: false, watch: -1 }));
+export const useNetUi = create<NetUi>(() => ({ mode: 'none', status: 'idle', error: null, myId: -1, lobby: null, addresses: [], secureAddresses: [], left: null, rtt: 0, watching: false, watch: -1, online: false, known: false, room: '', hostLost: false }));
 
 const now = () => performance.now() / 1000;
 
@@ -180,6 +190,40 @@ class Session {
   private retry = new GuestRetry({ timeout: NET.timeout, first: NET.reconnectFirst, maxEvery: NET.reconnectMaxEvery, giveUpAfter: NET.awayTimeout });
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private pose = freshPose();
+  // Online.
+  private hostKey = '';
+  private lastPeer = 0;
+  private codeTries = 0;
+  /** When the host's or a guest's connection was lost (s; -1: it isn't). */
+  private lostAt = -1;
+  private hostTries = 0;
+  private serverHeard = 0;
+  private lastBeat = 0;
+  /** What the host would have sent while its connection was gone, except snapshots: sent when it is back. */
+  private held: Uint8Array[] = [];
+  private lastTry = 0;
+  /** The host: the round's results, for anyone who missed them. */
+  private lastOver: OverMsg | null = null;
+
+  /** The page learns once, at the start, whether it is the internet version (its server says so). */
+  async detectOnline(): Promise<void> {
+    const code = readRoomCode(globalThis.location.search);
+    if (code) setUi({ online: true, known: true, room: code, mode: 'joining', status: 'idle', error: null });
+    for (let tries = 0; tries < 4; tries++) {
+      try {
+        const r = await fetch('/net-info', { cache: 'no-store' });
+        const info = r.ok ? ((await r.json()) as { online?: boolean }) : null;
+        if (info) {
+          setUi({ online: info.online === true, known: true });
+          return;
+        }
+      } catch {
+        // a hiccup, or no server to ask (a plain copy of the files)
+      }
+      await new Promise((again) => setTimeout(again, 1000));
+    }
+    setUi({ known: true });
+  }
 
   get role() {
     return net.role;
@@ -190,11 +234,16 @@ class Session {
   // -------------------------------------------------------------------------------------------------------------
 
   private open(address: string, role: 'host' | 'guest') {
-    this.closeSocket();
+    this.closeSocket(4002);
     this.intentional = false;
+    // How far behind to draw everyone, and how far back shots are judged: more on the internet.
+    net.interpDelay = ui().online ? NET.online.interpDelay : NET.interpDelay;
+    net.hostDelay = ui().online ? NET.online.hostDelay : NET.hostDelay;
+    net.poseRate = ui().online ? NET.online.poseRate : NET.poseRate;
+    if (net.role === 'solo') net.rewindCap = ui().online ? NET.online.maxRewind : NET.maxRewind;
     let ws: WebSocket;
     try {
-      ws = new WebSocket(relayUrl(globalThis.location?.protocol ?? 'http:', address));
+      ws = new WebSocket(relayUrl(globalThis.location?.protocol ?? 'http:', address, ui().online ? `${NET.path}?room=${ui().room}` : NET.path));
     } catch {
       this.failed("That address doesn't look right. Check it and try again.");
       return;
@@ -203,8 +252,10 @@ class Session {
     this.ws = ws;
     // A new socket: the silence of the old one must not kill it before its welcome arrives.
     this.retry.opened(now());
+    this.serverHeard = now();
     setUi({ status: ui().status === 'reconnecting' ? 'reconnecting' : 'connecting' });
-    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: NET.version, role }));
+    const online = !ui().online ? {} : role === 'host' ? { build: __SPLAT_BUILD__, key: this.hostKey, lastId: this.lastPeer } : { build: __SPLAT_BUILD__ };
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: NET.version, role, ...online }));
     ws.onmessage = (e) => {
       if (this.ws !== ws) return;
       if (typeof e.data === 'string') this.onControl(e.data);
@@ -227,18 +278,23 @@ class Session {
 
   private send(bytes: Uint8Array, droppable = false) {
     const ws = this.ws;
-    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    if (!ws || ws.readyState !== WebSocket.OPEN || (net.role === 'host' && this.lostAt >= 0)) {
+      if (ui().online && net.role === 'host' && !droppable && this.held.length < 4000) this.held.push(bytes);
+      return;
+    }
     // A congested connection: skip a snapshot (the next one replaces it), never anything else.
     if (droppable && ws.bufferedAmount > NET.backlog) return;
     ws.send(bytes as Uint8Array<ArrayBuffer>);
     net.count(bytes.length, 0);
   }
 
-  private closeSocket() {
+  /** `code`: left out when leaving for good; 4002 when only this connection is being given up (online, the server then
+   *  keeps the room or place waiting). */
+  private closeSocket(code?: number) {
     if (this.ws) {
       this.intentional = true;
       try {
-        this.ws.close();
+        this.ws.close(code ?? 1000);
       } catch {
         // already closed
       }
@@ -253,11 +309,16 @@ class Session {
   private onControl(text: string) {
     const m = parseServerMsg(text);
     if (!m) return;
+    this.serverHeard = now();
+    this.retry.heard(now());
     if (m.t === 'welcome') {
       setUi({ myId: m.id, status: 'open', error: null });
-      if (m.role === 'host') this.becameHost();
+      this.codeTries = 0;
+      if (m.role === 'host' && net.role === 'host') this.hostResumed(m.resumed === true ? (m.guests ?? []) : null);
+      else if (m.role === 'host') this.becameHost();
       else this.becameGuest();
     } else if (m.t === 'refused') {
+      if (ui().online && this.refusedOnline(m.reason)) return;
       this.intentional = true;
       const text =
         m.reason === 'host-taken'
@@ -266,7 +327,9 @@ class Session {
             ? 'Nobody is hosting a game yet. On the computer running the game, click "Host a game" first, then try again.'
             : m.reason === 'full'
               ? 'That game is full.'
-              : 'This page is older than the game on the computer. Reload the page and try again.';
+              : ui().online
+                ? 'The game was just updated. Reload this page (everyone in the game) and try again.'
+                : 'This page is older than the game on the computer. Reload the page and try again.';
       // A reconnect that finds no host: the host has gone.
       if (m.reason === 'no-host' && net.role === 'guest' && ui().status === 'reconnecting') {
         this.hostGone('left');
@@ -276,8 +339,128 @@ class Session {
       this.closeSocket();
     } else if (m.t === 'peer') {
       if (!m.joined) this.guestDropped(m.id);
-      else this.heard.set(m.id, now());
+      else {
+        this.lastPeer = m.id;
+        this.heard.set(m.id, now());
+      }
     } else if (m.t === 'host-left') this.hostGone('left');
+    else if (m.t === 'host-away') this.hostWaited(true);
+    else if (m.t === 'host-back') this.hostWaited(false);
+    else if (m.t === 'closing') {
+      this.intentional = true;
+      this.closeSocket();
+      this.endGame();
+      setUi({ left: 'idle', status: 'closed' });
+    }
+  }
+
+  // Online play: rooms, and a host whose connection breaks.
+
+  /** What an online refusal means; true when it was dealt with here. */
+  private refusedOnline(reason: string): boolean {
+    const guest = net.role === 'guest';
+    if (reason === 'host-taken' && net.role === 'solo' && this.codeTries < 5) {
+      // Someone has that code already (one in millions): another one.
+      this.codeTries++;
+      setUi({ room: newRoomCode() });
+      this.open(globalThis.location.host, 'host');
+      return true;
+    }
+    // The host's own connection broke, or the server restarted and the host is not back yet: this page keeps trying.
+    const waits = reason === 'host-away' || (reason === 'no-host' && this.lostAt >= 0 && now() - this.lostAt < NET.online.roomGone);
+    if (guest && waits) {
+      this.hostWaited(true);
+      this.closeSocket(4002);
+      this.intentional = false;
+      this.tryReconnect();
+      return true;
+    }
+    if (net.role !== 'solo') {
+      // Refused for good in the middle of a game: say why and let go, never "getting back in" for ever.
+      if (guest && reason === 'no-host') this.hostGone('left');
+      else {
+        this.closeSocket();
+        this.endGame();
+        setUi({ left: reason === 'version' ? 'updated' : 'lost', status: 'closed', hostLost: false });
+      }
+      return true;
+    }
+    this.failed(
+      reason === 'host-away'
+        ? "The host's connection dropped for a moment. Try again in a few seconds."
+        : reason === 'no-host'
+          ? 'No game is open with that code. Check the code with the host, or ask for a new invite.'
+          : reason === 'full'
+            ? 'That game is full.'
+            : reason === 'version'
+              ? 'The game was just updated. Reload this page (everyone in the game) and try again.'
+              : "Couldn't open a game just now. Try again.",
+    );
+    this.closeSocket();
+    return true;
+  }
+
+  /** A guest: the host's connection broke and the room is waiting for it, or it is back. */
+  private hostWaited(on: boolean) {
+    if (net.role !== 'guest' || ui().hostLost === on) return;
+    setUi({ hostLost: on });
+    if (on) releaseCapture({ quiet: true });
+  }
+
+  /** The host: this page's connection broke. The round pauses and the page tries to get its room back. */
+  private hostDropped() {
+    // This page stood still (a phone in another app, a laptop asleep): the time to give up starts over, since it has
+    // not really tried yet. Even a room the server has let go opens again with the same code and key.
+    if (this.lostAt >= 0 && now() - this.lastTry > 10) this.lostAt = now();
+    this.lastTry = now();
+    if (this.lostAt < 0) {
+      this.lostAt = now();
+      this.hostTries = 0;
+      setUi({ status: 'reconnecting', hostLost: true });
+      this.pauseWhileLost();
+    }
+    if (now() - this.lostAt > NET.online.hostRetry) {
+      this.endGame();
+      setUi({ left: 'lost', status: 'closed', hostLost: false });
+      return;
+    }
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    const delay = Math.min(NET.reconnectMaxEvery, NET.reconnectFirst * 2 ** this.hostTries++);
+    this.reconnectTimer = setTimeout(() => this.open(globalThis.location.host, 'host'), delay * 1000);
+  }
+
+  private pauseWhileLost() {
+    const s = game();
+    if (s.phase === 'playing' && s.net.started && !s.net.pausedBy) this.askPause('pause', cleanName(s.playerName || 'Host', ui().online));
+  }
+
+  /**
+   * The host's page has its room again, with the `guests` still connected (null: the server had let the room go or
+   * restarted, and they come back one by one, as their pages keep trying). What was sent into the dying connection
+   * before anyone noticed is lost, so everything a guest must know is told again.
+   */
+  private hostResumed(guests: number[] | null) {
+    this.lostAt = -1;
+    setUi({ hostLost: false });
+    const held = this.held;
+    this.held = [];
+    for (const p of [...(this.lobby?.players ?? [])]) if (!p.host && p.connected && !guests?.includes(p.id)) this.guestDropped(p.id);
+    if (guests) for (const b of held) this.send(b);
+    this.pushLobby();
+    const setup = net.setup;
+    if (guests && setup && this.lobby?.phase === 'round')
+      for (const p of this.lobby.players) {
+        if (p.host || !p.connected || p.slot < 0 || !guests.includes(p.id)) continue;
+        const started = game().net.started;
+        // A page that has the round already just carries on.
+        const again: StartMsg = { round: setup.round, mapId: setup.mapId, teamSize: setup.teamSize, level: setup.level as BotLevelId, roster: setup.roster, started, mode: setup.mode };
+        if (started && !this.loaded.has(p.id)) this.handBackOnLoad.add(p.id);
+        this.sendTo(p.id, encodeJson(MSG.start, again));
+        const left = game().net.countdown;
+        if (!started && left) this.sendTo(p.id, encodeJson(MSG.countdown, { s: left } satisfies CountdownMsg));
+        this.sendOver(p.id);
+      }
+    if (this.lobby?.phase === 'round') net.sendGuests(encodeJson(MSG.pause, { by: game().net.pausedBy, wait: this.hostHidden } satisfies PauseMsg));
   }
 
   private onClosed() {
@@ -287,8 +470,16 @@ class Session {
       return;
     }
     if (net.role === 'host') {
+      if (ui().online) {
+        this.hostDropped();
+        return;
+      }
       this.endGame();
       setUi({ left: 'stopped', status: 'closed' });
+      return;
+    }
+    if (ui().online) {
+      this.failed("Couldn't reach the game's server. Check your internet connection, wait a minute, then try again.");
       return;
     }
     this.failed("Couldn't reach the game. Is \"npm run host\" running on the computer, and are you on the same Wi-Fi?");
@@ -303,9 +494,18 @@ class Session {
   // Host
   // -------------------------------------------------------------------------------------------------------------
 
-  /** "Host a game": connect to the relay on this page's own server as the host. */
+  /** "Host a game": connect to the relay on this page's own server as the host (online: in a new private room). */
   host(): void {
-    setUi({ mode: 'hosting', status: 'connecting', error: null, left: null, lobby: null });
+    setUi({ mode: 'hosting', status: 'connecting', error: null, left: null, lobby: null, hostLost: false });
+    if (ui().online) {
+      const secret = crypto.getRandomValues(new Uint8Array(16));
+      this.hostKey = Array.from(secret, (b) => b.toString(16).padStart(2, '0')).join('');
+      this.codeTries = this.lastPeer = 0;
+      this.lostAt = -1;
+      setUi({ room: newRoomCode() });
+      this.open(globalThis.location.host, 'host');
+      return;
+    }
     this.open(globalThis.location.host, 'host');
     void fetch('/net-info')
       .then((r) => (r.ok ? r.json() : null))
@@ -317,7 +517,7 @@ class Session {
     net.role = 'host';
     net.sendGuests = (b) => this.send(routed(0, b), b[0] === MSG.snapshot);
     const s = game();
-    this.lobby = createLobby({ name: s.playerName || 'Host', character: s.characterId }, { mapId: s.mapId, teamSize: s.teamSize, ffaSize: s.ffaSize, level: s.botLevel, mode: s.matchMode });
+    this.lobby = createLobby({ name: s.playerName || 'Host', character: s.characterId }, { mapId: s.mapId, teamSize: s.teamSize, ffaSize: s.ffaSize, level: s.botLevel, mode: s.matchMode }, ui().online);
     this.hostHidden = typeof document !== 'undefined' && document.hidden;
     game().setNet({ role: 'host', started: false, pausedBy: null, countdown: null, hostAway: false });
     this.keepMode();
@@ -391,6 +591,7 @@ class Session {
     const map = getMap(msg.mapId);
     net.makeDrives(roster, me, { maxSpeed: NET.maxSpeed, teleport: NET.teleport, teleportGrace: NET.teleportGrace, halfX: map.size / 2, halfZ: map.size / 2, minY: -60 });
     for (const d of net.drives.values()) this.heard.set(d.client, now());
+    this.lastOver = null;
     this.loaded.clear();
     this.handBackOnLoad.clear();
     this.awaySince.clear();
@@ -462,7 +663,7 @@ class Session {
     this.hostHidden = hidden;
     const s = game();
     if (hidden) {
-      if (s.phase === 'playing' && s.net.started && !s.net.pausedBy) this.askPause('pause', s.playerName || 'Host');
+      if (s.phase === 'playing' && s.net.started && !s.net.pausedBy) this.askPause('pause', cleanName(s.playerName || 'Host', ui().online));
       // A countdown under way starts over when the window is back.
       if (!s.net.started && this.countdownStarted) {
         if (this.countdownTimer) clearInterval(this.countdownTimer);
@@ -474,14 +675,31 @@ class Session {
     }
     game().setNet({ hostAway: hidden });
     net.sendGuests(encodeJson(MSG.pause, { by: game().net.pausedBy, wait: hidden } satisfies PauseMsg));
-    if (!hidden) this.maybeCountdown();
+    if (!hidden) {
+      // Online: a phone or laptop back from sleep has usually lost its connection; don't wait to notice.
+      if (ui().online && now() - this.serverHeard > 5) this.hostSilent();
+      this.maybeCountdown();
+    }
+  }
+
+  /** Online: the host's connection has gone quiet: give it up and get a new one. */
+  private hostSilent() {
+    this.closeSocket(4002);
+    this.intentional = false;
+    this.hostDropped();
   }
 
   /** The round ended on the host: everyone sees the results. */
   finished(result: MatchResult, stats: [number, number, number][], flagStats?: [number, number, number][]) {
     if (net.role !== 'host') return;
     const msg: OverMsg = { winner: result.winner, endReason: result.endReason, scores: result.scores, awards: result.awards, stats, mode: result.mode ?? 'splat', ...(flagStats ? { flagStats } : {}), ...(result.ranking ? { ranking: result.ranking } : {}) };
+    this.lastOver = msg;
     net.sendGuests(encodeJson(MSG.over, msg));
+  }
+
+  /** The results again, for a guest that was not there when the round ended. */
+  private sendOver(id: number) {
+    if (this.lastOver && game().phase === 'over') this.sendTo(id, encodeJson(MSG.over, this.lastOver));
   }
 
   /** Play again for round `round`: everyone back to the lobby with the same people (only once that round is over). */
@@ -542,6 +760,7 @@ class Session {
             this.loaded.add(from);
             // A guest that came back mid-round has loaded: its place is handed back now.
             if (this.handBackOnLoad.delete(from) && slot >= 0 && lobby.phase === 'round') this.handBack(slot, from);
+            this.sendOver(from);
             this.maybeCountdown();
           }
           break;
@@ -631,6 +850,7 @@ class Session {
     } else {
       this.loaded.add(id);
       this.handBack(p.slot, id);
+      this.sendOver(id);
     }
     const pausedBy = game().net.pausedBy;
     if (pausedBy || this.hostHidden) this.sendTo(id, encodeJson(MSG.pause, { by: pausedBy, wait: this.hostHidden } satisfies PauseMsg));
@@ -714,6 +934,16 @@ class Session {
 
   /** "Join": connect to `address` (blank: the computer this page came from) with the remembered name and character. */
   join(rawAddress: string) {
+    if (ui().online) {
+      const code = readRoomCode(rawAddress);
+      if (!code) {
+        setUi({ mode: 'joining', error: 'That code doesn\'t look right: it is 6 letters and numbers, like CFH 479.' });
+        return;
+      }
+      this.lostAt = -1;
+      setUi({ room: code, hostLost: false });
+      rawAddress = '';
+    }
     this.address = normaliseAddress(rawAddress, globalThis.location.host);
     this.retry.reset(now());
     setUi({ mode: 'joining', status: 'connecting', error: null, left: null, lobby: null });
@@ -731,6 +961,8 @@ class Session {
     };
     net.act = (a) => this.send(encodeJson(MSG.act, a));
     this.retry.welcomed(now());
+    this.lostAt = -1;
+    setUi({ hostLost: false });
     const s = game();
     // A reconnect mid-round keeps the round's state (the host sends the round again).
     if (s.net.role !== 'guest') game().setNet({ role: 'guest', started: false, pausedBy: null, countdown: null, hostAway: false });
@@ -832,7 +1064,7 @@ class Session {
     const s = game();
     // Back after a dropped connection with this round still loaded: carry on in it (no reload).
     const setup = net.setup;
-    if (setup && setup.round === m.round && setup.me === me && setup.mapId === m.mapId && s.phase === 'playing') {
+    if (setup && setup.round === m.round && setup.me === me && setup.mapId === m.mapId && (s.phase === 'playing' || s.phase === 'over')) {
       setup.roster = m.roster;
       if (m.started) game().setNet({ started: true, countdown: null });
       this.localLoaded(m.round);
@@ -862,13 +1094,14 @@ class Session {
 
   private overAsGuest(m: OverMsg) {
     const setup = net.setup;
-    if (!setup) return;
+    if (!setup || game().phase === 'over') return;
     game().endMatch(guestResult(m, setup.me));
     releaseCapture({ quiet: true });
   }
 
   private tryReconnect() {
     // Keeps trying (backing off, at most `reconnectMaxEvery` s apart) while the host still holds this place.
+    if (this.lostAt < 0) this.lostAt = now();
     const delay = this.retry.next(now());
     if (delay === null) {
       this.hostGone('lost');
@@ -896,7 +1129,7 @@ class Session {
     if (!on && ui().status !== 'closed' && ui().left === null) {
       const quiet = this.retry.quietFor(now()) > 3;
       if (!this.ws || quiet) {
-        this.closeSocket();
+        this.closeSocket(4002);
         this.intentional = false;
         this.retry.reset(now());
         if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
@@ -913,7 +1146,7 @@ class Session {
     if (!ws) return;
     this.intentional = false;
     try {
-      ws.close();
+      ws.close(4002);
     } catch {
       // gone already
     }
@@ -925,11 +1158,11 @@ class Session {
 
   /** This player pressed Pause (or Esc), or Resume. */
   pause() {
-    if (net.role === 'host') this.askPause('pause', game().playerName || 'Host');
+    if (net.role === 'host') this.askPause('pause', cleanName(game().playerName || 'Host', ui().online));
     else if (net.role === 'guest') net.act({ a: 'pause' });
   }
   resume() {
-    if (net.role === 'host') this.askPause('resume', game().playerName || 'Host');
+    if (net.role === 'host') this.askPause('resume', cleanName(game().playerName || 'Host', ui().online));
     else if (net.role === 'guest') net.act({ a: 'resume' });
   }
   /** Play again (anyone, on the results screen): everyone back to the lobby. */
@@ -948,6 +1181,15 @@ class Session {
     if (stalled) {
       for (const id of this.heard.keys()) this.heard.set(id, t);
       this.retry.heard(t);
+      this.serverHeard = Math.max(this.serverHeard, t - NET.timeout / 2);
+    }
+    if (net.role === 'host' && ui().online) {
+      if (this.lostAt >= 0) this.pauseWhileLost();
+      else if (t - this.lastBeat >= NET.online.hostBeat && this.ws?.readyState === WebSocket.OPEN) {
+        this.lastBeat = t;
+        this.ws.send('{"t":"hb"}');
+      }
+      if (this.ws && t - this.serverHeard > NET.timeout) this.hostSilent();
     }
     if (net.role === 'host' && this.lobby) {
       if (this.lobby.phase === 'lobby' && t - this.lastLobbySent > 2) this.pushLobby();
@@ -981,7 +1223,7 @@ class Session {
       }
       if (this.retry.silent(t) && !document.hidden) {
         // Nothing from the host for a while: try the connection again.
-        this.closeSocket();
+        this.closeSocket(4002);
         this.intentional = false;
         this.tryReconnect();
       }
@@ -990,12 +1232,14 @@ class Session {
 
   /** Leaves the game (Leave / Stop hosting / Back to the start screen). */
   leave(clearError = true) {
+    // The invite is used up: reloading the page later should not walk back into it.
+    if (ui().online && globalThis.location.search.includes('room=')) globalThis.history.replaceState(null, '', globalThis.location.pathname);
     // Leaving on purpose: the host gives the place to a paint-bot at once (no waiting for a comeback).
     if (net.role === 'guest') net.act({ a: 'bye' });
     this.intentional = true;
     this.closeSocket();
     this.endGame();
-    setUi({ mode: 'none', status: 'idle', lobby: null, left: null, myId: -1, watching: false, watch: -1, ...(clearError ? { error: null } : {}) });
+    setUi({ mode: 'none', status: 'idle', lobby: null, left: null, myId: -1, watching: false, watch: -1, room: '', hostLost: false, ...(clearError ? { error: null } : {}) });
   }
 
   /** Back to a game on one device. */
@@ -1006,6 +1250,8 @@ class Session {
     this.timer = this.countdownTimer = null;
     this.reconnectTimer = null;
     this.lobby = null;
+    this.lostAt = -1;
+    this.held = [];
     net.setup = null;
     net.resetRound();
     net.role = 'solo';
@@ -1049,6 +1295,9 @@ class Session {
       away: [...this.awaySince.keys()],
       fire: { ...net.fireStats },
       hostHidden: this.hostHidden,
+      online: ui().online,
+      room: ui().room,
+      hostLost: ui().hostLost,
       myEpoch: net.myEpoch,
       error: ui().error,
       left: ui().left,

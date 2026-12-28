@@ -75,8 +75,10 @@ export function App() {
   // Step 3b, home Wi-Fi games: letting go of the controls (Esc, the touch Pause button) pauses the round for
   // everyone; a guest whose page is hidden (an iPhone switching apps) is "away" (still and shielded) until it is back,
   // and reconnects by itself if it has to; the host's page hidden pauses everyone and holds any countdown (its browser
-  // stops running the game) until it is shown again. `?join` opens the join form.
+  // stops running the game) until it is shown again. `?join` opens the join form, an online
+  // invite's `?room=CODE` the join form for that room.
   useEffect(() => {
+    void session.detectOnline();
     if (new URLSearchParams(window.location.search).has('join')) useNetUi.setState({ mode: 'joining', status: 'idle', error: null });
     const unsub = useGameStore.subscribe((s, prev) => {
       if (s.net.role === 'solo' || !prev.pointerLocked || s.pointerLocked) return;

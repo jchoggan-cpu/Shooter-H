@@ -769,7 +769,7 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
     if (!driven || !drive) return false;
     const parts = sim.parts!;
     const s = sim.sample;
-    if (!isOut(p.state) && drive.buffer.sample(performance.now() / 1000 - NET.hostDelay, s) !== 'empty') {
+    if (!isOut(p.state) && drive.buffer.sample(performance.now() / 1000 - net.hostDelay, s) !== 'empty') {
       sim.feet.set(s.x, s.y, s.z);
       sim.vel.x = Number.isFinite(s.vx) ? Math.max(-NET.maxSpeed, Math.min(NET.maxSpeed, s.vx)) : 0;
       sim.vel.z = Number.isFinite(s.vz) ? Math.max(-NET.maxSpeed, Math.min(NET.maxSpeed, s.vz)) : 0;

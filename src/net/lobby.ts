@@ -1,3 +1,4 @@
+import { isRude } from './rudeNames';
 import { FFA, MATCH, NET, type BotLevelId } from '../config/constants';
 import { getCharacter, isCharacterId, playerHitsToOut, DEFAULT_CHARACTER, type CharacterId } from '../game/characters/characters';
 import { BOT_NAMES, type RosterEntry, type TeamId } from '../game/match/teams';
@@ -32,13 +33,16 @@ export interface Lobby {
   phase: 'lobby' | 'round';
   options: LobbyOptionsMsg;
   players: LobbyPlayer[];
+  /** Online play: rude names are swapped out. */
+  online: boolean;
 }
 
 export const HOST_ID = 0;
 export const MAX_TEAM = Math.max(...MATCH.teamSizes);
 
-/** A tidy name: trimmed, single spaces, no control characters, at most `NET.maxName` characters ("Player" if empty). */
-export function cleanName(raw: unknown): string {
+/** A tidy name: trimmed, single spaces, no control characters, at most `NET.maxName` characters ("Player" if empty, and online
+ *  if rude). */
+export function cleanName(raw: unknown, online = false): string {
   const s = typeof raw === 'string' ? raw : '';
   const tidy = s
     .replace(/[\u0000-\u001f\u007f]/g, '')
@@ -46,7 +50,7 @@ export function cleanName(raw: unknown): string {
     .trim()
     .slice(0, NET.maxName)
     .trim();
-  return tidy || 'Player';
+  return !tidy || (online && isRude(tidy)) ? 'Player' : tidy;
 }
 
 const sameName = (a: string, b: string) => a.toLocaleLowerCase() === b.toLocaleLowerCase();
@@ -85,15 +89,16 @@ export function fitFfaSize(lobby: Lobby, wanted: number = lobby.options.ffaSize)
   return FFA.sizes.find((n) => n >= need) ?? Math.min(FFA.maxSize, Math.max(need, ...FFA.sizes));
 }
 
-export function createLobby(host: { name: string; character: CharacterId }, options: Omit<LobbyOptionsMsg, 'ffaSize'> & { ffaSize?: number }): Lobby {
+export function createLobby(host: { name: string; character: CharacterId }, options: Omit<LobbyOptionsMsg, 'ffaSize'> & { ffaSize?: number }, online = false): Lobby {
   const lobby: Lobby = {
     phase: 'lobby',
     options: { ...options, mode: isMatchMode(options.mode) ? options.mode : 'splat', ffaSize: FFA.sizes.includes(options.ffaSize ?? -1) ? options.ffaSize! : FFA.defaultSize },
     players: [],
+    online,
   };
   lobby.players.push({
     id: HOST_ID,
-    name: cleanName(host.name),
+    name: cleanName(host.name, online),
     character: isCharacterId(host.character) ? host.character : DEFAULT_CHARACTER,
     team: 'pink',
     handicap: MATCH.defaultHandicap,
@@ -103,7 +108,7 @@ export function createLobby(host: { name: string; character: CharacterId }, opti
     plays: true,
     slot: -1,
     token: '',
-    asked: cleanName(host.name),
+    asked: cleanName(host.name, online),
   });
   return lobby;
 }
@@ -144,7 +149,7 @@ export const cleanToken = (raw: unknown): string => (typeof raw === 'string' && 
  * (none: only this connection is it).
  */
 export function joinLobby(lobby: Lobby, id: number, name: string, character: CharacterId, token = ''): JoinResult {
-  const clean = cleanName(name);
+  const clean = cleanName(name, lobby.online);
   const char = isCharacterId(character) ? character : DEFAULT_CHARACTER;
   const key = cleanToken(token) || `conn-${id}`;
   // The same device again (a second join on this connection, or a new connection after a drop): its own place.
@@ -203,7 +208,7 @@ export function updateProfile(lobby: Lobby, id: number, name: string, character:
   const p = lobby.players.find((x) => x.id === id);
   if (!p) return null;
   if (lobby.phase === 'round' && p.slot >= 0) return p;
-  const clean = cleanName(name);
+  const clean = cleanName(name, lobby.online);
   if (!sameName(clean, p.name)) {
     const others = { ...lobby, players: lobby.players.filter((x) => x !== p) };
     p.name = uniqueName(others, clean);

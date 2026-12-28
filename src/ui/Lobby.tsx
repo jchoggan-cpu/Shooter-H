@@ -6,13 +6,14 @@ import { getCharacter } from '../game/characters/characters';
 import { ffaColor, ffaColorName, TEAM_NAMES, TEAMS } from '../game/match/teams';
 import { MAPS } from '../game/world/maps';
 import type { LobbyPlayerMsg } from '../net/protocol';
+import { inviteLink, showRoomCode } from '../net/roomCode';
 import { session, useNetUi } from '../net/session';
-import { modeRules, useGameStore } from '../state/gameStore';
+import { isTouchMode, modeRules, useGameStore } from '../state/gameStore';
 import { CharacterPicker } from './CharacterPicker';
 import { Choice, FfaHelp, FlagHelp, HANDICAP_LABEL, MODES } from './StartScreen';
 
 /**
- * Step 3b, the home Wi-Fi screens before a round: the host's lobby (the address to type on the phones, with a QR
+ * Step 3b, the play-together screens before a round (online, an invite link and a room code take the address's place): the host's lobby (the address to type on the phones, with a QR
  * code for the iPhone / iPad Camera app, who joined, teams, handicaps, game mode, map and bots, Play), the join
  * form, and a guest's view of the lobby while it waits for Play.
  */
@@ -20,9 +21,11 @@ export function Lobby() {
   const mode = useNetUi((s) => s.mode);
   const lobby = useNetUi((s) => s.lobby);
   const status = useNetUi((s) => s.status);
+  const known = useNetUi((s) => s.known);
   if (mode === 'hosting') return <HostLobby />;
   if (lobby && status !== 'idle') return <GuestLobby />;
-  return <JoinForm />;
+  // Keyed: the form's first value depends on whether this is the internet version.
+  return <JoinForm key={String(known)} />;
 }
 
 /** A QR code drawn as an SVG (made here, no network). */
@@ -44,20 +47,26 @@ function QrCode({ text }: { text: string }) {
 }
 
 /** Your name, remembered on this device. */
-function NameField({ onDone }: { onDone?: () => void }) {
+function NameField({ onDone, shown }: { onDone?: () => void; shown?: string }) {
+  const online = useNetUi((s) => s.online);
   const name = useGameStore((s) => s.playerName);
   return (
     <label className="name-field">
-      <span className="choice-label">Your name</span>
+      <span className="choice-label">{online ? 'Your nickname (not your full name)' : 'Your name'}</span>
       <input
         type="text"
         value={name}
         maxLength={NET.maxName}
         autoComplete="nickname"
-        placeholder="Type your name"
+        placeholder={online ? 'A nickname' : 'Type your name'}
         onChange={(e) => useGameStore.getState().setPlayerName(e.target.value)}
         onBlur={onDone}
       />
+      {online && shown?.startsWith('Player') && !!name.trim() && !name.trim().toLowerCase().startsWith('player') && (
+        <span className="hint" data-testid="name-swapped">
+          Your friends see you as {shown}. Try another nickname if that isn't what you want.
+        </span>
+      )}
     </label>
   );
 }
@@ -158,6 +167,7 @@ function HostLobby() {
   const best = addresses[0];
   const bare = (u: string) => u.replace(/^https?:\/\//, '').replace(/\/$/, '');
   const shown = best ? (secure.length ? best.url.replace(/\/$/, '') : bare(best.url)) : null;
+  const online = useNetUi((s) => s.online);
   const o = lobby?.options;
   const hostPlays = lobby?.players.find((p) => p.host)?.plays !== false;
   return (
@@ -169,7 +179,9 @@ function HostLobby() {
         {status !== 'open' && !error && <p className="hint">Getting the game ready…</p>}
         {error && <p className="warn">{error}</p>}
         <div className="join-card">
-          {best ? (
+          {online ? (
+            <Invite />
+          ) : best ? (
             <>
               <p className="join-how">On each phone or tablet (same Wi-Fi), open Safari and type:</p>
               <p className="join-address" data-testid="join-address">
@@ -190,12 +202,12 @@ function HostLobby() {
         </div>
         <label className="host-plays">
           <input type="checkbox" data-net="host-plays" checked={hostPlays} onChange={(e) => session.setHostPlays(e.target.checked)} />
-          Play on this computer too
+          {online ? 'Play on this device too' : 'Play on this computer too'}
         </label>
-        {!hostPlays && <p className="hint">This computer only runs the game and shows it (you can play on your phone: join with your own name).</p>}
+        {!hostPlays && <p className="hint">{online ? 'This device' : 'This computer'} only runs the game and shows it (you can play on your phone: join with your own name).</p>}
         {hostPlays && (
           <>
-            <NameField onDone={() => session.hostProfile()} />
+            <NameField onDone={() => session.hostProfile()} shown={lobby?.players.find((p) => p.host)?.name} />
             <CharacterPicker />
           </>
         )}
@@ -267,10 +279,59 @@ function HostLobby() {
   );
 }
 
+/** Online: how friends get in. The link opens the join form with the code already filled in. */
+function Invite() {
+  const room = useNetUi((s) => s.room);
+  const status = useNetUi((s) => s.status);
+  const [copied, setCopied] = useState<'no' | 'yes' | 'failed'>('no');
+  const link = inviteLink(globalThis.location.origin, room);
+  if (status === 'reconnecting') return <p className="warn">Your internet connection dropped. Getting back in…</p>;
+  if (!room || status !== 'open') return <p className="hint">Opening your private room…</p>;
+  const canShare = typeof navigator.share === 'function' && isTouchMode();
+  const send = async () => {
+    if (canShare) {
+      try {
+        await navigator.share({ title: 'Splat Squad', text: `Play Splat Squad with me! Room code: ${showRoomCode(room)}`, url: link });
+        return;
+      } catch (e) {
+        if ((e as Error).name === 'AbortError') return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied('yes');
+    } catch {
+      setCopied('failed');
+    }
+  };
+  return (
+    <>
+      <p className="join-how">Send this to the friends you want to play with:</p>
+      <button type="button" className="secondary invite-button" data-testid="invite" onClick={() => void send()}>
+        {canShare ? 'Send invite link' : copied === 'yes' ? 'Link copied!' : 'Copy invite link'}
+      </button>
+      {copied === 'failed' && (
+        <p className="invite-link" data-testid="invite-link">
+          {link}
+        </p>
+      )}
+      <p className="join-how">Or they open {globalThis.location.host}, tap Join a game and type:</p>
+      <p className="join-address" data-testid="room-code">
+        {showRoomCode(room)}
+      </p>
+      <QrCode text={link} />
+      <p className="hint">Next to you? They can point their camera at the square.</p>
+      <p className="hint">Only people with the link or code can join. The game runs on this device, so keep this page open while everyone plays.</p>
+    </>
+  );
+}
+
 function JoinForm() {
   const status = useNetUi((s) => s.status);
   const error = useNetUi((s) => s.error);
-  const [address, setAddress] = useState(() => globalThis.location?.host ?? '');
+  const online = useNetUi((s) => s.online);
+  const room = useNetUi((s) => s.room);
+  const [address, setAddress] = useState(() => (online ? (room ? showRoomCode(room) : '') : (globalThis.location?.host ?? '')));
   const busy = status === 'connecting' || status === 'reconnecting';
   return (
     <div className="overlay start lobby">
@@ -279,8 +340,12 @@ function JoinForm() {
           Join <span>a game</span>
         </h1>
         <label className="name-field">
-          <span className="choice-label">The address on the host's screen</span>
-          <input type="text" value={address} inputMode="url" autoCapitalize="off" autoCorrect="off" spellCheck={false} placeholder="192.168.1.23:4173" onChange={(e) => setAddress(e.target.value)} />
+          <span className="choice-label">{online ? 'Room code' : "The address on the host's screen"}</span>
+          {online ? (
+            <input type="text" className="room-code-input" data-testid="room-code-input" value={address} autoCapitalize="characters" autoCorrect="off" autoComplete="off" spellCheck={false} placeholder="CFH 479" onChange={(e) => setAddress(e.target.value)} />
+          ) : (
+            <input type="text" value={address} inputMode="url" autoCapitalize="off" autoCorrect="off" spellCheck={false} placeholder="192.168.1.23:4173" onChange={(e) => setAddress(e.target.value)} />
+          )}
         </label>
         <NameField />
         <CharacterPicker />
@@ -307,6 +372,7 @@ function JoinForm() {
 function GuestLobby() {
   const lobby = useNetUi((s) => s.lobby)!;
   const myId = useNetUi((s) => s.myId);
+  const hostLost = useNetUi((s) => s.hostLost);
   const status = useNetUi((s) => s.status);
   const error = useNetUi((s) => s.error);
   const characterId = useGameStore((s) => s.characterId);
@@ -320,7 +386,7 @@ function GuestLobby() {
         <h1 className="title">
           You're <span>in!</span>
         </h1>
-        {status === 'reconnecting' && <p className="warn">Lost the connection for a moment: trying again…</p>}
+        {hostLost ? <p className="warn">The host's connection dropped for a moment. Waiting for them…</p> : status === 'reconnecting' && <p className="warn">Lost the connection for a moment: trying again…</p>}
         {error && <p className="warn">{error}</p>}
         <p className="join-how" data-testid="guest-waiting">
           {lobby.phase === 'round' && mine && mine.slot < 0
@@ -336,7 +402,7 @@ function GuestLobby() {
         {lobby.options.mode === 'ffa' && <FfaHelp short />}
         <Teams players={lobby.players} myId={myId} host={false} round={lobby.phase === 'round'} ffa={lobby.options.mode === 'ffa'} />
         {lobby.options.mode !== 'ffa' && <p className="hint">Tap your own name to switch team.</p>}
-        <NameField onDone={() => session.guestProfile()} />
+        <NameField onDone={() => session.guestProfile()} shown={mine?.name} />
         <CharacterPicker />
       </div>
       <div className="start-footer">

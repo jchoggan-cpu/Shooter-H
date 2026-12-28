@@ -13,3 +13,5 @@ To film again (`source/`; it never touches the real game):
    (about 11 Mbit/s); GitHub refuses files over 100 MB.
 
 Known gap: `film.cjs` cues are tuned by eye in previews; after a map changes, look at every shot again.
+
+`splat-squad-promo-web.mp4` is the same video under 20 MB, for sharing by link.

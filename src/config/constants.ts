@@ -411,7 +411,7 @@ export const HIDE = {
   bots: {
     rookie: { view: 14, notice: 1.5, hear: 22, follow: 0.4, hearError: 8, lookTime: 3.4, spotShare: 1, react: 1.4, slip: 0.02 },
     buddy: { view: 19, notice: 0.9, hear: 32, follow: 0.7, hearError: 5, lookTime: 2.6, spotShare: 0.6, react: 0.8, slip: 0.08 },
-    tricky: { view: 25, notice: 0.5, hear: 45, follow: 0.95, hearError: 3, lookTime: 2, spotShare: 0.35, react: 0.4, slip: 0.2 },
+    tricky: { view: 23, notice: 0.55, hear: 42, follow: 0.85, hearError: 3, lookTime: 2, spotShare: 0.35, react: 0.4, slip: 0.2 },
   },
 } as const;
 

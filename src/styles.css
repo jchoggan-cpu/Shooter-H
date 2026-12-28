@@ -1989,8 +1989,9 @@ body {
     padding: 5px 14px;
   }
   html:not(.touch-mode) .flag-pointer {
+    /* Between the banner and the skill badge / gear card (its label hangs below the arrow). */
     --top: 10.5rem;
-    --bottom: 7rem;
+    --bottom: 11rem;
     --rx: 30vw;
   }
 }

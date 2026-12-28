@@ -52,21 +52,29 @@ never "kill", "damage", "die").
   (`map.pickups`, checked by `validateMap`).
 - Game modes: a team round is played in one match mode (`MatchMode` in `gameStore.ts`: `'splat'` Team Splat, the
   default, or `'flag'` Capture the Flag), picked on the start screen's mode cards and remembered on the device
-  (`splat-squad:matchMode`, `?matchMode=` for one visit); `startMatch` copies it into `roundMode`, which the HUD,
+  (`splat-squad:matchMode`, `?matchMode=` for one visit); `startMatch` copies it into `roundMode` (a home Wi-Fi
+  round passes the host's mode instead, `startMatch(mode)`), which the HUD (it names the mode under the clock),
   get-ready, pause and results screens read, and `MatchRuntime` takes it as `opts.mode` (its score to win, round
   length and whether paint-outs score come from `modeRules`). A new mode adds an id there and its own pure rules
   file, like `match/flagState.ts`. In home Wi-Fi play the host picks the mode in its lobby (`LobbyOptionsMsg.mode`,
   remembered like its other options), the round start carries it (`StartMsg.mode` → `net.setup.mode` → `Game.tsx`)
   and the results carry it back (`OverMsg.mode`, with each place's flag numbers). Capture the Flag numbers are `CTF` in constants; its rules are pure and tested
-  (`flagState.ts`: grab / capture / return / drop / auto-return / win, no allocation per step), bots' flag goals are
+  (`flagState.ts`: grab / capture / return / drop / auto-return / win; a carrier whose feet jump more than
+  `CTF.jumpDrop` in one step drops the flag where they were, and whoever dropped it can't grab it back until out of
+  reach; every change goes through its `emit`; captures count straight into the match's `scores` object, so the score
+  lives once; `flagEventToMatch` is the runtime's feed / win glue, pure), bots' flag goals are
   `bots/botFlag.ts` (tested), flag spots are map data (`map.flags`, optional: without it each spot is derived from
-  the team spawns by `world/flagPlacement.ts`; given spots are checked by `validateMap`, and maps.test.ts checks the
-  spots in use and the derived ones on every map). Flags are drawn procedurally (`match/flagModels.ts`,
+  the team spawns by `world/flagPlacement.ts`, a few metres in from them and at least `CTF.fromSpawn` from every
+  spawn; given spots are checked by `validateMap`, and maps.test.ts checks the spots in use and the derived ones on
+  every map; a dropped flag lands on the nav grid, keeping the carrier's spot only when the map's ground there is
+  that floor). Flags are drawn procedurally (`match/flagModels.ts`,
   `FlagWorld.tsx`): a carried flag hangs on the carrier's drawn body (`Participant.body`, set by the Player, Bots and
   Puppets). MatchRuntime exposes the flag state (`flags`), events (`flagListener`) and `leftPlace` / `dropCarried`
   as the seams for home Wi-Fi: only the host steps the flag rules (from guests' checked poses); both flags ride in
   every snapshot (`FlagWire`, 9 bytes each, put into a guest's mirror by `applyFlags` in `net/snapshot.ts`), flag
   moments go as ordered `flag` events (sounds, `playFlag`) and flag feed lines in the score event (`flagFeedCode`).
+  Step 3c's auto-splat picks targets the same way in every mode (`fillAutoCandidates` in `input/autoSplat.ts`: other
+  team, in play, not shielded, not away; a flag carrier is a target like anyone else, team-mates never).
 - Map looks are data too: `theme.cover` / `particles` / `skyBody` / `fog.density`, `map.scatter`, `map.grass`,
   `map.effects` (fire, hologram, lightShaft, screen); all documented in `mapTypes.ts` and checked by
   `validateMap`, including budgets (fire lights count toward the 8 point lights). Check performance with `?stats`.
@@ -139,13 +147,25 @@ never "kill", "damage", "die").
   - Capture the Flag: the flag rules (grab, reach up and down, the lower index winning a tie, painted-out people
     not grabbing, the flag following its carrier, capture only while your own flag is home, drops, returns,
     re-grabbing a dropped flag, auto-return and its timer stopping at dt 0, a carrier no longer in play dropping it,
-    the win and nothing after it), paint-outs not scoring, captures and flag feed lines, the awards (Flag Hero, Best
-    Defender, ties, friendly words), the store's match mode (default, remembered, each mode's clock and score), flag
-    spots (derived from the spawns and moved off a crate, given ones used and checked: outside, in a wall, floating,
-    too close, near a spawn, unreachable from one team), every map's flag spots (in use and derived), where a dropped
-    flag lands (on open ground, off a box, back inside the map, giving up), and the bots' roles and flag goals
-    (grab, carry home and wait, return, stop the carrier, escort outside the enemy base, defend spots, the lane first,
-    walking urgent goals while firing, new paths only past `CTF.replan`, Team Splat thinking unchanged).
+    a carrier jumping more than `CTF.jumpDrop` in one step dropping it where they were and a move just under that
+    keeping it, the landing spot and going home (told) with nowhere to land, a carrier gone from the list sending it
+    home (told), the one who dropped it not grabbing it back until out of reach while someone else may at once, the
+    win and nothing after it, the state's own objects kept), the runtime glue as pure functions (captures being the
+    match scores, a paint-out drop landed and credited as a carrier stop with no feed line, a drop with nowhere to
+    land going home with a feed line, the winning capture finishing the match), paint-outs not scoring, captures and
+    flag feed lines, the awards (Flag Hero, Best Defender, ties, friendly words), the store's match mode (default,
+    remembered and read back by a fresh module load with a stubbed storage, each mode's clock and score, a home Wi-Fi
+    round's mode over the device's pick), the pointer's goal (the other flag, home while carrying even while your own
+    flag is carried, never that carrier, your own dropped flag), flag spots (derived a few metres in from the spawns
+    and clear of them, less on a small map, moved off a crate, given ones used and checked: outside, in a wall,
+    floating, too close, near a spawn, unreachable from one team), every map's flag spots (in use and derived, both
+    with no problems at all), where a dropped flag lands (on open ground, off a box, from the edge of a box top onto
+    the floor beside it, beside a box, back inside the map, giving up), auto-splat's target choice in a flag line-up
+    (team-mate carrier, enemy carrier, painted out, shielded, away), and the bots' roles and flag goals (grab, carry
+    home and wait, return, stop the carrier and never into the enemy base even while it waits on its pad, escort
+    outside the enemy base, defend spots, the lane first and again for a new grab trip, range slack for the errand
+    a bot is on, items on the way only when the goal allows a detour and an unreached item kept, walking urgent goals
+    while firing, new paths only past `CTF.replan`, Team Splat's lane push without a flag goal).
   - Characters (Step 2.5): roster ranges and balance (size against sturdiness and speed, the balance band,
     handicap clamping, friendly wording), skills (cooldowns, each skill's maths, timers stopping at dt 0),
     locomotion blend weights, play rate and stride phase, hip twist and turn in place, springs and hit sway, two-bone
@@ -206,14 +226,23 @@ never "kill", "damage", "die").
     to play against, or that Rookie is beatable.
   - `botGoals.ts` has no test file of its own; one brain test builds goals on a real map and uses them.
 - **Capture the Flag glue not covered:** nothing automatically proves the flag parts of `matchRuntime.ts` (stepping
-  the rules from everyone's feet, drops moved onto the nav grid, captures into the score, the flag HUD and pointer),
+  the rules from everyone's feet, `landFlag` calling `flagDropSpot`, `syncFlagHud` writing the store only on changes,
+  the pointer), the explicit drops at the teleports in `Bots.tsx` (rescue, falling out) and `Player.tsx` (falling
+  out), the bots' item choice gated by the flag goal's `detour` in `Bots.tsx`, the slower Belly Slide,
   `FlagWorld.tsx` / `flagModels.ts` (the drawn flags, pads, beams, the return ring, a carried flag hung on the
   drawn body), the carrier's slower walk in `Player.tsx` and `Bots.tsx`, the bots' flag glue in `Bots.tsx`, or the
-  flag HUD (`FlagHud.tsx`, its touch CSS), the mode cards, get-ready / pause / results text. The smoke script's
-  `--mode flag` checks the journey (see below); looks are judged by eye in screenshots.
+  flag HUD (`FlagHud.tsx`, its touch CSS: compact chips on touch, the short desktop window layout), the mode name
+  under the clock (hidden on portrait phones, where the clock's small line is), the mode cards, get-ready / pause /
+  results text. The smoke script's `--mode flag` checks the journey (see below); looks are judged by eye in
+  screenshots (the review fixes' HUD on an emulated iPhone 13 with Tilt and Thumbs, portrait and landscape, and an
+  800x450 window; at 800x450 the bottom row's gear card overlaps your splats card and the tank in either mode, a
+  Team Splat layout from before Capture the Flag, left as it was).
+  - A Pounce and a bounce pad's launch are not slowed for a carrier (short bursts); the Belly Slide is.
   - Nor that Capture the Flag is fun or fair: bots grab flags in the smoke runs but rarely capture (defenders
     respawn at their flag); the flag spots are judged by eye in screenshots only (village, station and training use
-    the derived spots, downtown has its own because the derived ones hid behind the plaza dumpsters).
+    the derived spots, downtown has its own because the derived ones hid behind the plaza dumpsters). Since the
+    review fixes the derived spots sit about 6 m in from the spawns (training's moved to the sides, as its spawns are
+    only 33 m apart): only training's was looked at again, in the HUD screenshots.
   - Home Wi-Fi Capture the Flag: nothing automatically proves the flag glue in `NetHost.tsx` (the snapshot's flags,
     the `flag` events, the feed tuples) or `NetGuest.tsx` (applying them, the guest's HUD and pointer), the lobby's
     mode cards, the mode on the guests' get-ready and pause cards, or the flag sounds (`playFlag`, heard by nobody in
@@ -329,7 +358,8 @@ never "kill", "damage", "die").
     headless browser can fire shots, read counts and the last hit, start / pause a Team Splat round, read the
     bots, land splats and fast-forward the clock. Capture the Flag adds `__match.flags()` (both flags, captures, the
     HUD, and `onBack`: whether a carried flag hangs on the carrier's drawn body on that device), `giveFlag`,
-    `sendHome`, `setReturnIn` and `holdBots` (paint-bots stand still and hold their fire, for the multiplayer
+    `sendHome` (both change the flag state directly, without a flag event: no feed line, sound or net event),
+    `setReturnIn` and `holdBots` (paint-bots stand still and hold their fire, for the multiplayer
     smoke's flag round).
   - `?nopaint` compares with and without the painterly effect.
 - **No end-to-end test:** nothing automatically proves the main journey (spawn, move, shoot paint, see the splat).
@@ -357,7 +387,11 @@ never "kill", "damage", "die").
     --scale 2, --seconds 60, all checks passed; soft: bots grabbed 3 times but no bot carried a flag nearer home.
     The plain Team Splat run after it (village, --scale 1, --seconds 40) failed one check, "pause freezes bot
     animation", on two runs; the commit before Capture the Flag fails it the same way at --scale 1, so it is older
-    than this work and still open.
+    than this work and still open. After the Capture the Flag review fixes and the merge of Step 3c (`--mode flag`
+    now also checks that a carrier teleported home drops the flag where they were, the capture uses the hooks'
+    `giveFlag` on the pad, and bots taking gear is a hard check again): village 4v4 Buddy as Whiskers, --scale 1,
+    --seconds 60: 36 ok, 0 FAIL, one soft (bots grabbed once; no bot carried a flag nearer home); bots took gear 26
+    times.
   - Step 3a has a touch smoke script, run by hand and not in CI: `scripts/smoke/touch.mjs`. With `npm run dev`
     running, `NODE_PATH=$(npm root -g) node scripts/smoke/touch.mjs --shots <folder>` (options `--map`, `--size`,
     `--level`, `--scale`, `--quality`, `--only <case>,...` with cases portrait, landscape, tablet-portrait,
@@ -453,6 +487,14 @@ never "kill", "damage", "die").
     again and again and Teal reached the target score of 25, ending the round under the later checks (a test
     weakness, not a code change; nothing in the fixes touches bots or the network) After the final small fixes (stale tilt notes, one touch tracker
     for the round, the auto trigger reset on pause, host port messages): tilt case 47 ok, 0 FAIL.
+  - After merging Step 3c into Capture the Flag and the Capture the Flag review fixes: touch `--only portrait`
+    (Classic, dev server) 54 ok, 0 FAIL; multiplayer `--only flag --scale 1` 60 ok, 0 FAIL (it now checks that
+    guest A teleported home while carrying has the flag dropped by the host, no capture, before the hooks hand it the
+    flag on its pad). Not re-run after the merge: the full multiplayer script, `--secure`, the tilt case, the other
+    touch cases and a plain Team Splat run. A flag round with Tilt and Thumbs controls was only looked at in
+    screenshots (an emulated iPhone 13, portrait and landscape: the compact flag chips, banner and pointer clear of
+    the touch buttons and the gear card), not driven by a smoke script; auto-splat in a flag round is covered by the
+    unit tests (`fillAutoCandidates`), not run in a browser.
   - Decision: accepted for now; a browser smoke test that runs automatically in CI is still to come.
 
 ## Manual steps ledger

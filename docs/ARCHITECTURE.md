@@ -646,20 +646,26 @@ adapting live to rotation, and light enough for a phone. Step 3b (home Wi-Fi mul
 
 ### Splat Squad: Capture the Flag (game mode)
 A second match mode next to Team Splat (`MatchMode` 'splat' | 'flag' in the store, picked on the start screen and
-remembered; numbers in `CTF`). Each team's flag stands on a base pad at its home (`map.flags`, or the centre of its
-team spawns snapped to the nav grid). Walking within `CTF.grabRadius` of the other team's flag picks it up; carrying it
+remembered; numbers in `CTF`). Each team's flag stands on a base pad at its home (`map.flags`, or derived: the centre
+of its team spawns moved about 6 m towards the other team, then the nearest nav node where a flag fits at least
+`CTF.fromSpawn` from every spawn, so grabs aren't made among defenders just back with spawn shields). Walking within `CTF.grabRadius` of the other team's flag picks it up; carrying it
 to your own pad while your own flag is home captures it (+1; 3 wins, else more captures after 5 minutes). A carrier
-painted out drops the flag on the nav grid; touched by its own team a dropped flag goes home, by the other team it is
+painted out drops the flag on the nav grid (a carrier put somewhere else in one step, by a fall out of the map or a
+stuck bot's rescue, drops it where they were; whoever dropped it can't grab it back until out of reach); touched by its own team a dropped flag goes home, by the other team it is
 picked up again, untouched for 20 s it goes home by itself. Paint-outs count in the stats and feed but don't score.
 The carrier walks at 0.9 of their speed (Player and Bots). No new buttons: everything is walking into things.
-- `MatchRuntime` steps the pure rules (`flagState.ts`) every physics step from everyone's feet, mirrors captures into
-  the match score (`recordCapture`), adds feed lines (`recordFlagFeed`), writes the flag chips to the store on changes
-  and the HUD pointer (`flagPointer.ts`) every step; awards are Flag Hero, Best Defender and Most Paint Spread.
+- `MatchRuntime` steps the pure rules (`flagState.ts`) every physics step from everyone's feet; captures count
+  straight into the match's scores object (one count), and `flagEventToMatch` (pure) adds feed lines and ends the
+  match on the winning capture; it writes the flag chips to the store when a shown value changes and the HUD pointer
+  (`flagPointer.ts`: your own dropped flag, home while carrying, else the other flag) every step; awards are Flag
+  Hero, Best Defender and Most Paint Spread.
 - Bots (`botFlag.ts`): one in three bots on a team defends; the rest attack (through their lane first, then to the
   flag). Carrying, returning their own dropped flag and stopping the enemy carrier are urgent (walked while firing);
-  escorting and defending give way to fights. Holding goals stay out of the enemy base like every other goal.
-- HUD: a flag in each score pill (its state on phones), flag chips under the score on bigger screens, the carrier's
-  banner, an arrow on an oval round the crosshair towards the goal. Short synthesised sounds for grab, capture,
+  escorting and defending give way to fights. Holding goals and chasing the carrier stay out of the enemy base like
+  every other goal; the chase and return ranges have 3 m of slack once on that errand; a bot may walk to an item first
+  when its goal isn't urgent or the enemy flag is still far.
+- HUD: the mode's name under the clock, a flag in each score pill, flag chips under the score (on touch screens
+  only flags that are away, compact, with who has it), the carrier's banner, an arrow on an oval round the crosshair towards the goal. Short synthesised sounds for grab, capture,
   return / home and drop (`playFlag`), on every device.
 - Home Wi-Fi: the host picks the mode in its lobby (`LobbyOptionsMsg.mode`, remembered on the host like its other
   options); the round start carries it (`StartMsg.mode`, `net.setup.mode`) and the results carry it back with each

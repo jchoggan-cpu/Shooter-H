@@ -2,11 +2,74 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Shooter-H</title>
+    <!-- viewport-fit=cover: the game fills the whole iPhone screen; the HUD and touch buttons keep clear of the notch
+         and home bar with env(safe-area-inset-*). No zooming: pinches and double taps belong to the game. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="theme-color" content="#000000" />
+    <title>Splat Squad</title>
   </head>
   <body>
     <div id="root"></div>
+    <!-- Boot check (plain old JavaScript on purpose, so even a browser too old for the game runs it): shows
+         "Loading…" until the game draws its first screen, and if the game fails to start it shows what went wrong
+         on screen instead of a blank white page, so a photo of the phone is enough to find the problem. -->
+    <div id="boot" style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
+      background:#1d1b2e;color:#fff;font:16px/1.4 system-ui,-apple-system,sans-serif;padding:24px;text-align:center;z-index:9999">
+      <div id="boot-msg">Loading Splat Squad…</div>
+    </div>
+    <script>
+      (function () {
+        var errors = [];
+        var done = false;
+        function show(title) {
+          var box = document.getElementById('boot');
+          var msg = document.getElementById('boot-msg');
+          if (!box || !msg) return;
+          box.style.display = 'flex';
+          msg.innerHTML = '';
+          var h = document.createElement('div');
+          h.style.cssText = 'font-size:20px;font-weight:700;margin-bottom:12px';
+          h.textContent = title;
+          msg.appendChild(h);
+          var p = document.createElement('div');
+          p.style.cssText = 'font-size:13px;opacity:.85;white-space:pre-wrap;word-break:break-word;text-align:left;max-width:640px';
+          p.textContent = errors.slice(0, 4).join('\n\n') + '\n\nBrowser: ' + navigator.userAgent;
+          msg.appendChild(p);
+        }
+        // Called by the game's error catcher (src/main.tsx) at any time.
+        window.__bootError = function (text) {
+          errors.push(String(text));
+          show(done ? 'Splat Squad ran into a problem' : "Splat Squad couldn't start");
+        };
+        // Page-wide errors only count until the first screen is up; after that the game handles its own.
+        function early(text) {
+          if (!done) window.__bootError(text);
+        }
+        window.addEventListener('error', function (e) {
+          var where = e.filename ? ' (' + String(e.filename).split('/').pop() + ':' + e.lineno + ')' : '';
+          if (e.message || where) early((e.message || 'A file failed to load') + where);
+          else if (e.target && e.target !== window && e.target.src) early('Could not load ' + e.target.src);
+        }, true);
+        window.addEventListener('unhandledrejection', function (e) {
+          var r = e.reason;
+          early('Unhandled: ' + (r && r.message ? r.message : r));
+        });
+        window.__bootDone = function () {
+          done = true;
+          var box = document.getElementById('boot');
+          if (box && !errors.length) box.style.display = 'none';
+        };
+        setTimeout(function () {
+          if (!window.__bootStarted) {
+            errors.push('The game code never started (after 20 s). The browser may be too old: Splat Squad needs iOS 15.4 or newer.');
+            show("Splat Squad couldn't start");
+          }
+        }, 20000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

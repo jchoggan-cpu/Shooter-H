@@ -14,10 +14,10 @@ const ofKind = <K extends EffectDef['kind']>(effects: EffectDef[], kind: K) => e
 
 /**
  * Everything decorative that has no collider: scatter (foliage, clutter), procedural grass and effects (fires,
- * holograms, light shafts, screens). With ?lowfx scatter and grass are halved. Each part frees its own GPU
+ * holograms, light shafts, screens). `density` thins scatter and grass (the quality tier's `decorDensity`). Each part frees its own GPU
  * resources when the map unloads; scatter models are freed with the map's other models.
  */
-export function MapDecorations({ map, lowFx = false }: { map: GameMap; lowFx?: boolean }) {
+export function MapDecorations({ map, density = 1 }: { map: GameMap; density?: number }) {
   const effects = useMemo(() => {
     const all = map.effects ?? [];
     return { fire: ofKind(all, 'fire'), hologram: ofKind(all, 'hologram'), shaft: ofKind(all, 'lightShaft'), screen: ofKind(all, 'screen') };
@@ -29,8 +29,8 @@ export function MapDecorations({ map, lowFx = false }: { map: GameMap; lowFx?: b
 
   return (
     <>
-      {map.scatter?.length ? <Scatter map={map} density={lowFx ? 0.5 : 1} /> : null}
-      {map.grass?.length ? <Grass map={map} density={lowFx ? 0.5 : 1} /> : null}
+      {map.scatter?.length ? <Scatter map={map} density={density} /> : null}
+      {map.grass?.length ? <Grass map={map} density={density} /> : null}
       {effects.fire.length > 0 && <Fires fires={effects.fire} />}
       {effects.hologram.length > 0 && <Holograms holograms={effects.hologram} />}
       {effects.shaft.length > 0 && <LightShafts shafts={effects.shaft} map={map} />}

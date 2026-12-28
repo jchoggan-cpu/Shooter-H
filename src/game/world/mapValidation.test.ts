@@ -32,6 +32,25 @@ describe('validateMap', () => {
     expect(validateMap(baseMap())).toEqual([]);
   });
 
+  it('checks team bases: every spawn or none has a team, four a side, far apart', () => {
+    const teamed = (pinkZ: number, tealZ: number, n = 4) => [
+      ...Array.from({ length: n }, (_, i) => ({ id: `p${i}`, position: [-6 + i * 3, 0, pinkZ] as Vec3, yaw: 0, team: 'pink' as const })),
+      ...Array.from({ length: n }, (_, i) => ({ id: `t${i}`, position: [-6 + i * 3, 0, tealZ] as Vec3, yaw: Math.PI, team: 'teal' as const })),
+    ];
+    expect(validateMap(baseMap({ spawnPoints: teamed(8, -8) }))).toEqual([]);
+    expect(validateMap(baseMap({ spawnPoints: teamed(8, -8, 3) })).join()).toMatch(/team pink has 3 spawn points, needs at least 4/);
+    expect(validateMap(baseMap({ spawnPoints: teamed(2, -2) })).join()).toMatch(/bases are too close/);
+    const mixed = [...teamed(8, -8), { id: 'x', position: [0, 0, 0] as Vec3, yaw: 0 }];
+    expect(validateMap(baseMap({ spawnPoints: mixed })).join()).toMatch(/either every spawn point has a team or none does/);
+  });
+
+  it('gives every registered map Team Splat bases', () => {
+    for (const m of MAPS) {
+      expect(m.spawnPoints.filter((s) => s.team === 'pink').length, m.id).toBeGreaterThanOrEqual(4);
+      expect(m.spawnPoints.filter((s) => s.team === 'teal').length, m.id).toBeGreaterThanOrEqual(4);
+    }
+  });
+
   it('catches a missing boundary side', () => {
     const m = baseMap();
     m.solids = m.solids.filter((s) => s.id !== 'boundary-east');

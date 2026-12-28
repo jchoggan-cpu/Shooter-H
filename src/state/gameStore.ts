@@ -1,28 +1,354 @@
 import { create } from 'zustand';
+import { MATCH, PAINT, type BotLevelId, type QualityTier } from '../config/constants';
+import { DEFAULT_CHARACTER, getCharacter, isCharacterId, playerHitsToOut, type CharacterId } from '../game/characters/characters';
+import type { MatchWinner } from '../game/match/matchState';
+import type { TeamId } from '../game/world/mapTypes';
 import { DEFAULT_MAP_ID, getMap } from '../game/world/maps';
+import { pickQuality } from '../input/quality';
+import { loadAutoSplat, loadControls, saveAutoSplat, saveControls, urlControls, type ControlsMode } from '../input/controlsMode';
+import { detectTouchMode, loadTouchPref, readDeviceHints, saveTouchPref, urlTouchPref, type TouchPref } from '../input/touchMode';
 
 /** `?map=<id>` in the URL picks the starting map (handy for sharing and screenshots). */
-const initialMapId = getMap(new URLSearchParams(globalThis.location?.search ?? '').get('map') ?? DEFAULT_MAP_ID).id;
+const urlParams = new URLSearchParams(globalThis.location?.search ?? '');
+const initialMapId = getMap(urlParams.get('map') ?? DEFAULT_MAP_ID).id;
+/** Step 3a touch controls: `?touch` / `?touch=0` for this visit, else the start screen's choice saved on the device. */
+const urlTouch = urlTouchPref(globalThis.location?.search ?? '');
+const initialTouchPref: TouchPref = urlTouch ?? loadTouchPref();
+const initialTouch = detectTouchMode(initialTouchPref, readDeviceHints());
+/** Step 3c: `?controls=tilt|thumbs|classic` for this visit, else the Controls choice saved on the device. */
+const urlControlsMode = urlControls(globalThis.location?.search ?? '');
+/** Step 3a: `?quality=` / `?lowfx`, else the device (touch: the phone tier, adapting; computers: high). */
+const initialQuality = pickQuality(globalThis.location?.search ?? '', { touch: initialTouch });
+/** `?character=<id>` picks the starting character (screenshots); otherwise the last one picked on this device. */
+function initialCharacter(): CharacterId {
+  const fromUrl = urlParams.get('character');
+  if (fromUrl && isCharacterId(fromUrl)) return fromUrl;
+  try {
+    const saved = globalThis.localStorage?.getItem('splat-squad:character');
+    if (saved && isCharacterId(saved)) return saved;
+  } catch {
+    // Storage blocked (private mode): fall back to the default.
+  }
+  return DEFAULT_CHARACTER;
+}
+
+/** Step 3b: the remembered player name for home Wi-Fi games (localStorage, read in try/catch). */
+function initialName(): string {
+  try {
+    return globalThis.localStorage?.getItem('splat-squad:name') ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export type GameMode = 'team' | 'practice';
+/**
+ * Step 3b home Wi-Fi game state the game loop needs (the lobby and connection live in net/netStore.ts): this device's
+ * role ('solo' = one device), whether the round has begun (after the synced countdown), who paused it (anyone may),
+ * and the countdown's seconds left (null when none).
+ */
+export interface NetState {
+  role: 'solo' | 'host' | 'guest';
+  started: boolean;
+  pausedBy: string | null;
+  countdown: number | null;
+  /** The host's game window is hidden (its browser stopped running the game): "Waiting for the host's screen". */
+  hostAway: boolean;
+}
+/** Team Splat flow: the start screen, a match in progress (paused whenever the mouse is free), the results screen. */
+export type MatchPhase = 'setup' | 'playing' | 'over';
+
+/** One line of the splat feed, ready to show. */
+export interface FeedLine {
+  id: number;
+  by: string;
+  byTeam: TeamId;
+  victim: string;
+  victimTeam: TeamId;
+}
+
+export interface AwardLine {
+  title: string;
+  detail: string;
+  /** Null when nobody has earned it yet. */
+  name: string | null;
+  team: TeamId | null;
+  value: number;
+}
+
+export interface MatchResult {
+  winner: MatchWinner;
+  endReason: 'score' | 'time';
+  scores: Record<TeamId, number>;
+  awards: AwardLine[];
+  /** The player's own numbers. */
+  mine: { paintOuts: number; timesOut: number; splatsPlaced: number };
+}
+
+/** The player's skill (E), as the HUD shows it: ready, or the whole seconds of cooldown left; and whether it is on. */
+export interface SkillHud {
+  cooldown: number;
+  active: boolean;
+  /** Bumped on every use, so the HUD restarts its cooldown sweep. */
+  uses: number;
+}
+
+/** Step 2.6: the player's gear as the HUD shows it (gearRuntime.ts GearHud), and the latest pickup toast. */
+export interface GearHudState {
+  active: 'starter' | 'main';
+  main: string | null;
+  mainPaint: number;
+  mainMax: number;
+  extra: string | null;
+  extraCount: number;
+  /** An item underfoot that F would swap in. */
+  swap: string | null;
+  toast: { n: number; text: string };
+}
+
+export const freshGearHud = (): GearHudState => ({ active: 'starter', main: null, mainPaint: 0, mainMax: 0, extra: null, extraCount: 0, swap: null, toast: { n: 0, text: '' } });
+
+/** The player's own Team Splat status, as the HUD shows it. */
+export interface MyStatus {
+  /** Splats taken since the last respawn, and how many paint you out. */
+  splats: number;
+  hitsToOut: number;
+  /** Painted out: by whom, and whole seconds until back in (null while in play). */
+  out: { by: string; byTeam: TeamId; respawnIn: number } | null;
+  shielded: boolean;
+  paintOuts: number;
+}
 
 /**
  * Single source of truth for game state that the DOM overlay and the 3D scene both read.
- * Health, ammo and score join in Phase 3.
+ * Only what the HUD and menus show lives here (start-screen options, paint left, scores, the timer to the second,
+ * the splat feed); per-frame state (paintballs, bots, splats) lives in refs. The game loop writes here only when a
+ * shown value changes, never every frame.
  */
 export interface GameState {
   pointerLocked: boolean;
   /** Set when the browser refused to capture the mouse, so the overlay can explain why. */
   lockRefused: boolean;
   mapId: string;
+
+  // Start-screen options.
+  mode: GameMode;
+  teamSize: number;
+  botLevel: BotLevelId;
+  /** Splats that paint the player out (2 = Dad mode, 4 = Kid mode), applied on top of the character's own number. */
+  handicap: number;
+  /** The playable character (start-screen picker). */
+  characterId: CharacterId;
+  /** Third-person camera (V); first person is the default. */
+  thirdPerson: boolean;
+  skill: SkillHud;
+
+  // Team Splat match.
+  phase: MatchPhase;
+  /** Whether the mouse has been captured since this match started: until then the round has not begun, so the
+   *  overlay says "Get ready" instead of "Paused". */
+  matchLocked: boolean;
+  /** Bumped by every new match, so the scene builds a fresh one. */
+  matchId: number;
+  scores: Record<TeamId, number>;
+  /** Whole seconds left on the match clock. */
+  clock: number;
+  feed: FeedLine[];
+  me: MyStatus;
+  /** Bumped each time the player is splatted, with the hit's direction relative to the view (radians, 0 = ahead,
+   *  positive = to the right) and the paint colour, for the screen-edge splotch. */
+  splatFlash: { n: number; angle: number; color: string };
+  result: MatchResult | null;
+
+  /** Paint shots left in the tank, and whether it is refilling. */
+  paintShots: number;
+  refilling: boolean;
+  balloonsPopped: number;
+  /** Counts hits on targets and enemies; the crosshair flashes a hit marker each time it changes. */
+  hitCount: number;
+  gear: GearHudState;
+  /** Step 3a graphics quality tier, and whether the game may step it down by itself (picked from the device). */
+  quality: QualityTier;
+  qualityAuto: boolean;
+  /** `?lowfx`: its own old profile instead of a tier (QUALITY.lowfx). */
+  lowFx: boolean;
+  /** Step 3a: touch controls on now, and the setting (auto switches with the input used; on / off stay). */
+  touchMode: boolean;
+  touchPref: TouchPref;
+  /** Step 3c: the touch Controls choice (Tilt / Thumbs / Classic) and the Auto-splat choice, both remembered. */
+  controls: ControlsMode;
+  autoSplat: boolean;
+  /** Step 3b: the name shown to other players in a home Wi-Fi game (remembered on the device). */
+  playerName: string;
+  net: NetState;
+
   setPointerLocked: (locked: boolean) => void;
   setLockRefused: (refused: boolean) => void;
   setMapId: (id: string) => void;
+  setMode: (mode: GameMode) => void;
+  setTeamSize: (n: number) => void;
+  setBotLevel: (level: BotLevelId) => void;
+  setHandicap: (n: number) => void;
+  setCharacter: (id: CharacterId) => void;
+  toggleThirdPerson: () => void;
+  setSkill: (skill: Partial<SkillHud>) => void;
+  /** Starts a fresh Team Splat match with the chosen options. */
+  startMatch: () => void;
+  endMatch: (result: MatchResult) => void;
+  backToMenu: () => void;
+  setScores: (scores: Record<TeamId, number>) => void;
+  setClock: (clock: number) => void;
+  setFeed: (feed: FeedLine[]) => void;
+  setMe: (me: Partial<MyStatus>) => void;
+  flashSplat: (angle: number, color: string) => void;
+  setTank: (paintShots: number, refilling: boolean) => void;
+  /** The paint system's own values, pushed when it mounts. */
+  syncPaintHud: (paintShots: number, refilling: boolean, balloonsPopped: number) => void;
+  addBalloonPop: () => void;
+  addHit: () => void;
+  /** The gear card: what changed (the toast keeps its own counter). */
+  setGear: (gear: Partial<GearHudState>) => void;
+  /** A new tier: `auto` false stops any further automatic steps. */
+  setQuality: (quality: QualityTier, auto?: boolean) => void;
+  /** The start screen's "Touch controls" choice (saved on the device), which also sets the mode now. */
+  setTouchPref: (pref: TouchPref) => void;
+  setTouchMode: (on: boolean) => void;
+  /** Step 3c: the Controls choice (saved unless `save` is false) and the Auto-splat choice (saved). */
+  setControls: (mode: ControlsMode, save?: boolean) => void;
+  setAutoSplat: (on: boolean) => void;
+  setPlayerName: (name: string) => void;
+  setNet: (net: Partial<NetState>) => void;
 }
+
+const freshMe = (hitsToOut: number): MyStatus => ({ splats: 0, hitsToOut, out: null, shielded: false, paintOuts: 0 });
+const startCharacter = initialCharacter();
+
+const pick = <T>(options: readonly T[], value: T, fallback: T) => (options.includes(value) ? value : fallback);
 
 export const useGameStore = create<GameState>()((set) => ({
   pointerLocked: false,
   lockRefused: false,
   mapId: initialMapId,
-  setPointerLocked: (pointerLocked) => set(pointerLocked ? { pointerLocked, lockRefused: false } : { pointerLocked }),
+  mode: 'team',
+  teamSize: MATCH.defaultTeamSize,
+  botLevel: 'rookie',
+  handicap: MATCH.defaultHandicap,
+  phase: 'setup',
+  matchLocked: false,
+  matchId: 0,
+  scores: { pink: 0, teal: 0 },
+  clock: MATCH.duration,
+  feed: [],
+  characterId: startCharacter,
+  thirdPerson: false,
+  skill: { cooldown: 0, active: false, uses: 0 },
+  me: freshMe(playerHitsToOut(getCharacter(startCharacter), MATCH.defaultHandicap)),
+  splatFlash: { n: 0, angle: 0, color: PAINT.color },
+  result: null,
+  paintShots: getCharacter(startCharacter).tankSize,
+  refilling: false,
+  balloonsPopped: 0,
+  hitCount: 0,
+  gear: freshGearHud(),
+  quality: initialQuality.tier,
+  qualityAuto: initialQuality.auto,
+  lowFx: initialQuality.lowfx,
+  touchMode: initialTouch,
+  touchPref: initialTouchPref,
+  controls: urlControlsMode ?? loadControls(),
+  autoSplat: loadAutoSplat(),
+  playerName: initialName(),
+  net: { role: 'solo', started: false, pausedBy: null, countdown: null, hostAway: false },
+  setPointerLocked: (pointerLocked) => set(pointerLocked ? { pointerLocked, lockRefused: false, matchLocked: true } : { pointerLocked }),
   setLockRefused: (lockRefused) => set({ lockRefused }),
-  setMapId: (id) => set({ mapId: getMap(id).id }),
+  // A new map starts with a full tank and a fresh balloon count; picking the map already loaded changes nothing
+  // (the game keeps running, so the HUD must keep its numbers too).
+  setMapId: (id) =>
+    set((s) => {
+      const mapId = getMap(id).id;
+      return mapId === s.mapId ? s : { mapId, paintShots: getCharacter(s.characterId).tankSize, refilling: false, balloonsPopped: 0, gear: freshGearHud() };
+    }),
+  setMode: (mode) => set((s) => (mode === s.mode ? s : { mode, phase: 'setup', result: null })),
+  setTeamSize: (n) => set({ teamSize: pick(MATCH.teamSizes, n, MATCH.defaultTeamSize) }),
+  setBotLevel: (botLevel) => set({ botLevel }),
+  setHandicap: (n) => set({ handicap: pick(MATCH.handicaps, n, MATCH.defaultHandicap) }),
+  setCharacter: (id) => {
+    if (!isCharacterId(id)) return;
+    try {
+      globalThis.localStorage?.setItem('splat-squad:character', id);
+    } catch {
+      // Not saved; the pick still holds for this visit.
+    }
+    set((s) => (s.characterId === id ? s : { characterId: id, paintShots: getCharacter(id).tankSize, refilling: false, skill: { cooldown: 0, active: false, uses: 0 } }));
+  },
+  toggleThirdPerson: () => set((s) => ({ thirdPerson: !s.thirdPerson })),
+  setSkill: (skill) => set((s) => ({ skill: { ...s.skill, ...skill } })),
+  startMatch: () =>
+    set((s) => ({
+      mode: 'team',
+      phase: 'playing',
+      matchLocked: s.pointerLocked,
+      matchId: s.matchId + 1,
+      scores: { pink: 0, teal: 0 },
+      clock: MATCH.duration,
+      feed: [],
+      me: freshMe(playerHitsToOut(getCharacter(s.characterId), s.handicap)),
+      result: null,
+      paintShots: getCharacter(s.characterId).tankSize,
+      refilling: false,
+      skill: { cooldown: 0, active: false, uses: s.skill.uses },
+      gear: freshGearHud(),
+    })),
+  endMatch: (result) => set({ phase: 'over', result }),
+  backToMenu: () => set({ phase: 'setup', result: null }),
+  setScores: (scores) => set({ scores }),
+  setClock: (clock) => set({ clock }),
+  setFeed: (feed) => set({ feed }),
+  setMe: (me) => set((s) => ({ me: { ...s.me, ...me } })),
+  flashSplat: (angle, color) => set((s) => ({ splatFlash: { n: s.splatFlash.n + 1, angle, color } })),
+  syncPaintHud: (paintShots, refilling, balloonsPopped) => set({ paintShots, refilling, balloonsPopped }),
+  setTank: (paintShots, refilling) => set({ paintShots, refilling }),
+  addBalloonPop: () => set((s) => ({ balloonsPopped: s.balloonsPopped + 1 })),
+  addHit: () => set((s) => ({ hitCount: s.hitCount + 1 })),
+  setGear: (gear) => set((s) => ({ gear: { ...s.gear, ...gear } })),
+  setQuality: (quality, auto) => set((s) => ({ quality, qualityAuto: auto ?? s.qualityAuto })),
+  setTouchPref: (touchPref) => {
+    saveTouchPref(touchPref);
+    set({ touchPref, touchMode: detectTouchMode(touchPref, readDeviceHints()) });
+  },
+  setTouchMode: (touchMode) => set((s) => (s.touchMode === touchMode ? s : { touchMode })),
+  setControls: (controls, save = true) => {
+    if (save) saveControls(controls);
+    set({ controls });
+  },
+  setAutoSplat: (autoSplat) => {
+    saveAutoSplat(autoSplat);
+    set({ autoSplat });
+  },
+  setPlayerName: (playerName) => {
+    try {
+      globalThis.localStorage?.setItem('splat-squad:name', playerName);
+    } catch {
+      // Not saved; it still holds for this visit.
+    }
+    set({ playerName });
+  },
+  setNet: (net) => set((s) => ({ net: { ...s.net, ...net } })),
 }));
+
+/** Step 3a: whether touch controls are on right now (read at event time; components subscribe to `touchMode`). */
+export const isTouchMode = (): boolean => useGameStore.getState().touchMode;
+
+/**
+ * Whether a Team Splat match should be running right now. On one device: playing, and the mouse is captured (Esc
+ * pauses it; in touch mode the Pause button or hiding the page does). In a Step 3b home Wi-Fi game the round is
+ * shared, so it runs for everyone once the countdown is done until somebody pauses it, whether or not this device
+ * has the controls right now (without them this player just stands still).
+ */
+export function matchRunning(s: Pick<GameState, 'mode' | 'phase' | 'pointerLocked' | 'net'> = useGameStore.getState()): boolean {
+  if (s.mode !== 'team' || s.phase !== 'playing') return false;
+  return s.net.role === 'solo' ? s.pointerLocked : s.net.started && s.net.pausedBy === null;
+}
+
+/** Step 3b: whether this device is in a home Wi-Fi game (hosting or joined). */
+export const isNetGame = (s: Pick<GameState, 'net'> = useGameStore.getState()): boolean => s.net.role !== 'solo';

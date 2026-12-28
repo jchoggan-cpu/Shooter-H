@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { boundary, boxAt, groundSlab } from './mapBuilders';
 import type { GameMap, GrassFieldDef, Solid } from './mapTypes';
 import { validateMap } from './mapValidation';
-import { edgeDistance, grassBudget, grassCellReach, grassTufts, maxTufts, TRIS_PER_TUFT, tuftData, TUFT_RADIUS } from './grass';
+import { edgeDistance, grassBudget, grassCellReach, grassTufts, maxTufts, TRIS_PER_TUFT, tuftData, TUFT_RADIUS } from './grassMath';
 
 const mapWith = (solids: Solid[], grass: GrassFieldDef[] = []): GameMap => ({
   id: 't',

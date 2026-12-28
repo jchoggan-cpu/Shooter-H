@@ -1,0 +1,120 @@
+import { describe, expect, it } from 'vitest';
+import { MATCH } from '../../config/constants';
+import { addSkillShow, awards, createMatch, formatClock, leader, plural, recordHit, recordPaintOut, recordSplat, tickMatch, type MatchRules } from './matchState';
+import { buildRoster } from './teams';
+
+const RULES: MatchRules = { scoreToWin: MATCH.scoreToWin, duration: MATCH.duration, feedSize: MATCH.feedSize };
+const roster = buildRoster(4, { level: 'rookie', playerHits: 3, botHits: 3 }, () => 0.5);
+// Indices 0-3 are Pink (0 = the player), 4-7 Teal.
+
+describe('Team Splat match', () => {
+  it('scores a paint-out for the shooter’s team and feeds it', () => {
+    const m = createMatch(8, RULES);
+    expect(recordPaintOut(m, 0, 5, roster, RULES)).toBe(false);
+    recordPaintOut(m, 6, 1, roster, RULES);
+    expect(m.scores).toEqual({ pink: 1, teal: 1 });
+    expect(m.stats[0].paintOuts).toBe(1);
+    expect(m.stats[5].timesOut).toBe(1);
+    expect(m.feed.map((f) => [f.by, f.victim])).toEqual([
+      [0, 5],
+      [6, 1],
+    ]);
+  });
+
+  it('keeps only the last few feed lines', () => {
+    const m = createMatch(8, RULES);
+    for (let i = 0; i < 9; i++) recordPaintOut(m, 4, 1, roster, RULES);
+    expect(m.feed).toHaveLength(RULES.feedSize);
+    expect(m.feed.at(-1)!.id).toBe(9);
+  });
+
+  it('ends when a team reaches the target score, and ignores anything after', () => {
+    const m = createMatch(8, RULES);
+    for (let i = 0; i < RULES.scoreToWin - 1; i++) expect(recordPaintOut(m, 2, 7, roster, RULES)).toBe(false);
+    expect(m.over).toBe(false);
+    expect(recordPaintOut(m, 3, 4, roster, RULES)).toBe(true);
+    expect(m).toMatchObject({ over: true, winner: 'pink', endReason: 'score' });
+    expect(recordPaintOut(m, 4, 0, roster, RULES)).toBe(false);
+    expect(m.scores).toEqual({ pink: 25, teal: 0 });
+    expect(tickMatch(m, 1)).toBe(false);
+  });
+
+  it('ends when the clock runs out: the higher score wins', () => {
+    const m = createMatch(8, RULES);
+    recordPaintOut(m, 5, 0, roster, RULES);
+    let ended = 0;
+    for (let i = 0; i < RULES.duration * 60 + 5; i++) if (tickMatch(m, 1 / 60)) ended++;
+    expect(ended).toBe(1);
+    expect(m).toMatchObject({ over: true, winner: 'teal', endReason: 'time', timeLeft: 0 });
+    expect(m.elapsed).toBeCloseTo(RULES.duration, 1);
+  });
+
+  it('is a tie when the clock runs out on equal scores', () => {
+    const m = createMatch(8, RULES);
+    recordPaintOut(m, 5, 0, roster, RULES);
+    recordPaintOut(m, 0, 5, roster, RULES);
+    expect(tickMatch(m, RULES.duration + 1)).toBe(true);
+    expect(m.winner).toBe('tie');
+    expect(leader({ pink: 0, teal: 0 })).toBe('tie');
+  });
+
+  it('hands out awards: most paint-outs, most paint spread, best teammate', () => {
+    const m = createMatch(8, RULES);
+    recordPaintOut(m, 6, 0, roster, RULES);
+    recordPaintOut(m, 6, 0, roster, RULES);
+    recordPaintOut(m, 1, 6, roster, RULES);
+    for (let i = 0; i < 12; i++) recordSplat(m, 3);
+    recordHit(m, 6);
+    for (const i of [1, 2, 3, 4, 5, 7]) recordPaintOut(m, 0, i, roster, RULES);
+    const a = awards(m);
+    expect(a.map((x) => x.title)).toEqual(['Most Paint-Outs', 'Most Paint Spread', 'Best Teammate']);
+    expect(a[0]).toMatchObject({ winner: 0, value: 6 });
+    expect(a[1]).toMatchObject({ winner: 3, value: 12 });
+    // Never painted out, with the most paint-outs among those: Teal's index 6 has 2... but was painted out once.
+    // Indices 0 (out twice) and 6 (out once) are out; others were painted out by the player except none: 7 was too.
+    expect(m.stats[a[2].winner].timesOut).toBe(Math.min(...m.stats.map((s) => s.timesOut)));
+  });
+
+  it('gives nobody an award that would only be a 0', () => {
+    const m = createMatch(8, RULES);
+    expect(awards(m).map((a) => a.winner)).toEqual([-1, -1, -1]);
+    recordSplat(m, 5);
+    const a = awards(m);
+    expect(a[0].winner).toBe(-1);
+    expect(a[1]).toMatchObject({ winner: 5, value: 1 });
+    expect(a[2].winner).toBe(-1);
+    recordPaintOut(m, 6, 2, roster, RULES);
+    expect(awards(m)[2]).toMatchObject({ winner: 6, value: 0 });
+  });
+
+  it('formats the clock', () => {
+    expect(formatClock(300)).toBe('5:00');
+    expect(formatClock(187.2)).toBe('3:08');
+    expect(formatClock(9)).toBe('0:09');
+    expect(formatClock(0)).toBe('0:00');
+  });
+});
+
+describe('plural', () => {
+  it('uses the singular word only for exactly one', () => {
+    expect(plural(1, 'splat', 'splats')).toBe('splat');
+    expect(plural(0, 'splat', 'splats')).toBe('splats');
+    expect(plural(2, 'time', 'times')).toBe('times');
+  });
+});
+
+describe('addSkillShow', () => {
+  const show = (kind: string, index: number, at: number) => ({ kind, index, at });
+  it('past the cap the oldest go, never the new one', () => {
+    const list: ReturnType<typeof show>[] = [];
+    for (let k = 0; k < 30; k++) addSkillShow(list, show('stomp', k % 4, k), MATCH.maxSkillShows);
+    expect(list.length).toBe(MATCH.maxSkillShows);
+    expect(list.at(-1)!.at).toBe(29);
+    expect(list[0].at).toBe(30 - MATCH.maxSkillShows);
+  });
+  it("a new pad replaces the same person's old pad only", () => {
+    const list = [show('pad', 1, 0), show('pad', 2, 1), show('stomp', 1, 2)];
+    addSkillShow(list, show('pad', 1, 3), 24);
+    expect(list.map((s) => `${s.kind}${s.index}@${s.at}`)).toEqual(['pad2@1', 'stomp1@2', 'pad1@3']);
+  });
+});

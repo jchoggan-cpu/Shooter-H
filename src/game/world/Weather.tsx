@@ -74,10 +74,10 @@ const FRAGMENT = /* glsl */ `
     ${OUTPUT}
   }`;
 
-/** Weather from theme.particles: one GPU points draw. `lowFx` halves the count. */
-export function Weather({ particles, lowFx = false }: { particles: ParticlesDef; lowFx?: boolean }) {
+/** Weather from theme.particles: one GPU points draw. `scale` thins the count (the quality tier's share). */
+export function Weather({ particles, scale = 1 }: { particles: ParticlesDef; scale?: number }) {
   const k = KINDS[particles.kind];
-  const count = Math.max(1, Math.round(particles.count * (lowFx ? 0.5 : 1)));
+  const count = Math.max(1, Math.round(particles.count * scale));
   const pixelScale = useMemo(() => ({ value: 800 }), []);
   usePixelScale(pixelScale);
 

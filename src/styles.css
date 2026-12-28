@@ -7,11 +7,48 @@ body,
   height: 100%;
   overflow: hidden;
   background: #000;
-  font-family: system-ui, sans-serif;
+  font-family: 'Trebuchet MS', 'Segoe UI Rounded', 'Arial Rounded MT Bold', system-ui, sans-serif;
 }
 
 .game-root {
   position: relative;
+}
+
+/* Step 3a phones and tablets: the page itself never scrolls, bounces, zooms, selects text or shows the long-press
+   menu; the game root is pinned to the screen (iOS Safari's toolbars resize it, the canvas follows). */
+/* Safe-area insets (the notch, the home bar) as variables, so a test hook (`?insets=` on the dev server) can fake
+   them in a desktop browser; everything below uses these, never env() directly. */
+:root {
+  --sat: env(safe-area-inset-top, 0px);
+  --sar: env(safe-area-inset-right, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --sal: env(safe-area-inset-left, 0px);
+}
+
+html,
+body {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 100%;
+  /* The visible height on iOS (the toolbars come and go); 100% where dvh is unknown. */
+  height: 100dvh;
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.game-root {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;
+}
+
+.game-root canvas {
+  touch-action: none;
 }
 
 .overlay {
@@ -22,11 +59,22 @@ body,
   align-items: center;
   justify-content: center;
   gap: 1rem;
-  padding: 1rem;
+  padding: max(1rem, var(--sat)) max(1rem, var(--sar)) max(1rem, var(--sab))
+    max(1rem, var(--sal));
   box-sizing: border-box;
   background: rgba(0, 0, 0, 0.55);
   color: #fff;
   user-select: none;
+  overflow-y: auto;
+  /* Menus scroll up and down with a finger (the game root blocks every other gesture). */
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+
+/* The start screen has more on it than fits short windows: scroll from the top instead of clipping. */
+.overlay.start {
+  justify-content: safe center;
+  gap: 0.8rem;
 }
 
 .map-picker {
@@ -45,8 +93,8 @@ body,
   font: inherit;
   color: #fff;
   background: rgba(255, 255, 255, 0.08);
-  border: 2px solid rgba(255, 255, 255, 0.2);
-  border-radius: 8px;
+  border: 3px solid rgba(255, 255, 255, 0.2);
+  border-radius: 16px;
   cursor: pointer;
 }
 
@@ -69,14 +117,26 @@ body,
   color: #0b1a10;
   background: #38d27a;
   border: none;
-  border-radius: 8px;
+  border-radius: 999px;
+  box-shadow: 0 5px 0 #1f8a4c;
   cursor: pointer;
+}
+
+.play:active {
+  transform: translateY(3px);
+  box-shadow: 0 2px 0 #1f8a4c;
 }
 
 .overlay h1 {
   margin: 0;
-  font-size: 3rem;
-  letter-spacing: 0.1em;
+  font-size: clamp(2.1rem, 9vw, 3.4rem);
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-shadow: 0 4px 0 rgba(0, 0, 0, 0.35);
+}
+
+.overlay h1 span {
+  color: #ff2d95;
 }
 
 .overlay .hint {
@@ -101,6 +161,495 @@ body,
   pointer-events: none;
 }
 
+/* HUD (src/ui/Overlay.tsx): playful, rounded and bold. */
+.hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  user-select: none;
+  color: #fff;
+}
+
+.hit-marker {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  border-radius: 50%;
+  border: 4px dotted #ffe14d;
+  box-sizing: border-box;
+  opacity: 0;
+  /* Duration from TARGETS.hitMarkerTime (set inline in Overlay.tsx). */
+  animation: hit-pop 0.18s ease-out;
+}
+
+@keyframes hit-pop {
+  0% {
+    opacity: 1;
+    transform: scale(0.5) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.5) rotate(45deg);
+  }
+}
+
+.hud-card {
+  position: absolute;
+  bottom: 24px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  font-weight: 800;
+  background: rgba(30, 20, 60, 0.55);
+  border: 3px solid rgba(255, 255, 255, 0.85);
+  border-radius: 999px;
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.25);
+}
+
+.hud-card strong {
+  font-size: 1.6rem;
+  line-height: 1;
+}
+
+.hud-card.balloons {
+  left: 24px;
+}
+
+.balloon-icon {
+  width: 20px;
+  height: 24px;
+  border-radius: 50% 50% 50% 50% / 55% 55% 45% 45%;
+  background: radial-gradient(circle at 35% 30%, #fff8 0 15%, transparent 16%), #ff4d5e;
+}
+
+.hud-card.tank {
+  right: 24px;
+  min-width: 230px;
+}
+
+.tank-label {
+  font-size: 0.95rem;
+  width: 5.5em;
+}
+
+.tank-bar {
+  flex: 1;
+  height: 16px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  border: 2px solid rgba(255, 255, 255, 0.8);
+  overflow: hidden;
+}
+
+.tank-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.12s ease-out;
+}
+
+.hud-card.tank strong {
+  min-width: 1.6em;
+  text-align: right;
+}
+
+.hud-card.tank.low {
+  border-color: #ffe14d;
+}
+
+.hud-card.tank.refilling .tank-bar {
+  background: repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.35) 0 8px, rgba(255, 255, 255, 0.1) 8px 16px);
+  background-size: 200% 100%;
+  animation: refill-stripes 0.6s linear infinite;
+}
+
+@keyframes refill-stripes {
+  to {
+    background-position: 22px 0;
+  }
+}
+
+/* Start screen: game mode, Team Splat options (src/ui/StartScreen.tsx). */
+.mode-picker {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  width: min(700px, 100%);
+}
+
+.mode-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.8rem 1rem;
+  text-align: left;
+  font: inherit;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+  border: 3px solid rgba(255, 255, 255, 0.2);
+  border-radius: 18px;
+  cursor: pointer;
+}
+
+.mode-card strong {
+  font-size: 1.25rem;
+}
+
+.mode-card span {
+  font-size: 0.85rem;
+  opacity: 0.8;
+}
+
+.mode-card.selected {
+  border-color: #ff2d95;
+  background: rgba(255, 45, 149, 0.2);
+}
+
+.team-options {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.6rem 1.6rem;
+  width: min(900px, 100%);
+}
+
+.choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.choice-label {
+  font-size: 0.85rem;
+  font-weight: 700;
+  opacity: 0.85;
+}
+
+.choice-options {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.chip {
+  padding: 0.35rem 0.8rem;
+  font: inherit;
+  font-weight: 700;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.chip.selected {
+  color: #0b1a10;
+  background: #14e0c8;
+  border-color: #14e0c8;
+}
+
+.secondary {
+  padding: 0.5rem 2rem;
+  font: inherit;
+  font-weight: 700;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+  border: 2px solid rgba(255, 255, 255, 0.6);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.team-pink {
+  color: #ff2d95;
+}
+
+.team-teal {
+  color: #14e0c8;
+}
+
+.pause-score,
+.end-score {
+  display: flex;
+  gap: 1.2rem;
+  align-items: baseline;
+  font-size: 1.8rem;
+  font-weight: 900;
+}
+
+.pause-clock {
+  font-size: 1.2rem;
+  opacity: 0.85;
+}
+
+/* Team Splat HUD (src/ui/TeamHud.tsx). */
+.scoreboard {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  font-weight: 900;
+}
+
+.scoreboard .score {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 16px;
+  border-radius: 999px;
+  border: 3px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.25);
+}
+
+.scoreboard .score strong {
+  font-size: 1.9rem;
+  line-height: 1;
+}
+
+.scoreboard .score.pink {
+  background: rgba(255, 45, 149, 0.8);
+}
+
+.scoreboard .score.teal {
+  background: rgba(10, 160, 145, 0.85);
+}
+
+.scoreboard .clock {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 14px;
+  background: rgba(30, 20, 60, 0.6);
+  border-radius: 14px;
+}
+
+.scoreboard .clock strong {
+  font-size: 1.5rem;
+  line-height: 1.05;
+}
+
+.scoreboard .clock span {
+  font-size: 0.7rem;
+  opacity: 0.8;
+}
+
+.splat-feed {
+  position: absolute;
+  top: 14px;
+  right: 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.splat-feed li {
+  padding: 4px 12px;
+  background: rgba(30, 20, 60, 0.6);
+  border-radius: 999px;
+  /* Duration from MATCH.feedTime (set inline). */
+  animation: feed-fade 6s ease-in forwards;
+}
+
+@keyframes feed-fade {
+  0%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.hud-card.me {
+  left: 24px;
+  gap: 8px;
+}
+
+.me-label {
+  font-size: 0.8rem;
+  opacity: 0.85;
+}
+
+.pips {
+  display: flex;
+  gap: 4px;
+  margin-right: 8px;
+}
+
+.pip {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  box-sizing: border-box;
+}
+
+.pip.hit {
+  background: #14e0c8;
+  border-color: #14e0c8;
+}
+
+.edge-splotch {
+  position: absolute;
+  width: 34vmin;
+  height: 34vmin;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  filter: blur(2px);
+  animation: splotch 0.9s ease-out forwards;
+}
+
+@keyframes splotch {
+  0% {
+    opacity: 0.85;
+    transform: translate(-50%, -50%) scale(0.6);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.15);
+  }
+}
+
+.shield-glow {
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 80px 18px rgba(255, 45, 149, 0.45);
+  animation: shield-pulse 0.6s ease-in-out infinite alternate;
+}
+
+@keyframes shield-pulse {
+  to {
+    box-shadow: inset 0 0 60px 10px rgba(255, 45, 149, 0.25);
+  }
+}
+
+.painted-out {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.painted-out .splash {
+  position: absolute;
+  inset: -10%;
+  background:
+    radial-gradient(circle at 30% 35%, var(--splash) 0 14%, transparent 15%),
+    radial-gradient(circle at 70% 60%, var(--splash) 0 18%, transparent 19%),
+    radial-gradient(circle at 55% 25%, var(--splash) 0 9%, transparent 10%),
+    radial-gradient(circle at 20% 75%, var(--splash) 0 10%, transparent 11%),
+    radial-gradient(circle at 85% 20%, var(--splash) 0 7%, transparent 8%),
+    radial-gradient(ellipse at 50% 50%, transparent 30%, var(--splash) 75%);
+  opacity: 0.55;
+  animation: splash-in 0.35s ease-out;
+}
+
+@keyframes splash-in {
+  from {
+    transform: scale(1.4) rotate(-8deg);
+    opacity: 0;
+  }
+}
+
+.painted-out-text {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 18px 30px;
+  background: rgba(30, 20, 60, 0.7);
+  border: 4px solid #fff;
+  border-radius: 28px;
+  transform: rotate(-3deg);
+  text-align: center;
+}
+
+.painted-out-text strong {
+  font-size: 2rem;
+}
+
+.countdown {
+  font-size: 1.3rem;
+  font-weight: 800;
+}
+
+.countdown .now {
+  font-size: 2rem;
+  color: #ffe14d;
+}
+
+/* End of round (src/ui/EndScreen.tsx). */
+.overlay.end h1.winner {
+  font-size: clamp(2.2rem, 10vw, 4rem);
+  text-align: center;
+  text-shadow: 0 5px 0 rgba(0, 0, 0, 0.45);
+}
+
+.end-reason,
+.mine {
+  margin: 0;
+  opacity: 0.85;
+}
+
+.awards {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.8rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.awards li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: min(170px, 38vw);
+  padding: 12px 16px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 3px solid rgba(255, 255, 255, 0.3);
+  border-radius: 18px;
+}
+
+.award-title {
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: #ffe14d;
+}
+
+.awards strong {
+  font-size: 1.2rem;
+}
+
+.award-detail {
+  font-size: 0.8rem;
+  opacity: 0.8;
+}
+
+.end-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 1rem;
+  align-items: center;
+}
+
 /* ?stats overlay (src/game/PerfStats.tsx). */
 .perf-stats {
   position: fixed;
@@ -114,4 +663,1162 @@ body,
   background: rgba(0, 0, 0, 0.6);
   border-radius: 4px;
   pointer-events: none;
+}
+
+.awards .award-nobody {
+  color: rgba(255, 255, 255, 0.55);
+}
+
+/* Character picker (start screen): names, a 3D turntable, personality, stat bars and the E skill. */
+.character-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: min(900px, 100%);
+}
+
+.character-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  justify-content: center;
+}
+
+.character-detail {
+  display: flex;
+  gap: 1rem;
+  align-items: stretch;
+  padding: 0.6rem;
+  background: rgba(255, 255, 255, 0.08);
+  border: 3px solid rgba(255, 255, 255, 0.2);
+  border-radius: 16px;
+}
+
+.character-stage {
+  flex: 0 0 220px;
+  height: 250px;
+  border-radius: 12px;
+  /* A bright studio sweep behind the turntable: a warm glow fading into saturated orange, darker at the floor line. */
+  background:
+    radial-gradient(ellipse 70% 45% at 50% 88%, rgba(255, 214, 140, 0.55), rgba(255, 214, 140, 0) 70%),
+    radial-gradient(circle at 50% 35%, #ffb24a 0%, #ff8a1f 45%, #f0610a 80%, #d94e05 100%);
+  overflow: hidden;
+}
+
+.character-preview {
+  width: 100%;
+  height: 100%;
+}
+
+.character-preview.loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.6;
+}
+
+.character-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.character-name {
+  font-size: 1.5rem;
+}
+
+.character-tagline,
+.character-numbers {
+  font-size: 0.9rem;
+  opacity: 0.8;
+}
+
+.character-skill {
+  font-size: 0.95rem;
+}
+
+.character-skill kbd,
+.skill-badge kbd {
+  display: inline-block;
+  min-width: 1.3em;
+  padding: 0 0.3em;
+  text-align: center;
+  font: inherit;
+  font-weight: 700;
+  color: #0b1a10;
+  background: #ffd84d;
+  border-radius: 6px;
+}
+
+.stat-bars {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.25rem 1.2rem;
+  margin: 0.2rem 0;
+}
+
+.stat {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.stat dt {
+  width: 4.5rem;
+  font-size: 0.85rem;
+  opacity: 0.85;
+}
+
+.stat dd {
+  display: flex;
+  gap: 3px;
+  margin: 0;
+}
+
+.stat dd i {
+  width: 18px;
+  height: 10px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.stat dd i.on {
+  background: #ffd84d;
+}
+
+.lineup-stage {
+  width: min(1100px, 100%);
+  height: 340px;
+  flex: 0 0 auto;
+  border-radius: 12px;
+  background:
+    radial-gradient(ellipse 60% 40% at 50% 85%, rgba(255, 214, 140, 0.5), rgba(255, 214, 140, 0) 70%),
+    radial-gradient(ellipse at 50% 30%, #ffb24a 0%, #ff8a1f 45%, #f0610a 80%, #d94e05 100%);
+}
+
+.character-lineup {
+  width: 100%;
+  height: 100%;
+}
+
+@media (max-width: 560px) {
+  .character-detail {
+    flex-direction: column;
+  }
+  .character-stage {
+    flex-basis: 220px;
+  }
+}
+
+/* Skill badge (E): above the paint tank; a dial sweeps back round while it recharges. */
+.hud-card.skill-badge {
+  right: 24px;
+  bottom: 88px;
+  gap: 10px;
+  padding: 6px 16px 6px 6px;
+}
+
+.skill-badge strong {
+  font-size: 1.1rem;
+  min-width: 2.6em;
+  text-align: right;
+}
+
+.skill-name {
+  font-size: 0.95rem;
+}
+
+.skill-dial {
+  --left: 0deg;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: conic-gradient(rgba(255, 255, 255, 0.18) var(--left), #ffd84d var(--left));
+  transition: --left 1s linear;
+}
+
+.skill-badge:not(.ready) .skill-dial kbd {
+  background: rgba(255, 255, 255, 0.75);
+}
+
+.skill-badge.ready {
+  border-color: #ffd84d;
+}
+
+.skill-badge.active {
+  border-color: #14e0c8;
+}
+
+/* Step 2.6 gear card (src/ui/HudParts.tsx GearCard): the two blaster slots and the extra slot, bottom middle. */
+.hud-card.gear-card {
+  left: 50%;
+  transform: translateX(-50%);
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 22px;
+}
+
+.gear-slot {
+  --gear: #25b5a8;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 4px;
+  border-radius: 16px;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  opacity: 0.6;
+  border: 2px solid transparent;
+}
+
+.gear-slot.on {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.16);
+  border-color: var(--gear);
+}
+
+.gear-slot.extra {
+  opacity: 1;
+  margin-left: 6px;
+}
+
+.gear-slot.empty {
+  opacity: 0.4;
+}
+
+.gear-slot img,
+.gear-none {
+  width: 34px;
+  height: 34px;
+}
+
+.gear-none {
+  border-radius: 50%;
+  border: 2px dashed rgba(255, 255, 255, 0.6);
+  box-sizing: border-box;
+}
+
+.gear-slot kbd {
+  font: inherit;
+  font-size: 0.8rem;
+  padding: 0 0.35em;
+  color: #0b1a10;
+  background: #ffd84d;
+  border-radius: 5px;
+}
+
+.hud-card .gear-count {
+  font-size: 1.05rem;
+}
+
+.gear-swap {
+  position: absolute;
+  left: 50%;
+  top: 60%;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  font-weight: 800;
+  background: rgba(30, 20, 60, 0.6);
+  border: 2px solid #ffd84d;
+  border-radius: 999px;
+}
+
+.gear-swap kbd {
+  font: inherit;
+  padding: 0 0.35em;
+  color: #0b1a10;
+  background: #ffd84d;
+  border-radius: 5px;
+}
+
+.gear-toast {
+  position: absolute;
+  left: 50%;
+  top: 22%;
+  transform: translateX(-50%);
+  padding: 10px 22px;
+  font-size: 1.5rem;
+  font-weight: 900;
+  color: #fff;
+  background: linear-gradient(135deg, #ff4fa0, #ffb02e);
+  border: 3px solid #fff;
+  border-radius: 999px;
+  box-shadow: 0 5px 0 rgba(0, 0, 0, 0.25);
+  white-space: nowrap;
+  animation: gear-toast 2.2s ease-out forwards;
+  pointer-events: none;
+}
+
+@keyframes gear-toast {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 12px) scale(0.7);
+  }
+  12% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1.08);
+  }
+  20% {
+    transform: translate(-50%, 0) scale(1);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -10px) scale(1);
+  }
+}
+
+@media (max-width: 1100px) {
+  .gear-slot:not(.on):not(.extra) span {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .hud-card.gear-card {
+    bottom: 150px;
+  }
+  .gear-slot span {
+    display: none;
+  }
+}
+
+/* ?lineup=gear: every gear toy with its name (src/ui/GearLineup.tsx). */
+.gear-lineup {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.gear-lineup canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.gear-lineup-labels {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  grid-template-rows: 1fr 1fr;
+  align-items: end;
+  justify-items: center;
+  pointer-events: none;
+}
+
+.gear-lineup-labels span {
+  font-weight: 900;
+  font-size: 1rem;
+  padding: 2px 10px;
+  margin-bottom: 4px;
+  background: rgba(255, 255, 255, 0.85);
+  border-radius: 999px;
+}
+
+.lineup-stage:has(.gear-lineup) {
+  height: 480px;
+}
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Step 3a: small screens (phone portrait and landscape) and touch mode (html.touch-mode, set in App.tsx).
+   --------------------------------------------------------------------------------------------------------------- */
+
+/* The start screen: its options scroll, and Play sits in a footer below them (never on top of a choice). */
+.overlay.start {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  justify-content: stretch;
+  align-items: stretch;
+}
+
+.start-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  gap: 0.8rem;
+  padding: max(1rem, var(--sat)) max(1rem, var(--sar)) 0.8rem max(1rem, var(--sal));
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+
+.start-scroll > * {
+  flex-shrink: 0;
+}
+
+.start-footer {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.6rem max(1rem, var(--sar)) max(0.8rem, var(--sab)) max(1rem, var(--sal));
+  background: rgba(0, 0, 0, 0.35);
+  border-top: 2px solid rgba(255, 255, 255, 0.12);
+}
+
+.start-footer .warn {
+  margin: 0;
+}
+
+.touch-help {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  width: min(700px, 100%);
+  text-align: center;
+}
+
+@media (max-width: 600px), (max-height: 500px) {
+  .overlay {
+    gap: 0.6rem;
+  }
+  .start-scroll {
+    gap: 0.55rem;
+  }
+  .start-footer {
+    padding-top: 0.45rem;
+  }
+  .mode-card {
+    padding: 0.55rem 0.7rem;
+  }
+  .mode-card strong {
+    font-size: 1.05rem;
+  }
+  .mode-card span,
+  .map-card span {
+    font-size: 0.78rem;
+  }
+  .map-picker {
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 0.5rem;
+  }
+  .map-card {
+    padding: 0.6rem;
+  }
+  .character-stage {
+    flex-basis: 160px;
+    height: 190px;
+  }
+  .character-name {
+    font-size: 1.2rem;
+  }
+  .stat-bars {
+    gap: 0.2rem 0.8rem;
+  }
+  .stat dt {
+    width: 3.8rem;
+    font-size: 0.78rem;
+  }
+  .stat dd i {
+    width: 13px;
+  }
+  .choice-options {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .pause-score,
+  .end-score {
+    font-size: 1.4rem;
+    gap: 0.8rem;
+  }
+  .painted-out-text {
+    padding: 12px 18px;
+    max-width: 86vw;
+  }
+  .painted-out-text strong {
+    font-size: 1.4rem;
+  }
+  .gear-toast {
+    font-size: 1.1rem;
+    padding: 8px 16px;
+  }
+}
+
+/* Landscape phones: the character card sits beside its preview, shorter. */
+@media (max-height: 500px) {
+  .character-detail {
+    flex-direction: row;
+  }
+  .character-stage {
+    height: 170px;
+  }
+  .overlay h1 {
+    font-size: 2rem;
+  }
+}
+
+/* Touch-mode HUD: the bottom of the screen belongs to the thumbs (joystick left, buttons right), so the HUD moves to
+   the top: score in the middle, paint tank top right, your splats and the feed top left under Pause, the gear card
+   under the score. Key hints are hidden (the buttons say what they do). */
+.touch-mode .hud kbd,
+.touch-mode .hud-card.skill-badge {
+  display: none;
+}
+
+.touch-mode .scoreboard {
+  top: calc(var(--sat) + 8px);
+  transform: translateX(-50%) scale(0.82);
+  transform-origin: top center;
+}
+
+.touch-mode .hud-card {
+  bottom: auto;
+  padding: 5px 11px;
+  gap: 7px;
+  border-width: 2px;
+  font-size: 0.82rem;
+}
+
+.touch-mode .hud-card strong {
+  font-size: 1.15rem;
+}
+
+.touch-mode .hud-card.tank {
+  top: calc(var(--sat) + 10px);
+  right: calc(var(--sar) + 10px);
+  min-width: 0;
+  box-sizing: border-box;
+  width: clamp(88px, 22vw, 210px);
+}
+
+.touch-mode .tank-label {
+  display: none;
+}
+
+.touch-mode .hud-card.me,
+.touch-mode .hud-card.balloons {
+  /* Below the Pause button: TouchControls sets --touch-hud-top from its layout. */
+  top: var(--touch-hud-top, calc(var(--sat) + 70px));
+  left: calc(var(--sal) + 10px);
+}
+
+.touch-mode .pip {
+  width: 13px;
+  height: 13px;
+}
+
+.touch-mode .hud-card.gear-card {
+  /* Under the paint tank on the right, so it never meets your splats card on the left (a portrait tablet is too
+     narrow for both side by side under the score). Phones put it under the score instead (below). */
+  top: calc(var(--sat) + 64px);
+  bottom: auto;
+  left: auto;
+  right: calc(var(--sar) + 10px);
+  transform: none;
+  padding: 3px 6px;
+}
+
+/* Landscape phones: the Swap button sits high on the right, so the gear card goes back under the score (the screen
+   is wide enough for it beside your splats card). */
+@media (max-height: 500px) and (min-width: 601px) {
+  .touch-mode .hud-card.gear-card {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+  }
+  /* Short labels off, so your splats card stays clear of the gear card beside a notch. */
+  .touch-mode .hud-card.me .me-label {
+    display: none;
+  }
+  /* The feed starts below the gear card's bottom edge, so long lines can pass under it (html. outranks the feed's
+     own touch rule further down). */
+  html.touch-mode .splat-feed {
+    top: calc(var(--touch-hud-top, calc(var(--sat) + 70px)) + 54px);
+  }
+}
+
+.touch-mode .gear-slot img,
+.touch-mode .gear-none {
+  width: 28px;
+  height: 28px;
+}
+
+.touch-mode .splat-feed {
+  top: calc(var(--touch-hud-top, calc(var(--sat) + 70px)) + 44px);
+  left: calc(var(--sal) + 10px);
+  right: auto;
+  align-items: flex-start;
+  font-size: 0.75rem;
+  max-width: 44vw;
+}
+
+.touch-mode .splat-feed li {
+  padding: 3px 9px;
+}
+
+@media (max-width: 600px) {
+  .touch-mode .scoreboard {
+    transform: translateX(-50%) scale(0.76);
+  }
+  .touch-mode .scoreboard .score span,
+  .touch-mode .scoreboard .clock span {
+    display: none;
+  }
+  .touch-mode .hud-card.me .me-label {
+    display: none;
+  }
+  .touch-mode .hud-card.gear-card {
+    /* Under your splats card (which sits under Pause), centred. */
+    top: calc(var(--touch-hud-top, calc(var(--sat) + 70px)) + 42px);
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+  }
+  .touch-mode .splat-feed {
+    top: calc(var(--touch-hud-top, calc(var(--sat) + 70px)) + 104px);
+  }
+}
+
+/* Touch gear card: icons, plus the name of the blaster in hand (short enough for a phone); the empty-slot circles
+   stay. The swap prompt shows (without its key) under the score, the Swap button does the swapping. */
+.touch-mode .gear-slot > span:not(.gear-none) {
+  display: none;
+}
+
+.touch-mode .gear-slot.on > span:not(.gear-none) {
+  display: inline;
+  max-width: 7.5em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.touch-mode .gear-swap {
+  /* Just below the crosshair, between the thumbs: the top of the screen is full on phones. */
+  display: block;
+  top: 58%;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+/* Touch controls (src/ui/TouchControls.tsx; positions from touchLayout.ts). Semi-transparent so the game shows. */
+.touch-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.touch-btn {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  color: #fff;
+  font-weight: 800;
+  line-height: 1.05;
+  text-align: center;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+  background: rgba(30, 20, 60, 0.4);
+  border: 3px solid rgba(255, 255, 255, 0.75);
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.22);
+  transition: transform 0.06s ease-out;
+}
+
+.touch-btn[hidden] {
+  display: none;
+}
+
+.touch-btn svg {
+  width: 44%;
+  height: 44%;
+  fill: #fff;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.5));
+  pointer-events: none;
+}
+
+.touch-btn img {
+  width: 50%;
+  height: 50%;
+  pointer-events: none;
+}
+
+.touch-btn span {
+  max-width: 92%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.touch-btn.fire {
+  background: rgba(255, 45, 149, 0.55);
+  border: 4px solid #fff;
+}
+
+.touch-btn.fire svg {
+  width: 52%;
+  height: 52%;
+}
+
+.touch-btn.jump {
+  background: rgba(20, 224, 200, 0.42);
+}
+
+.touch-btn.skill {
+  border-color: #ffd84d;
+}
+
+.touch-btn.skill svg {
+  fill: #ffd84d;
+}
+
+.touch-btn.pause {
+  background: rgba(30, 20, 60, 0.55);
+}
+
+.touch-btn.swap {
+  color: #0b1a10;
+  text-shadow: none;
+  background: rgba(255, 216, 77, 0.8);
+  border-color: #fff;
+  animation: swap-pulse 0.8s ease-in-out infinite alternate;
+}
+
+@keyframes swap-pulse {
+  to {
+    box-shadow: 0 0 0 6px rgba(255, 216, 77, 0.35);
+  }
+}
+
+.touch-btn.off {
+  opacity: 0.45;
+}
+
+.touch-btn.on {
+  background: rgba(20, 224, 200, 0.6);
+  border-color: #14e0c8;
+}
+
+.touch-btn.down {
+  transform: scale(0.9);
+  background-color: rgba(255, 255, 255, 0.35);
+}
+
+.touch-stick,
+.touch-stick-home {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.touch-stick {
+  left: 0;
+  top: 0;
+  opacity: 0;
+  border: 3px solid rgba(255, 255, 255, 0.65);
+  background: rgba(255, 255, 255, 0.12);
+  transition: opacity 0.12s;
+}
+
+.touch-knob {
+  width: 46%;
+  height: 46%;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.8);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+
+.touch-stick-home {
+  border: 3px dashed rgba(255, 255, 255, 0.4);
+  color: rgba(255, 255, 255, 0.7);
+  font-weight: 800;
+  font-size: 0.9rem;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+  transition: opacity 0.12s;
+}
+
+.touch-look-hint {
+  position: absolute;
+  right: 30%;
+  top: 42%;
+  padding: 6px 14px;
+  color: #fff;
+  font-weight: 800;
+  background: rgba(30, 20, 60, 0.45);
+  border-radius: 999px;
+  pointer-events: none;
+  animation: look-hint 7s ease-in forwards;
+}
+
+@keyframes look-hint {
+  0%,
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+/* Skill names can be two words ("Super Jump", "Ground Stomp"): two short lines instead of an ellipsis. */
+.touch-btn.skill span {
+  white-space: normal;
+  font-size: 0.82em;
+  line-height: 1;
+}
+
+/* Step 3c: Tilt controls draw smaller, more see-through buttons (no stick: the screen stays clear); Thumbs only a
+   lighter Fire button, as auto-splat does most of the firing. */
+.touch-layer.mode-tilt .touch-btn {
+  background: rgba(30, 20, 60, 0.22);
+  border-width: 2px;
+  border-color: rgba(255, 255, 255, 0.55);
+  box-shadow: none;
+  opacity: 0.85;
+}
+
+.touch-layer.mode-tilt .touch-btn.fire,
+.touch-layer.mode-thumbs .touch-btn.fire {
+  background: rgba(255, 45, 149, 0.32);
+  border: 3px solid rgba(255, 255, 255, 0.75);
+}
+
+.touch-layer.mode-tilt .touch-btn.jump {
+  background: rgba(20, 224, 200, 0.25);
+}
+
+.touch-layer.mode-tilt .touch-btn.skill {
+  border-color: rgba(255, 216, 77, 0.8);
+}
+
+.touch-layer.mode-tilt .touch-btn.swap {
+  background: rgba(255, 216, 77, 0.75);
+  opacity: 1;
+}
+
+.touch-layer.mode-tilt .touch-btn.off {
+  opacity: 0.4;
+}
+
+.touch-layer.mode-tilt .touch-btn.down {
+  background-color: rgba(255, 255, 255, 0.35);
+}
+
+.touch-layer.mode-tilt .touch-stick {
+  transition: none;
+}
+
+.touch-layer.mode-tilt .touch-look-hint {
+  top: auto;
+  right: auto;
+  bottom: 24%;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+/* Why tilt is not moving you (insecure page, no permission, no sensor): a short note that fades away. */
+.touch-note {
+  position: absolute;
+  left: 50%;
+  bottom: 34%;
+  transform: translateX(-50%);
+  width: min(30rem, calc(100% - 32px));
+  margin: 0;
+  padding: 6px 12px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  color: #fff;
+  background: rgba(30, 20, 60, 0.7);
+  border-radius: 12px;
+  pointer-events: none;
+  animation: look-hint 9s ease-in forwards;
+}
+
+.controls-choice {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.6rem 1.4rem;
+  max-width: 100%;
+}
+
+/* Pause cards carry the Controls choice in touch mode: on a short landscape phone they scroll from the top. */
+.overlay.pause {
+  justify-content: safe center;
+}
+
+.controls-note {
+  flex-basis: 100%;
+  max-width: 34rem;
+  margin: 0.25rem auto;
+  color: #ffd84d;
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+/* Step 3b: home Wi-Fi games (src/ui/Lobby.tsx, NetScreens.tsx, the start screen's Host / Join cards). */
+.together {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  width: min(700px, 100%);
+}
+
+.together-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.7rem 1rem;
+  text-align: left;
+  font: inherit;
+  color: #fff;
+  background: rgba(20, 224, 200, 0.12);
+  border: 3px dashed rgba(20, 224, 200, 0.7);
+  border-radius: 18px;
+  cursor: pointer;
+}
+
+.together-card strong {
+  font-size: 1.15rem;
+}
+
+.together-card span {
+  font-size: 0.82rem;
+  opacity: 0.85;
+}
+
+.join-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.9rem 1.2rem;
+  width: min(560px, 100%);
+  background: rgba(255, 255, 255, 0.08);
+  border: 3px solid rgba(20, 224, 200, 0.7);
+  border-radius: 20px;
+  text-align: center;
+}
+
+.join-how {
+  margin: 0;
+  font-weight: 700;
+}
+
+.join-address {
+  margin: 0;
+  font-size: clamp(1.6rem, 6vw, 2.8rem);
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  color: #ffe14d;
+  user-select: all;
+  word-break: break-all;
+}
+
+.qr {
+  width: min(190px, 46vw);
+  height: auto;
+  border-radius: 10px;
+}
+
+.name-field {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  width: min(420px, 100%);
+}
+
+.name-field input {
+  width: 100%;
+  padding: 0.55rem 0.9rem;
+  font: inherit;
+  /* 16px or more: iOS Safari does not zoom in on the field. */
+  font-size: max(1rem, 16px);
+  font-weight: 700;
+  text-align: center;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.35);
+  border: 2px solid rgba(255, 255, 255, 0.4);
+  border-radius: 12px;
+}
+
+.lobby-teams {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  width: min(760px, 100%);
+}
+
+.lobby-team h3 {
+  margin: 0 0 0.35rem;
+  text-align: center;
+}
+
+.lobby-team ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.lobby-player {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.4rem 0.55rem;
+  background: rgba(255, 255, 255, 0.08);
+  border: 3px solid;
+  border-radius: 14px;
+}
+
+.lobby-player.me {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.lobby-player-name {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 0;
+  font: inherit;
+  color: #fff;
+  text-align: left;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.lobby-player-name:disabled {
+  cursor: default;
+}
+
+.lobby-player-name span {
+  font-size: 0.8rem;
+  opacity: 0.8;
+}
+
+.handicap-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.handicap-chips .chip {
+  padding: 0.2rem 0.55rem;
+  font-size: 0.78rem;
+}
+
+.lobby-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.play:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.paused-by {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.countdown-inline {
+  margin: 0;
+  font-size: 1.3rem;
+  font-weight: 800;
+}
+
+.countdown {
+  position: absolute;
+  top: 30%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: clamp(4rem, 18vw, 9rem);
+  font-weight: 900;
+  color: #ffe14d;
+  text-shadow: 0 6px 0 rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+@media (max-width: 600px) {
+  .together,
+  .lobby-teams {
+    gap: 0.5rem;
+  }
+  .together-card {
+    padding: 0.5rem 0.65rem;
+  }
+  .together-card strong {
+    font-size: 1rem;
+  }
+}
+
+/* Step 3b: the watching host's bar (it only runs the game; the camera follows someone or circles the map). */
+.watch-bar {
+  position: absolute;
+  left: 50%;
+  bottom: calc(16px + var(--sab, 0px));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: calc(100vw - 32px);
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: rgba(20, 24, 40, 0.72);
+  pointer-events: auto;
+}
+.watch-bar button {
+  margin: 0;
+}
+.watch-who {
+  min-width: 12em;
+  text-align: center;
+  font-weight: 700;
+  color: #fff;
+}
+.watch-who.team-pink {
+  color: #ff7ab8;
+}
+.watch-who.team-teal {
+  color: #4fe0d0;
+}
+.host-plays {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+  font-weight: 600;
+}
+.host-plays input {
+  width: 20px;
+  height: 20px;
 }

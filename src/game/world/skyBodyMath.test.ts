@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SkyBodyDef } from './mapTypes';
-import { litFraction, skyBodyLight, skyDirection } from './skyBody';
+import { litFraction, skyBodyLight, skyDirection } from './skyBodyMath';
 
 const body: SkyBodyDef = { kind: 'earth', azimuth: 218, elevation: 16, angularSize: 24 };
 

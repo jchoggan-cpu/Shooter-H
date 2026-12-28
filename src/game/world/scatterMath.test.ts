@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { boundary, boxAt, groundSlab } from './mapBuilders';
 import { modelInfo } from './mapGeometry';
 import type { GameMap, ScatterDef, Solid } from './mapTypes';
-import { cellReach, chunkInstances, scatterBudget, scatterInstances, swayReach, wantedInstances } from './scatter';
+import { cellReach, chunkInstances, scatterBudget, scatterInstances, swayReach, wantedInstances } from './scatterMath';
 
 const mapWith = (solids: Solid[], scatter: ScatterDef[] = []): GameMap => ({
   id: 't',

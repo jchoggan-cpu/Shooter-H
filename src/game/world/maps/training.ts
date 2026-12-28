@@ -1,5 +1,5 @@
 import { boundary, boxAt, groundSlab } from '../mapBuilders';
-import type { GameMap, Solid } from '../mapTypes';
+import type { GameMap, Solid, TargetDef, PickupSpot } from '../mapTypes';
 
 /** The original Phase 1 arena: a plain, well-lit box for testing mechanics. */
 const SIZE = 40;
@@ -34,10 +34,45 @@ const solids: Solid[] = [
   { id: 'pad-north', role: 'decor', shape: 'cylinder', material: 'spawn', position: [0, 0.01, -16], radius: 0.8, height: 0.02 },
 ];
 
+/** Balloons around the yard (some over the cover and pillars) and three practice buddies facing the south spawn. */
+const targets: TargetDef[] = [
+  { kind: 'balloon', position: [-8, 2.4, 6] },
+  { kind: 'balloon', position: [8, 2.4, 6] },
+  { kind: 'balloon', position: [0, 4.3, 0] },
+  { kind: 'balloon', position: [-12, 5.4, -12] },
+  { kind: 'balloon', position: [12, 5.4, -12] },
+  { kind: 'balloon', position: [-5, 2.0, -6] },
+  { kind: 'balloon', position: [5, 2.6, -6] },
+  { kind: 'balloon', position: [0, 2.2, -10] },
+  { kind: 'balloon', position: [-15, 2.0, -3] },
+  { kind: 'balloon', position: [15, 2.4, -3] },
+  { kind: 'buddy', position: [-5, 0, -2], yaw: Math.PI },
+  { kind: 'buddy', position: [5, 0, -2], yaw: Math.PI },
+  { kind: 'buddy', position: [-8, 0, 10], yaw: Math.PI },
+];
+
+
+/**
+ * Step 2.6 pickup spots: mirrored pairs (one on each team's half) across the lanes, between the bases and the middle;
+ * the gear named here sits on its spot at the start, then everything comes back at random free spots.
+ */
+const pickups: PickupSpot[] = [
+  { position: [-10.5, 0, 3.5], gear: 'waterBalloons' },
+  { position: [-10.5, 0, -3.5], gear: 'waterBalloons' },
+  { position: [1.5, 0, 3.5], gear: 'bloopPump' },
+  { position: [1.5, 0, -3.5], gear: 'hoseSprayer' },
+  { position: [13.5, 0, 3.5], gear: 'rapidSplatter' },
+  { position: [13.5, 0, -3.5], gear: 'longDrip' },
+  { position: [-15.5, 0, 9.5], gear: 'splatMine' },
+  { position: [-15.5, 0, -9.5], gear: 'popShield' },
+  { position: [-3.5, 0, 7.5] },
+  { position: [-3.5, 0, -7.5] },
+];
+
 export const trainingMap: GameMap = {
   id: 'training',
   name: 'Training Ground',
-  description: 'A plain walled yard for testing movement and weapons.',
+  description: 'A plain walled yard for trying out moving, the blasters and the gear.',
   size: SIZE,
   materials: {
     boundary: { color: '#000000' },
@@ -54,8 +89,17 @@ export const trainingMap: GameMap = {
     sun: { position: [15, 25, 10], color: '#ffffff', intensity: 1.6 },
   },
   solids,
+  // The first two keep ?spawn=0 / 1 as before; Team Splat puts Pink along the south wall and Teal along the north.
   spawnPoints: [
-    { id: 'spawn-south', position: [0, 0, 16], yaw: 0 },
-    { id: 'spawn-north', position: [0, 0, -16], yaw: Math.PI },
+    { id: 'spawn-south', position: [0, 0, 16], yaw: 0, team: 'pink' },
+    { id: 'spawn-north', position: [0, 0, -16], yaw: Math.PI, team: 'teal' },
+    { id: 'spawn-south-2', position: [-5, 0, 16.5], yaw: 0, team: 'pink' },
+    { id: 'spawn-north-2', position: [5, 0, -16.5], yaw: Math.PI, team: 'teal' },
+    { id: 'spawn-south-3', position: [5, 0, 16.5], yaw: 0, team: 'pink' },
+    { id: 'spawn-north-3', position: [-5, 0, -16.5], yaw: Math.PI, team: 'teal' },
+    { id: 'spawn-south-4', position: [9, 0, 16], yaw: 0, team: 'pink' },
+    { id: 'spawn-north-4', position: [-9, 0, -16], yaw: Math.PI, team: 'teal' },
   ],
+  targets,
+  pickups,
 };

@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
-import { BufferAttribute, BufferGeometry, Color, Fog, FogExp2, MathUtils, PMREMGenerator, Vector3, type Points } from 'three';
+import { BufferAttribute, BufferGeometry, Color, Fog, FogExp2, MathUtils, PMREMGenerator, Vector3, type DirectionalLight, type Points } from 'three';
 import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { HDRI } from './hdri';
 import { seededRandom } from './mapBuilders';
-import type { MapTheme } from './mapTypes';
+import type { MapTheme, Vec3 } from './mapTypes';
 import { SkyBody } from './SkyBody';
 import { Weather } from './Weather';
 
@@ -94,25 +94,44 @@ function Stars({ count, radius, color }: NonNullable<MapTheme['stars']>) {
   );
 }
 
+/** Cool back light for the painterly look: a fraction of the sun's intensity, from the opposite side. */
+export const RIM_LIGHT_DEFAULT = { color: '#8eaaff', intensity: 0.3 } as const;
+
 /**
  * Sky, fog, lights, sky body and weather for a map. `size` sizes the sun's shadow area to cover the
- * whole map; `lowFx` halves weather particles.
+ * whole map; `weather` scales the weather particle count (the quality tier's share).
  */
 export function MapEnvironment({
   theme,
   size,
   shadowMapSize = 4096,
-  lowFx = false,
+  weather = 1,
 }: {
   theme: MapTheme;
   size: number;
   shadowMapSize?: number;
-  lowFx?: boolean;
+  weather?: number;
 }) {
   const { sky, fog, hemisphere, sun } = theme;
+  const rim = theme.rimLight ?? RIM_LIGHT_DEFAULT;
+  // Opposite the sun and lower, so it grazes the sides the sun misses and edges silhouettes.
+  const rimPosition: Vec3 = [-sun.position[0], Math.abs(sun.position[1]) * 0.35, -sun.position[2]];
   // The sun's view of a square map is widest along its diagonal, so cover half the diagonal plus a margin.
   const extent = size * Math.SQRT1_2 + 5;
   const scene = useThree((s) => s.scene);
+
+  // A quality step changes the shadow size in place: three keeps the old render target until it is freed, so free it
+  // and the renderer makes one of the new size next frame (no remount, so the HDRI and sky stay as they are).
+  const sunRef = useRef<DirectionalLight>(null);
+  const firstSize = useRef(shadowMapSize);
+  useLayoutEffect(() => {
+    const shadow = sunRef.current?.shadow;
+    if (!shadow || firstSize.current === shadowMapSize) return;
+    firstSize.current = shadowMapSize;
+    shadow.mapSize.set(shadowMapSize, shadowMapSize);
+    shadow.map?.dispose();
+    shadow.map = null;
+  }, [shadowMapSize]);
 
   // Set on the scene directly: `attach="background"` would attach to the nearest parent, which may be a group.
   useLayoutEffect(() => {
@@ -124,11 +143,12 @@ export function MapEnvironment({
     <>
       <hemisphereLight args={[hemisphere.sky, hemisphere.ground, hemisphere.intensity]} />
       <directionalLight
+        ref={sunRef}
         position={sun.position}
         color={sun.color}
         intensity={sun.intensity}
         castShadow
-        shadow-mapSize={[shadowMapSize, shadowMapSize]}
+        shadow-mapSize={[firstSize.current, firstSize.current]}
         shadow-radius={3}
         shadow-normalBias={0.02}
         shadow-camera-left={-extent}
@@ -138,6 +158,7 @@ export function MapEnvironment({
         shadow-camera-far={400}
         shadow-bias={-0.0005}
       />
+      {rim.intensity > 0 && <directionalLight position={rimPosition} color={rim.color} intensity={rim.intensity * sun.intensity} />}
       {theme.pointLights?.map((l, i) => (
         <pointLight key={i} position={l.position} color={l.color} intensity={l.intensity} distance={l.distance} decay={2} />
       ))}
@@ -145,7 +166,7 @@ export function MapEnvironment({
       {theme.environment && <ImageBasedLighting {...theme.environment} />}
       {theme.physicalSky && <PhysicalSky {...theme.physicalSky} />}
       {theme.skyBody && <SkyBody body={theme.skyBody} sunPosition={sun.position} />}
-      {theme.particles && <Weather particles={theme.particles} lowFx={lowFx} />}
+      {theme.particles && <Weather particles={theme.particles} scale={weather} />}
     </>
   );
 }

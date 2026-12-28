@@ -14,6 +14,7 @@ export const REGISTRY_PATH = join(ROOT, 'src', 'game', 'world', 'assetRegistry.g
 export const CREDITS_PATH = join(ROOT, 'public', 'CREDITS.md');
 
 export const md5 = (buf) => createHash('md5').update(buf).digest('hex');
+export const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
 export const md5File = (path) => md5(readFileSync(path));
 export const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
 export const TEXTURE_CHANNELS = ['color', 'normal', 'roughness'];
@@ -47,6 +48,8 @@ export function loadManifests(defaultMaxTriangles = DEFAULT_MAX_TRIANGLES) {
   const models = new Map();
   const textureSizes = new Map();
   const split = new Set();
+  /** CC0 models fetched from a GitHub repository pinned to a commit (characters), keyed by id. */
+  const github = new Map();
   for (const file of readdirSync(MANIFEST_DIR).filter((f) => f.endsWith('.json'))) {
     const m = readJson(join(MANIFEST_DIR, file));
     for (const id of m.textures ?? []) textures.add(id);
@@ -56,6 +59,17 @@ export function loadManifests(defaultMaxTriangles = DEFAULT_MAX_TRIANGLES) {
       textureSizes.set(id, Math.max(textureSizes.get(id) ?? 0, textureSize));
       if (isSplit) split.add(id);
     }
+    for (const entry of m.github ?? []) {
+      if (github.has(entry.id) || models.has(entry.id)) throw new Error(`model id "${entry.id}" is listed twice`);
+      if (!/^[0-9a-f]{40}$/.test(entry.commit ?? '')) throw new Error(`github model "${entry.id}" must pin a full commit SHA`);
+      if (!Number.isInteger(entry.maxTriangles)) throw new Error(`github model "${entry.id}" needs a maxTriangles budget`);
+      github.set(entry.id, entry);
+    }
   }
-  return { textures: [...textures].sort(), models: [...models].sort(([a], [b]) => a.localeCompare(b)).map(([id, max]) => [id, max, textureSizes.get(id)]), split };
+  return {
+    textures: [...textures].sort(),
+    models: [...models].sort(([a], [b]) => a.localeCompare(b)).map(([id, max]) => [id, max, textureSizes.get(id)]),
+    split,
+    github: [...github.values()].sort((a, b) => a.id.localeCompare(b.id)),
+  };
 }

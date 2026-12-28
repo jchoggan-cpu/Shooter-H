@@ -1,7 +1,7 @@
 import { boundary, boxAt, coneAt, cylinderAt, groundSlab, prefixIds, ramp, seededRandom } from '../mapBuilders';
 import { MODELS } from '../assetRegistry.generated';
 import { modelInfo } from '../mapGeometry';
-import type { FireEffect, GameMap, PointLightDef, ScatterDef, Solid, SpawnPoint, Vec3 } from '../mapTypes';
+import type { FireEffect, GameMap, PointLightDef, ScatterDef, Solid, SpawnPoint, TargetDef, Vec3, PickupSpot } from '../mapTypes';
 
 /**
  * Mountain Pass: a timber village on the floor of a wooded valley. Team A spawns in the south
@@ -904,8 +904,9 @@ const solids: Solid[] = [
 
 // Alternate teams so ?spawn=0 and ?spawn=1 show both sides.
 const spawnPoints: SpawnPoint[] = SPAWNS_SOUTH.flatMap(([x, z], i) => [
-  { id: `spawn-a${i + 1}`, position: [x, 0, z] as Vec3, yaw: 0 },
-  { id: `spawn-b${i + 1}`, position: [x, 0, -z] as Vec3, yaw: Math.PI },
+  // Team Splat: Pink starts in the south meadow, Teal in the north.
+  { id: `spawn-a${i + 1}`, position: [x, 0, z] as Vec3, yaw: 0, team: 'pink' as const },
+  { id: `spawn-b${i + 1}`, position: [x, 0, -z] as Vec3, yaw: Math.PI, team: 'teal' as const },
 ]);
 
 /** Both halves' rectangles for a south-half rect [x0, z0, x1, z1]. */
@@ -943,6 +944,48 @@ const scatter: ScatterDef[] = [
     maxDistance: 32,
     avoid: [...ROAD_CLEAR],
   },
+];
+
+/**
+ * Paint targets: balloons over the south meadow, road and square (in view from the south spawns, which face
+ * north up the road), two over the creek and two on the north bank; practice buddies on the meadow and road.
+ */
+const targets: TargetDef[] = [
+  { kind: 'balloon', position: [-3, 2.2, 44] },
+  { kind: 'balloon', position: [4, 2.6, 45] },
+  { kind: 'balloon', position: [-9, 2.4, 36] },
+  { kind: 'balloon', position: [8, 3.0, 36] },
+  { kind: 'balloon', position: [-2, 2.0, 30] },
+  { kind: 'balloon', position: [10, 2.8, 26] },
+  { kind: 'balloon', position: [-6, 2.3, 20] },
+  { kind: 'balloon', position: [5, 2.6, 18] },
+  { kind: 'balloon', position: [-12, 2.2, 14] },
+  { kind: 'balloon', position: [0, 1.4, 1] },
+  { kind: 'balloon', position: [-4, 2.4, -20] },
+  { kind: 'balloon', position: [6, 2.8, -30] },
+  { kind: 'buddy', position: [-8, 0, 43], yaw: Math.PI },
+  { kind: 'buddy', position: [7, 0, 40], yaw: Math.PI },
+  { kind: 'buddy', position: [2, 0, 28], yaw: Math.PI },
+];
+
+
+/**
+ * Step 2.6 pickup spots: mirrored pairs (one on each team's half) across the lanes, between the bases and the middle;
+ * the gear named here sits on its spot at the start, then everything comes back at random free spots.
+ */
+const pickups: PickupSpot[] = [
+  { position: [-48.5, 3, 9.5], gear: 'waterBalloons' },
+  { position: [-48.5, 3, -9.5], gear: 'waterBalloons' },
+  { position: [-16.5, 0, 9.5], gear: 'bloopPump' },
+  { position: [-16.5, 0, -9.5], gear: 'hoseSprayer' },
+  { position: [19.5, 0, 9.5], gear: 'rapidSplatter' },
+  { position: [19.5, 0, -9.5], gear: 'longDrip' },
+  { position: [47.5, 0, 32.5], gear: 'splatMine' },
+  { position: [47.5, 0, -32.5], gear: 'popShield' },
+  { position: [1.5, 0, 32.5] },
+  { position: [1.5, 0, -32.5] },
+  { position: [-32.5, 0, 31.5] },
+  { position: [-32.5, 0, -31.5] },
 ];
 
 export const villageMap: GameMap = {
@@ -1010,4 +1053,6 @@ export const villageMap: GameMap = {
   effects: fires,
   solids,
   spawnPoints,
+  targets,
+  pickups,
 };

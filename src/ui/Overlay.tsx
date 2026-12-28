@@ -1,41 +1,72 @@
-import { MAPS } from '../game/world/maps';
+import type { ReactElement } from 'react';
 import { useGameStore } from '../state/gameStore';
+import { EndScreen } from './EndScreen';
+import { Crosshair, GearCard, SkillBadge, TankMeter } from './HudParts';
+import { PauseScreen, ReadyScreen, StartScreen } from './StartScreen';
+import { TeamHud } from './TeamHud';
+import { TouchControls } from './TouchControls';
+import { HostLeftCard, NetPlaying } from './NetScreens';
+import { Lobby } from './Lobby';
+import { useNetUi } from '../net/session';
 
-/** Start screen with the map picker while unlocked, and a centre dot while playing. The full HUD arrives in Phase 3. */
+/**
+ * The DOM over the canvas: the start screen while the mouse is free; in Team Splat a "get ready" card until the
+ * mouse is first captured, then the pause screen (Esc) and the results screen; the HUD while playing (Team Splat's scoreboard or Practice's balloon counter),
+ * with the touch controls over it on phones and tablets.
+ */
 export function Overlay({ onStart }: { onStart: () => void }) {
   const locked = useGameStore((s) => s.pointerLocked);
-  const refused = useGameStore((s) => s.lockRefused);
-  const mapId = useGameStore((s) => s.mapId);
-  const setMapId = useGameStore((s) => s.setMapId);
+  const mode = useGameStore((s) => s.mode);
+  const phase = useGameStore((s) => s.phase);
+  const begun = useGameStore((s) => s.matchLocked);
+  const touch = useGameStore((s) => s.touchMode);
+  /** Step 3a: on phones and tablets the touch controls sit over the HUD while playing. */
+  const withTouch = (hud: ReactElement) =>
+    touch ? (
+      <>
+        {hud}
+        <TouchControls />
+      </>
+    ) : (
+      hud
+    );
 
-  if (locked) return <div className="crosshair" aria-hidden />;
+  const netMode = useNetUi((s) => s.mode);
+  const left = useNetUi((s) => s.left);
+  const netRole = useGameStore((s) => s.net.role);
 
+  // Step 3b: home Wi-Fi games (the lobby, the round's get-ready / pause / away cards, "The host left").
+  if (left) return <HostLeftCard why={left} />;
+  if (netRole !== 'solo' || netMode !== 'none') {
+    if (mode === 'team' && phase === 'over') return <EndScreen onStart={onStart} />;
+    if (mode === 'team' && phase === 'playing') return <NetPlaying onStart={onStart} hud={withTouch(<TeamHud />)} />;
+    return <Lobby />;
+  }
+  if (mode === 'team' && phase === 'over') return <EndScreen onStart={onStart} />;
+  if (mode === 'team' && phase === 'playing') {
+    if (locked) return withTouch(<TeamHud />);
+    // Before the mouse is first captured the round has not started yet (the browser may take a moment, or refuse).
+    return begun ? <PauseScreen onResume={onStart} /> : <ReadyScreen onStart={onStart} />;
+  }
+  if (locked) return withTouch(<PracticeHud />);
+  return <StartScreen onStart={onStart} />;
+}
+
+/** Practice: crosshair, the balloon counter and the paint tank meter. */
+function PracticeHud() {
+  const popped = useGameStore((s) => s.balloonsPopped);
   return (
-    <div className="overlay">
-      <h1>Shooter-H</h1>
-      <div className="map-picker" role="radiogroup" aria-label="Map">
-        {MAPS.map((m) => (
-          <button
-            key={m.id}
-            type="button"
-            role="radio"
-            aria-checked={m.id === mapId}
-            className={m.id === mapId ? 'map-card selected' : 'map-card'}
-            onClick={() => setMapId(m.id)}
-          >
-            <strong>{m.name}</strong>
-            <span>{m.description}</span>
-          </button>
-        ))}
+    <div className="hud">
+      <Crosshair />
+      <div className="hud-card balloons">
+        <span className="balloon-icon" aria-hidden />
+        {/* Screen readers hear pops (rare), not every shot. */}
+        <strong aria-live="polite">{popped}</strong>
+        <span>popped</span>
       </div>
-      <button type="button" className="play" onClick={onStart}>
-        Play
-      </button>
-      {refused && <p className="warn">The browser didn't capture the mouse. Wait a second and click again.</p>}
-      <p className="hint">
-        WASD to move · Mouse to look · Space to jump · Shift while moving forward to sprint · C to crouch · Esc to
-        release the mouse
-      </p>
+      <TankMeter />
+      <SkillBadge />
+      <GearCard />
     </div>
   );
 }

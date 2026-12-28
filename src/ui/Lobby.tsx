@@ -1,0 +1,292 @@
+import { useEffect, useMemo, useState } from 'react';
+import { encode } from 'uqr';
+import { askTiltPermission } from '../input/tiltInput';
+import { BOT_LEVELS, MATCH, NET, TEAM_COLORS, type BotLevelId } from '../config/constants';
+import { getCharacter } from '../game/characters/characters';
+import { TEAM_NAMES, TEAMS } from '../game/match/teams';
+import { MAPS } from '../game/world/maps';
+import type { LobbyPlayerMsg } from '../net/protocol';
+import { session, useNetUi } from '../net/session';
+import { useGameStore } from '../state/gameStore';
+import { CharacterPicker } from './CharacterPicker';
+import { Choice, HANDICAP_LABEL } from './StartScreen';
+
+/**
+ * Step 3b, the home Wi-Fi screens before a round: the host's lobby (the address to type on the phones, with a QR
+ * code for the iPhone / iPad Camera app, who joined, teams, handicaps, map and bots, Play), the join form, and a
+ * guest's view of the lobby while it waits for Play.
+ */
+export function Lobby() {
+  const mode = useNetUi((s) => s.mode);
+  const lobby = useNetUi((s) => s.lobby);
+  const status = useNetUi((s) => s.status);
+  if (mode === 'hosting') return <HostLobby />;
+  if (lobby && status !== 'idle') return <GuestLobby />;
+  return <JoinForm />;
+}
+
+/** A QR code drawn as an SVG (made here, no network). */
+function QrCode({ text }: { text: string }) {
+  const qr = useMemo(() => encode(text, { ecc: 'M', border: 2 }), [text]);
+  const n = qr.size;
+  let d = '';
+  qr.data.forEach((row, y) =>
+    row.forEach((on, x) => {
+      if (on) d += `M${x} ${y}h1v1h-1z`;
+    }),
+  );
+  return (
+    <svg className="qr" viewBox={`0 0 ${n} ${n}`} role="img" aria-label="QR code with the game's address" shapeRendering="crispEdges">
+      <rect width={n} height={n} fill="#ffffff" />
+      <path d={d} fill="#1b1030" />
+    </svg>
+  );
+}
+
+/** Your name, remembered on this device. */
+function NameField({ onDone }: { onDone?: () => void }) {
+  const name = useGameStore((s) => s.playerName);
+  return (
+    <label className="name-field">
+      <span className="choice-label">Your name</span>
+      <input
+        type="text"
+        value={name}
+        maxLength={NET.maxName}
+        autoComplete="nickname"
+        placeholder="Type your name"
+        onChange={(e) => useGameStore.getState().setPlayerName(e.target.value)}
+        onBlur={onDone}
+      />
+    </label>
+  );
+}
+
+function PlayerChip({ p, me, onTap, children, round }: { p: LobbyPlayerMsg; me: boolean; onTap?: () => void; children?: React.ReactNode; round: boolean }) {
+  const c = getCharacter(p.character);
+  const note = p.host ? 'host' : !p.connected ? 'gone' : p.away ? 'away' : round && p.slot < 0 ? 'next round' : null;
+  return (
+    <li className={`lobby-player${me ? ' me' : ''}`} style={{ borderColor: TEAM_COLORS[p.team] }}>
+      <button type="button" className="lobby-player-name" onClick={onTap} disabled={!onTap} title={onTap ? 'Tap to switch team' : undefined}>
+        <strong>{p.name}</strong>
+        <span>
+          {c.name}
+          {note ? ` · ${note}` : ''}
+        </span>
+      </button>
+      {children}
+    </li>
+  );
+}
+
+function Teams({ players, myId, host, round }: { players: LobbyPlayerMsg[]; myId: number; host: boolean; round: boolean }) {
+  return (
+    <div className="lobby-teams">
+      {TEAMS.map((team) => (
+        <div key={team} className="lobby-team">
+          <h3 style={{ color: TEAM_COLORS[team] }}>{TEAM_NAMES[team]}</h3>
+          <ul>
+            {players
+              .filter((p) => p.team === team && (!p.host || p.plays !== false))
+              .map((p) => (
+                <PlayerChip
+                  key={p.id}
+                  p={p}
+                  me={p.id === myId}
+                  round={round}
+                  onTap={host ? () => session.moveTeam(p.id) : p.id === myId ? () => session.askTeam(team === 'pink' ? 'teal' : 'pink') : undefined}
+                >
+                  {host && (
+                    <div className="handicap-chips" role="radiogroup" aria-label={`Splats to paint ${p.name} out`}>
+                      {MATCH.handicaps.map((n) => (
+                        <button key={n} type="button" role="radio" aria-checked={p.handicap === n} className={p.handicap === n ? 'chip selected' : 'chip'} onClick={() => session.setHandicap(p.id, n)}>
+                          {HANDICAP_LABEL[n] ?? n}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </PlayerChip>
+              ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function HostLobby() {
+  const lobby = useNetUi((s) => s.lobby);
+  const plain = useNetUi((s) => s.addresses);
+  const secure = useNetUi((s) => s.secureAddresses);
+  // Step 3c: phones should use the secure (https) address when there is one: tilt to move needs it.
+  const addresses = secure.length ? secure : plain;
+  const status = useNetUi((s) => s.status);
+  const error = useNetUi((s) => s.error);
+  const characterId = useGameStore((s) => s.characterId);
+  // The host's own pick shows in its lobby too.
+  useEffect(() => session.hostProfile(), [characterId]);
+  const best = addresses[0];
+  const bare = (u: string) => u.replace(/^https?:\/\//, '').replace(/\/$/, '');
+  const shown = best ? (secure.length ? best.url.replace(/\/$/, '') : bare(best.url)) : null;
+  const o = lobby?.options;
+  const hostPlays = lobby?.players.find((p) => p.host)?.plays !== false;
+  return (
+    <div className="overlay start lobby">
+      <div className="start-scroll">
+        <h1 className="title">
+          Play <span>together</span>
+        </h1>
+        {status !== 'open' && !error && <p className="hint">Getting the game ready…</p>}
+        {error && <p className="warn">{error}</p>}
+        <div className="join-card">
+          {best ? (
+            <>
+              <p className="join-how">On each phone or tablet (same Wi-Fi), open Safari and type:</p>
+              <p className="join-address" data-testid="join-address">
+                {shown}
+              </p>
+              <QrCode text={`${best.url}?join`} />
+              <p className="hint">Or point the Camera app at the code.</p>
+              {secure.length > 0 && (
+                <p className="hint" data-testid="secure-hint">
+                  The first time, the phone warns that the connection is not private: that is expected (this computer made its own certificate). iPhone: Show Details, then "visit this website". Android: Advanced, then Proceed.
+                </p>
+              )}
+              {addresses.length > 1 && <p className="hint">Not working? Try {addresses.slice(1, 3).map((a) => (secure.length ? a.url.replace(/\/$/, '') : bare(a.url))).join(' or ')}</p>}
+            </>
+          ) : (
+            <p className="hint">Couldn't find this computer's Wi-Fi address. Is it on Wi-Fi? (The window where you typed "npm run host" shows it too.)</p>
+          )}
+        </div>
+        <label className="host-plays">
+          <input type="checkbox" data-net="host-plays" checked={hostPlays} onChange={(e) => session.setHostPlays(e.target.checked)} />
+          Play on this computer too
+        </label>
+        {!hostPlays && <p className="hint">This computer only runs the game and shows it (you can play on your phone: join with your own name).</p>}
+        {hostPlays && (
+          <>
+            <NameField onDone={() => session.hostProfile()} />
+            <CharacterPicker />
+          </>
+        )}
+        {lobby && <Teams players={lobby.players} myId={0} host round={lobby.phase === 'round'} />}
+        <p className="hint">
+          {lobby?.players.filter((p) => !p.host || p.plays !== false).length ?? 1} of {NET.maxPlayers} players. Tap a name to move them to the other team; paint-bots fill the empty places.
+        </p>
+        {o && (
+          <>
+            <div className="map-picker" role="radiogroup" aria-label="Map">
+              {MAPS.map((m) => (
+                <button key={m.id} type="button" role="radio" aria-checked={m.id === o.mapId} className={m.id === o.mapId ? 'map-card selected' : 'map-card'} onClick={() => session.setOptions({ mapId: m.id })}>
+                  <strong>{m.name}</strong>
+                  <span>{m.description}</span>
+                </button>
+              ))}
+            </div>
+            <div className="team-options">
+              <Choice label="Teams" options={MATCH.teamSizes.map((n) => ({ id: n, name: `${n} vs ${n}` }))} value={o.teamSize} onPick={(n) => session.setOptions({ teamSize: n })} />
+              <Choice
+                label="Paint-bots"
+                options={(Object.keys(BOT_LEVELS) as BotLevelId[]).map((id) => ({ id, name: BOT_LEVELS[id].label }))}
+                value={o.level as BotLevelId}
+                onPick={(id) => session.setOptions({ level: id })}
+              />
+            </div>
+          </>
+        )}
+      </div>
+      <div className="start-footer">
+        <button type="button" className="play" onClick={() => session.play()} disabled={!lobby || status !== 'open'}>
+          Play
+        </button>
+        <div className="lobby-buttons">
+          <button type="button" className="secondary" onClick={() => session.balance()} disabled={!lobby}>
+            Balance teams
+          </button>
+          <button type="button" className="secondary" onClick={() => session.leave()}>
+            Stop hosting
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function JoinForm() {
+  const status = useNetUi((s) => s.status);
+  const error = useNetUi((s) => s.error);
+  const [address, setAddress] = useState(() => globalThis.location?.host ?? '');
+  const busy = status === 'connecting' || status === 'reconnecting';
+  return (
+    <div className="overlay start lobby">
+      <div className="start-scroll">
+        <h1 className="title">
+          Join <span>a game</span>
+        </h1>
+        <label className="name-field">
+          <span className="choice-label">The address on the host's screen</span>
+          <input type="text" value={address} inputMode="url" autoCapitalize="off" autoCorrect="off" spellCheck={false} placeholder="192.168.1.23:4173" onChange={(e) => setAddress(e.target.value)} />
+        </label>
+        <NameField />
+        <CharacterPicker />
+        {error && <p className="warn">{error}</p>}
+        {busy && <p className="hint">Connecting…</p>}
+      </div>
+      <div className="start-footer">
+        <button type="button" className="play" disabled={busy} onClick={() => {
+            askTiltPermission(); // Step 3c: a tap, so iOS may ask for the motion permission now (Tilt controls)
+            session.join(address);
+          }}>
+          Join
+        </button>
+        <div className="lobby-buttons">
+          <button type="button" className="secondary" onClick={() => session.leave()}>
+            Back
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function GuestLobby() {
+  const lobby = useNetUi((s) => s.lobby)!;
+  const myId = useNetUi((s) => s.myId);
+  const status = useNetUi((s) => s.status);
+  const error = useNetUi((s) => s.error);
+  const characterId = useGameStore((s) => s.characterId);
+  useEffect(() => session.guestProfile(), [characterId]);
+  const host = lobby.players.find((p) => p.host);
+  const mine = lobby.players.find((p) => p.id === myId);
+  const map = MAPS.find((m) => m.id === lobby.options.mapId);
+  return (
+    <div className="overlay start lobby">
+      <div className="start-scroll">
+        <h1 className="title">
+          You're <span>in!</span>
+        </h1>
+        {status === 'reconnecting' && <p className="warn">Lost the connection for a moment: trying again…</p>}
+        {error && <p className="warn">{error}</p>}
+        <p className="join-how" data-testid="guest-waiting">
+          {lobby.phase === 'round' && mine && mine.slot < 0
+            ? `A round is on right now: you'll play in the next one.`
+            : `Waiting for ${host?.name ?? 'the host'} to press Play.`}
+        </p>
+        <p className="hint">
+          {map?.name ?? 'Map'} · {lobby.options.teamSize} vs {lobby.options.teamSize} · {BOT_LEVELS[lobby.options.level as BotLevelId]?.label ?? ''} paint-bots
+        </p>
+        <Teams players={lobby.players} myId={myId} host={false} round={lobby.phase === 'round'} />
+        <p className="hint">Tap your own name to switch team.</p>
+        <NameField onDone={() => session.guestProfile()} />
+        <CharacterPicker />
+      </div>
+      <div className="start-footer">
+        <div className="lobby-buttons">
+          <button type="button" className="secondary" onClick={() => session.leave()}>
+            Leave
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

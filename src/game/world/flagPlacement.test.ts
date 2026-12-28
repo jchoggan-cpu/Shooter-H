@@ -82,6 +82,15 @@ describe('flag spots', () => {
     expect(check([0, 0, 18])).toBe('');
   });
 
+  it('a spawn on another floor (CTF.otherFloor up or down) is not near the flag', () => {
+    const base = yard();
+    const upstairs = { id: 'up', position: [-3, CTF.otherFloor + 0.5, 20] as Vec3, yaw: 0, team: 'pink' as const };
+    const map = { ...base, spawnPoints: [...base.spawnPoints, upstairs] };
+    expect(flagProblems(map, { pink: [0, 0, 18], teal: [0, 0, -18] })).toEqual([]);
+    const sameFloor = { ...base, spawnPoints: [...base.spawnPoints, { ...upstairs, position: [-3, CTF.otherFloor - 0.5, 20] as Vec3 }] };
+    expect(flagProblems(sameFloor, { pink: [0, 0, 18], teal: [0, 0, -18] }).join('\n')).toMatch(/pink flag is within .* of spawn "up"/);
+  });
+
   it('catches a spot one team cannot walk to', () => {
     // A wall right across the yard: teal cannot reach pink's half.
     const map = yard({ flags: { pink: [0, 0, 18], teal: [0, 0, -18] } }, [boxAt('split', 'structure', 'm', 0, 0, [60, 4, 1])]);

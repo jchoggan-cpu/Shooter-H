@@ -95,3 +95,4 @@ export function pickupProblems(map: GameMap): string[] {
   }
   return out;
 }
+

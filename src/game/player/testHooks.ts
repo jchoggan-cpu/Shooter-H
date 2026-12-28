@@ -40,13 +40,15 @@ interface HookSources {
   camera: Camera;
   /** The character: id, skill timers, animation state, ragdoll, whether it is drawn. */
   character: () => unknown;
+  /** Moving platforms: each cabin's height and the latest step's carry of the player (null on maps without any). */
+  platforms?: () => unknown;
 }
 
 /**
  * `__player` (Step 2.5 additions): `character()` reads the character, its skill timers and animation / tumble state;
  * `pick(id)` picks another character (the player is rebuilt); `skill()` presses E; `thirdPerson(on)` sets the camera.
  */
-export function exposePlayerTestHooks({ sim, view, input, look, respawn, placeAt, camera, character }: HookSources): (() => void) | undefined {
+export function exposePlayerTestHooks({ sim, view, input, look, respawn, placeAt, camera, character, platforms }: HookSources): (() => void) | undefined {
   if (!enabled) return;
   const hooks = {
     state: () => {
@@ -65,6 +67,7 @@ export function exposePlayerTestHooks({ sim, view, input, look, respawn, placeAt
         /** Jump presses the physics step has taken (Step 3a: a touch Jump reached the player). */
         jumps: s.jumpSeen,
         takeoffs: s.takeoffs,
+        platforms: platforms?.() ?? null,
       };
     },
     /** Holds exactly these keys (the rest are released). */

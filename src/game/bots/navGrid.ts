@@ -3,6 +3,7 @@ import { CHARACTER, NAV } from '../../config/constants';
 import { collisionShape, halfExtents, worldAabb } from '../world/mapGeometry';
 import { hasCollider, type GameMap, type Vec3 } from '../world/mapTypes';
 import { surfaceHeightAt } from '../world/surface';
+import { moverShaft } from '../world/movers';
 
 /**
  * The paint-bots' navigation grid (pure: map data in, typed arrays out; no three.js scene or Rapier).
@@ -102,15 +103,24 @@ class ObstacleIndex {
         const el = m.elements; // column-major: axis i is (el[4i], el[4i+1], el[4i+2])
         obb = { c: [...shape.position] as Vec3, axes: [el[0], el[1], el[2], el[4], el[5], el[6], el[8], el[9], el[10]], h: halfExtents(shape) };
       }
-      const o: Obstacle = { min, max, obb };
-      for (let ix = Math.floor(min[0] / BUCKET); ix <= Math.floor(max[0] / BUCKET); ix++)
-        for (let iz = Math.floor(min[2] / BUCKET); iz <= Math.floor(max[2] / BUCKET); iz++) {
-          const k = ObstacleIndex.key(ix, iz);
-          let list = this.buckets.get(k);
-          if (!list) this.buckets.set(k, (list = []));
-          list.push(o);
-        }
+      this.add({ min, max, obb });
     }
+    // Moving platforms (glass elevators): their whole shaft counts as solid, so bots never walk into it or count the
+    // cabin as floor (they do not ride it).
+    for (const mover of map.movers ?? []) {
+      const { min, max } = moverShaft(mover);
+      this.add({ min: [min[0], min[1] - 1, min[2]], max, obb: null });
+    }
+  }
+
+  private add(o: Obstacle) {
+    for (let ix = Math.floor(o.min[0] / BUCKET); ix <= Math.floor(o.max[0] / BUCKET); ix++)
+      for (let iz = Math.floor(o.min[2] / BUCKET); iz <= Math.floor(o.max[2] / BUCKET); iz++) {
+        const k = ObstacleIndex.key(ix, iz);
+        let list = this.buckets.get(k);
+        if (!list) this.buckets.set(k, (list = []));
+        list.push(o);
+      }
   }
 
   /** Whether any obstacle overlaps the axis-aligned box [x0..x1] × [y0..y1] × [z0..z1]. */

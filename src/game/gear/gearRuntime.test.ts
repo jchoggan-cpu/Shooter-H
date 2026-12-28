@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { GEAR, PHYSICS } from '../../config/constants';
 import type { TeamId } from '../match/teams';
 import { balloonDef, blasterDef, mineDef, SHOT_KIND, shieldDef } from './gearDefs';
-import { GearRuntime, type GearFx, type GearHost } from './gearRuntime';
+import { GearRuntime, NOT_IN_LIFT, type GearFx, type GearHost } from './gearRuntime';
 import type { PickupSpotLike } from './pickups';
 
 const dt = PHYSICS.timeStep;
@@ -235,6 +235,21 @@ describe('gear runtime: hits', () => {
     for (let t = 0; t < def.popDelay! + 0.1; t += dt) g.step(dt);
     expect(g.mines[0].status).toBe('gone');
     expect(log.splats).toEqual([[1, 0]]);
+  });
+
+  it('refuses a mine or a shield over an elevator (noPlace), keeps it, and tells the local player', () => {
+    const { g } = setup(['pink', 'teal']);
+    g.noPlace = (x, _z, margin) => Math.abs(x) < 1 + margin;
+    g.give(0, 'splatMine');
+    g.setBody(0, 0, 0, 0, 1.7, false);
+    const toast = g.toast.serial;
+    expect(g.useExtra(0, origin, fwd, 0)).toBe(false);
+    expect(g.mines.length).toBe(0);
+    expect(g.toast.serial).toBe(toast + 1);
+    expect(g.toast.text).toBe(NOT_IN_LIFT);
+    g.setBody(0, 5, 0, 0, 1.7, false);
+    expect(g.useExtra(0, origin, fwd, 0)).toBe(true);
+    expect(g.mines.length).toBe(1);
   });
 
   it('other-team paint pops a mine harmlessly; the owner team cannot', () => {

@@ -428,6 +428,61 @@ export interface PickupSpot {
   gear?: 'bloopPump' | 'rapidSplatter' | 'hoseSprayer' | 'longDrip' | 'waterBalloons' | 'splatMine' | 'popShield';
 }
 
+/**
+ * A trampoline set into the ground (map.bouncePads): anyone landing on it, or walking onto it, is thrown straight up
+ * so their feet peak `launch` metres above it (they keep their run, so a run-up carries them forward); crouching
+ * on it stops the bouncing. Only the local player bounces (every device moves its own player, so guests bounce
+ * too); bots walk over pads. validateMap checks each pad (bouncePadProblems in bouncePadRules.ts): sane radius and
+ * launch, the whole rim inside the map on flat walkable ground, nothing solid through it or over it up to the launch
+ * height plus the tallest body, and clear of spawns, pickups, flags, targets, elevators and other pads
+ * (BOUNCE_PADS in constants).
+ */
+export interface BouncePadDef {
+  /** Centre of the pad's top, on the walkable surface it is set into. */
+  position: Vec3;
+  /** Metres. */
+  radius: number;
+  /** Peak height of the bounce above the pad, metres. */
+  launch: number;
+}
+
+/**
+ * A moving platform (map.movers): for now a glass elevator cabin that rides up and down a fixed shaft on a
+ * deterministic timetable (movers.ts: `moverHeight`), stopping `wait` s at each of `stops` in turn (up through them,
+ * then back down). The cabin's floor top is at the stop height while it waits; its footprint is `size` (x by z)
+ * centred on (x, z). Walls (drawn glass, no collider) stand on its `closed` sides; a solid column under the floor
+ * fills the shaft below it, so nobody can be under the cabin. The shaft itself (fixed glass, jambs, openings) is
+ * ordinary map solids around the footprint. validateMap checks it (moverProblems): sane numbers, each stop level
+ * with a walkable floor beside an open side, and the shaft clear of every colliding solid, every decor piece (it
+ * would z-fight with or poke through the moving cabin), spawn, pickup, target and flag; mines, shields and Bloop's
+ * pad are refused over it in play. The bots' nav grid treats the shaft as solid (bots never ride it). The local
+ * player rides it (Player.tsx carries the feet with the floor), landing gates close its doorways while the cabin is
+ * away; the clock follows the match clock (the host's on guests; moverRuntime.ts). Numbers are MOVERS in constants.
+ */
+export interface MoverDef {
+  id: string;
+  kind: 'elevator';
+  /** Centre of the cabin floor's footprint. */
+  x: number;
+  z: number;
+  /** Footprint of the cabin floor, x by z (m). */
+  size: [number, number];
+  /** Heights of the cabin floor's top at each stop, lowest first. */
+  stops: number[];
+  /** Seconds it waits at each stop. */
+  wait: number;
+  /** Average speed between stops (m/s); it eases in and out, peaking at π/2 times this. */
+  speed: number;
+  /** Seconds into the timetable at time 0, so a map can start the cabin mid-cycle. Default 0. */
+  offset?: number;
+  /** Sides with a cabin wall ('n' = -z, 's' = +z, 'e' = +x, 'w' = -x); the others are doorways. */
+  closed: ('n' | 's' | 'e' | 'w')[];
+  /** Height of the drawn cabin walls above the floor (m). Default 2.6. */
+  wallHeight?: number;
+  /** Map materials for the floor, the walls, the frame, the trims and the column under the floor (default: glass). */
+  materials: { floor: string; glass: string; frame: string; trim?: string; column?: string };
+}
+
 export interface GameMap {
   id: string;
   name: string;
@@ -458,6 +513,16 @@ export interface GameMap {
    * CTF.fromPickup) and at least CTF.minApart apart.
    */
   flags?: Record<TeamId, Vec3>;
+  /**
+   * Free-for-all spawn spots (no team): 8 or more, at least 8 m apart, spread over the whole map, on walkable ground the
+   * bots can reach, clear of solids, pickups (3 m), flags (4 m) and elevators. The free-for-all mode's validator
+   * (ffaSpawnProblems) checks them; without them it derives spots from the nav grid.
+   */
+  ffaSpawns?: SpawnPoint[];
+  /** Trampolines that throw players up (see BouncePadDef). */
+  bouncePads?: BouncePadDef[];
+  /** Moving platforms (glass elevators), see MoverDef. */
+  movers?: MoverDef[];
 }
 
 export const hasCollider = (s: Solid) => s.role === 'boundary' || (s.collider ?? s.role !== 'decor');

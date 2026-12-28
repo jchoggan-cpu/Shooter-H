@@ -280,6 +280,9 @@ export const CTF = {
   minApart: 24,
   fromSpawn: 6,
   fromPickup: 2,
+  /** A spawn point this far (m) or more above or below a flag spot is on another floor: `fromSpawn` does not apply
+   *  (Starlight Mall's flags stand on the floor above their team's spawns). */
+  otherFloor: 2.5,
   /** A derived flag spot (no `map.flags`) starts from the centre of the team's spawns moved this far (m) towards the
    *  other team's, so a grab isn't made among defenders just back with spawn shields (flagPlacement.ts). */
   deriveInward: 6,
@@ -530,6 +533,84 @@ export const NAV = {
   maxLayers: 4,
   /** A* gives up after expanding this many nodes. */
   maxExpansions: 30000,
+} as const;
+
+/**
+ * Map bounce pads (map.bouncePads, trampolines set into the ground): the pure rules are in world/bouncePadRules.ts.
+ * Launch heights stay low enough that the take-off speed, with a full sprint across, is under the host's pose limit
+ * (NET.maxSpeed).
+ */
+export const BOUNCE_PADS = {
+  /** Feet count as on a pad from this far below its top to `above` over it (m), like Bloop's pad. */
+  below: 0.1,
+  above: 0.35,
+  /** Allowed pad radius (m) and launch (peak height of the feet above the pad, m) in map data. */
+  minRadius: 0.6,
+  maxRadius: 3,
+  minLaunch: 1.5,
+  maxLaunch: 9,
+  /** The tallest body that bounces (m, Big Bonk is 2.0): the space over a pad up to launch + this is kept clear. */
+  bodyHeight: 2.1,
+  /** A pad's whole rim stays this far inside the playable area (m). */
+  edgeMargin: 0.5,
+  /** The ground under the pad's centre and at `rimSamples` points round its rim must be within this of its height (m). */
+  groundTolerance: 0.05,
+  rimSamples: 12,
+  /** Space kept between a pad's rim and spawns, pickups, flags, targets, other pads and elevator shafts (m). */
+  clearance: 1,
+} as const;
+
+/** Moving platforms (map.movers, glass elevators): riding rules, the clock, landing gates and the map checks' ranges. */
+export const MOVERS = {
+  /** Movers a map may have (each is a few kinematic bodies and draws). */
+  max: 4,
+  /** Feet within this of the floor's top count as standing on it (the controller keeps a 2 cm gap) (m). */
+  standBelow: 0.05,
+  standAbove: 0.12,
+  /** Rising faster than this (m/s) is a jump: the cabin does not hold the player down. */
+  jumpVy: 0.5,
+  /** Extra clearance when nudging someone out of the column's way, or out of a stopped cabin (m). */
+  nudgeGap: 0.03,
+  /** A landing's gate stays shut while the cabin floor is further than this from that landing (m). */
+  gateOpen: 0.3,
+  /** Clock: the runtime's own time is pulled this share of the way to the match clock each step... */
+  clockPull: 0.1,
+  /** ...snaps to it when further apart than this (s)... */
+  clockSnap: 0.5,
+  /** ...and stands still once the match clock has not moved for this long (paused) (s). */
+  clockHold: 0.15,
+  /** Map check ranges: footprint size each way (m), stop spacing (m), wait (s), speed (m/s), wall height (m). */
+  minSize: 1,
+  maxSize: 8,
+  minStopGap: 2.5,
+  minWait: 1,
+  maxWait: 30,
+  maxSpeed: 3,
+  minWallHeight: 0.5,
+  maxWallHeight: 4,
+  /** Spawns, pickups, targets and flags keep this far from a shaft (m). */
+  clearance: 0.6,
+  /** Default height of the drawn cabin walls (m). */
+  wallHeight: 2.6,
+  /**
+   * Depth (m) of the cabin floor's top slab, the part only the player's controller skips (MOVER_FLOOR_GROUPS in
+   * paintGroups.ts). Deeper than CHARACTER.snapToGround and stepHeight, so the controller never snaps or steps onto
+   * the solid column below it while the carry holds the feet on the floor (a unit test keeps it so).
+   */
+  floorSlab: 0.5,
+  /** Headroom checked above the top stop's floor (m): a tall character standing in the cabin, plus a jump's start. */
+  headroom: 2.2,
+  /** The shaft volume starts this far above the lowest stop, so the floor the cabin rests on is not "in" it (m). */
+  shaftFloorGap: 0.02,
+  /** Landing gate panels: how far outside the footprint they stand and how thick they are (m). */
+  gateOut: 0.08,
+  gateThick: 0.04,
+  /** Map check: decor reaching this far below the shaft's bottom counts as in it (a floor tile in the shaft) (m)... */
+  decorBelow: 0.05,
+  /** ...a stop needs walkable floor this far outside an open side (m)... */
+  landingProbe: 0.5,
+  /** ...level with the stop within this (m). */
+  landingLevel: 0.05,
 } as const;
 
 /** Step 2.5 character skills (E): effect strengths. Cooldowns and durations are in characters.ts (SKILLS). */

@@ -1,6 +1,5 @@
-import { boundary, boxAt, coneAt, cylinderAt, groundSlab, prefixIds, ramp, seededRandom } from '../mapBuilders';
+import { boundary, boxAt, coneAt, cylinderAt, groundSlab, mirrorZ, prefixIds, ramp, seededRandom } from '../mapBuilders';
 import { MODELS } from '../assetRegistry.generated';
-import { modelInfo } from '../mapGeometry';
 import type { FireEffect, GameMap, PointLightDef, ScatterDef, Solid, SpawnPoint, TargetDef, Vec3, PickupSpot } from '../mapTypes';
 
 /**
@@ -33,39 +32,6 @@ const ROAD_Y = 0.012; // decor strips sit just above the ground to avoid z-fight
 // ---------------------------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------------------------
-
-/**
- * Mirror solids across z = 0 for the north half. Reflection negates z and flips the sense of X and Y
- * rotations (M·R·M for M = diag(1, 1, -1)), which holds for any XYZ Euler combination.
- */
-function mirrorZ(solids: Solid[]): Solid[] {
-  return solids.map((s) => {
-    const [x, y, z] = s.position;
-    const r = s.rotation;
-    const mirrored: Solid = {
-      ...s,
-      id: `n-${s.id}`,
-      position: [x, y, -z] as Vec3,
-      ...(r ? { rotation: [-r[0], -r[1], r[2]] as Vec3 } : {}),
-    };
-    if (s.shape === 'model') {
-      // A model is turned, not reflected: to yaw PI - yaw, so whatever faced +z (a shield on a south wall)
-      // now faces -z. Move its origin so its bounding-box centre mirrors exactly.
-      const m = modelInfo(s.model)!;
-      const sc = s.scale ?? 1;
-      const ox = ((m.min[0] + m.max[0]) / 2) * sc;
-      const oz = ((m.min[2] + m.max[2]) / 2) * sc;
-      const yaw = r?.[1] ?? 0;
-      const turned = Math.PI - yaw;
-      const centreX = x + ox * Math.cos(yaw) + oz * Math.sin(yaw);
-      const centreZ = z - ox * Math.sin(yaw) + oz * Math.cos(yaw);
-      const [c, sn] = [Math.cos(turned), Math.sin(turned)];
-      mirrored.position = [centreX - (ox * c + oz * sn), y, -centreZ - (-ox * sn + oz * c)];
-      mirrored.rotation = [r?.[0] ?? 0, turned, r?.[2] ?? 0];
-    }
-    return mirrored;
-  });
-}
 
 /** A gap in a wall: walk-through door or chest-high window. `at` is measured along the wall from its centre. */
 interface Opening {

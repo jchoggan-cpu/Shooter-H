@@ -2,6 +2,7 @@
  * Small helpers that map files compose. They return plain Solid data, so anything built here is
  * checked by the shared map validation tests like hand-written solids.
  */
+import { modelInfo } from './mapGeometry';
 import type { Solid, SolidRole, Vec3 } from './mapTypes';
 
 export const BOUNDARY_HEIGHT = 30;
@@ -130,4 +131,38 @@ export function seededRandom(seed: number) {
     r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
     return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+/**
+ * Mirror solids across z = 0 (a map's second half), prefixing ids with `n-`. Reflection negates z and flips the sense
+ * of X and Y rotations (M·R·M for M = diag(1, 1, -1)), which holds for any XYZ Euler combination. A model is turned,
+ * not reflected: to yaw PI - yaw, with its origin moved so its bounding-box centre mirrors exactly (so whatever faced
+ * +z now faces -z). `material` renames primitive materials on the way (e.g. a team colour to the other team's).
+ */
+export function mirrorZ(solids: Solid[], material?: (name: string) => string): Solid[] {
+  return solids.map((s) => {
+    const [x, y, z] = s.position;
+    const r = s.rotation;
+    const mirrored: Solid = {
+      ...s,
+      id: `n-${s.id}`,
+      position: [x, y, -z] as Vec3,
+      ...(r ? { rotation: [-r[0], -r[1], r[2]] as Vec3 } : {}),
+    };
+    if (mirrored.shape !== 'model' && material) mirrored.material = material(mirrored.material);
+    if (s.shape === 'model') {
+      const m = modelInfo(s.model)!;
+      const sc = s.scale ?? 1;
+      const ox = ((m.min[0] + m.max[0]) / 2) * sc;
+      const oz = ((m.min[2] + m.max[2]) / 2) * sc;
+      const yaw = r?.[1] ?? 0;
+      const turned = Math.PI - yaw;
+      const centreX = x + ox * Math.cos(yaw) + oz * Math.sin(yaw);
+      const centreZ = z - ox * Math.sin(yaw) + oz * Math.cos(yaw);
+      const [c, sn] = [Math.cos(turned), Math.sin(turned)];
+      mirrored.position = [centreX - (ox * c + oz * sn), y, -centreZ - (-ox * sn + oz * c)];
+      mirrored.rotation = [r?.[0] ?? 0, turned, r?.[2] ?? 0];
+    }
+    return mirrored;
+  });
 }

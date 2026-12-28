@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CTF } from '../../config/constants';
+import { BOUNCE_PADS, CTF, MOVE, MOVERS, PHYSICS } from '../../config/constants';
+import { MAPS } from '../world/maps';
 import { createFlags, carriedBy, dropFlag, flagAwards, flagEventToMatch, flagWinner, stepFlags, withinReach, type FlagEventKind, type FlagLander, type FlagPerson, type FlagRules } from './flagState';
 import { createMatch, recordPaintOut, recordSplat, tickMatch, type MatchRules } from './matchState';
 import type { TeamId } from './teams';
@@ -248,6 +249,15 @@ describe('Capture the Flag: carriers put somewhere else, places changing hands, 
     stepFlags(s, people, DT, RULES);
     expect(s.flags.teal.carrier).toBe(0);
     expect(CTF.jumpDrop).toBeGreaterThan(32 / 60); // the fastest real move in one 60 Hz step
+  });
+
+  it('a ride on an elevator or a map bounce pad never moves a carrier as far as jumpDrop in one step', () => {
+    // Elevators: the fastest cabin at its peak (π/2 times its average), plus the biggest clock snap a guest's cabin can make in one step.
+    expect(MOVERS.maxSpeed * (Math.PI / 2) * (PHYSICS.timeStep + MOVERS.clockSnap)).toBeLessThan(CTF.jumpDrop);
+    // Bounce pads: the take-off speed of the highest launch, plus a sprint across.
+    const takeOff = Math.sqrt(2 * -PHYSICS.gravity[1] * BOUNCE_PADS.maxLaunch);
+    expect(Math.hypot(takeOff, MOVE.sprintSpeed) * PHYSICS.timeStep).toBeLessThan(CTF.jumpDrop);
+    for (const map of MAPS) for (const m of map.movers ?? []) expect(m.speed, map.id).toBeLessThanOrEqual(MOVERS.maxSpeed);
   });
 
   it('the jump drop lands through the lander, and goes home (told) when there is nowhere to land', () => {

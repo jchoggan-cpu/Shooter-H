@@ -153,7 +153,8 @@ export function flagDropSpot(nav: NavGrid, x: number, y: number, z: number, map?
 /**
  * Problems with a map's flag spots (empty: fine). `spots` defaults to the ones a round uses (`flagSpots`). Each spot
  * is inside the playable area, standing on a walkable surface, clear of colliding solids, on a nav node the bots can
- * reach from both teams' spawns, clear of every spawn point and pickup spot, and the two are `CTF.minApart` apart.
+ * reach from both teams' spawns, clear of every spawn point on its floor (within `CTF.otherFloor` up or down) and of
+ * every pickup spot, and the two are `CTF.minApart` apart.
  */
 export function flagProblems(map: GameMap, spots: Record<TeamId, Vec3> = flagSpots(map), nav: NavGrid = navOf(map)): string[] {
   const out: string[] = [];
@@ -180,7 +181,7 @@ export function flagProblems(map: GameMap, spots: Record<TeamId, Vec3> = flagSpo
       if (!fromTeal[n]) out.push(`${at} cannot be walked to from teal's spawns`);
     }
     for (const s of map.spawnPoints)
-      if (Math.hypot(s.position[0] - x, s.position[2] - z) < CTF.fromSpawn) out.push(`${at} is within ${CTF.fromSpawn} m of spawn "${s.id}"`);
+      if (Math.abs(s.position[1] - y) < CTF.otherFloor && Math.hypot(s.position[0] - x, s.position[2] - z) < CTF.fromSpawn) out.push(`${at} is within ${CTF.fromSpawn} m of spawn "${s.id}"`);
     (map.pickups ?? []).forEach((p, i) => {
       if (Math.hypot(p.position[0] - x, p.position[2] - z) < CTF.fromPickup) out.push(`${at} is within ${CTF.fromPickup} m of pickup[${i}]`);
     });

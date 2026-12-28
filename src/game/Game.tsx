@@ -2,10 +2,11 @@ import { Suspense, useEffect, useMemo } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { ACESFilmicToneMapping, NoToneMapping } from 'three';
 import { Physics } from '@react-three/rapier';
-import { MATCH, PHYSICS } from '../config/constants';
+import { MATCH, MOVERS, PHYSICS } from '../config/constants';
 import { matchRunning, useGameStore } from '../state/gameStore';
 import { getMap } from './world/maps';
 import { MapEffects } from './world/MapEffects';
+import { BouncePads } from './world/BouncePads';
 import { MapDecorations } from './world/MapDecorations';
 import { MapEnvironment } from './world/MapEnvironment';
 import { MapRenderer } from './world/MapRenderer';
@@ -14,6 +15,8 @@ import { newPlayerEye, Player, SpawnView, type PlayerEye } from './player/Player
 import { PaintSystem } from './paint/PaintSystem';
 import { MatchDirector } from './match/MatchDirector';
 import { FlagWorld } from './match/FlagWorld';
+import { MoverRuntime } from './world/moverRuntime';
+import { MoverCabins } from './world/MoverCabins';
 import { MatchRuntime, navGridFor } from './match/matchRuntime';
 import { exposeMatchTestHooks, exposeQualityTestHooks } from './player/testHooks';
 import { getCharacter, playerHitsToOut } from './characters/characters';
@@ -69,6 +72,12 @@ export function Game() {
     // A new match only when the scene key (match id) or the map changes, not when options change mid-round.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, sceneKey]);
+  // Moving platforms (glass elevators) run on the match clock (the host's on a guest), or their own outside a match.
+  // A guest's match clock comes from the host once a frame; everywhere else it moves every physics step.
+  const movers = useMemo(
+    () => (map.movers?.length ? new MoverRuntime(map, match ? () => match.match.elapsed : undefined, useGameStore.getState().net.role === 'guest' ? MOVERS.clockHold : 0) : null),
+    [map, match],
+  );
   const spawn = match ? match.startSpawn(match.me) : map.spawnPoints[spawnIndex % map.spawnPoints.length];
   // The player's simulated eye, written each physics step; paintballs launch from it. Fresh per map, spawn and match.
   const characterId = useGameStore((s) => s.characterId);
@@ -104,11 +113,13 @@ export function Game() {
           {/* updatePriority -1: physics steps before every other useFrame, so the camera sees this frame's step. */}
           <Physics gravity={PHYSICS.gravity} timeStep={PHYSICS.timeStep} updatePriority={-1} debug={debugPhysics}>
             <MapRenderer map={map} />
+            {/* Before the player: each step the cabins move first, then the player rides them. */}
+            {movers && <MoverCabins map={map} runtime={movers} />}
             {/* Keyed by spawn and match so each builds a fresh player there (body, velocity, look). */}
             {/* Step 3b: a host that only runs the game has no player here, only a camera that watches. */}
-            {match?.spectator ? <Spectator match={match} /> : <Player key={`${sceneKey}-${spawn.id}-${characterId}`} spawn={spawn} eye={eye} match={match} map={map} />}
+            {match?.spectator ? <Spectator match={match} /> : <Player key={`${sceneKey}-${spawn.id}-${characterId}`} spawn={spawn} eye={eye} match={match} map={map} movers={movers} />}
             {/* The blaster, paintballs, splats, targets and bots: paintballs ray-cast this physics world. */}
-            <PaintSystem key={`${sceneKey}-${characterId}`} map={map} eye={eye} match={match} />
+            <PaintSystem key={`${sceneKey}-${characterId}`} map={map} eye={eye} match={match} movers={movers} />
             {match && <MatchDirector key={`${sceneKey}-director`} match={match} />}
             {match?.flags && <FlagWorld key={`${sceneKey}-flags`} match={match} />}
           </Physics>
@@ -117,6 +128,8 @@ export function Game() {
         <Suspense fallback={null}>
           <MapDecorations map={map} density={quality.decorDensity} />
         </Suspense>
+        {/* Bounce pads: plain meshes with nothing to load, kept out of that Suspense so they never blink out. */}
+        {map.bouncePads?.length ? <BouncePads map={map} /> : null}
       </group>
       {/* Keyed by level: the composer's pass list is built once, so a different level builds a fresh chain. */}
       {quality.effects !== 'none' && <MapEffects key={`fx-${map.id}-${quality.effects}`} settings={map.theme.post} level={quality.effects} />}

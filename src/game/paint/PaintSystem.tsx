@@ -31,7 +31,7 @@ import type { TeamId } from '../match/teams';
 import type { GameMap } from '../world/mapTypes';
 import type { PlayerEye } from '../player/Player';
 import { exposeGearTestHooks, exposePaintTestHooks } from '../player/testHooks';
-import { GearRuntime, type GearHost } from '../gear/gearRuntime';
+import { GearRuntime, NOT_IN_LIFT, type GearHost } from '../gear/gearRuntime';
 import { GearWorld } from '../gear/GearWorld';
 import { SHOT_GEAR, SHOT_KIND, type ShotKind } from '../gear/gearDefs';
 import { activeGear } from '../gear/inventory';
@@ -63,9 +63,18 @@ import { isMainGear, balloonDef, blasterDef, blasterReach, GEAR_DEFS, mineDef, t
 import { nearBody, pausedFire, rewindFor, segmentHitsCapsule, type PastBody } from '../../net/hostRules';
 import { SkillShows } from '../../net/SkillShows';
 import type { ActMsg, FireMsg } from '../../net/protocol';
+import type { MoverRuntime } from '../world/moverRuntime';
+import { overMover } from '../world/movers';
 
 const ZERO = new Matrix4().makeScale(0, 0, 0);
 const Z_AXIS = new Vector3(0, 0, 1);
+/** A loose prop, an elevator cabin or a landing gate: paint bursts into droplets there but leaves no splat (it would not
+ * move or vanish with it). */
+const movesWithBody = (collider: { parent(): { isDynamic(): boolean; userData?: unknown } | null }) => {
+  const body = collider.parent();
+  return !!body && (body.isDynamic() || !!(body.userData as { mover?: string } | undefined)?.mover);
+};
+
 /** Drawn size in flight per shot kind (times a paintball): ball, pellet, rapid, droplet, drip, balloon. */
 const KIND_SCALE = [1, GEAR.pelletScale, GEAR.rapidScale, GEAR.dropletScale, GEAR.dripScale, GEAR.balloonRadius / PAINT.ballRadius, GEAR.luckyScale];
 /** Droplets per splat by shot kind (small paint splashes less). */
@@ -119,7 +128,7 @@ function makeSplatMaterial() {
  * Per frame: balls are drawn blended between their last two step positions, starting at the blaster's muzzle
  * and gliding onto their true path; droplets fly and fade.
  */
-export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: PlayerEye; match?: MatchRuntime | null }) {
+export function PaintSystem({ map, eye, match = null, movers = null }: { map: GameMap; eye: PlayerEye; match?: MatchRuntime | null; movers?: MoverRuntime | null }) {
   const camera = useThree((s) => s.camera);
   // Step 3b: this device's place in the match (0 on one device), and its part in a home Wi-Fi game. A guest's paint
   // is only for show (the host's copy of every shot counts); the host also launches the paint guests fire.
@@ -141,6 +150,8 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
     r.tank = fullTank(tankConfig(character));
     r.gear = new GearRuntime(map.pickups ?? [], match ? match.roster.map((t) => t.team) : ['pink'], NO_HOST);
     r.gear.local = match?.me ?? 0;
+    // No mines or shields over an elevator: the cabin would leave them floating in the shaft.
+    if (map.movers?.length) r.gear.noPlace = (x, z, margin) => overMover(map, x, z, margin);
     return r;
   }, [map, match, character]);
   const gear = runtime.gear!;
@@ -160,6 +171,7 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
   const triggerSeen = useRef(0);
   const sinceStep = useRef(0);
   const hudSeen = useRef(-1);
+  const refusalsSeen = useRef(0);
   const chargeNotch = useRef(0);
   const sputter = useMemo(() => ({ t: 0 }), []);
 
@@ -559,7 +571,7 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
           else placeSplat(p, n, team, size);
         }
       } else if (collider) {
-        const dynamic = collider.parent()?.isDynamic() ?? false;
+        const dynamic = movesWithBody(collider);
         if (!keepsPaint(collider.collisionGroups()) && !dynamic) return;
         if (!dynamic && size > 0) placeSplat(p, n, team, size);
       }
@@ -636,10 +648,10 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
       }
     } else if (collider) {
       const groups = collider.collisionGroups();
-      const dynamic = collider.parent()?.isDynamic() ?? false;
+      const dynamic = movesWithBody(collider);
       // Boundary walls stop paint without a trace: there is nothing drawn there to splat.
       if (!keepsPaint(groups) && !dynamic) return;
-      // Loose props get droplets but no splat (it would not move with them).
+      // Loose props and elevator cabins get droplets but no splat (it would not move with them).
       if (!dynamic && size > 0) {
         placeSplat(p, n, team, size);
         match?.splatPlaced(owner);
@@ -1142,6 +1154,10 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
       }
     } else if (eye.ready) gear.setBody(0, eye.feet.x, eye.feet.y, eye.feet.z, 1.7, false);
     if (!guest) gear.step(dt);
+    if (eye.refusals !== refusalsSeen.current) {
+      refusalsSeen.current = eye.refusals;
+      if (!spectator) gear.note(NOT_IN_LIFT);
+    }
     if (!spectator && gear.hudSerial !== hudSeen.current) {
       hudSeen.current = gear.hudSerial;
       const h = gear.playerHud();
@@ -1268,7 +1284,7 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
       {map.targets?.length && !match ? <Targets targets={map.targets} runtime={runtime} /> : null}
       {/* Team Splat's paint-bots fire through this paint system's pool (runtime.launch). Step 3b: on the host they
           also move the guests' players (from their poses); a guest draws everyone else from the host's snapshots. */}
-      {match && !guest && <Bots match={match} runtime={runtime} />}
+      {match && !guest && <Bots match={match} runtime={runtime} movers={movers} />}
       {match && guest && <Puppets match={match} runtime={runtime} />}
       {match && hosting && <NetHost match={match} runtime={runtime} />}
       {match && guest && <NetGuest match={match} runtime={runtime} paintGround={paintGround} />}

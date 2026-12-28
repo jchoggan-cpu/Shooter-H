@@ -6,7 +6,7 @@
  *   1. npm run dev                                  (leave it running)
  *   2. node scripts/smoke/team-splat.mjs [options]  (in a second terminal)
  *
- * Options: --map village (or downtown, station, training) --seconds 60 (game time to play) --level buddy
+ * Options: --map village (or downtown, park, station, training) --seconds 60 (game time to play) --level buddy
  *          --size 4 --url http://localhost:5173 --shots <folder> (save screenshots there)
  *          --character whiskers (picked on the start screen: whiskers, bigBonk, pip, glub, zappy, bloop, waddles)
  *          --scale 1 (device pixel ratio for screenshots, e.g. 2)

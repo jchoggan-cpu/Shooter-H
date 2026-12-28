@@ -342,6 +342,79 @@ export const FFA = {
   lanes: 5,
 } as const;
 
+/**
+ * What the host (or the one-device player) may pick for a round (match/roundSettings.ts): the length in seconds and the
+ * score to win, 0 for "no limit" / "no target" (never both). A round's settings from another device are kept inside
+ * `minTime`..`maxTime` and 1..`maxScore`. Hide-and-Seek has a time to hide, a time to seek and how many seekers.
+ */
+export const ROUND_OPTIONS = {
+  times: [120, 180, 300, 480, 600, 900, 0] as readonly number[],
+  paintOuts: [5, 10, 15, 25, 40, 0] as readonly number[],
+  captures: [1, 3, 5, 7, 0] as readonly number[],
+  seekTimes: [120, 180, 300, 480] as readonly number[],
+  hideTimes: [15, 30, 45, 60] as readonly number[],
+  seekers: [1, 2, 3] as readonly number[],
+  minTime: 20,
+  maxTime: 1800,
+  minHide: 5,
+  maxHide: 120,
+  maxScore: 200,
+} as const;
+
+/** Hide-and-Seek (the `'hide'` game mode; rules in match/hideState.ts, bots in bots/hideBots.ts). */
+export const HIDE = {
+  /** Defaults: seconds to hide, seconds to seek, seekers. */
+  hideTime: 30,
+  seekTime: 180,
+  seekers: 1,
+  /** The "Found!" moment before someone found plays on as a seeker (s). */
+  foundTime: 2.5,
+  /** The seekers' paint: a small tank that refills slowly and a calmer rate, so spraying every corner costs time. */
+  tankSize: 8,
+  reloadTime: 3,
+  rateShare: 0.6,
+  /** Hiders make a small noise: the first `noiseFirst` s or more into the seeking (spread by place), then every
+   *  `noiseEvery` s give or take `noiseJitter`. In the last `pingLast` s it also shows the seekers a short ping. */
+  noiseFirst: 14,
+  noiseEvery: 22,
+  noiseJitter: 2,
+  pingLast: 30,
+  pingTime: 1.8,
+  /** A close call: a seeker came within `closeIn` m of a hider and went `closeOut` m away without finding them. */
+  closeIn: 4,
+  closeOut: 8,
+  /** Hiders never start within this distance of the seekers' start (m), when the map has other spots. */
+  startApart: 14,
+  /** Someone found plays on from the nearest walkable spot within this many cells and `foundRise` m of height. */
+  foundRing: 3,
+  foundRise: 1.2,
+  /** How long the role banner stays (s). */
+  bannerTime: 4,
+  /** Hiding spots for bots: how many, how far apart (m), how far a node looks each way (cells), nodes scored a step. */
+  spots: 48,
+  spotApart: 5,
+  spotLook: 12,
+  nodesPerStep: 500,
+  /** More places for seeker bots to check, spread over the whole map. */
+  roamPoints: 24,
+  /** Seeker bots: a place within `checkRadius` m counts as checked. */
+  checkRadius: 3.5,
+  /** Hider bots: a seeker within `alertRange` m worries them; they move on only after `calmTime` s in a spot. */
+  alertRange: 11,
+  calmTime: 6,
+  /**
+   * Per bot level. Seekers: how far they notice anyone (m), seconds of clear sight it takes (more for someone far or
+   * keeping still), how far they hear noises (m), how often they follow one, how far off they guess it (m), seconds
+   * spent looking round at each place. Hiders: the share of the best spots they pick among (smaller is choosier),
+   * seconds to react when spotted, chance a second to slip away while a seeker nearby looks elsewhere.
+   */
+  bots: {
+    rookie: { view: 14, notice: 1.5, hear: 22, follow: 0.4, hearError: 8, lookTime: 3.4, spotShare: 1, react: 1.4, slip: 0.02 },
+    buddy: { view: 19, notice: 0.9, hear: 32, follow: 0.7, hearError: 5, lookTime: 2.6, spotShare: 0.6, react: 0.8, slip: 0.08 },
+    tricky: { view: 25, notice: 0.5, hear: 45, follow: 0.95, hearError: 3, lookTime: 2, spotShare: 0.35, react: 0.4, slip: 0.2 },
+  },
+} as const;
+
 /** Paint-bots: body, movement and thinking. Per-level numbers are in BOT_LEVELS. */
 export const BOTS = {
   /** Capsule radius and total height (m) of a medium bot: a little slimmer and shorter than the player (a chunky

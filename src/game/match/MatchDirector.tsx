@@ -22,6 +22,7 @@ export function MatchDirector({ match }: { match: MatchRuntime }) {
     s.setMyPaint(match.me >= 0 ? match.paintColor(match.me) : PAINT.color);
     s.setMe({ splats: 0, hitsToOut: match.player.rules.hitsToOut, out: null, paintOuts: 0 });
     match.syncHud();
+    match.syncHideHud();
     // Forced: the flag HUD was just reset above, so it is written again even if the match showed it before
     // (StrictMode runs this effect twice with the same match).
     match.syncFlagHud(true);

@@ -40,7 +40,10 @@ export type GoalKind =
   | 'return'
   | 'stop'
   | 'escort'
-  | 'defend';
+  | 'defend'
+  // Hide-and-Seek (hideBots.ts): a place to check, a spot to hide in.
+  | 'search'
+  | 'hide';
 
 /** An enemy the bot can see this decision (in its view cone, in range, nothing in between). */
 export interface SeenEnemy {
@@ -249,7 +252,7 @@ function setOpenGoal(m: BotMemory, goals: TeamGoals, kind: GoalKind, x: number, 
   setGoal(m, kind, { x: kept.x, y, z: kept.z });
 }
 
-function setGoal(m: BotMemory, kind: GoalKind, p: readonly number[] | { x: number; y: number; z: number }) {
+export function setGoal(m: BotMemory, kind: GoalKind, p: readonly number[] | { x: number; y: number; z: number }) {
   m.goalKind = kind;
   if (Array.isArray(p)) {
     m.goalX = p[0];
@@ -274,7 +277,9 @@ export function arriveRadiusFor(kind: GoalKind): number {
   // Capture the Flag: a flag must be walked right into (grab, return), and home right onto the pad.
   if (kind === 'grab' || kind === 'return') return Math.min(BRAIN.flagArrive, CTF.grabRadius);
   if (kind === 'carry') return Math.min(BRAIN.flagArrive, CTF.captureRadius);
-  if (kind === 'stop') return BRAIN.chaseReach;
+  if (kind === 'stop' || kind === 'search') return BRAIN.chaseReach;
+  // Hide-and-Seek: right into the corner.
+  if (kind === 'hide') return BRAIN.flagArrive;
   return BRAIN.arriveRadius;
 }
 

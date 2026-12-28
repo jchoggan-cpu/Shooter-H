@@ -182,6 +182,7 @@ export function NetGuest({ match, runtime, paintGround }: { match: MatchRuntime;
       }
       // Capture the Flag: where both flags are, who carries them, and the captures (drawn by FlagWorld, shown below).
       if (match.flags && s.flags.length) applyFlags(match.flags, s.flags, match.match.scores, match.participants.length);
+      if (s.hidePhase) match.mirrorHide(s.hidePhase === 1 ? 'hide' : 'seek', s.seekers ?? 0);
       const n = Math.min(s.entities.length, match.participants.length);
       for (let i = 0; i < n; i++) {
         const e = s.entities[i];

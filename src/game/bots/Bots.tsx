@@ -2,15 +2,18 @@ import { useEffect, useLayoutEffect, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useBeforePhysicsStep, useRapier, type RapierCollider, type RapierRigidBody } from '@react-three/rapier';
 import { Vector3, type Sprite } from 'three';
-import { ANIM, BOT_LEVELS, BOTS, BRAIN, CHARACTER, GEAR, NET, PAINT, PHYSICS, PLAYER, RAGDOLL, type BotLevel } from '../../config/constants';
+import { ANIM, BOT_LEVELS, BOTS, BRAIN, CHARACTER, GEAR, HIDE, NET, PAINT, PHYSICS, PLAYER, RAGDOLL, type BotLevel } from '../../config/constants';
 import { rivalSides } from '../match/teams';
+import { useGameStore } from '../../state/gameStore';
+import { hideSpotFinder } from './hideSpots';
+import { freshHider, freshSeeker, hearNoise, lookRoundYaw, noticeTime, noticing, SearchBoard, searchGoal, thinkHider, type HiderInput, type HiderMind, type SeekerMind, type Threat } from './hideBots';
 import { balloonDef, blasterDef, mineDef } from '../gear/gearDefs';
 import { activeGear } from '../gear/inventory';
 import { choosePickup, extraUse, preferredSlot, steerAroundMines, wantsItem, type ExtraContext, type ItemSeen } from './botGear';
 import { botFace, botVariant, characterVariant, nameSeed, type BotVariant } from '../characters/botVariants';
 import { getCharacter } from '../characters/characters';
 import { restInput, type CharacterRig, type RigInput } from '../characters/CharacterRig';
-import { makeBotRig, makeCharacterRig } from '../characters/characterRigs';
+import { botLook, characterLook, makeBotRig, makeCharacterRig } from '../characters/characterRigs';
 import { Ragdoll } from '../characters/ragdoll';
 import { endTumble, fallBackToFlop, startTumble, stepTumble } from '../characters/ragdollState';
 import { useCharacterKit } from '../characters/useCharacterKit';
@@ -130,6 +133,16 @@ interface BotSim {
   driven: boolean;
   pitch: number;
   sample: ReturnType<typeof freshSample>;
+  /** Hide-and-Seek: what a paint-bot has in mind in either role, when it last thought, and the seekers it knows of. */
+  hider: HiderMind;
+  seeker: SeekerMind;
+  hideThought: number;
+  threats: Threat[];
+  /** Which look round at a place this is, and the way it faced when it began. */
+  lookStartFor: number;
+  lookStart: number;
+  /** Its level with a seeker's shorter sight, and no flanking. */
+  seekLevel: BotLevel;
 }
 
 /**
@@ -169,7 +182,8 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
           const level = BOT_LEVELS[p.entry.level];
           const sp = match.startSpawn(p.entry.index);
           const feet = new Vector3(sp.position[0], sp.position[1] + PLAYER.spawnLift, sp.position[2]);
-          const enemies = match.participants.filter((o) => match.rivals(p.entry.index, o.entry.index)).length;
+          // (In Hide-and-Seek who is against whom changes during the round.)
+          const enemies = match.hide ? match.participants.length : match.participants.filter((o) => match.rivals(p.entry.index, o.entry.index)).length;
           let seed = (p.entry.index * 2654435761) >>> 0;
           const rand = () => {
             seed = (seed + 0x6d2b79f5) >>> 0;
@@ -183,7 +197,9 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
           const variant = def ? characterVariant(def) : botVariant(nameSeed(p.entry.name));
           const rig = def ? makeCharacterRig(charKit, def.id, match.paintColor(p.entry.index)) : makeBotRig(charKit, variant, match.paintColor(p.entry.index));
           const drive = human ? (net.drives.get(p.entry.index) ?? null) : null;
-          const tankCfg = { tankSize: PAINT.tankSize, fireRate: PAINT.fireRate * level.fireFraction, reloadTime: PAINT.reloadTime };
+          const tankCfg = match.hide
+            ? { tankSize: HIDE.tankSize, fireRate: PAINT.fireRate * level.fireFraction, reloadTime: HIDE.reloadTime }
+            : { tankSize: PAINT.tankSize, fireRate: PAINT.fireRate * level.fireFraction, reloadTime: PAINT.reloadTime };
           const seen = Array.from({ length: enemies }, () => ({ index: -1, x: 0, y: 0, z: 0, vx: 0, vz: 0, h: BOTS.height, targetable: false }));
           const sim: BotSim = {
             index: p.entry.index,
@@ -240,6 +256,13 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
             driven: !!drive?.connected,
             pitch: 0,
             sample: freshSample(),
+            hider: freshHider(),
+            seeker: freshSeeker(match.participants.length),
+            hideThought: 0,
+            threats: [],
+            lookStartFor: -1,
+            lookStart: 0,
+            seekLevel: { ...level, viewRange: HIDE.bots[p.entry.level].view, flankChance: 0 } as BotLevel,
           };
           resetBrain(sim.mem, match.goals[p.entry.team], level, 0, rand);
           return sim;
@@ -254,6 +277,30 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
       : null;
     return { roles: flagRoles(match.roster), goal: freshFlagGoal(), view };
   }, [match]);
+  // Hide-and-Seek: the places seeker bots check (nooks, and points all over the map), and their ears: a hider's noise
+  // sends some of them to roughly where it came from.
+  const board = useMemo(() => (match.hide ? new SearchBoard() : null), [match]);
+  const roles = useGameStore((s) => s.hide?.serial ?? 0);
+  useEffect(() => {
+    if (!board) return;
+    match.onHideNoise = (_place, x, y, z) => {
+      for (const sim of sims) {
+        if (sim.driven || !match.mayFire(sim.index) || isOut(sim.p.state)) continue;
+        hearNoise(sim.seeker, board, sim.index, sim.feet, { x, y, z }, HIDE.bots[sim.p.entry.level], match.match.elapsed, sim.rand);
+      }
+    };
+    return () => {
+      match.onHideNoise = null;
+    };
+  }, [match, board, sims]);
+  // Whoever was found wears the seekers' colour from then on.
+  useEffect(() => {
+    if (!roles) return;
+    for (const sim of sims) {
+      const paint = match.paintColor(sim.index);
+      sim.rig.repaint(sim.human ? characterLook(charKit, getCharacter(sim.p.entry.character).id, paint) : botLook(charKit, sim.variant, paint), paint);
+    }
+  }, [roles, sims, match, charKit]);
   // Their drawn bodies carry a flag on their backs (FlagWorld hangs it on the rig's root).
   useEffect(() => {
     for (const sim of sims) sim.p.body = sim.rig.root;
@@ -276,6 +323,9 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
     }),
     [],
   );
+
+  /** Hide-and-Seek's small tank: refill only when nearly dry, and come close before standing to shoot. */
+  const hideCfg = useMemo<BrainConfig>(() => ({ ...brainCfg, lowPaint: 1, minRange: 2.5 }), [brainCfg]);
 
   // Scratch for the hot loop.
   const tmp = useMemo(
@@ -538,10 +588,53 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
     } else if (offGrid || sim.failStreak >= BOTS.unstickAfterFails) startUnstick(sim);
   };
 
+  /** Hide-and-Seek: a hider bot's decision (hideBots.ts): it knows of a seeker it can see, or hears one close by. */
+  const hiderThinks = (sim: BotSim, time: number, dt: number) => {
+    const hide = match.hide!;
+    tmp.thinkRays = BOTS.sightRaysPerThink;
+    let n = 0;
+    for (const o of match.participants) {
+      const i = o.entry.index;
+      if (!hide.seeker[i] || isOut(o.state)) continue;
+      const d = o.feet.distanceTo(sim.feet);
+      if (d > HIDE.alertRange * 2) continue;
+      const clear = canSee(sim, o, time);
+      if (!clear && d > HIDE.alertRange) continue;
+      const t = (sim.threats[n] ??= { x: 0, y: 0, z: 0, yaw: 0, clear: false });
+      n++;
+      t.x = o.feet.x;
+      t.y = o.feet.y;
+      t.z = o.feet.z;
+      t.yaw = o.yaw;
+      t.clear = clear;
+    }
+    const inp: HiderInput = {
+      x: sim.feet.x,
+      y: sim.feet.y,
+      z: sim.feet.z,
+      time,
+      dt,
+      speed: sim.level.speed * sim.variant.speed,
+      hideLeft: hide.phase === 'hide' ? match.match.timeLeft : 0,
+      threats: sim.threats.slice(0, n),
+      spots: hideSpotFinder(match.nav).spots,
+      taken: sims.flatMap((s) => (s !== sim && !s.driven && s.hider.spot && match.hidden(s.index) ? [s.hider.spot] : [])),
+    };
+    thinkHider(sim.hider, sim.mem, inp, match.goals[sim.p.entry.team], HIDE.bots[sim.p.entry.level], sim.rand);
+  };
+
   /** Looks around (view cone, range, sight rays) and decides what to do. */
   const perceiveAndThink = (sim: BotSim) => {
+    const hideLevel = match.hide ? HIDE.bots[sim.p.entry.level] : null;
+    const hideDt = Math.min(0.5, Math.max(0, match.match.elapsed - sim.hideThought));
+    sim.hideThought = match.match.elapsed;
+    if (match.hidden(sim.index)) {
+      hiderThinks(sim, match.match.elapsed, hideDt);
+      return;
+    }
     const inp = sim.input;
-    const lvl = sim.level;
+    // (A seeker bot looks for people from nearer by: its sight is Hide-and-Seek's own.)
+    const lvl = hideLevel ? sim.seekLevel : sim.level;
     const time = match.match.elapsed;
     inp.time = time;
     inp.x = sim.feet.x;
@@ -574,6 +667,7 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
     const turns = sightOrder(match.participants.length, sim.sightAt, sightEligible, tmp.sightTurn);
     for (let k = 0; k < turns && tmp.thinkRays > 0; k++) canSee(sim, match.participants[tmp.sightTurn[k]], time);
     let n = 0;
+    let inSight = 0;
     for (const o of match.participants) {
       if (!match.rivals(sim.index, o.entry.index)) continue;
       const targetable = isTargetable(o.state);
@@ -582,6 +676,12 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
       if (targetable) {
         if (!inViewCone(sim.feet.x, sim.feet.z, sim.yaw, o.feet.x, o.feet.z, lvl.viewRange, cone)) continue;
         if (!canSee(sim, o, time)) continue;
+        if (hideLevel) {
+          // Someone hiding is noticed only after a moment in clear sight, later when far off or keeping still.
+          const need = noticeTime(hideLevel, o.feet.distanceTo(sim.feet), Math.hypot(o.vel.x, o.vel.z) > 0.5, o.look.crouched);
+          if (!noticing(sim.seeker, o.entry.index, true, need, hideDt)) continue;
+          inSight |= 1 << o.entry.index;
+        }
       }
       const e = sim.seen[n++];
       e.index = o.entry.index;
@@ -612,7 +712,39 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
       v.prev = sim.mem.goalKind;
       flagGoal = chooseFlagGoal(v, match.goals[team], flagBits.goal);
     }
-    const d = think(sim.mem, inp, match.goals[sim.p.entry.team], lvl, brainCfg, sim.rand, flagGoal);
+    if (hideLevel && board) {
+      // The places to check, once they are known (more nooks join in a moment).
+      const finder = hideSpotFinder(match.nav);
+      if (finder.done && !board.points.length) {
+        board.add(finder.spots);
+        for (const [x, y, z] of match.goals[sim.p.entry.team].attack) board.add([{ x, y, z }]);
+      }
+      board.visit(sim.feet.x, sim.feet.y, sim.feet.z, time);
+      for (let i = 0; i < match.participants.length; i++) if (!(inSight & (1 << i))) noticing(sim.seeker, i, false, 1, hideDt);
+      // Found by someone else meanwhile: nobody to chase.
+      if (sim.mem.target >= 0 && !match.rivals(sim.index, sim.mem.target)) sim.mem.target = -1;
+      flagGoal = searchGoal(sim.seeker, board, sim.index, sim.feet, hideLevel, time, sim.rand, flagBits.goal);
+      // It keeps after whoever it noticed while the tank refills, instead of backing off.
+      inp.reloading = false;
+      if (sim.tank.reloading > 0) inp.shots = 0;
+    }
+    const d = think(sim.mem, inp, match.goals[sim.p.entry.team], lvl, match.hide ? hideCfg : brainCfg, sim.rand, flagGoal);
+    if (hideLevel) {
+      if (sim.tank.reloading > 0) d.reload = false;
+      if (d.reload) sim.reloadQueued = true;
+      if (!d.hasAim && d.hold) {
+        // At a place: once all the way round, instead of watching one side.
+        if (sim.seeker.lookFrom !== sim.lookStartFor) {
+          sim.lookStartFor = sim.seeker.lookFrom;
+          sim.lookStart = sim.yaw;
+        }
+        const yaw = lookRoundYaw(sim.seeker, sim.lookStart, time);
+        d.hasLook = true;
+        d.lookX = sim.feet.x - Math.sin(yaw) * 5;
+        d.lookZ = sim.feet.z - Math.cos(yaw) * 5;
+      }
+      return;
+    }
     if (d.reload) sim.reloadQueued = true;
     if (time >= sim.gearAt) {
       sim.gearAt = time + GEAR.botGearEvery;
@@ -760,6 +892,8 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
       if (!driven) {
         // Gone: a paint-bot plays the place from here (a flag the person carried drops where they were).
         match.leftPlace(sim.index);
+        // (Hide-and-Seek: the paint-bot stays hidden where the person was.)
+        sim.hider = freshHider();
         resetBrain(sim.mem, match.goals[p.entry.team], sim.level, match.match.elapsed, sim.rand);
         sim.path.count = sim.path.next = 0;
         sim.pathSerial = -1;
@@ -851,7 +985,8 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
         continue;
       }
       // Test hooks only (`__match.holdBots`): paint-bots stand still and hold their fire.
-      if (__SPLAT_TESTHOOKS__ && match.botsHeld) {
+      // Hide-and-Seek: seeker bots wait like everyone else's seekers while the others hide.
+      if (match.held(sim.index) || (__SPLAT_TESTHOOKS__ && match.botsHeld)) {
         sim.vel.x = sim.vel.z = 0;
         p.vel.x = p.vel.z = 0;
         continue;
@@ -989,7 +1124,9 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
       look.pitch = d.hasAim ? Math.atan2(d.aimY - (sim.feet.y + BOTS.muzzle[1] * sim.variant.scale), Math.hypot(d.aimX - sim.feet.x, d.aimZ - sim.feet.z)) : 0;
       look.vy = sim.vy;
       look.grounded = sim.grounded;
-      look.crouched = false;
+      // A hider bot ducks in its spot.
+      look.crouched = d.hold && match.hidden(sim.index);
+      if (look.crouched) p.height = sim.variant.height * 0.75;
       look.aiming = d.hasAim;
       look.special = 'none';
       look.shots = sim.shots;
@@ -1083,7 +1220,7 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
       inp.shots = sim.shots;
       inp.aiming = d.hasAim && !out;
       inp.pitch = d.hasAim ? Math.atan2(d.aimY - (sim.feet.y + BOTS.muzzle[1] * sim.variant.scale), Math.hypot(d.aimX - sim.feet.x, d.aimZ - sim.feet.z)) : 0;
-      inp.crouched = false;
+      inp.crouched = sim.p.look.crouched && !out;
       inp.special = 'none';
       inp.out = out;
       inp.shielded = isShielded(st);
@@ -1108,9 +1245,10 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
       inp.groundAt = groundAt;
       sim.rig.holdGear(activeGear(gear.people[sim.index].inv), match.paintColor(sim.index));
       sim.rig.update(inp);
+      sim.rig.root.visible = match.showsBody(sim.index);
       if (sim.tag) {
         sim.tag.position.set(inp.feet.x, inp.feet.y + sim.variant.height + 0.35, inp.feet.z);
-        sim.tag.visible = !out;
+        sim.tag.visible = !out && match.showsTag(sim.index);
       }
     }
     const ms = performance.now() - ta;
@@ -1161,6 +1299,7 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
         stuck: s.stuckCount,
         planFails: s.planFails,
         rescues: s.rescues,
+        hiding: match.hide ? { hidden: match.hidden(s.index), spot: s.hider.spot, running: s.hider.running, following: s.seeker.following, place: s.seeker.place } : null,
         size: s.variant.size,
         look: { hat: s.variant.hat, antenna: s.variant.antenna, backpack: s.variant.backpack, goggles: s.variant.goggles },
         stunned: match.stunned(s.index),

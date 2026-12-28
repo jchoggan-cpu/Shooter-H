@@ -8,7 +8,7 @@ import { useMoveInput } from '../../hooks/useMoveInput';
 import { mergedMoveKeys, stickAxis } from '../../input/inputState';
 import { useGameStore } from '../../state/gameStore';
 import { restInput, type CharacterRig, type RigInput, type Special } from '../characters/CharacterRig';
-import { makeCharacterRig } from '../characters/characterRigs';
+import { characterLook, makeCharacterRig } from '../characters/characterRigs';
 import { getCharacter, SKILLS } from '../characters/characters';
 import { Ragdoll } from '../characters/ragdoll';
 import { botFace } from '../characters/botVariants';
@@ -163,7 +163,16 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
   const me = match?.me ?? 0;
   // Its paint colour: the team's, or in Free-for-All this place's own (`paintColorOf`).
   const paint = match?.paintColor(me) ?? PAINT.color;
-  const rig = useMemo(() => makeCharacterRig(kit, def.id, paint), [kit, def, paint]);
+  // Made in the colour the round starts with; in Hide-and-Seek a found player's colour changes (repainted, not remade).
+  const firstPaint = useRef(paint);
+  const rig = useMemo(() => makeCharacterRig(kit, def.id, firstPaint.current), [kit, def]);
+  const painted = useRef(firstPaint.current);
+  useGameStore((s) => s.hide?.serial);
+  useEffect(() => {
+    if (painted.current === paint) return;
+    painted.current = paint;
+    rig.repaint(characterLook(kit, def.id, paint), paint);
+  }, [rig, kit, def, paint]);
   useDeferredDispose(rig);
   const skill = useRef(freshSkill());
   const pad = useRef<BouncePad | null>(null);
@@ -431,7 +440,10 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
     // Painted out: stand still (no walking, jumping or crouching) until the match brings you back. Knocked off
     // balance by a stomp: no steering for a moment either.
     const out = !!match && isOut(match.player.state);
-    const stunned = !!match && match.stunned(me);
+    // Hide-and-Seek: a seeker waits with their eyes covered while the others hide: no walking, no looking round.
+    const held = !!match && match.held(me);
+    if (held) look.current = { yaw: spawn.yaw, pitch: 0 };
+    const stunned = held || (!!match && match.stunned(me));
     // Keyboard keys plus the touch stick's run and crouch toggle (src/input/inputState.ts); the stick's own
     // direction is the analog axis below.
     const keys = out || stunned ? NO_KEYS : mergedMoveKeys(input.current);
@@ -458,7 +470,7 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
 
     // Skill: E uses it when ready; the effect runs for its duration.
     const sk = skill.current;
-    const skillPressed = input.current.skillPresses !== s.skillSeen && !out;
+    const skillPressed = input.current.skillPresses !== s.skillSeen && !out && !held;
     s.skillSeen = input.current.skillPresses;
     if (tickSkill(sk, dt) && s.special !== 'none') {
       if (s.special === 'slide' && !keys.crouch && canStand(p.collider, s.feet)) {

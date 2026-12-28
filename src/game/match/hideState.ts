@@ -1,0 +1,146 @@
+import { HIDE } from '../../config/constants';
+import { bestOf, type Award } from './matchState';
+
+/**
+ * Hide-and-Seek rules (pure). First everyone hides while the seekers wait with their eyes covered; then the seekers
+ * look. Anyone a seeker splats is found and plays on as a seeker. The seekers win once nobody is hidden any more, the
+ * hiders if anyone still is when the time runs out.
+ *
+ * The match clock (`timeLeft`) is the current phase's, so every device knows it from the snapshots; a guest gets the
+ * phase and the roles with them too (`mirrorHide`), and works the hiders' noises out by itself (`stepNoises`), which costs
+ * no messages.
+ *
+ * Someone away (page hidden, connection dropped) keeps their place and role: a hider can still be found meanwhile, so
+ * nobody holds the round up or stays safe by leaving; a paint-bot that takes the place over takes the role over.
+ */
+export type HidePhase = 'hide' | 'seek';
+
+export interface HideRules {
+  hideTime: number;
+  seekTime: number;
+}
+
+export interface HideState {
+  phase: HidePhase;
+  rules: HideRules;
+  /** Per place: seeking now, and whether they started as a seeker. */
+  seeker: boolean[];
+  starter: boolean[];
+  /** Seconds into the seeking when found (-1: not), by whom, and how many each one found. */
+  foundAt: number[];
+  finds: number[];
+  /** Close calls (a seeker came near and left again), and whether one is near now. */
+  closeCalls: number[];
+  near: boolean[];
+  /** Seconds into the seeking (never goes back), and each hider's next noise. */
+  sought: number;
+  noise: number[];
+}
+
+export function createHide(places: number, seekers: readonly number[], rules: HideRules): HideState {
+  const list = <T>(v: T) => Array.from({ length: places }, () => v);
+  const seeker = Array.from({ length: places }, (_, i) => seekers.includes(i));
+  return { phase: 'hide', rules, seeker, starter: [...seeker], foundAt: list(-1), finds: list(0), closeCalls: list(0), near: list(false), sought: 0, noise: list(0) };
+}
+
+export const hiddenLeft = (s: HideState): number => s.seeker.reduce((n, x) => n + (x ? 0 : 1), 0);
+export const seekerCount = (s: HideState): number => s.seeker.length - hiddenLeft(s);
+/** Waiting with their eyes covered: a seeker while the others hide. */
+export const isHeld = (s: HideState, i: number): boolean => s.phase === 'hide' && s.seeker[i] === true;
+/** Only seekers shoot paint, and only once the seeking has begun. */
+export const maySplat = (s: HideState, i: number): boolean => s.phase === 'seek' && s.seeker[i] === true;
+
+/** `by` splatted `victim`: found, and a seeker from now on. False when it doesn't count. */
+export function markFound(s: HideState, victim: number, by: number): boolean {
+  if (s.seeker[victim] !== false || !maySplat(s, by)) return false;
+  s.seeker[victim] = true;
+  s.foundAt[victim] = s.sought;
+  s.finds[by]++;
+  return true;
+}
+
+/**
+ * Advances the phase clock in `m` by `dt`. 'seek': the seeking begins; 'time': it ran out; 'found': nobody is hidden.
+ */
+export function stepHide(s: HideState, m: { timeLeft: number; elapsed: number }, dt: number): 'seek' | 'time' | 'found' | null {
+  m.elapsed += dt;
+  if (s.phase === 'seek' && hiddenLeft(s) === 0) return 'found';
+  m.timeLeft = Math.max(0, m.timeLeft - dt);
+  if (s.phase === 'seek') s.sought = Math.max(s.sought, s.rules.seekTime - m.timeLeft);
+  if (m.timeLeft > 1e-9) return null;
+  if (s.phase === 'seek') return 'time';
+  s.phase = 'seek';
+  m.timeLeft = s.rules.seekTime;
+  return 'seek';
+}
+
+/** Counts close calls from everyone's feet (seeking only). `inPlay`: not in their "Found!" moment. */
+export function stepCloseCalls(s: HideState, people: readonly { x: number; y: number; z: number }[], inPlay: (i: number) => boolean): void {
+  if (s.phase !== 'seek') return;
+  for (let h = 0; h < s.seeker.length; h++) {
+    if (s.seeker[h]) continue;
+    let d = Infinity;
+    for (let k = 0; k < s.seeker.length; k++) {
+      if (!s.seeker[k] || !inPlay(k)) continue;
+      d = Math.min(d, Math.hypot(people[k].x - people[h].x, people[k].y - people[h].y, people[k].z - people[h].z));
+    }
+    if (d <= HIDE.closeIn) s.near[h] = true;
+    else if (s.near[h] && d >= HIDE.closeOut) {
+      s.near[h] = false;
+      s.closeCalls[h]++;
+    }
+  }
+}
+
+/** When (s into the seeking) place `i` makes its `k`-th noise: the same on every device. */
+export function noiseTime(i: number, k: number): number {
+  const h = Math.imul((i + 1) * 73856093, (k + 1) * 19349663) >>> 0;
+  return HIDE.noiseFirst + ((i * 7) % HIDE.noiseEvery) + k * HIDE.noiseEvery + ((h % 1000) / 999 - 0.5) * 2 * HIDE.noiseJitter;
+}
+
+/** Tells each hidden place's noise when it is due (`ping`: near the end, seekers see where it came from too). */
+export function stepNoises(s: HideState, emit: (place: number, ping: boolean) => void): void {
+  if (s.phase !== 'seek') return;
+  for (let i = 0; i < s.seeker.length; i++) {
+    if (s.sought < noiseTime(i, s.noise[i])) continue;
+    // A page that stood still for a while makes up for it with one noise, not all of them.
+    while (s.sought >= noiseTime(i, s.noise[i])) s.noise[i]++;
+    if (!s.seeker[i]) emit(i, s.rules.seekTime - s.sought <= HIDE.pingLast);
+  }
+}
+
+/** The seekers as one bit per place, for the snapshots. */
+export const seekerMask = (s: HideState): number => s.seeker.reduce((m, x, i) => (x ? m | (1 << i) : m), 0);
+
+/** Guest: the host's word on the phase, the roles and the clock. Returns whether a role or the phase changed. */
+export function mirrorHide(s: HideState, phase: HidePhase, mask: number, timeLeft: number): boolean {
+  let changed = s.phase !== phase;
+  s.phase = phase;
+  if (phase === 'seek') s.sought = Math.max(s.sought, s.rules.seekTime - timeLeft);
+  // A page that joins in the middle: the noises made before it came are not its to play.
+  if (changed && s.sought > 1) for (let i = 0; i < s.noise.length; i++) while (s.sought >= noiseTime(i, s.noise[i])) s.noise[i]++;
+  for (let i = 0; i < s.seeker.length; i++) {
+    const on = (mask & (1 << i)) !== 0;
+    if (s.seeker[i] === on) continue;
+    s.seeker[i] = on;
+    changed = true;
+  }
+  return changed;
+}
+
+/** How long place `i` stayed hidden (s; 0 for a starting seeker). */
+export const hiddenFor = (s: HideState, i: number): number => (s.starter[i] ? 0 : s.foundAt[i] >= 0 ? s.foundAt[i] : s.sought);
+
+/** Best Hider (hidden the longest), Best Seeker (found the most) and Sneakiest (the most close calls). */
+export function hideAwards(s: HideState): Award[] {
+  const n = s.seeker.length;
+  const hider = bestOf(n, (i) => [s.starter[i] ? 0 : 1, Math.round(hiddenFor(s, i)), s.closeCalls[i]]);
+  const seeker = bestOf(n, (i) => [s.finds[i]]);
+  const sneaky = bestOf(n, (i) => [s.closeCalls[i], hiddenFor(s, i)]);
+  const long = Math.round(hiddenFor(s, hider));
+  return [
+    { title: 'Best Hider', detail: long === 1 ? 'second hidden' : 'seconds hidden', winner: long > 0 ? hider : -1, value: long },
+    { title: 'Best Seeker', detail: 'found', winner: s.finds[seeker] > 0 ? seeker : -1, value: s.finds[seeker] },
+    { title: 'Sneakiest', detail: s.closeCalls[sneaky] === 1 ? 'close call' : 'close calls', winner: s.closeCalls[sneaky] > 0 ? sneaky : -1, value: s.closeCalls[sneaky] },
+  ];
+}

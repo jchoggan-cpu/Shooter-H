@@ -34,7 +34,8 @@ export function Spectator({ match }: { match: MatchRuntime }) {
   useFrame((_, rawDt) => {
     const dt = Math.min(rawDt, 0.1);
     const watch = useNetUi.getState().watch;
-    const p = watch >= 0 ? match.participants[watch] : undefined;
+    // Hide-and-Seek: never who is still hidden (the screen may stand where the seekers see it).
+    const p = watch >= 0 && !match.hidden(watch) ? match.participants[watch] : undefined;
     const size = match.map.size;
     if (p) {
       // Behind and above whoever is followed, looking where they look.

@@ -3,6 +3,9 @@ import { FFA, MATCH, NET, type BotLevelId } from '../config/constants';
 import { getCharacter, isCharacterId, playerHitsToOut, DEFAULT_CHARACTER, type CharacterId } from '../game/characters/characters';
 import { BOT_NAMES, type RosterEntry, type TeamId } from '../game/match/teams';
 import { isMatchMode } from '../state/gameStore';
+import { freshTurns, pickSeekers, type TurnBook } from '../game/match/hideTurns';
+import { hideTeam } from '../game/match/teams';
+import { changeSettings, cleanSettings, defaultSettings, type RoundSettings } from '../game/match/roundSettings';
 import type { LobbyMsg, LobbyOptionsMsg, LobbyPlayerMsg, RosterMsg } from './protocol';
 
 /**
@@ -35,6 +38,8 @@ export interface Lobby {
   players: LobbyPlayer[];
   /** Online play: rude names are swapped out. */
   online: boolean;
+  /** Hide-and-Seek: whose turn it is to seek (kept from round to round, never sent). */
+  turns: TurnBook;
 }
 
 export const HOST_ID = 0;
@@ -89,12 +94,14 @@ export function fitFfaSize(lobby: Lobby, wanted: number = lobby.options.ffaSize)
   return FFA.sizes.find((n) => n >= need) ?? Math.min(FFA.maxSize, Math.max(need, ...FFA.sizes));
 }
 
-export function createLobby(host: { name: string; character: CharacterId }, options: Omit<LobbyOptionsMsg, 'ffaSize'> & { ffaSize?: number }, online = false): Lobby {
+export function createLobby(host: { name: string; character: CharacterId }, options: Omit<LobbyOptionsMsg, 'ffaSize' | 'settings'> & { ffaSize?: number; settings?: RoundSettings }, online = false): Lobby {
+  const mode = isMatchMode(options.mode) ? options.mode : 'splat';
   const lobby: Lobby = {
     phase: 'lobby',
-    options: { ...options, mode: isMatchMode(options.mode) ? options.mode : 'splat', ffaSize: FFA.sizes.includes(options.ffaSize ?? -1) ? options.ffaSize! : FFA.defaultSize },
+    options: { ...options, mode, settings: cleanSettings(mode, options.settings), ffaSize: FFA.sizes.includes(options.ffaSize ?? -1) ? options.ffaSize! : FFA.defaultSize },
     players: [],
     online,
+    turns: freshTurns(),
   };
   lobby.players.push({
     id: HOST_ID,
@@ -243,20 +250,25 @@ export function setHandicap(lobby: Lobby, id: number, handicap: number): void {
 
 /**
  * Map, team size and Free-for-All player count (never smaller than the people need), bot level and game mode (an
- * unknown mode is ignored).
+ * unknown mode is ignored), and that mode's length and target (a new mode without any starts from its defaults).
  */
-export function setOptions(lobby: Lobby, o: Partial<LobbyOptionsMsg>): void {
+export function setOptions(lobby: Lobby, o: Partial<Omit<LobbyOptionsMsg, 'settings'>> & { settings?: Partial<RoundSettings> }): void {
   if (lobby.phase !== 'lobby') return;
   if (o.mapId) lobby.options.mapId = o.mapId;
   if (o.level) lobby.options.level = o.level;
-  if (isMatchMode(o.mode)) lobby.options.mode = o.mode;
+  if (isMatchMode(o.mode) && o.mode !== lobby.options.mode) {
+    lobby.options.mode = o.mode;
+    lobby.options.settings = defaultSettings(o.mode);
+  }
+  if (o.settings) lobby.options.settings = changeSettings(lobby.options.mode, lobby.options.settings, o.settings);
   if (o.teamSize !== undefined) lobby.options.teamSize = fitTeamSize(lobby, MATCH.teamSizes.includes(o.teamSize) ? o.teamSize : lobby.options.teamSize);
   if (o.ffaSize !== undefined) lobby.options.ffaSize = fitFfaSize(lobby, FFA.sizes.includes(o.ffaSize) ? o.ffaSize : lobby.options.ffaSize);
 }
 
 /**
  * Starts a round: everyone connected gets a roster place (people first on each team, then paint-bots up to the team
- * size; in Free-for-All everyone in joining order, host first, then paint-bots up to the player count); players'
+ * size; in Free-for-All and Hide-and-Seek everyone in joining order, host first, then paint-bots up to the player count,
+ * and in Hide-and-Seek Pink are the seekers whose turn it is); players'
  * `slot` is their roster index. Bot names never repeat or match a person's name.
  */
 export function startRound(lobby: Lobby, rand: () => number = Math.random): RosterMsg[] {
@@ -271,7 +283,7 @@ export function startRound(lobby: Lobby, rand: () => number = Math.random): Rost
   }
   const roster: RosterMsg[] = [];
   for (const p of lobby.players) p.slot = -1;
-  if (lobby.options.mode === 'ffa') {
+  if (lobby.options.mode === 'ffa' || lobby.options.mode === 'hide') {
     // Nobody shares a side (`sideOf`); the team field only alternates, it is never compared.
     const teamAt = (k: number): TeamId => (k % 2 ? 'teal' : 'pink');
     for (const p of lobby.players.filter((x) => plays(x) && x.connected)) {
@@ -279,6 +291,12 @@ export function startRound(lobby: Lobby, rand: () => number = Math.random): Rost
       roster.push({ name: p.name, team: teamAt(roster.length), human: true, hitsToOut: playerHitsToOut(getCharacter(p.character), p.handicap), level, character: p.character, client: p.id });
     }
     while (roster.length < lobby.options.ffaSize) roster.push({ name: pool.shift() ?? `Bot ${roster.length}`, team: teamAt(roster.length), human: false, hitsToOut: MATCH.hitsToOut, level, character: null, client: -1 });
+    if (lobby.options.mode === 'hide') {
+      // Who someone is between rounds is their device, not the connection or the name.
+      const keyOf = (client: number) => lobby.players.find((p) => p.id === client)?.token || `host-${client}`;
+      const seekers = pickSeekers(lobby.turns, roster.map((r) => (r.human ? keyOf(r.client) : null)), lobby.options.settings.seekers, rand);
+      roster.forEach((r, i) => (r.team = hideTeam(seekers.includes(i))));
+    }
     lobby.phase = 'round';
     return roster;
   }
@@ -322,7 +340,7 @@ export function rosterEntries(roster: readonly RosterMsg[]): RosterEntry[] {
 
 export function lobbyMessage(lobby: Lobby): LobbyMsg {
   // Never the tokens: another device could take someone's place with one.
-  return { phase: lobby.phase, options: { ...lobby.options }, players: lobby.players.map(({ token: _token, asked: _asked, ...p }) => ({ ...p })) };
+  return { phase: lobby.phase, options: { ...lobby.options, settings: { ...lobby.options.settings } }, players: lobby.players.map(({ token: _token, asked: _asked, ...p }) => ({ ...p })) };
 }
 
 // ---------------------------------------------------------------------------------------------------------------

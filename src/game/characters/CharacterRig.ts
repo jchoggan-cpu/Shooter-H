@@ -549,6 +549,24 @@ export class CharacterRig {
     this.muzzle.position.set(m[0] + HELD_OFFSET[0], m[1] + HELD_OFFSET[1], m[2] + HELD_OFFSET[2]).applyMatrix4(this.look.blasterLocal);
   }
 
+  /**
+   * Hide-and-Seek: someone found changes sides mid-round, so their paint colour does too. `look` is the same look built
+   * with the new colour (looks are cached per colour): only geometries with other vertex colours are swapped in.
+   */
+  repaint(look: BuiltLook, paint: string): void {
+    this.mesh.geometry = look.body;
+    look.extras.forEach((e, i) => {
+      if (this.skinnedExtras[i]) this.skinnedExtras[i].geometry = e.geometry;
+    });
+    const drawn = look.parts.filter((p) => p.geometry && !(p.kind === 'face' && p.face));
+    drawn.forEach((p, i) => {
+      if (this.partMeshes[i]) this.partMeshes[i].geometry = p.geometry!;
+    });
+    const bubble = this.bubble.material as MeshStandardMaterial;
+    bubble.color.set(paint);
+    bubble.emissive.set(paint);
+  }
+
   /** The muzzle in world space (where paint leaves the blaster). */
   muzzleWorld(out: Vector3): Vector3 {
     return this.muzzle.getWorldPosition(out);

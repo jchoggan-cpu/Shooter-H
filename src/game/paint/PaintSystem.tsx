@@ -20,7 +20,7 @@ import {
   Vector3,
 } from 'three';
 import { DecalGeometry } from 'three/examples/jsm/geometries/DecalGeometry.js';
-import { DROPLETS, GEAR, NET, PAINT, PHYSICS, PLAYER, SKILL_TUNING, SPLATS } from '../../config/constants';
+import { DROPLETS, GEAR, HIDE, NET, PAINT, PHYSICS, PLAYER, SKILL_TUNING, SPLATS } from '../../config/constants';
 import { stompKnock } from '../characters/skills';
 import type { GearFx } from '../gear/gearRuntime';
 import { useFireInput } from '../../hooks/useFireInput';
@@ -51,7 +51,7 @@ import { PaintRuntime } from './paintRuntime';
 import { RingSlots } from './ringBuffer';
 import { makeSplatAtlas, SPLAT_VARIANTS, stylize } from './stylize';
 import { dropletStep, nearCameraScale } from './nearFade';
-import { fullTank, sputterDue, stepTank } from './tank';
+import { fullTank, sputterDue, stepTank, type TankConfig } from './tank';
 import { getCharacter, SKILLS, tankConfig } from '../characters/characters';
 import { Targets } from './Targets';
 import { net } from '../../net/link';
@@ -83,6 +83,9 @@ const KIND_DROPS = GEAR.kindDrops;
 const NET_FX = new Set<GearFx>(['pickup', 'drop', 'appear', 'mineArmed', 'mineTriggered', 'minePop', 'mineFizzle', 'shieldOpen', 'shieldHit', 'shieldPop', 'throw', 'pump', 'empty']);
 const mineSplash = mineDef().splash;
 const NO_HOST: GearHost = { spawn: () => {}, splat: () => {}, clear: () => true, paint: () => {}, push: () => {}, fx: () => {} };
+
+/** Hide-and-Seek: the seekers' small, slow tank (HIDE in constants) instead of the character's own. */
+const hideTank = (c: Parameters<typeof tankConfig>[0], boost = 1) => ({ tankSize: HIDE.tankSize, fireRate: c.fireRate * boost * HIDE.rateShare, reloadTime: HIDE.reloadTime });
 
 /** Splat material: the canvas atlas as colour, alpha shape and bump; glossy; never fights the wall for depth. */
 function makeSplatMaterial() {
@@ -147,8 +150,10 @@ export function PaintSystem({ map, eye, match = null, movers = null }: { map: Ga
   const runtime = useMemo(() => {
     const r = new PaintRuntime();
     r.match = match;
-    r.tank = fullTank(tankConfig(character));
-    r.gear = new GearRuntime(map.pickups ?? [], match ? match.sides : ['pink'], NO_HOST);
+    // Hide-and-Seek: a small, slow tank for the seekers, and no gear lying about (it is about finding, not firepower).
+    const hiding = match?.mode === 'hide';
+    r.tank = fullTank(hiding ? hideTank(character) : tankConfig(character));
+    r.gear = new GearRuntime(hiding ? [] : (map.pickups ?? []), match ? match.sides : ['pink'], NO_HOST);
     r.gear.local = match?.me ?? 0;
     // No mines or shields over an elevator: the cabin would leave them floating in the shaft.
     if (map.movers?.length) r.gear.noPlace = (x, z, margin) => overMover(map, x, z, margin);
@@ -157,15 +162,17 @@ export function PaintSystem({ map, eye, match = null, movers = null }: { map: Ga
   const gear = runtime.gear!;
   // Tank tuning per fire-rate boost, made once per boost value (not every physics step).
   const tanks = useMemo(() => {
-    const cache = new Map<number, ReturnType<typeof tankConfig>>();
+    const cache = new Map<number, TankConfig>();
     return {
-      get(boost: number) {
+      get(boost: number): TankConfig {
         let t = cache.get(boost);
-        if (!t) cache.set(boost, (t = tankConfig(character, boost)));
+        if (!t) cache.set(boost, (t = match?.mode === 'hide' ? hideTank(character, boost) : tankConfig(character, boost)));
         return t;
       },
     };
-  }, [character]);
+  }, [character, match]);
+  // Hide-and-Seek: hiders carry no blaster (this follows the role).
+  const hider = useGameStore((s) => s.hide?.role === 'hider') && !!match;
   const thirdPerson = useGameStore((s) => s.thirdPerson);
   const reloadSeen = useRef(0);
   const triggerSeen = useRef(0);
@@ -773,7 +780,7 @@ export function PaintSystem({ map, eye, match = null, movers = null }: { map: Ga
       }
     }
     const q = match.participants[index];
-    if (!q || isOut(q.state)) return;
+    if (!q || isOut(q.state) || !match.mayFire(index)) return;
     const d = net.drives.get(index);
     // Near where it is believed to be (its newest pose) or where it is drawn here.
     const g = d?.guard.position;
@@ -918,7 +925,7 @@ export function PaintSystem({ map, eye, match = null, movers = null }: { map: Ga
     if (!match) return;
     const q = match.participants[index];
     if (!q) return;
-    const running = match.running && !isOut(q.state);
+    const running = match.running && !isOut(q.state) && !match.held(index);
     if (act.a === 'extra') {
       if (!running) return;
       const [ox, oy, oz] = act.o;
@@ -972,7 +979,7 @@ export function PaintSystem({ map, eye, match = null, movers = null }: { map: Ga
     // In Team Splat nothing moves while the match is paused (Esc) or over, and nobody fires while painted out.
     const paused = !!match && !match.running;
     // Knocked off balance by a stomp: no firing for a moment either.
-    const canFire = !match || (!paused && !isOut(match.player.state) && !match.stunned(me));
+    const canFire = !match || (!paused && !isOut(match.player.state) && !match.stunned(me) && match.mayFire(me));
     if (!canFire) inp.pulses = 0;
     // Step 3b host: guests' own shots and requests (extra items, slot keys, swaps, stomps, bubble shields).
     if (hosting) {
@@ -1021,7 +1028,8 @@ export function PaintSystem({ map, eye, match = null, movers = null }: { map: Ga
   );
   const autoStep = (dt: number, inp: typeof input.current, canFire: boolean, usingMain: boolean, mine: (typeof gear.people)[number]) => {
     const s = useGameStore.getState();
-    const enabled = !!match && !spectator && canFire && s.touchMode && s.pointerLocked && controlsFeatures(s.controls, s.autoSplat).autoSplat;
+    // Never in Hide-and-Seek: the trigger pulling itself would give hidden players away.
+    const enabled = !!match && match.mode !== 'hide' && !spectator && canFire && s.touchMode && s.pointerLocked && controlsFeatures(s.controls, s.autoSplat).autoSplat;
     let onTarget = false;
     const def = usingMain && mine.inv.main ? blasterDef(mine.inv.main.id) : GEAR_DEFS.splatShot;
     if (enabled && match) {
@@ -1174,6 +1182,8 @@ export function PaintSystem({ map, eye, match = null, movers = null }: { map: Ga
         const q = ps[k];
         const out = isOut(q.state);
         const wasOut = gear.bodies[k].out;
+        // (Sides change in Hide-and-Seek: whoever is found seeks.)
+        gear.bodies[k].team = match.sides[k];
         gear.setBody(k, q.feet.x, q.feet.y, q.feet.z, q.height, out);
         if (out && !wasOut && q.collider >= 0) gear.paintedOut(k);
       }
@@ -1302,7 +1312,7 @@ export function PaintSystem({ map, eye, match = null, movers = null }: { map: Ga
       <primitive object={decals.group} />
       <primitive object={drops.mesh} />
       {/* The first-person blaster; in third person the character holds its own. */}
-      {!thirdPerson && !spectator && <Blaster runtime={runtime} gear={gear} />}
+      {!thirdPerson && !spectator && !hider && <Blaster runtime={runtime} gear={gear} />}
       {/* Step 2.6: pickups, dropped gear, mines and shields. */}
       <GearWorld gear={gear} runtime={runtime} />
       {/* Balloons and practice buddies are for Practice; Team Splat keeps the field clear for the two teams. */}

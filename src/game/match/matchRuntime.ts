@@ -1,10 +1,11 @@
 import { Vector3, type Object3D } from 'three';
 import { releaseCapture } from '../../hooks/usePointerLock';
-import { BOTS, CTF, FFA, MATCH, TEAM_COLORS, type BotLevelId } from '../../config/constants';
+import { BOTS, CTF, FFA, HIDE, MATCH, TEAM_COLORS, type BotLevelId } from '../../config/constants';
 import { matchRunning, modeRules, useGameStore, type AwardLine, type BoardRow, type FeedLine, type FlagChip, type MatchMode, type RankLine } from '../../state/gameStore';
 import { buildFfaGoals, buildTeamGoals, type TeamGoals } from '../bots/botGoals';
 import { yawToward, wrapAngle } from '../bots/botBrain';
-import { buildNavGrid, type NavGrid } from '../bots/navGrid';
+import { buildNavGrid, nearestNode, type NavGrid } from '../bots/navGrid';
+import { hideSpotFinder } from '../bots/hideSpots';
 import { playFlag, playPaintedOut } from '../paint/paintAudio';
 import { RagdollBudget } from '../characters/ragdollState';
 import type { GameMap, SpawnPoint } from '../world/mapTypes';
@@ -12,6 +13,9 @@ import type { Special } from '../characters/CharacterRig';
 import type { MatchResult } from '../../state/gameStore';
 import { addSkillShow, awards, createMatch, ffaAwards, ffaRanking, recordHit, recordPaintOut, recordSplat, tickMatch, type FeedEntry, type MatchRules, type MatchState } from './matchState';
 import { carriedBy, createFlags, dropFlag, flagAwards, flagEventToMatch, stepFlags, type FlagEventKind, type FlagLander, type FlagListener, type FlagMatchState, type FlagPerson, type FlagRules } from './flagState';
+import { createHide, hiddenFor, hiddenLeft, hideAwards, isHeld, markFound, maySplat, mirrorHide, seekerCount, seekerMask, stepCloseCalls, stepHide, stepNoises, type HidePhase, type HideState } from './hideState';
+import { playFound, playHideNoise, playSeekStart } from './hideSounds';
+import { defaultSettings, type RoundSettings } from './roundSettings';
 import { flagDropSpot, flagSpots } from '../world/flagPlacement';
 import { ffaSpots, ffaStartSeed, ffaStartSpots } from '../world/ffaSpawns';
 import { flagGoal, flagPointer, type FlagGoalKind } from './flagPointer';
@@ -26,7 +30,7 @@ import {
   type ParticipantState,
   type SplatResult,
 } from './splatState';
-import { buildFfaRoster, buildRoster, otherTeam, paintColorOf, pickSpawn, rivalSides, sideOf, TEAM_NAMES, TEAMS, teamSpawns, type RosterEntry, type Side, type TeamId } from './teams';
+import { buildFfaRoster, buildHideRoster, buildRoster, hideTeam, otherTeam, paintColorOf, pickSpawn, rivalSides, sideOf, TEAM_NAMES, TEAMS, teamSpawns, type RosterEntry, type Side, type TeamId } from './teams';
 
 /** The pointer's words for the other team's flag (built once). */
 const FLAG_LABEL: Record<TeamId, string> = { pink: `${TEAM_NAMES.pink} flag`, teal: `${TEAM_NAMES.teal} flag` };
@@ -92,7 +96,7 @@ export interface MatchNetHooks {
   score(): void;
   respawned(index: number, sp: SpawnPoint): void;
   /** `flagStats`: Capture the Flag only, per participant: grabs, captures, returns. */
-  finished(result: MatchResult, stats: [number, number, number][], flagStats?: [number, number, number][]): void;
+  finished(result: MatchResult, stats: [number, number, number][], flagStats?: [number, number, number][], hideStats?: [number, number][]): void;
   /** Someone's skill showing in the world (a stomp's ring, a bounce pad), for every device to draw. */
   skill(kind: SkillShowKind, index: number, x: number, y: number, z: number, life: number): void;
 }
@@ -151,6 +155,11 @@ export class MatchRuntime {
   /** Told about every flag event (grab, capture, return, home, drop) after the match has handled it (net seam). */
   flagListener: FlagListener | null = null;
   private readonly flagPeople: FlagPerson[];
+  /** Hide-and-Seek state (null in other modes): stepped where the match decides, mirrored from snapshots on a guest. */
+  readonly hide: HideState | null;
+  /** Hide-and-Seek: a hider made a noise (the seeker bots listen), and the pings showing (HideWorld.tsx draws them). */
+  onHideNoise: ((place: number, x: number, y: number, z: number) => void) | null = null;
+  readonly pings: { x: number; y: number; z: number; at: number }[] = [];
   readonly match: MatchState;
   readonly spawns: Record<TeamId, SpawnPoint[]>;
   /** Free-for-All: the spawn spots everyone comes back at (the map's own or derived; empty in team modes). */
@@ -203,18 +212,27 @@ export class MatchRuntime {
      * (from the host's lobby) replaces the one-device line-up, `me` is this device's place in it and `authority`
      * false makes it a guest's mirror.
      */
-    opts: { teamSize: number; ffaSize?: number; level: BotLevelId; playerHits: number; ragdollCap?: number; roster?: RosterEntry[]; me?: number; authority?: boolean; mode?: MatchMode; round?: number },
+    opts: { teamSize: number; ffaSize?: number; level: BotLevelId; playerHits: number; ragdollCap?: number; roster?: RosterEntry[]; me?: number; authority?: boolean; mode?: MatchMode; round?: number; settings?: RoundSettings; seekers?: readonly number[] },
     rand: () => number = Math.random,
   ) {
     this.mode = opts.mode ?? 'splat';
-    const mr = modeRules(this.mode);
-    this.rules = { scoreToWin: mr.scoreToWin, duration: mr.duration, feedSize: MATCH.feedSize, paintOutsScore: mr.paintOutsScore, perPlace: mr.perPlace };
+    const settings = opts.settings ?? defaultSettings(this.mode);
+    const mr = modeRules(this.mode, settings);
+    const hiding = this.mode === 'hide';
+    this.flagRules.capturesToWin = mr.scoreToWin;
+    this.rules = { scoreToWin: mr.scoreToWin, duration: hiding ? settings.hide : mr.duration, feedSize: MATCH.feedSize, paintOutsScore: mr.paintOutsScore, perPlace: mr.perPlace };
     this.ragdolls = new RagdollBudget(opts.ragdollCap);
     this.me = opts.me ?? 0;
     this.spectator = this.me < 0;
     this.authority = opts.authority ?? true;
     const line = { level: opts.level, playerHits: opts.playerHits, botHits: MATCH.hitsToOut };
-    this.roster = opts.roster ?? (this.mode === 'ffa' ? buildFfaRoster(opts.ffaSize ?? FFA.defaultSize, line, rand) : buildRoster(opts.teamSize, line, rand));
+    this.roster =
+      opts.roster ??
+      (hiding
+        ? buildHideRoster(opts.ffaSize ?? FFA.defaultSize, opts.seekers ?? [0], line, rand)
+        : this.mode === 'ffa'
+          ? buildFfaRoster(opts.ffaSize ?? FFA.defaultSize, line, rand)
+          : buildRoster(opts.teamSize, line, rand));
     this.sides = this.roster.map((e) => sideOf(this.mode, e));
     this.colors = this.roster.map((e) => paintColorOf(this.mode, e));
     this.spawns = { pink: teamSpawns(map, 'pink'), teal: teamSpawns(map, 'teal') };
@@ -224,9 +242,15 @@ export class MatchRuntime {
     const pos = (team: TeamId) => this.spawns[team].map((s) => s.position);
     const goalOpts = { lanes: BOTS.lanes, spawnKeepOut: BOTS.spawnKeepOut };
     // Free-for-All spots (given or derived); should a map ever yield none, its plain spawn points (every map has some).
-    const ffa = this.mode === 'ffa' ? ffaSpots(map, this.nav) : [];
-    this.ffaSpawns = this.mode === 'ffa' && !ffa.length ? map.spawnPoints : ffa;
-    if (this.mode === 'ffa') {
+    // Hide-and-Seek starts its hiders on them too, away from where the seekers wait (their base).
+    const spread = this.mode === 'ffa' || hiding;
+    let ffa = spread ? ffaSpots(map, this.nav) : [];
+    if (hiding) {
+      const apart = ffa.filter((s) => this.spawns.pink.every((b) => Math.hypot(b.position[0] - s.position[0], b.position[2] - s.position[2]) >= HIDE.startApart));
+      if (apart.length >= 3) ffa = apart;
+    }
+    this.ffaSpawns = spread && !ffa.length ? map.spawnPoints : ffa;
+    if (spread) {
       // No teams: every bot roams the same points spread over the whole map (botGoals.ts).
       const roam = buildFfaGoals(this.nav, this.ffaSpawns.map((s) => s.position), { count: FFA.roamPoints, lanes: FFA.lanes, keepOut: FFA.spawnKeepOut });
       this.goals = { pink: roam, teal: roam };
@@ -235,12 +259,23 @@ export class MatchRuntime {
         pink: buildTeamGoals(this.nav, map.size, pos('pink'), pos('teal'), goalOpts),
         teal: buildTeamGoals(this.nav, map.size, pos('teal'), pos('pink'), goalOpts),
       };
-    this.ffaStart = this.mode === 'ffa' ? ffaStartSpots(this.ffaSpawns, this.roster.length, ffaStartSeed(this.roster.map((e) => e.name), opts.round ?? 0)) : [];
+    const starts = spread ? ffaStartSpots(this.ffaSpawns, this.roster.length, ffaStartSeed(this.roster.map((e) => e.name), opts.round ?? 0)) : [];
+    let waiting = 0;
+    this.ffaStart = hiding ? this.roster.map((e, i) => (e.team === 'pink' ? this.spawns.pink[waiting++ % this.spawns.pink.length] : starts[i])) : starts;
+    this.hide = hiding
+      ? createHide(
+          this.roster.length,
+          this.roster.flatMap((e) => (e.team === 'pink' ? [e.index] : [])),
+          { hideTime: settings.hide, seekTime: settings.time },
+        )
+      : null;
     this.match = createMatch(this.roster.length, this.rules);
+    if (this.hide) this.match.scores.teal = hiddenLeft(this.hide);
     this.shots = this.roster.map(() => 0);
     const slot = { pink: 0, teal: 0 };
     this.participants = this.roster.map((entry, i) => {
-      const rules: ParticipantRules = { hitsToOut: entry.hitsToOut, respawnTime: MATCH.respawnTime, shieldTime: MATCH.shieldTime };
+      // Hide-and-Seek: one splat and you are found, then a short moment before playing on.
+      const rules: ParticipantRules = { hitsToOut: hiding ? 1 : entry.hitsToOut, respawnTime: hiding ? HIDE.foundTime : MATCH.respawnTime, shieldTime: MATCH.shieldTime };
       const list = this.spawns[entry.team];
       const sp = this.ffaStart[i] ?? list[slot[entry.team]++ % list.length];
       return {
@@ -268,6 +303,7 @@ export class MatchRuntime {
     });
     // Captures are counted straight into the match's scores (one count; Capture the Flag never scores paint-outs).
     this.flags = this.mode === 'flag' ? createFlags(flagSpots(map, this.nav), this.roster.length, this.match.scores) : null;
+    this.feetOf = this.participants.map((p) => p.feet);
     this.flagPeople = this.participants.map((p) => ({ team: p.entry.team, x: p.feet.x, y: p.feet.y, z: p.feet.z, inPlay: true }));
     const watchRules: ParticipantRules = { hitsToOut: MATCH.hitsToOut, respawnTime: MATCH.respawnTime, shieldTime: MATCH.shieldTime };
     this.watcher = {
@@ -318,6 +354,8 @@ export class MatchRuntime {
    * now); in team modes its start spawn, as before.
    */
   rescueSpawn(index: number): SpawnPoint {
+    if (this.hide?.seeker[index]) return pickSpawn(this.spawns.pink, this.othersInPlay(index));
+    if (this.hide) return pickSpawn(this.ffaSpawns, this.othersInPlay(index), Infinity);
     if (this.mode !== 'ffa' || !this.ffaSpawns.length) return this.startSpawn(index);
     return pickSpawn(this.ffaSpawns, this.othersInPlay(index), Infinity);
   }
@@ -421,6 +459,8 @@ export class MatchRuntime {
     // A guest never decides: its paint is only for show, the host's copy of the same paint counts.
     if (!v || !s || this.match.over || !this.running || !this.authority) return 'ignored';
     if (__SPLAT_TESTHOOKS__ && victim === this.me && this.protectPlayer) return 'shielded';
+    // Hide-and-Seek: only a seeker's paint counts, and only once the seeking is on.
+    if (this.hide && !maySplat(this.hide, shooter)) return 'ignored';
     const r = splatParticipant(v.state, this.sides[shooter], this.sides[victim], v.rules);
     v.state = r.state;
     if (r.result === 'shielded') this.netHooks?.hit(victim, shooter, point, dirX, dirZ, 'shielded');
@@ -445,14 +485,22 @@ export class MatchRuntime {
       // Capture the Flag: a carrier painted out drops the flag at their feet (before the score line).
       this.dropCarried(victim, shooter);
       const won = recordPaintOut(this.match, shooter, victim, this.roster, this.rules);
-      playPaintedOut(victim === this.me ? 0 : v.feet.distanceTo(this.player.feet));
+      if (this.hide && markFound(this.hide, victim, shooter)) this.rolesChanged();
+      this.playOut(v);
       this.showScores();
       this.netHooks?.score();
-      if (victim === this.me) store.setMe({ out: { by: s.entry.name, byTeam: s.entry.team, byColor: this.paintColor(shooter), respawnIn: MATCH.respawnTime } });
+      if (victim === this.me) store.setMe({ out: { by: s.entry.name, byTeam: s.entry.team, byColor: this.paintColor(shooter), respawnIn: v.rules.respawnTime } });
       if (shooter === this.me) store.setMe({ paintOuts: this.match.stats[this.me].paintOuts });
       if (won) this.finish();
     }
     return r.result;
+  }
+
+  /** The sound for someone painted out (Hide-and-Seek: found). */
+  private playOut(v: Participant): void {
+    const distance = v.entry.index === this.me ? 0 : v.feet.distanceTo(this.player.feet);
+    if (this.hide) playFound(distance);
+    else playPaintedOut(distance);
   }
 
   /**
@@ -467,10 +515,11 @@ export class MatchRuntime {
     const t = v.state.target;
     if (result === 'out') {
       t.status = 'out';
-      t.respawnIn = MATCH.respawnTime;
+      t.respawnIn = v.rules.respawnTime;
       v.outBy = shooter;
       this.match.stats[shooter].paintOuts++;
       this.match.stats[victim].timesOut++;
+      if (this.hide && markFound(this.hide, victim, shooter)) this.rolesChanged();
     } else t.hits++;
     this.match.stats[shooter].splatsPlaced++;
     v.hitX = point.x - dirX * 10;
@@ -485,8 +534,8 @@ export class MatchRuntime {
       store.setMe({ splats: t.hits });
     }
     if (result === 'out') {
-      playPaintedOut(victim === this.me ? 0 : v.feet.distanceTo(this.player.feet));
-      if (victim === this.me) store.setMe({ out: { by: s.entry.name, byTeam: s.entry.team, byColor: this.paintColor(shooter), respawnIn: MATCH.respawnTime } });
+      this.playOut(v);
+      if (victim === this.me) store.setMe({ out: { by: s.entry.name, byTeam: s.entry.team, byColor: this.paintColor(shooter), respawnIn: v.rules.respawnTime } });
       if (shooter === this.me) store.setMe({ paintOuts: this.match.stats[this.me].paintOuts });
     }
   }
@@ -563,7 +612,7 @@ export class MatchRuntime {
     let n = 0;
     this.showSkill('stomp', by, x, y, z, 0.6);
     for (const p of this.participants) {
-      if (!this.rivals(by, p.entry.index) || isOut(p.state) || isShielded(p.state)) continue;
+      if (!this.rivals(by, p.entry.index) || isOut(p.state) || isShielded(p.state) || this.held(p.entry.index)) continue;
       const k = knockFn(p.feet.x - x, p.feet.z - z, p.feet.y - y);
       if (!k || !clear(p)) continue;
       p.knock.x = k.vx;
@@ -591,8 +640,116 @@ export class MatchRuntime {
       byColor: this.paintColor(f.by),
       victim: v?.name ?? '?',
       victimTeam: v?.team ?? 'teal',
-      victimColor: v ? this.paintColor(f.victim) : TEAM_COLORS.teal,
+      // Hide-and-Seek: whoever was found shows as the hider they were.
+      victimColor: v && !this.hide ? this.paintColor(f.victim) : TEAM_COLORS.teal,
     };
+  }
+
+  // ------------------------------------------------------------------------------------------
+  // Hide-and-Seek
+  // ------------------------------------------------------------------------------------------
+
+  /** Whether participant `index` waits with their eyes covered (a seeker while the others hide): no moving, no looking. */
+  held(index: number): boolean {
+    return !!this.hide && isHeld(this.hide, index);
+  }
+
+  /** Whether participant `index` may fire paint (Hide-and-Seek: only seekers, once the seeking is on). */
+  mayFire(index: number): boolean {
+    return !this.hide || maySplat(this.hide, index);
+  }
+
+  /** Whether participant `index` is hiding right now. */
+  hidden(index: number): boolean {
+    return this.hide?.seeker[index] === false;
+  }
+
+  /** Whether this device draws `index`'s name (a hider's would give them away). */
+  showsTag(index: number): boolean {
+    return !this.hidden(index);
+  }
+
+  /** Whether this device draws `index` at all: a screen that only watches never shows who is still hidden. */
+  showsBody(index: number): boolean {
+    return !this.spectator || !this.hidden(index);
+  }
+
+  private roleSerial = 0;
+
+  /** Sides, colours and the count follow the roles; the HUD and the drawn bodies hear of it. */
+  private rolesChanged(): void {
+    const h = this.hide!;
+    this.roster.forEach((e, i) => {
+      e.team = hideTeam(h.seeker[i]);
+      this.sides[i] = sideOf(this.mode, e);
+      this.colors[i] = paintColorOf(this.mode, e);
+    });
+    this.match.scores.teal = hiddenLeft(h);
+    this.match.scores.pink = h.starter.length - h.starter.filter(Boolean).length - hiddenLeft(h);
+    this.roleSerial++;
+    const store = useGameStore.getState();
+    if (this.me >= 0 && store.myPaint !== this.paintColor(this.me)) store.setMyPaint(this.paintColor(this.me));
+    this.syncHideHud();
+  }
+
+  /** Writes the Hide-and-Seek HUD to the store. */
+  syncHideHud(): void {
+    const h = this.hide;
+    if (!h) return;
+    useGameStore.getState().setHide({ phase: h.phase, role: this.spectator ? 'watcher' : h.seeker[this.me] ? 'seeker' : 'hider', hidden: hiddenLeft(h), seekers: seekerCount(h), serial: this.roleSerial, mask: seekerMask(h) });
+  }
+
+  /** Guest: the phase, the roles and the clock from a snapshot. */
+  mirrorHide(phase: HidePhase, mask: number): void {
+    const h = this.hide;
+    if (!h) return;
+    const before = h.phase;
+    if (mirrorHide(h, phase, mask, this.match.timeLeft)) this.rolesChanged();
+    if (before === 'hide' && h.phase === 'seek' && h.sought < 3) playSeekStart();
+    this.hideNoises();
+  }
+
+  /** The hiders' noises, on every device by itself (hideState.ts): the sound, the late ping, and the seeker bots' ears. */
+  private hideNoises(): void {
+    stepNoises(this.hide!, (i, ping) => {
+      const f = this.participants[i].feet;
+      playHideNoise(i, i === this.me ? 0 : f.distanceTo(this.player.feet));
+      if (ping) {
+        if (this.pings.length >= 8) this.pings.shift();
+        this.pings.push({ x: f.x, y: f.y, z: f.z, at: this.match.elapsed });
+      }
+      this.onHideNoise?.(i, f.x, f.y, f.z);
+    });
+  }
+
+  private stepHideRules(dt: number): void {
+    const h = this.hide!;
+    const m = this.match;
+    const what = stepHide(h, m, dt);
+    if (what === 'seek') {
+      playSeekStart();
+      this.syncHideHud();
+    } else if (what) {
+      m.over = true;
+      m.winner = what === 'found' ? 'pink' : 'teal';
+      m.endReason = what === 'found' ? 'score' : 'time';
+      this.syncHud();
+      this.finish();
+      return;
+    }
+    // Bots pick their spots from the map's nooks, worked out a little each step.
+    hideSpotFinder(this.nav).step();
+    this.hideNoises();
+    stepCloseCalls(h, this.feetOf, (i) => !isOut(this.participants[i].state));
+    this.syncHud();
+  }
+  private readonly feetOf: Vector3[];
+
+  /** Where someone just found plays on: right there when a grown-up-sized body fits, else from the seekers' start. */
+  private foundSpawn(p: Participant): SpawnPoint {
+    const n = nearestNode(this.nav, p.feet.x, p.feet.y, p.feet.z, HIDE.foundRing);
+    if (n >= 0 && Math.abs(this.nav.y[n] - p.feet.y) <= HIDE.foundRise) return { id: 'found', position: [this.nav.x[n], this.nav.y[n], this.nav.z[n]], yaw: p.yaw };
+    return pickSpawn(this.spawns.pink, this.othersInPlay(p.entry.index));
   }
 
   // ------------------------------------------------------------------------------------------
@@ -749,13 +906,17 @@ export class MatchRuntime {
       if (tickParticipant(p.state, dt, p.rules)) {
         const others = this.othersInPlay(i);
         // Free-for-All: the spot farthest from everyone in play; team modes: the team's spawns, in order past 6 m.
-        const sp = this.mode === 'ffa' ? pickSpawn(this.ffaSpawns, others, Infinity) : pickSpawn(this.spawns[p.entry.team], others);
+        const sp = this.hide ? this.foundSpawn(p) : this.mode === 'ffa' ? pickSpawn(this.ffaSpawns, others, Infinity) : pickSpawn(this.spawns[p.entry.team], others);
         p.feet.set(...sp.position);
         p.yaw = sp.yaw;
         p.epoch = (p.epoch + 1) & 0xff;
         p.respawnAt?.(sp);
         this.netHooks?.respawned(i, sp);
       }
+    }
+    if (this.hide) {
+      this.stepHideRules(dt);
+      return;
     }
     if (this.flags) {
       this.stepFlagRules(dt);
@@ -796,7 +957,7 @@ export class MatchRuntime {
     if (this.shown.ended) return;
     this.shown.ended = true;
     const m = this.match;
-    const list = this.flags ? flagAwards(m, this.flags) : this.mode === 'ffa' ? ffaAwards(m) : awards(m);
+    const list = this.hide ? hideAwards(this.hide) : this.flags ? flagAwards(m, this.flags) : this.mode === 'ffa' ? ffaAwards(m) : awards(m);
     const lines: AwardLine[] = list.map((a) => {
       const who = a.winner >= 0 ? this.roster[a.winner] : null;
       return { title: a.title, detail: a.detail, name: who?.name ?? null, team: who?.team ?? null, color: who ? this.paintColor(a.winner) : null, value: a.value };
@@ -820,11 +981,18 @@ export class MatchRuntime {
       result.ranking = this.ranking();
       result.myIndex = this.me;
     }
+    const h = this.hide;
+    if (h) {
+      result.mode = 'hide';
+      result.stillHidden = this.roster.filter((e) => !h.seeker[e.index]).map((e) => e.name);
+      if (this.me >= 0) result.hideMine = { finds: h.finds[this.me], hiddenFor: h.starter[this.me] ? -1 : Math.round(hiddenFor(h, this.me)) };
+    }
     useGameStore.getState().endMatch(result);
     this.netHooks?.finished(
       result,
       m.stats.map((x) => [x.paintOuts, x.timesOut, x.splatsPlaced]),
       this.flags?.stats.map((x) => [x.grabs, x.captures, x.returns]),
+      h?.finds.map((n, i) => [n, h.starter[i] ? -1 : Math.round(hiddenFor(h, i))]),
     );
     releaseCapture({ quiet: true });
   }

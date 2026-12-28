@@ -94,6 +94,24 @@ export function holdingCorrection(down: Vec3, minLean: number = TILT.correctionL
   return best;
 }
 
+/**
+ * The player's own fix for a device that tilts the wrong way (the start / pause screens' "Tilt fix"):
+ * 'auto' trusts `holdingCorrection`; the others name where tipping forward went, and turn the stick back so it goes
+ * forward (and switch the automatic check off, so the two never stack).
+ */
+export type TiltFix = 'auto' | 'right' | 'left' | 'back';
+export const TILT_FIXES: readonly TiltFix[] = ['auto', 'right', 'left', 'back'];
+export const isTiltFix = (v: unknown): v is TiltFix => typeof v === 'string' && (TILT_FIXES as readonly string[]).includes(v);
+
+/** The stick turned back for a fix: forward that went right / left / back comes out forward. */
+export function applyTiltFix(stick: StickReading, fix: TiltFix): StickReading {
+  if (fix === 'auto' || stick.magnitude === 0) return stick;
+  const { x, y } = stick;
+  if (fix === 'right') return { ...stick, x: -y, y: x };
+  if (fix === 'left') return { ...stick, x: y, y: -x };
+  return { ...stick, x: -x, y: -y };
+}
+
 const dot = (a: Vec3, b: Vec3) => a.x * b.x + a.y * b.y + a.z * b.z;
 const cross = (a: Vec3, b: Vec3): Vec3 => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
 function normalise(v: Vec3): Vec3 | null {
@@ -199,6 +217,8 @@ export class TiltTracker {
   private wantCentre = true;
   /** The quarter turn from `holdingCorrection`, taken with each neutral. */
   private correction = 0;
+  /** Off while the player has picked their own fix (`TiltFix`). */
+  autoCorrect = true;
   private reading: StickReading = STICK_REST;
   /** Readings taken (for "no data" detection). */
   samples = 0;
@@ -229,7 +249,7 @@ export class TiltTracker {
     this.last = time;
     if (time < this.settleUntil) return (this.reading = STICK_REST);
     if (this.wantCentre || !this.ref) {
-      this.correction = holdingCorrection(this.down);
+      this.correction = this.autoCorrect ? holdingCorrection(this.down) : 0;
       this.ref = makeReference(toScreen(this.down, this.correction));
       this.wantCentre = false;
       return (this.reading = STICK_REST);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TILT } from '../config/constants';
 import { mergedMoveKeys, freshMove } from './inputState';
-import { checkedScreenAngle, holdingCorrection, gravityFromOrientation, isTap, makeReference, screenAngle, smoothDown, stickFromTilt, suppressCrossTalk, TapWatch, tiltAngles, TiltTracker, toScreen, type Vec3 } from './tiltMath';
+import { applyTiltFix, checkedScreenAngle, holdingCorrection, gravityFromOrientation, isTap, makeReference, screenAngle, smoothDown, stickFromTilt, suppressCrossTalk, TapWatch, tiltAngles, TiltTracker, toScreen, type Vec3 } from './tiltMath';
 
 const close = (a: Vec3, b: Vec3, d = 6) => {
   expect(a.x).toBeCloseTo(b.x, d);
@@ -361,4 +361,23 @@ describe('holdingCorrection (a device reporting tilt a quarter turn off, like th
       expect(Math.abs(right.y)).toBeLessThan(0.15);
     });
   }
+});
+
+describe('applyTiltFix (the player\'s own fix)', () => {
+  const st = (x: number, y: number) => ({ x, y, magnitude: Math.hypot(x, y), sprint: false });
+  it('turns where forward went back to forward, keeping a pure rotation', () => {
+    expect(applyTiltFix(st(1, 0), 'right')).toMatchObject({ x: -0, y: 1 });
+    expect(applyTiltFix(st(-1, 0), 'right')).toMatchObject({ x: -0, y: -1 });
+    expect(applyTiltFix(st(0, 1), 'right')).toMatchObject({ x: -1, y: 0 }); // what was forward (tilting left) is left
+    expect(applyTiltFix(st(-1, 0), 'left')).toMatchObject({ x: 0, y: 1 });
+    expect(applyTiltFix(st(0, -1), 'back')).toMatchObject({ x: -0, y: 1 });
+    expect(applyTiltFix(st(0.3, 0.4), 'auto')).toMatchObject({ x: 0.3, y: 0.4 });
+  });
+  it('a tracker with its automatic check off applies no turn', () => {
+    const t = new TiltTracker();
+    t.autoCorrect = false;
+    t.sample(60, 0, 90, 0);
+    t.sample(60, 0, 90, 0.05);
+    expect(t.turn).toBe(0);
+  });
 });

@@ -8,7 +8,8 @@ import { modeRules, useGameStore, type GameMode, type MatchMode } from '../state
 import { CharacterPicker } from './CharacterPicker';
 import type { TouchPref } from '../input/touchMode';
 import { CONTROLS_LABEL, CONTROLS_MODES, type ControlsMode } from '../input/controlsMode';
-import { findSecureUrl, readTiltEnv, tiltChosen, useTiltUi } from '../input/tiltInput';
+import { findSecureUrl, readTiltEnv, setTiltFix, tiltChosen, useTiltUi } from '../input/tiltInput';
+import type { TiltFix } from '../input/tiltMath';
 import { tiltNote, tiltStart } from '../input/tiltStatus';
 import { session, useNetUi } from '../net/session';
 
@@ -249,10 +250,19 @@ function KeyboardHelp() {
  * pause screens (touch mode only). Picking any choice clears an old note (and an earlier "no" to tilt, so picking
  * Tilt again asks again at the next tap).
  */
+/** Where tipping forward went: picking it turns tilt back the right way (for a phone that reports tilt turned). */
+const TILT_FIX_LABELS: { id: TiltFix; name: string }[] = [
+  { id: 'auto', name: 'None' },
+  { id: 'right', name: 'Went right' },
+  { id: 'left', name: 'Went left' },
+  { id: 'back', name: 'Went back' },
+];
+
 export function ControlsChoice() {
   const controls = useGameStore((s) => s.controls);
   const autoSplat = useGameStore((s) => s.autoSplat);
   const note = useTiltUi((s) => s.note);
+  const fix = useTiltUi((s) => s.fix);
   const secureUrl = useTiltUi((s) => s.secureUrl);
   const store = useGameStore.getState;
   // Before tilt has even started: say now if it can't work on this page.
@@ -284,6 +294,14 @@ export function ControlsChoice() {
           ]}
           value={autoSplat ? 'on' : 'off'}
           onPick={(v) => store().setAutoSplat(v === 'on')}
+        />
+      )}
+      {controls === 'tilt' && (
+        <Choice<TiltFix>
+          label="Tilt fix (if forward went the wrong way)"
+          options={TILT_FIX_LABELS}
+          value={fix}
+          onPick={(f) => setTiltFix(f)}
         />
       )}
       {shown && (

@@ -491,6 +491,8 @@ never "kill", "damage", "die").
     Windows Firewall with the second port (the same Node.js program rule should cover it).
   - The quarter-turn correction is decided at each neutral moment from which screen edge is lowest; held flatter than
     about 24° (`TILT.correctionLean`) it can't tell and assumes the device is right. Not yet confirmed on the real Duo.
+    The player's own **Tilt fix** (start / pause screens with Tilt: None / Went right / Went left / Went back,
+    `applyTiltFix`, remembered per device) turns the stick back and switches the automatic check off.
     `?tiltdebug` shows the raw beta / gamma, both reported screen angles, the page size, the angle used and the turn.
   - Auto-splat runs in every match round (Team Splat, Capture the Flag, Free-for-All), not in Practice (its targets
     are not candidates); its sight ray ignores people, so it can fire at a rival standing behind someone else (a

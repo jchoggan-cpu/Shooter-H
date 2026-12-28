@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { TILT } from '../config/constants';
 import { useGameStore } from '../state/gameStore';
 import { localControls } from './inputState';
-import { checkedScreenAngle, screenAngle, TiltTracker } from './tiltMath';
+import { applyTiltFix, checkedScreenAngle, isTiltFix, screenAngle, TiltTracker, type TiltFix } from './tiltMath';
 import { tiltFailed, tiltNext, tiltNote, tiltStart, type Permission, type TiltEnv, type TiltEvent, type TiltStatus } from './tiltStatus';
 import { STICK_REST } from './touchMath';
 
@@ -24,12 +24,37 @@ export interface TiltUi {
   note: string | null;
   /** `npm run host`'s secure address for this computer, when known (from /net-info). */
   secureUrl: string | null;
+  /** The player's own direction fix, remembered on this device. */
+  fix: TiltFix;
 }
 
-export const useTiltUi = create<TiltUi>(() => ({ status: 'idle', note: null, secureUrl: null }));
+const FIX_KEY = 'splat-squad:tilt-fix';
+function loadFix(): TiltFix {
+  try {
+    const v = globalThis.localStorage?.getItem(FIX_KEY);
+    return isTiltFix(v) ? v : 'auto';
+  } catch {
+    return 'auto';
+  }
+}
+
+export const useTiltUi = create<TiltUi>(() => ({ status: 'idle', note: null, secureUrl: null, fix: loadFix() }));
 
 let permission: Permission = 'unknown';
 const tracker = new TiltTracker();
+tracker.autoCorrect = useTiltUi.getState().fix === 'auto';
+
+/** The "Tilt fix" choice: saved on this device; the next reading becomes the neutral. */
+export function setTiltFix(fix: TiltFix): void {
+  try {
+    globalThis.localStorage?.setItem(FIX_KEY, fix);
+  } catch {
+    // Not saved; it still holds for this visit.
+  }
+  tracker.autoCorrect = fix === 'auto';
+  tracker.recentre();
+  useTiltUi.setState({ fix });
+}
 
 type OrientationCtor = { requestPermission?: () => Promise<string> };
 
@@ -155,7 +180,7 @@ const angleNow = (beta: number, gamma: number) => {
   const h = globalThis.innerHeight;
   const landscape = w > 0 && h > 0 && Math.abs(w - h) > 0.1 * Math.min(w, h) ? w > h : null;
   const used = checkedScreenAngle(reported, landscape, legacy, beta, gamma);
-  if (debugBox) debugBox.textContent = `beta ${beta.toFixed(0)} gamma ${gamma.toFixed(0)} | screen ${globalThis.screen?.orientation?.angle ?? '-'} window ${legacy ?? '-'} | ${w}x${h} | used ${used} turn ${tracker.turn}`;
+  if (debugBox) debugBox.textContent = `beta ${beta.toFixed(0)} gamma ${gamma.toFixed(0)} | screen ${globalThis.screen?.orientation?.angle ?? '-'} window ${legacy ?? '-'} | ${w}x${h} | used ${used} turn ${tracker.turn} fix ${useTiltUi.getState().fix}`;
   return used;
 };
 
@@ -172,7 +197,7 @@ let listening = 0;
 const onOrientation = (e: DeviceOrientationEvent) => {
   if (e.beta === null || e.gamma === null) return; // a browser without a sensor sends one empty event
   const before = tracker.samples;
-  const stick = tracker.sample(e.beta, e.gamma, angleNow(e.beta, e.gamma), performance.now() / 1000);
+  const stick = applyTiltFix(tracker.sample(e.beta, e.gamma, angleNow(e.beta, e.gamma), performance.now() / 1000), useTiltUi.getState().fix);
   if (tracker.samples > before && useTiltUi.getState().status !== 'on') dispatch({ t: 'sample' });
   // Only once tilt is on: while it starts or after a fallback (a browser that sends readings to a plain http page,
   // say) the thumb stick owns the stick.

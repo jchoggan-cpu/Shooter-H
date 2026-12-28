@@ -313,7 +313,7 @@ const shipClimbs: ClimbDef[] = MASTS.flatMap((m) => [1, -1].map((sz): ClimbDef =
 const PIT: Rect = [29, 14, 37, 22];
 const PIT_FLOOR = -1.1;
 const PIT_SURFACE = 0.3;
-const TRAP: Rect = [34.6, 17.2, 36.3, 18.9];
+const TRAP: Rect = [33.8, 17.2, 35.5, 18.9];
 /** The tunnels' floor, and the underside of the lawn (its thickness), which is their roof. */
 const CAVE_FLOOR = -4.2;
 const CAVE_ROOF = -1.4;
@@ -393,24 +393,24 @@ function wayOuts(): Solid[] {
   const out: Solid[] = [];
   const [sx, sz] = STUMP;
   // The stump's bark wall (colliders only, a gap towards +x; the kit draws it).
-  const n = 11;
-  for (let i = 1; i < n; i++) {
-    const t = (i / n) * Math.PI * 2;
+  const n = 8;
+  for (let i = 0; i < n; i++) {
+    const t = 0.78 + (i / (n - 1)) * (Math.PI * 2 - 1.56);
     const r = 1.52;
-    out.push({ id: `stump-bark${i}`, role: 'cover', invisible: true, shape: 'box', material: 'trunk', position: [sx + Math.cos(t) * r, 0.75, sz + Math.sin(t) * r], size: [0.26, 1.5, 0.94], rotation: [0, -t, 0] });
+    out.push({ id: `stump-bark${i}`, role: 'cover', invisible: true, shape: 'box', material: 'trunk', position: [sx + Math.cos(t) * r, 0.75, sz + Math.sin(t) * r], size: [0.26, 1.5, 1.02], rotation: [0, -t, 0] });
   }
   // The garden house: three plank walls, a doorway towards +x, a shingled roof. A rug hides the hole.
   const [hx, hz] = HOUSE;
   const w = 1.45;
-  out.push(boxAt('house-back', 'structure', 'houseWall', hx - w, hz, [0.14, 2.2, w * 2]));
+  out.push(boxAt('house-back', 'structure', 'houseWall', hx - w, hz, [0.14, 2.36, w * 2]));
   for (const s of [-1, 1]) {
-    out.push(boxAt(`house-side${s}`, 'structure', 'houseWall', hx, hz + s * (w - 0.07), [w * 2 - 0.14, 2.2, 0.14]));
-    out.push(boxAt(`house-front${s}`, 'structure', 'houseWall', hx + w, hz + s * 1.09, [0.14, 2.2, 0.72]));
-    out.push({ id: `house-roof${s}`, role: 'structure', shape: 'box', material: 'pinkRoof', position: [hx, 2.55, hz + s * 0.86], size: [3.5, 0.12, 2.05], rotation: [s * 0.62, 0, 0] });
+    out.push(boxAt(`house-side${s}`, 'structure', 'houseWall', hx, hz + s * (w - 0.07), [w * 2 - 0.14, 2.36, 0.14]));
+    out.push(boxAt(`house-front${s}`, 'structure', 'houseWall', hx + w, hz + s * 1.09, [0.14, 2.36, 0.72]));
+    out.push({ id: `house-roof${s}`, role: 'structure', shape: 'box', material: 'pinkRoof', position: [hx, 2.72, hz + s * 0.86], size: [3.5, 0.12, 2.05], rotation: [s * 0.62, 0, 0] });
     out.push(boxAt(`house-window${s}`, 'decor', 'porthole', hx - 0.2, hz + s * (w + 0.01), [0.8, 0.7, 0.05], 1.0));
     out.push(boxAt(`house-sill${s}`, 'decor', 'white', hx - 0.2, hz + s * (w + 0.05), [1.0, 0.08, 0.16], 0.92), boxAt(`house-mull${s}`, 'decor', 'white', hx - 0.2, hz + s * (w + 0.03), [0.06, 0.74, 0.06], 0.98));
   }
-  for (const e of [-1, 1]) out.push({ id: `house-gable${e}`, role: 'decor', castShadow: true, shape: 'box', material: 'houseWall', position: [hx + e * (w - 0.02), 2.2, hz], size: [0.1, 1.55, 1.55], rotation: [Math.PI / 4, 0, 0] });
+  for (const e of [-1, 1]) out.push({ id: `house-gable${e}`, role: 'decor', castShadow: true, shape: 'box', material: 'houseWall', position: [hx + e * (w - 0.02), 2.36, hz], size: [0.1, 1.55, 1.55], rotation: [Math.PI / 4, 0, 0] });
   out.push(boxAt('house-lintel', 'decor', 'white', hx + w + 0.02, hz, [0.16, 0.14, 1.6], 2.06));
   out.push(disc('house-rug', 'rug', hx, hz, 1.12, 0.045), disc('house-rug-ring', 'white', hx, hz, 1.26, 0.03));
   return out;
@@ -468,7 +468,7 @@ function undergroundLooks(): KitPieceDef[] {
     out.push({ kind: `ladder:0.9:${(PIT_FLOOR - y).toFixed(2)}`, material: 'pitProp', position: [TRAP[2] - 0.05, y, (s * (TRAP[1] + TRAP[3])) / 2], yaw: Math.PI / 2, ...quiet });
     for (const [x, z] of [STUMP, HOUSE]) out.push({ kind: `ladder:0.9:${-y}`, material: 'pitProp', position: [x + SHAFT - 0.06, y, s * z], yaw: Math.PI / 2, ...quiet });
     // Above ground: the stump and the leaves over its hole, toadstools and bushes round both.
-    out.push({ kind: 'stump:1.35:1.6:1.35', material: 'trunk', position: [STUMP[0], 0, s * STUMP[1]] }, { kind: 'leafCover:1.25', material: 'cloth', position: [STUMP[0], 0, s * STUMP[1]] });
+    out.push({ kind: 'stump:1.35:1.6:1.6', material: 'trunk', position: [STUMP[0], 0, s * STUMP[1]] }, { kind: 'leafCover:1.25', material: 'cloth', position: [STUMP[0], 0, s * STUMP[1]] });
     for (const [x, z, k, t] of [[37.7, 27.6, 1.2, 0], [38.2, 24, 1, 1], [40.4, 28.6, 1.1, 2], [8.0, 21.9, 0.9, 1], [8.1, 18.1, 0.85, 2]]) out.push({ kind: 'bush', material: 'leaf', position: [x, 0, s * z], scale: k, yaw: x * 3, tint: LEAVES[t] });
   }
   // The caves: crystals under the sandbox, toadstools under the bow.

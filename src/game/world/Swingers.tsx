@@ -8,6 +8,7 @@ import { SWINGERS } from '../../config/constants';
 import { paintSweep } from './paintSweep';
 import { swingerGeometry } from './swingerShapes';
 import { pushSwinger, restSwinger, segmentToSphere, stepSwinger, SWINGER_KINDS, swingerHitPoint, type SwingerState } from './swingers';
+import { exposeParkTestHooks } from '../player/testHooks';
 import { WorldPeople } from './worldPeople';
 
 const STEP = 1 / 60;
@@ -160,8 +161,9 @@ export function Swingers({ map, match, eye, onPaint }: { map: GameMap; match: Ma
     }
   });
 
+  // Dev-only `window.__park` (testHooks.ts): how every moving thing is.
   useEffect(() => {
-    if (__SPLAT_TESTHOOKS__) (window as unknown as { __swingers?: unknown }).__swingers = { state: () => kit.defs.map((d, i) => ({ id: d.id, kind: d.kind, position: d.position, ...kit.states[i] })) };
+    if (__SPLAT_TESTHOOKS__) return exposeParkTestHooks({ swingers: () => kit.defs.map((d, i) => ({ id: d.id, kind: d.kind, position: d.position, ...kit.states[i] })) });
   }, [kit]);
 
   return (

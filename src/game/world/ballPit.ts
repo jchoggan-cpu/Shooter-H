@@ -75,6 +75,7 @@ export function ballPitProblems(map: GameMap): string[] {
     for (let x = x0 + 0.5; x < x1; x += 1)
       for (let z = z0 + 0.5; z < z1; z += 1) {
         const y = surfaceHeightAt(map, x, z, p.surface + 0.3);
+        if (door && inRect(door, x, z, 0.05) !== inRect(door, x, z, -0.05)) continue; // right on the hole's edge
         const hole = !!door && inRect(door, x, z);
         if (hole ? y !== undefined && y > p.floor - 2 : y === undefined || y < p.floor - 0.05) out.push(`${at} ${hole ? 'has floor in its trapdoor' : 'has no floor'} at ${x.toFixed(1)}, ${z.toFixed(1)}`);
       }

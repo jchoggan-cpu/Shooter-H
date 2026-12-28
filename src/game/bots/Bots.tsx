@@ -52,6 +52,7 @@ import { chooseFlagGoal, flagRoles, freshFlagGoal, type FlagView } from './botFl
 import { net, type RemoteDrive } from '../../net/link';
 import { freshSample } from '../../net/interpolation';
 import { sanePitch } from '../../net/poseGuard';
+import { sightOrder } from './sightTurns';
 
 type CharacterController = ReturnType<ReturnType<typeof useRapier>['world']['createCharacterController']>;
 
@@ -296,6 +297,11 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
       sightMs: 0,
       /** Rays cast in all (for the test hooks). */
       raysCast: 0,
+      /** Rivals in view, oldest sight answer first (sightTurns.ts), and what `sightEligible` reads. */
+      sightTurn: new Int32Array(16),
+      sightSim: null as BotSim | null,
+      sightCone: 0,
+      sightRange: 0,
     }),
     [],
   );
@@ -359,6 +365,13 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
     sim.sightClear[i] = clear ? 1 : 0;
     sim.sightAt[i] = time;
     return clear;
+  };
+
+  /** A rival `sightOrder` may hand a ray: in play, targetable and inside the current bot's view cone. */
+  const sightEligible = (i: number): boolean => {
+    const sim = tmp.sightSim!;
+    const o = match.participants[i];
+    return match.rivals(sim.index, i) && isTargetable(o.state) && inViewCone(sim.feet.x, sim.feet.z, sim.yaw, o.feet.x, o.feet.z, tmp.sightRange, tmp.sightCone);
   };
 
   /** Puts a bot at a spawn point, fresh: full tank, new brain, no paint on it. */
@@ -511,7 +524,7 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
       const g = match.nav;
       const n = nearestNode(g, sim.feet.x, sim.feet.y, sim.feet.z, BOTS.rescueRing);
       if (n < 0) {
-        placeAt(sim, match.startSpawn(sim.index));
+        placeAt(sim, match.rescueSpawn(sim.index));
         return;
       }
       match.leftPlace(sim.index);
@@ -554,6 +567,12 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
     // The current target gets its ray first; the loop below then reuses that answer.
     const tgt = sim.mem.target >= 0 ? match.participants[sim.mem.target] : undefined;
     if (tgt && isTargetable(tgt.state) && inViewCone(sim.feet.x, sim.feet.z, sim.yaw, tgt.feet.x, tgt.feet.z, lvl.viewRange, cone)) canSee(sim, tgt, time);
+    // Then the rivals in view, oldest answer first, so every one takes turns at the few rays (sightTurns.ts).
+    tmp.sightSim = sim;
+    tmp.sightCone = cone;
+    tmp.sightRange = lvl.viewRange;
+    const turns = sightOrder(match.participants.length, sim.sightAt, sightEligible, tmp.sightTurn);
+    for (let k = 0; k < turns && tmp.thinkRays > 0; k++) canSee(sim, match.participants[tmp.sightTurn[k]], time);
     let n = 0;
     for (const o of match.participants) {
       if (!match.rivals(sim.index, o.entry.index)) continue;
@@ -920,7 +939,7 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
       sim.feet.x += moved.x;
       sim.feet.y += moved.y;
       sim.feet.z += moved.z;
-      if (sim.feet.y < PLAYER.killY) placeAt(sim, match.startSpawn(sim.index));
+      if (sim.feet.y < PLAYER.killY) placeAt(sim, match.rescueSpawn(sim.index));
       else parts.body.setNextKinematicTranslation(sim.feet);
 
       if (sim.stuck.update(sim.feet.x, sim.feet.z, dt, wantsToMove)) {

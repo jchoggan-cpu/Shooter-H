@@ -51,14 +51,24 @@ export type MatchMode = 'splat' | 'flag' | 'ffa';
 export const MATCH_MODES: readonly MatchMode[] = ['splat', 'flag', 'ffa'];
 export const isMatchMode = (v: unknown): v is MatchMode => MATCH_MODES.includes(v as MatchMode);
 /** Whether a mode has teams (Free-for-All has none: everyone is on their own). */
-export const hasTeams = (mode: MatchMode) => mode !== 'ffa';
-/** A mode's round settings: the score to win, the round length, and its name. */
-export const modeRules = (mode: MatchMode) =>
-  mode === 'flag'
-    ? { scoreToWin: CTF.capturesToWin, duration: CTF.duration, name: 'Capture the Flag' }
-    : mode === 'ffa'
-      ? { scoreToWin: FFA.scoreToWin, duration: FFA.duration, name: 'Free-for-All' }
-      : { scoreToWin: MATCH.scoreToWin, duration: MATCH.duration, name: 'Team Splat' };
+/**
+ * A mode's round settings: the score to win, the round length, its name, whether a paint-out scores
+ * (`paintOutsScore`) and whether points go to each place instead of a team (`perPlace`). MatchRuntime spreads these
+ * into its match rules, so a new mode is one more entry here (plus its own rules file).
+ */
+export interface ModeRules {
+  scoreToWin: number;
+  duration: number;
+  name: string;
+  paintOutsScore: boolean;
+  perPlace: boolean;
+}
+const MODE_RULES: Record<MatchMode, ModeRules> = {
+  splat: { scoreToWin: MATCH.scoreToWin, duration: MATCH.duration, name: 'Team Splat', paintOutsScore: true, perPlace: false },
+  flag: { scoreToWin: CTF.capturesToWin, duration: CTF.duration, name: 'Capture the Flag', paintOutsScore: false, perPlace: false },
+  ffa: { scoreToWin: FFA.scoreToWin, duration: FFA.duration, name: 'Free-for-All', paintOutsScore: true, perPlace: true },
+};
+export const modeRules = (mode: MatchMode): ModeRules => MODE_RULES[mode] ?? MODE_RULES.splat;
 
 /** The match mode saved on this device (`splat-squad:matchMode`), or `?matchMode=` for one visit. */
 function initialMatchMode(): MatchMode {
@@ -258,6 +268,8 @@ export interface GameState {
   /** Free-for-All only: everyone's points, best first (written when they change), and this device's place index. */
   board: BoardRow[];
   myIndex: number;
+  /** This device's own paint colour in the round (the team's, or in Free-for-All its place's): the paint tank. */
+  myPaint: string;
   me: MyStatus;
   /** Bumped each time the player is splatted, with the hit's direction relative to the view (radians, 0 = ahead,
    *  positive = to the right) and the paint colour, for the screen-edge splotch. */
@@ -308,6 +320,7 @@ export interface GameState {
   setFeed: (feed: FeedLine[]) => void;
   setFlags: (flags: FlagHud) => void;
   setBoard: (board: BoardRow[], myIndex: number) => void;
+  setMyPaint: (color: string) => void;
   setRoundMode: (mode: MatchMode) => void;
   setMe: (me: Partial<MyStatus>) => void;
   flashSplat: (angle: number, color: string) => void;
@@ -354,6 +367,7 @@ export const useGameStore = create<GameState>()((set) => ({
   flags: freshFlagHud(),
   board: [],
   myIndex: 0,
+  myPaint: PAINT.color,
   roundMode: 'splat',
   characterId: startCharacter,
   thirdPerson: false,
@@ -440,6 +454,7 @@ export const useGameStore = create<GameState>()((set) => ({
   setFeed: (feed) => set({ feed }),
   setFlags: (flags) => set({ flags }),
   setBoard: (board, myIndex) => set({ board, myIndex }),
+  setMyPaint: (myPaint) => set({ myPaint }),
   setRoundMode: (roundMode) => set({ roundMode }),
   setMe: (me) => set((s) => ({ me: { ...s.me, ...me } })),
   flashSplat: (angle, color) => set((s) => ({ splatFlash: { n: s.splatFlash.n + 1, angle, color } })),

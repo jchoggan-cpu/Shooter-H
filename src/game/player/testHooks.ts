@@ -355,7 +355,6 @@ export function exposeMatchTestHooks(match: MatchRuntime | null): (() => void) |
         points: [...match.match.points],
         colors: [...match.colors],
         sides: [...match.sides],
-        leaders: [...match.match.leaders],
         spawns: match.ffaSpawns.map((sp) => ({ id: sp.id, position: [...sp.position] })),
         board: s.board.map((r) => ({ ...r })),
         myIndex: s.myIndex,

@@ -162,14 +162,36 @@ export function ffaSpots(map: GameMap, nav: NavGrid = navOf(map)): SpawnPoint[] 
 }
 
 /**
- * Where everyone starts a Free-for-All round: place k gets the spot farthest from the spots already handed out
- * (the first goes to spot 0), so a small round still starts spread out. More places than spots wrap round.
+ * A round's start seed, the same on every device with no network data: a hash (FNV-1a) of the roster's names in
+ * order and the round number. Guests work out their own start spot (`startSpawn(me)`), so it must not be random.
  */
-export function ffaStartSpots(spots: readonly SpawnPoint[], count: number): SpawnPoint[] {
+export function ffaStartSeed(names: readonly string[], round = 0): number {
+  let h = 0x811c9dc5;
+  const text = `${round}|${names.join('|')}`;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+}
+
+/**
+ * Where everyone starts a Free-for-All round: place 0 gets spot `seed` (mod the count, `ffaStartSeed`), then place k
+ * the spot farthest from the spots already handed out, so a small round still starts spread out. More places than
+ * spots wrap round.
+ */
+export function ffaStartSpots(spots: readonly SpawnPoint[], count: number, seed = 0): SpawnPoint[] {
   const out: SpawnPoint[] = [];
   const used = new Set<number>();
   for (let k = 0; k < count && spots.length; k++) {
     if (used.size === spots.length) used.clear();
+    if (k === 0) {
+      // The first place starts on a spot picked by the seed (not always the first in the list, often the middle).
+      const first = (((seed >>> 0) % spots.length) + spots.length) % spots.length;
+      used.add(first);
+      out.push(spots[first]);
+      continue;
+    }
     let best = -1;
     let bestD = -1;
     spots.forEach((s, i) => {

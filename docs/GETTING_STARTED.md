@@ -65,10 +65,10 @@ npm run dev
 After a few seconds it prints a line like `Local: http://localhost:5173/`. Open that address in Chrome or
 Edge. Pick a mode: **Team Splat** (Pink against Teal with paint-bots; first team to 25 paint-outs, or the higher
 score after 5 minutes), **Capture the Flag** (see below), **Free-for-All** (everyone for themselves, see below) or **Practice** (balloons and practice buddies on Mountain
-Pass and Training Ground). The game remembers the mode you picked last. Pick a
+Pass, Training Ground, Rainbow Park and Starlight Mall). The game remembers the mode you picked last. Pick a
 character: click the names to see each one turn round in the preview, with bars for size, speed, jump, how sturdy
 they are, how much paint they carry and how fast they fire, and their special skill. Then pick a
-map (every game works on every map), and for Team Splat and Capture the Flag the team size (for Free-for-All how many players: 4, 6 or 8), how tricky the paint-bots are, and how many splats paint you out
+map (Team Splat, Capture the Flag and Free-for-All work on every map; Practice only on the maps with balloons), and for Team Splat and Capture the Flag the team size (for Free-for-All how many players: 4, 6 or 8), how tricky the paint-bots are, and how many splats paint you out
 (2 "Dad mode", 3, or 4 "Kid mode"). Then click **Play**. The controls:
 
 - **W A S D**: move (forward, left, back, right)
@@ -81,7 +81,7 @@ map (every game works on every map), and for Team Splat and Capture the Flag the
 - **E**: use your character's skill (for example Whiskers' pounce or Big Bonk's ground stomp); the badge above the
   paint meter counts down until you can use it again
 - **V**: switch between first person (through the eyes) and third person (camera behind your character)
-- **Esc**: get your mouse back (in Team Splat this pauses the round: click **Resume** to carry on)
+- **Esc**: get your mouse back (in a round this pauses it: click **Resume** to carry on)
 
 Gear: everyone starts with the **Paint Popper**, which never runs out; every 8th ball is a sparkly **Lucky Glob** that
 splashes a little (watch the star charm grow when the next one is lucky). Glowing pads around the arena hold toy gear:
@@ -161,8 +161,8 @@ your own, open the game that runs on your PC:
 The touch controls come in three kinds: pick one under **Controls** on the start screen (or on the pause screen
 during a round). The phone remembers it.
 
-- **Tilt** (the default): tilt the phone to move, drag anywhere to look, and in Team Splat rounds paint shoots by
-  itself (auto-splat). Until tilting works (while the phone asks for permission, or before its first reading), your
+- **Tilt** (the default): tilt the phone to move, drag anywhere to look, and in every round with paint-bots (Team
+  Splat, Capture the Flag, Free-for-All; not Practice) paint shoots by itself (auto-splat). Until tilting works (while the phone asks for permission, or before its first reading), your
   left thumb moves you like in Thumbs. Its buttons: Splat!, Jump, the star (skill), Extra, Switch, View (camera behind
   / your eyes), Centre and II; there is no Crouch or Refill button (the tank refills by itself when it runs dry):
   pick Thumbs if you want those.
@@ -171,9 +171,9 @@ during a round). The phone remembers it.
 - **Thumbs**: the stick and drag-to-look described below, with auto-splat and a smaller Splat! button.
 - **Classic**: the stick and drag-to-look, no auto-splat (you press Splat! yourself).
 
-**Auto-splat** (On / Off, under Controls, for Tilt and Thumbs; **Team Splat rounds only**, so in Practice you press
-Splat! yourself): while the dot in the middle of the screen is on a player or paint-bot from the other team that you
-can see and reach, your blaster shoots by itself. It never shoots
+**Auto-splat** (On / Off, under Controls, for Tilt and Thumbs; **in every round, not in Practice**, where you press
+Splat! yourself): while the dot in the middle of the screen is on a player or paint-bot from the other team (in
+Free-for-All: anyone else) that you can see and reach, your blaster shoots by itself. It never shoots
 at your own team, at someone painted out or behind a shield, or at walls.
 
 The Thumbs and Classic controls:

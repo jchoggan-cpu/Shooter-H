@@ -48,13 +48,23 @@ export function topAndMe<R extends PlaceRow>(board: readonly R[], myIndex: numbe
 }
 
 /** The results headline: "You win!", "Ana wins!", or for a shared first place "It's a tie between Ana and Pip!". */
-export function winnerLine(ranking: readonly Pick<PlaceRow, 'index' | 'place' | 'name'>[], myIndex: number): string {
+export function winnerLine(ranking: readonly Pick<PlaceRow, 'index' | 'place' | 'name' | 'points'>[], myIndex: number): string {
+  if (!ranking.some((r) => r.points > 0)) return "Nobody scored – it's a tie!";
   const first = ranking.filter((r) => r.place === 1);
   if (!first.length) return "It's a tie!";
   if (first.length === 1) return first[0].index === myIndex ? 'You win!' : `${first[0].name} wins!`;
-  const names = first.map((r) => r.name);
+  const names = first.map((r) => (r.index === myIndex ? 'You' : r.name));
   const list = names.length === 2 ? `${names[0]} and ${names[1]}` : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
   return `It's a tie between ${list}!`;
+}
+
+/**
+ * The results podium: up to three places that scored (best first); everyone else, and everyone in a round where
+ * nobody scored, goes in the list below it.
+ */
+export function podiumSplit<R extends Pick<PlaceRow, 'points'>>(ranking: readonly R[]): { podium: R[]; rest: R[] } {
+  const scored = ranking.filter((r) => r.points > 0).slice(0, 3);
+  return { podium: scored, rest: ranking.filter((r) => !scored.includes(r)) };
 }
 
 /** Dark text on light paint colours (yellow, lime, white), white text on the rest, so names stay readable. */

@@ -62,8 +62,6 @@ export interface MatchState {
   feedSerial: number;
   over: boolean;
   winner: MatchWinner | null;
-  /** Free-for-All: the places that finished first (one, or several sharing the top points), set when it ends. */
-  leaders: number[];
   /** Why it ended: a team (or in Free-for-All someone) reached the score, or the timer ran out. */
   endReason: 'score' | 'time' | null;
 }
@@ -79,7 +77,6 @@ export function createMatch(participants: number, rules: MatchRules): MatchState
     feedSerial: 0,
     over: false,
     winner: null,
-    leaders: [],
     endReason: null,
   };
 }
@@ -97,7 +94,6 @@ export function tickMatch(m: MatchState, dt: number): boolean {
   m.timeLeft = 0;
   m.over = true;
   m.winner = leader(m.scores);
-  m.leaders = topPlaces(m.points);
   m.endReason = 'time';
   return true;
 }
@@ -128,23 +124,11 @@ export function recordPaintOut(m: MatchState, shooter: number, victim: number, r
     if (m.points[shooter] < rules.scoreToWin) return false;
     m.over = true;
     m.winner = 'tie';
-    m.leaders = [shooter];
     m.endReason = 'score';
     return true;
   }
   m.scores[team]++;
   return reachedScore(m, team, rules);
-}
-
-/** Free-for-All: the places with the most points (all of them while everyone has the same; empty with nobody). */
-export function topPlaces(points: readonly number[]): number[] {
-  let best = -Infinity;
-  for (const p of points) best = Math.max(best, p);
-  const out: number[] = [];
-  points.forEach((p, i) => {
-    if (p === best) out.push(i);
-  });
-  return out;
 }
 
 /**

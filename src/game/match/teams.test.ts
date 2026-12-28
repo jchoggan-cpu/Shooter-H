@@ -93,6 +93,9 @@ describe('sides: who is against whom, and paint colours', () => {
     // Paint from your own side never counts.
     expect(paintCounts(sideOf('ffa', ffa[2]), sideOf('ffa', ffa[4]))).toBe(true);
     expect(paintCounts(sideOf('ffa', ffa[2]), sideOf('ffa', ffa[2]))).toBe(false);
+    // The string-free rivals gives the same answer as comparing sides, in every mode.
+    for (const mode of ['splat', 'flag', 'ffa'] as const)
+      for (const list of [team, ffa]) for (const a of list) for (const b of list) expect(rivals(mode, a, b)).toBe(a.index !== b.index && paintCounts(sideOf(mode, a), sideOf(mode, b)));
   });
 
   it('gives every Free-for-All place its own colour (Pink and Teal first), the team colour otherwise', () => {
@@ -128,6 +131,13 @@ describe('sides: who is against whom, and paint colours', () => {
         const dl = Math.abs(cs[i].lum - cs[j].lum);
         expect(grey || dh >= 25 || dl >= 0.15, `${FFA.colorNames[i]} / ${FFA.colorNames[j]}`).toBe(true);
       }
+    // None pale or greyish: the bots' off-white shells (lookSpecs.ts) and light floors must not swallow a colour.
+    for (let i = 0; i < cs.length; i++) {
+      expect(cs[i].s, FFA.colorNames[i]).toBeGreaterThanOrEqual(0.5);
+      expect(cs[i].lum, FFA.colorNames[i]).toBeLessThan(0.75);
+      // Names in colour stay readable on the dark HUD cards and feed (#1b1030): contrast 3 or more.
+      expect((cs[i].lum + 0.05) / (hsl('#1b1030').lum + 0.05), FFA.colorNames[i]).toBeGreaterThanOrEqual(3);
+    }
   });
 
   it('respawns a Free-for-All player at the spot farthest from everyone (no 6 m cap)', () => {

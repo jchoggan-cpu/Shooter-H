@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FFA, MATCH } from '../../config/constants';
-import { addSkillShow, awards, bestOf, captureScored, createMatch, ffaAwards, ffaRanking, topPlaces, recordFlagFeed, spreadAward, formatClock, leader, plural, recordHit, recordPaintOut, recordSplat, tickMatch, type MatchRules } from './matchState';
+import { addSkillShow, awards, bestOf, captureScored, createMatch, ffaAwards, ffaRanking, recordFlagFeed, spreadAward, formatClock, leader, plural, recordHit, recordPaintOut, recordSplat, tickMatch, type MatchRules } from './matchState';
 import { buildFfaRoster, buildRoster } from './teams';
 
 const RULES: MatchRules = { scoreToWin: MATCH.scoreToWin, duration: MATCH.duration, feedSize: MATCH.feedSize };
@@ -213,7 +213,7 @@ describe('Free-for-All match', () => {
     for (let i = 0; i < FFA.scoreToWin - 1; i++) expect(recordPaintOut(m, 4, i % 2 ? 1 : 2, ffa, FFA_RULES)).toBe(false);
     recordPaintOut(m, 1, 4, ffa, FFA_RULES);
     expect(recordPaintOut(m, 4, 3, ffa, FFA_RULES)).toBe(true);
-    expect(m).toMatchObject({ over: true, endReason: 'score', leaders: [4] });
+    expect(m).toMatchObject({ over: true, endReason: 'score' });
     expect(recordPaintOut(m, 0, 4, ffa, FFA_RULES)).toBe(false);
     expect(m.points[4]).toBe(FFA.scoreToWin);
     expect(m.points[0]).toBe(0);
@@ -227,9 +227,18 @@ describe('Free-for-All match', () => {
     recordPaintOut(m, 5, 3, ffa, FFA_RULES);
     recordPaintOut(m, 2, 3, ffa, FFA_RULES);
     expect(tickMatch(m, FFA.duration)).toBe(true);
-    expect(m).toMatchObject({ over: true, endReason: 'time', leaders: [2, 5] });
-    expect(topPlaces([0, 0, 0])).toEqual([0, 1, 2]);
-    expect(topPlaces([])).toEqual([]);
+    expect(m).toMatchObject({ over: true, endReason: 'time' });
+    const firsts = ffaRanking(m.points, m.stats).filter((r) => r.place === 1).map((r) => r.index).sort();
+    expect(firsts).toEqual([2, 5]);
+  });
+
+  it('without stats (the HUD on every device) ranks by points, then the lower index', () => {
+    expect(ffaRanking([2, 5, 2, 0], []).map((r) => [r.index, r.place])).toEqual([
+      [1, 1],
+      [0, 2],
+      [2, 2],
+      [3, 4],
+    ]);
   });
 
   it('ranks by points, then fewer times painted out, then splats landed, then the lower index; equal points share a place', () => {

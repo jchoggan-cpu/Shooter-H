@@ -55,7 +55,8 @@ never "kill", "damage", "die").
   (`splat-squad:matchMode`, `?matchMode=` for one visit); `startMatch` copies it into `roundMode` (a home Wi-Fi
   round passes the host's mode instead, `startMatch(mode)`), which the HUD (it names the mode under the clock),
   get-ready, pause and results screens read, and `MatchRuntime` takes it as `opts.mode` (its score to win, round
-  length and whether paint-outs score come from `modeRules`). A new mode adds an id there and its own pure rules
+  length, whether paint-outs score and whether points go to each place come from `modeRules`; one-device rounds are
+  built from `roundMode` too). A new mode adds an id there and its own pure rules
   file, like `match/flagState.ts`. In home Wi-Fi play the host picks the mode in its lobby (`LobbyOptionsMsg.mode`,
   remembered like its other options), the round start carries it (`StartMsg.mode` → `net.setup.mode` → `Game.tsx`)
   and the results carry it back (`OverMsg.mode`, with each place's flag numbers). Capture the Flag numbers are `CTF` in constants; its rules are pure and tested
@@ -78,25 +79,43 @@ never "kill", "damage", "die").
 - Free-for-All (`'ffa'`): everyone on their own side. Every "is this someone else's?" question (paint hits and
   pass-through, splat rules, stomp, auto-splat, bot sight and targets, mines, shields, splashes, friendly name tags)
   goes through one helper in `match/teams.ts`: `sideOf(mode, entry)` (the team in team modes, `p<index>` in
-  Free-for-All), `rivalSides(a, b)` and `rivals(mode, a, b)`; `MatchRuntime.rivals(i, j)`, `.sides` and
-  `.paintColor(i)` are the runtime's copies, and `GearRuntime` takes sides (`Side`), not teams. Paint colours come
-  from `paintColorOf(mode, entry)`: the team colour, or `FFA.colors[index]` (8 colours, pink and teal first, picked
-  far apart; `ffaColorName`), used for splats, the body tint, name tags, mines, shields, the feed, the HUD and the
-  results. Numbers are `FFA` in constants (10 to win, 300 s, 4 / 6 / 8 players, `ffaSize` in the
-  store, not remembered between visits). Scoring is `perPlace` in `matchState.ts` (`points[]`, `leaders`, a tie when the top
-  is shared, `ffaRanking`, `ffaAwards`: Most Paint-Outs, Most Paint Spread, Best Dodger); the HUD / results words are
-  pure in `match/ffaText.ts` (`placeLine` "2nd · 4 pts", `boardPills`, `topAndMe`, `winnerLine`, `textOn`). Spots are
+  Free-for-All), `rivalSides(a, b)` and `rivals(mode, a, b)` (string-free, the same answer, tested);
+  `MatchRuntime.rivals(i, j)` compares its precomputed `.sides`, `.paintColor(i)` its colours, and `GearRuntime` takes
+  sides (`Side`), not teams. Paint colours come from `paintColorOf(mode, entry)`: the team colour, or
+  `FFA.colors[index]` (8 saturated colours, Pink and Teal first, far apart in hue or lightness, none pale or greyish
+  (the bots' shells are off-white), each readable on the dark HUD; tested), used for splats, the body tint, name
+  tags, mines, shields, the feed, the HUD, the paint tank (the store's `myPaint`, the team colour in team modes) and
+  the results; `FFA.colorNames` / `ffaColorName` show beside each person in the home Wi-Fi lobby. Numbers are `FFA`
+  in constants (10 to win, 300 s, 4 / 6 / 8 players, `ffaSize` in the store, not remembered between visits).
+  `modeRules(mode)` carries `paintOutsScore` and `perPlace`, which `MatchRuntime` copies into its match rules.
+  Scoring per place is in `matchState.ts` (`points[]`, a tie when the top is shared, `ffaRanking`, `ffaAwards`: Most
+  Paint-Outs, Most Paint Spread, Best Dodger); the HUD / results words are pure in `match/ffaText.ts` (`placeLine`
+  "2nd · 4 pts", `boardPills`, `topAndMe`, `winnerLine` with "Nobody scored – it's a tie!", `podiumSplit`: up to three
+  places that scored, `textOn`). The HUD board orders places by points then index on every device (a guest has no
+  tie-break numbers); the results keep the host's ranking (ties by times painted out, then splats landed). Spots are
   `map.ffaSpawns` when given, else derived by farthest-point sampling on the nav grid (`world/ffaSpawns.ts`,
-  `derivedFfaSpawns`, cached per map); `ffaSpawnProblems` (8+, `FFA.spawnApart` apart, no team, standing on a
-  reachable surface, clear of solids, pickups, flag pads, bounce pads and elevators, at least half away from the team
-  bases) is run by `validateMap` for given spots and by `maps.test.ts` for the spots in use and the derived ones on
-  every map. A respawn takes the spot farthest from everyone (`pickSpawn`). Bots use `buildFfaGoals`
-  (`bots/botGoals.ts`: roam points spread over the map away from the spawn spots, retreat away from the rival, never
-  guarding a spawn). Home Wi-Fi: the host picks the mode and `LobbyOptionsMsg.ffaSize` in its lobby (one list of
-  everyone in their colour, no team columns); every person gets a place, joining order, host first, and paint-bots
-  fill to `ffaSize` (at most 8); the score event carries every place's points (`pts`, put into the guest's store by
-  `applyPoints`), a rejoin is sent the scores at hand-back, and `OverMsg.ranking` carries the results. `NET.version`
-  is 3 (with `RELAY_VERSION`).
+  `derivedFfaSpawns`, cached per map; a map with no spots at all would fall back to `map.spawnPoints`);
+  `ffaSpawnProblems` is run by `validateMap` for given spots and by `maps.test.ts` for the spots in use and the
+  derived ones on every map. Its rules: at least `FFA.minSpawns` (8); each `FFA.spawnApart` (8 m, flat) from every
+  other; no team; at least 1.5 m inside the playable area; standing on a walkable surface on a reachable nav node
+  (within 0.5 m up or down); a 0.6 m half-width, 2 m tall box clear of solids; `FFA.fromPickup` (3 m) from pickups and
+  `FFA.fromFlag` (4 m) from flag pads on the same floor (within `FFA.sameFloor`, 2 m, up or down: spots a floor
+  above or below are fine); off every bounce pad and its `BOUNCE_PADS.clearance` rim; not on or under an elevator
+  shaft (0.5 m margin); and at least half of them `FFA.fromBase` (10 m) from every team spawn. Place 0 starts on a
+  seeded spot (`ffaStartSeed`: an FNV-1a hash of the roster names and the round number, so every device agrees;
+  `StartMsg.round` → `net.setup.round` → `opts.round`), the others as far as possible from the spots already given.
+  A respawn, and a rescue or a fall out of the map (`MatchRuntime.rescueSpawn`), takes the spot farthest from everyone
+  in play (`pickSpawn`); team modes rescue at the start spawn as before. Bots use `buildFfaGoals` (`bots/botGoals.ts`:
+  roam points spread over the map away from the spawn spots, retreat away from the rival, never a guard spot, even
+  after a refill; waiting at a point they watch where they last saw a rival for `BRAIN.ffaWatchMemory` s, else the
+  middle). In every mode a bot's sight rays go to the rivals in view with the oldest answer first
+  (`bots/sightTurns.ts`, tested), so nobody is hunted more for a low place index. Home Wi-Fi: the host picks the mode
+  and `LobbyOptionsMsg.ffaSize` in its lobby (one list of everyone in their colour, numbered over the people who play
+  and are connected, as `startRound` places them; no team columns); every person gets a place, joining order, host
+  first, and paint-bots fill to `ffaSize` (at most 8); the score event carries every place's points (`pts`, put into
+  the guest's store by `applyPoints`), a rejoin is sent the scores at hand-back, and `OverMsg.ranking` carries the
+  results. Every pause card (one device, and the home Wi-Fi ones) shows the same `PauseScore` (StartScreen.tsx).
+  `NET.version` is 3 (with `RELAY_VERSION`).
 - Map looks are data too: `theme.cover` / `particles` / `skyBody` / `fog.density`, `map.scatter`, `map.grass`,
   `map.effects` (fire, hologram, lightShaft, screen); all documented in `mapTypes.ts` and checked by
   `validateMap`, including budgets (fire lights count toward the 8 point lights). Check performance with `?stats`.
@@ -167,7 +186,7 @@ never "kill", "damage", "die").
   `tiltInput.ts` (iOS `requestPermission()` only from a tap: `lock()` and Join call `askTiltPermission()`). Tilt writes
   `localControls.move.stick` only while its status is 'on', so movement code is unchanged; when tilt can't work the
   controls fall back to Thumbs with a note (a "Don't Allow" falls back for that visit and keeps the saved choice;
-  iOS asks again only after Safari is closed completely). Auto-splat (Team Splat rounds only; `autoSplat.ts`, `AUTO_SPLAT`) is decided in `PaintSystem.tsx` each physics
+  iOS asks again only after Safari is closed completely). Auto-splat (every match round, not Practice; `autoSplat.ts`, `AUTO_SPLAT`) is decided in `PaintSystem.tsx` each physics
   step and written to `localControls.fire.autoHeld` (read with `triggerDown`), so tank, fire rate, spin-up, the Long Drip charge and a
   guest's host checks are unchanged; touch only, never bots or the mouse. The relay URL scheme follows the page
   (`relayUrl`: wss from https).
@@ -244,6 +263,12 @@ never "kill", "damage", "die").
     nearest rival, retreat away), auto-splat aiming at anyone else, gear (mines, shields and splashes hitting anyone
     else and never their owner), gear sync of sides, the lobby (size kept in range, people in joining order then
     bots to the count, at most 8, option changes) and the score / results on a guest (`applyPoints`, the ranking).
+    After the review: the string-free `rivals` agreeing with the sides in every mode, the sight-ray turns (seven
+    rivals in view each get a fair share; the old index order gave all rays to two), the seeded start spot (the same
+    seed from the same roster and round, every spot used for place 0 over many rounds, no shared starts), the HUD
+    order without stats (points, then index), "Nobody scored – it's a tie!" and a podium only of places that scored,
+    `modeRules` carrying `paintOutsScore` / `perPlace`, the palette (no pale or greyish colour, each readable on the
+    dark HUD), and FFA bots roaming after a refill and watching where they last saw a rival.
     Merge checks: Rainbow Park's and Starlight Mall's flag spots, and an elevator ride or a bounce pad never moving a
     carrier as far as `CTF.jumpDrop` in one step.
   - Characters (Step 2.5): roster ranges and balance (size against sturdiness and speed, the balance band,
@@ -467,8 +492,9 @@ never "kill", "damage", "die").
   - The quarter-turn correction is decided at each neutral moment from which screen edge is lowest; held flatter than
     about 24° (`TILT.correctionLean`) it can't tell and assumes the device is right. Not yet confirmed on the real Duo.
     `?tiltdebug` shows the raw beta / gamma, both reported screen angles, the page size, the angle used and the turn.
-  - Auto-splat is Team Splat only (Practice targets are not candidates; the help text says "in Team Splat rounds");
-    its sight ray ignores people, so it can fire at an enemy behind a team-mate; it was checked only against Rookie bots on Training Ground in SwiftShader.
+  - Auto-splat runs in every match round (Team Splat, Capture the Flag, Free-for-All), not in Practice (its targets
+    are not candidates); its sight ray ignores people, so it can fire at a rival standing behind someone else (a
+    team-mate, or in Free-for-All another player); it was checked only against Rookie bots on Training Ground in SwiftShader.
   - The insecure-page note on the start screen sits below the character picker (scroll), and also shows in the round.
 - **How these are checked:** by hand in a browser each phase.
   - `?testhooks` exposes `window.__player`, `window.__paint`, `window.__match`, `window.__gear` and (Step 3b)
@@ -649,6 +675,17 @@ never "kill", "damage", "die").
     failed only the reconnect check, which waited for a status name the session doesn't use; fixed in the script);
     `--only flag --scale 1`: 60 ok, 0 FAIL; touch `--only portrait`: 54 ok, 0 FAIL. Not re-run: the full multiplayer
     script, `--secure`, the tilt case and the other touch cases.
+    After the Free-for-All review fixes (sight-ray turns in every mode, seeded starts, rescues, shared pause score,
+    palette, podium; the multiplayer `--only ffa` round now also has guest B pause and checks the "Paused by" cards
+    show the Free-for-All scores; the flag script holds the bots still from the carrier's drop to the auto-return
+    check): `--mode ffa` village 60 s 29 ok, 0 FAIL; `--mode ffa` mall 40 s 29 ok, 0 FAIL; plain Team Splat park 40 s
+    44 ok, 0 FAIL; `--mode flag` village 40 s first run 2 FAIL ("the dropped flag stays on the ground while nobody
+    touches it" and then "a dropped flag goes home by itself": a teal bot walked into its own dropped flag while the
+    player waited to come back), after holding the bots 37 ok, 0 FAIL; multiplayer `--only ffa --scale 1` 55 ok,
+    0 FAIL; `--only flag --scale 1` 60 ok, 0 FAIL; touch `--only portrait` 54 ok, 0 FAIL. Screenshots judged by eye:
+    an 800x450 Free-for-All round (the feed moved below the leaderboard row, which it overlapped) and an all-zero
+    results screen (desktop and iPhone portrait: no podium, everyone listed as sharing 1st). Not re-run: the full
+    multiplayer script, `--secure`, the tilt case and the other touch cases.
   - Decision: accepted for now; a browser smoke test that runs automatically in CI is still to come.
 
 ## Manual steps ledger

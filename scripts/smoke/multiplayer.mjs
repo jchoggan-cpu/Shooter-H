@@ -37,7 +37,8 @@
  * show Capture the Flag on all three. Round 4, Free-for-All (the host plays again, the paint-bot held still): the host
  * picks the mode and 4 players (no team columns), the guests see it; everyone has their own colour, the same on every
  * device; paint-outs (the host's hooks) score for the painter and the points reach every device (leaderboard, the
- * guest's own pill, feed); guest A's connection drops and it comes back to its place with its point and colour;
+ * guest's own pill, feed); guest B pauses and every "Paused by" card shows the Free-for-All scores; guest A's
+ * connection drops and it comes back to its place with its point and colour;
  * results rank everyone on all three. Closing the host shows "The
  * host left". It prints the bandwidth, the round trip and the host's shot checks (localhost only: no real Wi-Fi).
  */
@@ -614,6 +615,23 @@ async function ffaRound() {
   check(await until(guestA, ([id]) => window.__net.inspect().status === 'open' && window.__net.inspect().myId !== id && window.__match?.state().phase === 'playing', [idA], 60000), 'guest A reconnects (a new relay id) after its connection drops');
   check((await netOf(guestA)).me === meA, 'into the same place');
   check(await until(guestA, ([a, c]) => window.__match.ffa().points[a] === 1 && window.__match.ffa().colors[a] === c, [meA, colorA], 20000), 'with its point and colour');
+
+  // Guest B pauses: every pause card shows the Free-for-All board (your place, the leader), never Pink against Teal.
+  await ev(guestB, () => window.__match.pause());
+  for (const d of [host, guestA]) {
+    const ok = await until(d, () => { const c = document.querySelector('[data-net=paused] [data-testid=ffa-pause]'); return !!c && !/Pink \d|Teal$/.test(document.querySelector('[data-net=paused] .pause-score')?.textContent ?? ''); }, null, 15000);
+    check(ok, `${d.label}: the "Paused by" card shows the Free-for-All scores (${await ev(d, () => document.querySelector('[data-net=paused] .pause-score')?.textContent ?? 'none')})`);
+  }
+  check(/You: 1st · 1 pt|You: \d\w\w · 1 pt/.test(await ev(guestA, () => document.querySelector('[data-net=paused] .pause-score')?.textContent ?? '')), "guest A's pause card shows its own place and point");
+  await shot(guestA, '44b-ffa-paused-guest');
+  await ev(guestA, () => {
+    window.__net.resume();
+    window.__match.resume();
+  });
+  for (const d of all) {
+    if (d !== guestA) await ev(d, () => window.__match.resume());
+    check(await until(d, () => window.__match.state().running === true, null, 15000), `${d.label}: the Free-for-All round carries on after Resume`);
+  }
 
   // Results: everyone ranked on all three.
   await ev(host, () => window.__match.setTimeLeft(1));

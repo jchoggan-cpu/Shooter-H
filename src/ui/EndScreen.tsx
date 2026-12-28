@@ -1,11 +1,11 @@
 import { TEAM_COLORS } from '../config/constants';
 import { plural } from '../game/match/matchState';
 import { TEAM_NAMES } from '../game/match/teams';
-import { ordinal, textOn, winnerLine } from '../game/match/ffaText';
+import { ordinal, podiumSplit, textOn, winnerLine } from '../game/match/ffaText';
 import { modeRules, useGameStore, type RankLine } from '../state/gameStore';
 import { session } from '../net/session';
 
-/** End of a Team Splat round: the winning team in big letters, the score, awards, your numbers, play again or menu. */
+/** End of a round (any match mode): the winner in big letters, the score (or the Free-for-All ranking), awards, your numbers, play again or menu. */
 export function EndScreen({ onStart }: { onStart: () => void }) {
   const result = useGameStore((s) => s.result);
   const netRole = useGameStore((s) => s.net.role);
@@ -99,15 +99,15 @@ export function EndScreen({ onStart }: { onStart: () => void }) {
  * their own colour with points and paint-outs; places sharing points share a number. Your own place is outlined.
  */
 function Ranking({ ranking, myIndex }: { ranking: RankLine[]; myIndex: number }) {
-  const top = ranking.slice(0, 3);
+  const { podium: top, rest } = podiumSplit(ranking);
   // Podium order: 2nd, 1st, 3rd.
   const podium = [top[1], top[0], top[2]].filter((r): r is RankLine => !!r);
-  const rest = ranking.slice(3);
   return (
     <div className="ffa-ranking" data-testid="ffa-ranking">
-      <div className="ffa-podium">
-        {podium.map((r) => (
-          <div key={r.index} className={`ffa-step p${Math.min(3, ranking.indexOf(r) + 1)}${r.index === myIndex ? ' me' : ''}`} style={{ background: r.color, color: textOn(r.color) }} data-place={r.place}>
+      {podium.length > 0 && (
+        <div className="ffa-podium">
+          {podium.map((r) => (
+          <div key={r.index} className={`ffa-step p${Math.min(3, r.place)}${r.index === myIndex ? ' me' : ''}`} style={{ background: r.color, color: textOn(r.color) }} data-place={r.place}>
             <span className="ffa-medal">{ordinal(r.place)}</span>
             <span className="ffa-step-name">{nameOf(r, myIndex)}</span>
             <strong>{r.points}</strong>
@@ -115,8 +115,9 @@ function Ranking({ ranking, myIndex }: { ranking: RankLine[]; myIndex: number })
               {r.paintOuts} {plural(r.paintOuts, 'paint-out', 'paint-outs')} · out {r.timesOut}×
             </small>
           </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
       {rest.length > 0 && (
         <ol className="ffa-rest">
           {rest.map((r) => (

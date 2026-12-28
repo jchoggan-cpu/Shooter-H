@@ -356,26 +356,16 @@ function TouchHelp() {
   );
 }
 
-/** Team Splat paused (Esc, or the touch Pause button): the score so far, back in, or back to the menu. Bots and the clock wait. */
+/** A round paused (Esc, or the touch Pause button): the score so far, back in, or back to the menu. Bots and the clock wait. */
 export function PauseScreen({ onResume }: { onResume: () => void }) {
   const refused = useGameStore((s) => s.lockRefused);
   const touch = useGameStore((s) => s.touchMode);
-  const scores = useGameStore((s) => s.scores);
-  const clock = useGameStore((s) => s.clock);
   const roundMode = useGameStore((s) => s.roundMode);
   return (
     <div className="overlay pause">
       <h1>Paused</h1>
       <p className="round-mode">{modeRules(roundMode).name}</p>
-      {roundMode === 'ffa' ? (
-        <FfaPauseScore clock={clock} />
-      ) : (
-        <div className="pause-score">
-          <span className="team-pink">Pink {scores.pink}</span>
-          <span className="pause-clock">{formatClock(clock)}</span>
-          <span className="team-teal">{scores.teal} Teal</span>
-        </div>
-      )}
+      <PauseScore />
       <button type="button" className="play" onClick={onResume}>
         Resume
       </button>
@@ -411,6 +401,24 @@ export function ReadyScreen({ onStart }: { onStart: () => void }) {
 }
 
 /** Free-for-All on the pause screen: your place and points, the clock, and the leader (or who is chasing you). */
+/**
+ * The score on every pause card (this one, and the home Wi-Fi cards in NetScreens.tsx): Pink against Teal with the
+ * clock, or in Free-for-All your place and the leader (or whoever is next to you).
+ */
+export function PauseScore() {
+  const scores = useGameStore((s) => s.scores);
+  const clock = useGameStore((s) => s.clock);
+  const roundMode = useGameStore((s) => s.roundMode);
+  if (roundMode === 'ffa') return <FfaPauseScore clock={clock} />;
+  return (
+    <div className="pause-score">
+      <span className="team-pink">Pink {scores.pink}</span>
+      <span className="pause-clock">{formatClock(clock)}</span>
+      <span className="team-teal">{scores.teal} Teal</span>
+    </div>
+  );
+}
+
 function FfaPauseScore({ clock }: { clock: number }) {
   const board = useGameStore((s) => s.board);
   const myIndex = useGameStore((s) => s.myIndex);

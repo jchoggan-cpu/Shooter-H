@@ -130,7 +130,7 @@ const CAMERA_PRIORITY = -0.5;
  * stays smooth on 120/144 Hz screens. Eye height, bob and the landing dip are purely visual and run per frame.
  */
 /**
- * In Team Splat (`match` given) the player is participant 0 of the match: its capsule is registered so paint can hit
+ * In a match round (`match` given) the player is participant 0 of the match: its capsule is registered so paint can hit
  * it, it is frozen while painted out (the view tilts over), and the match puts it back at the team base.
  */
 export function Player({ spawn, eye, match = null, map, movers = null }: { spawn: SpawnPoint; eye?: PlayerEye; match?: MatchRuntime | null; map?: GameMap; movers?: MoverRuntime | null }) {
@@ -420,7 +420,7 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
     if (!p) return;
     const s = sim.current;
     if (match && !match.running) {
-      // Team Splat paused (Esc) or over: stay exactly where you are, like the bots; presses made meanwhile are dropped.
+      // A round paused (Esc) or over: stay exactly where you are, like the bots; presses made meanwhile are dropped.
       s.prevFeet.copy(s.feet);
       s.jumpSeen = input.current.jumpPresses;
       // (A test script holding the match still keeps its press for when it lets the match run.)
@@ -494,7 +494,7 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
     const vyBefore = s.vertical.vy;
     s.vertical = stepVertical(s.vertical, { grounded: s.grounded, jumpPressed, hitCeiling: s.hitCeiling }, dt, gravity, move);
     if (vyBefore <= 0 && s.vertical.vy > 0.5) s.takeoffs++;
-    // A stomp from the other team throws you back.
+    // A stomp from a rival (the other team, or in Free-for-All anyone else) throws you back.
     if (match?.player.knock.pending) {
       const k = match.player.knock;
       k.pending = false;
@@ -568,7 +568,7 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
       // Capture the Flag: a carrier falling out of the map drops the flag (where the match decides; a host also
       // catches a guest's jump in the flag rules).
       if (match) match.leftPlace(me);
-      if (match) spawnAt(match.startSpawn(me));
+      if (match) spawnAt(match.rescueSpawn(me));
       else respawn();
     } else p.body.setNextKinematicTranslation(s.feet);
     if (match) {
@@ -771,7 +771,6 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
 }
 
 const tmpHips = new Vector3();
-/** A participant's team paint colour (for the blob a splat leaves). */
 
 /** Camera at the spawn's eyes while the physics world and map models load (the Player takes over after). */
 export function SpawnView({ spawn }: { spawn: SpawnPoint }) {

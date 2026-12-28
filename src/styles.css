@@ -2434,3 +2434,10 @@ ul.flag-help {
   gap: 8px;
   justify-content: center;
 }
+
+/* Narrow desktop windows (800x450): the leaderboard row reaches under the feed's corner, so the feed starts below it. */
+@media (max-width: 1100px) {
+  html:not(.touch-mode) .ffa-mode .splat-feed {
+    top: 104px;
+  }
+}

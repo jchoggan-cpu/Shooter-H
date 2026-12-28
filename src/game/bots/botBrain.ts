@@ -524,7 +524,7 @@ export function think(m: BotMemory, inp: BrainInput, goals: TeamGoals, level: Bo
   // Refill when low and nobody is around.
   if (inp.shots <= cfg.lowPaint && inp.shots < inp.tankSize && !inp.reloading) o.reload = true;
   if (inp.reloading || o.reload) m.mode = 'refill';
-  else if (m.mode === 'refill') m.mode = m.role === 'guard' || m.goalKind === 'defend' ? 'guard' : 'push';
+  else if (m.mode === 'refill') m.mode = (m.role === 'guard' && goals.guard.length > 0) || m.goalKind === 'defend' ? 'guard' : 'push';
 
   // Splatted from out of view: turn towards it.
   if (t - inp.hitTime < BRAIN.awareTime) {
@@ -553,10 +553,11 @@ export function think(m: BotMemory, inp: BrainInput, goals: TeamGoals, level: Bo
     else {
       o.hold = true;
       if (!o.hasLook) {
-        // Waiting at a spot: watch the enemy side.
+        // Waiting at a spot: watch the enemy side (Free-for-All: where a rival was last seen, else the middle).
         o.hasLook = true;
-        o.lookX = goals.enemyHome[0];
-        o.lookZ = goals.enemyHome[2];
+        const recent = goals.retreatAway && t - m.lastSeenTime < BRAIN.ffaWatchMemory;
+        o.lookX = recent ? m.lastSeenX : goals.enemyHome[0];
+        o.lookZ = recent ? m.lastSeenZ : goals.enemyHome[2];
       }
     }
   }

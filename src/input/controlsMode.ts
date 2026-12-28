@@ -3,7 +3,7 @@
  * device; `?controls=tilt|thumbs|classic` for one visit). Only used while touch mode is on.
  *
  * - `tilt`: tilting the phone moves (no stick once readings come; until then the thumb stick works too), dragging
- *   anywhere that isn't a button looks, auto-splat fires in Team Splat rounds, and a smaller, reduced button set
+ *   anywhere that isn't a button looks, auto-splat fires in every match round (not Practice), and a smaller, reduced button set
  *   (Jump, Skill, Extra, Switch, View, Re-centre, a small Fire, Pause; Swap on an item; no Crouch or Refill).
  * - `thumbs`: the Step 3a stick and drag-to-look, auto-splat on, a smaller Fire.
  * - `classic`: exactly the Step 3a layout, auto-splat off.

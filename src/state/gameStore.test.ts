@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { getCharacter, playerHitsToOut } from '../game/characters/characters';
 import { CTF, FFA, MATCH } from '../config/constants';
-import { freshFlagHud, hasTeams, isMatchMode, MATCH_MODES, matchRunning, modeRules, useGameStore } from './gameStore';
+import { freshFlagHud, isMatchMode, MATCH_MODES, matchRunning, modeRules, useGameStore } from './gameStore';
 
 describe('game store', () => {
   it('keeps the HUD numbers when the map already loaded is picked again', () => {
@@ -196,14 +196,12 @@ describe('game store: match modes', () => {
   });
 
   it('gives each mode its score to win, length and name', () => {
-    expect(modeRules('splat')).toEqual({ scoreToWin: MATCH.scoreToWin, duration: MATCH.duration, name: 'Team Splat' });
-    expect(modeRules('flag')).toEqual({ scoreToWin: CTF.capturesToWin, duration: CTF.duration, name: 'Capture the Flag' });
-    expect(modeRules('ffa')).toEqual({ scoreToWin: FFA.scoreToWin, duration: FFA.duration, name: 'Free-for-All' });
+    expect(modeRules('splat')).toEqual({ scoreToWin: MATCH.scoreToWin, duration: MATCH.duration, name: 'Team Splat', paintOutsScore: true, perPlace: false });
+    expect(modeRules('flag')).toEqual({ scoreToWin: CTF.capturesToWin, duration: CTF.duration, name: 'Capture the Flag', paintOutsScore: false, perPlace: false });
+    expect(modeRules('ffa')).toEqual({ scoreToWin: FFA.scoreToWin, duration: FFA.duration, name: 'Free-for-All', paintOutsScore: true, perPlace: true });
     expect(MATCH_MODES).toEqual(['splat', 'flag', 'ffa']);
     expect(isMatchMode('flag')).toBe(true);
     expect(isMatchMode('ffa')).toBe(true);
-    expect(hasTeams('ffa')).toBe(false);
-    expect(hasTeams('flag')).toBe(true);
   });
 
   it('starts a Free-for-All round with its clock, an empty leaderboard, and a player count from FFA.sizes', () => {

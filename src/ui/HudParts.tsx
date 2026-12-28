@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { PAINT, TARGETS } from '../config/constants';
+import { TARGETS } from '../config/constants';
 import { GEAR_DEFS, type GearId } from '../game/gear/gearDefs';
 import { gearIconUrl } from '../game/gear/gearIcons';
 import { getCharacter, SKILLS } from '../game/characters/characters';
@@ -23,6 +23,7 @@ export function TankMeter() {
   const starterRefilling = useGameStore((s) => s.refilling);
   const tankSize = useGameStore((s) => getCharacter(s.characterId).tankSize);
   const gear = useGameStore((s) => s.gear);
+  const myPaint = useGameStore((s) => s.myPaint);
   const onMain = gear.active === 'main' && !!gear.main;
   const shots = onMain ? gear.mainPaint : starterShots;
   const refilling = !onMain && starterRefilling;
@@ -33,7 +34,7 @@ export function TankMeter() {
         {refilling ? 'Refilling…' : 'Paint'}
       </span>
       <div className="tank-bar" aria-hidden>
-        <div className="tank-fill" style={{ width: `${fraction * 100}%`, background: onMain ? GEAR_DEFS[gear.main as GearId].color : PAINT.color }} />
+        <div className="tank-fill" style={{ width: `${fraction * 100}%`, background: onMain ? GEAR_DEFS[gear.main as GearId].color : myPaint }} />
       </div>
       <strong>{refilling ? '' : shots}</strong>
     </div>

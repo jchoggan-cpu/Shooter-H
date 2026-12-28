@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { FFA } from '../../config/constants';
 import { buildNavGrid } from '../bots/navGrid';
 import { boundary, boxAt, groundSlab } from './mapBuilders';
-import { derivedFfaSpawns, ffaSpawnProblems, ffaSpots, ffaStartSpots } from './ffaSpawns';
+import { derivedFfaSpawns, ffaSpawnProblems, ffaSpots, ffaStartSeed, ffaStartSpots } from './ffaSpawns';
 import type { GameMap, Solid, SpawnPoint, Vec3 } from './mapTypes';
 import { validateMap } from './mapValidation';
 
@@ -112,5 +112,21 @@ describe('Free-for-All spawn spots', () => {
     expect(many.length).toBe(11);
     expect(new Set(many.slice(0, 9).map((s) => s.id)).size).toBe(9);
     expect(ffaStartSpots([], 3)).toEqual([]);
+  });
+
+  it('starts place 0 on a spot picked by a seed that every device works out the same from the roster and round', () => {
+    const spots = grid();
+    const names = ['Jason', 'Camryn', 'Piper', 'Noodle'];
+    // The same roster and round: the same seed and start spots (a guest works out its own start).
+    expect(ffaStartSeed(names, 3)).toBe(ffaStartSeed([...names], 3));
+    expect(ffaStartSpots(spots, 4, ffaStartSeed(names, 3)).map((s) => s.id)).toEqual(ffaStartSpots(spots, 4, ffaStartSeed(names, 3)).map((s) => s.id));
+    // Another round or line-up moves it; over many rounds place 0 starts on every spot, not always the same one.
+    expect(ffaStartSeed(names, 4)).not.toBe(ffaStartSeed(names, 3));
+    expect(ffaStartSeed(['Camryn', 'Jason', 'Piper', 'Noodle'], 3)).not.toBe(ffaStartSeed(names, 3));
+    const firsts = new Set<string>();
+    for (let round = 0; round < 200; round++) firsts.add(ffaStartSpots(spots, 4, ffaStartSeed(names, round))[0].id);
+    expect(firsts.size).toBe(spots.length);
+    // Whatever the seed, nobody shares a start while there are spots enough.
+    for (let seed = 0; seed < spots.length; seed++) expect(new Set(ffaStartSpots(spots, 6, seed).map((s) => s.id)).size).toBe(6);
   });
 });

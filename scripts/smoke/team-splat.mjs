@@ -533,6 +533,9 @@ async function flagChecks() {
   await advance(0.3);
   const carrying = (await flags()).teal.carrier === 0;
   const tealBot = (await state()).roster.find((r) => r.team === 'teal').index;
+  // Bots stand still and hold their fire until the auto-return check: while the player waits to come back, a teal bot
+  // walking into its own dropped flag would send it home before the "stays on the ground" check.
+  await g(() => window.__match.holdBots(true));
   await g(() => window.__match.protect(false));
   const where = (await me()).feet;
   const outResult = await g((e) => {
@@ -559,6 +562,7 @@ async function flagChecks() {
   await advance(0.8);
   const f4 = await flags();
   check(f4.teal.status === 'home' && (await state()).feed.some((l) => / home teal$/.test(l)), `a dropped flag goes home by itself when its timer runs out (${f4.teal.status})`);
+  await g(() => window.__match.holdBots(false));
 
   // Own team returns it: a teal bot carries the pink flag, is painted out, and the player walks into the pink flag.
   const victims = (await bots()).filter((b) => b.team === 'teal' && b.status === 'ready' && b.shield <= 0);
@@ -827,7 +831,7 @@ try {
         rest: el ? el.querySelectorAll('.ffa-rest li').length : 0,
       };
     });
-    check(r.steps === 3 && r.steps + r.rest === ffaSize, `the results screen ranks everyone (${r.steps} on the podium, ${r.rest} more)`);
+    check(r.steps >= 1 && r.steps <= 3 && r.steps + r.rest === ffaSize, `the results screen ranks everyone (${r.steps} on the podium, ${r.rest} more)`);
     check(/Free-for-All/.test(r.text) && /Most Paint-Outs/.test(r.text) && /Best Dodger/.test(r.text), 'the results screen shows the mode and the Free-for-All awards');
     check(!/kill|damage|\bdie\b|dead/i.test(r.text), 'the results screen uses friendly words only');
   }

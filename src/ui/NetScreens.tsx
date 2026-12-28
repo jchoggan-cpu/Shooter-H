@@ -1,9 +1,9 @@
 import type { ReactElement } from 'react';
-import { formatClock } from '../game/match/matchState';
+import { paintColorOf } from '../game/match/teams';
 import { net } from '../net/link';
 import { session, useNetUi } from '../net/session';
 import { modeRules, useGameStore } from '../state/gameStore';
-import { FlagHelp } from './StartScreen';
+import { FfaHelp, FlagHelp, PauseScore } from './StartScreen';
 import { TeamHud } from './TeamHud';
 import { ControlsChoice } from './StartScreen';
 
@@ -18,18 +18,10 @@ export function NetPlaying({ onStart, hud }: { onStart: () => void; hud: ReactEl
   const net = useGameStore((s) => s.net);
   const touch = useGameStore((s) => s.touchMode);
   const refused = useGameStore((s) => s.lockRefused);
-  const scores = useGameStore((s) => s.scores);
-  const clock = useGameStore((s) => s.clock);
   const roundMode = useGameStore((s) => s.roundMode);
   const leaveLabel = net.role === 'host' ? 'Stop hosting' : 'Leave';
   const warn = refused && <p className="warn">The browser didn't capture the mouse. Wait a second and click again.</p>;
-  const score = (
-    <div className="pause-score">
-      <span className="team-pink">Pink {scores.pink}</span>
-      <span className="pause-clock">{formatClock(clock)}</span>
-      <span className="team-teal">{scores.teal} Teal</span>
-    </div>
-  );
+  const score = <PauseScore />;
 
   if (net.hostAway)
     return (
@@ -88,6 +80,7 @@ export function NetPlaying({ onStart, hud }: { onStart: () => void; hud: ReactEl
         <h1>Get ready!</h1>
         <p className="round-mode">{modeRules(roundMode).name}</p>
         {roundMode === 'flag' && <FlagHelp short />}
+        {roundMode === 'ffa' && <FfaHelp short />}
         <p className="countdown-inline" aria-live="assertive">
           {net.countdown !== null ? `Starting in ${net.countdown}…` : 'Waiting for everyone to load the map…'}
         </p>
@@ -130,6 +123,7 @@ function WatchBar() {
   const n = roster.length;
   const step = (d: number) => useNetUi.setState({ watch: ((watch + 1 + d + (n + 1)) % (n + 1)) - 1 });
   const who = watch >= 0 ? roster[watch] : null;
+  const mode = net.setup?.mode ?? 'splat';
   return (
     <>
       <TeamHud watching />
@@ -137,7 +131,9 @@ function WatchBar() {
         <button type="button" className="secondary" onClick={() => step(-1)} aria-label="Previous player">
           ◀
         </button>
-        <span className={`watch-who ${who ? `team-${who.team}` : ''}`}>{who ? `Watching ${who.name}` : 'Watching the whole map'}</span>
+        <span className={`watch-who ${who && mode !== 'ffa' ? `team-${who.team}` : ''}`} style={who && mode === 'ffa' ? { color: paintColorOf(mode, { index: watch, team: who.team }) } : undefined}>
+          {who ? `Watching ${who.name}` : 'Watching the whole map'}
+        </span>
         <button type="button" className="secondary" onClick={() => step(1)} aria-label="Next player">
           ▶
         </button>

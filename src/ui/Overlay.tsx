@@ -10,8 +10,8 @@ import { Lobby } from './Lobby';
 import { useNetUi } from '../net/session';
 
 /**
- * The DOM over the canvas: the start screen while the mouse is free; in Team Splat a "get ready" card until the
- * mouse is first captured, then the pause screen (Esc) and the results screen; the HUD while playing (Team Splat's scoreboard or Practice's balloon counter),
+ * The DOM over the canvas: the start screen while the mouse is free; in a match round a "get ready" card until the
+ * mouse is first captured, then the pause screen (Esc) and the results screen; the HUD while playing (the round's scoreboard or Practice's balloon counter),
  * with the touch controls over it on phones and tablets.
  */
 export function Overlay({ onStart }: { onStart: () => void }) {

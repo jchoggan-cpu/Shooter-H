@@ -13,7 +13,7 @@ import type { MatchResult } from '../../state/gameStore';
 import { addSkillShow, awards, createMatch, ffaAwards, ffaRanking, recordHit, recordPaintOut, recordSplat, tickMatch, type FeedEntry, type MatchRules, type MatchState } from './matchState';
 import { carriedBy, createFlags, dropFlag, flagAwards, flagEventToMatch, stepFlags, type FlagEventKind, type FlagLander, type FlagListener, type FlagMatchState, type FlagPerson, type FlagRules } from './flagState';
 import { flagDropSpot, flagSpots } from '../world/flagPlacement';
-import { ffaSpots, ffaStartSpots } from '../world/ffaSpawns';
+import { ffaSpots, ffaStartSeed, ffaStartSpots } from '../world/ffaSpawns';
 import { flagGoal, flagPointer, type FlagGoalKind } from './flagPointer';
 import {
   dropShield,
@@ -26,7 +26,7 @@ import {
   type ParticipantState,
   type SplatResult,
 } from './splatState';
-import { buildFfaRoster, buildRoster, otherTeam, paintColorOf, pickSpawn, rivals, sideOf, TEAM_NAMES, TEAMS, teamSpawns, type RosterEntry, type Side, type TeamId } from './teams';
+import { buildFfaRoster, buildRoster, otherTeam, paintColorOf, pickSpawn, rivalSides, sideOf, TEAM_NAMES, TEAMS, teamSpawns, type RosterEntry, type Side, type TeamId } from './teams';
 
 /** The pointer's words for the other team's flag (built once). */
 const FLAG_LABEL: Record<TeamId, string> = { pink: `${TEAM_NAMES.pink} flag`, teal: `${TEAM_NAMES.teal} flag` };
@@ -203,18 +203,12 @@ export class MatchRuntime {
      * (from the host's lobby) replaces the one-device line-up, `me` is this device's place in it and `authority`
      * false makes it a guest's mirror.
      */
-    opts: { teamSize: number; ffaSize?: number; level: BotLevelId; playerHits: number; ragdollCap?: number; roster?: RosterEntry[]; me?: number; authority?: boolean; mode?: MatchMode },
+    opts: { teamSize: number; ffaSize?: number; level: BotLevelId; playerHits: number; ragdollCap?: number; roster?: RosterEntry[]; me?: number; authority?: boolean; mode?: MatchMode; round?: number },
     rand: () => number = Math.random,
   ) {
     this.mode = opts.mode ?? 'splat';
     const mr = modeRules(this.mode);
-    this.rules = {
-      scoreToWin: mr.scoreToWin,
-      duration: mr.duration,
-      feedSize: MATCH.feedSize,
-      ...(this.mode === 'flag' ? { paintOutsScore: false } : {}),
-      ...(this.mode === 'ffa' ? { perPlace: true } : {}),
-    };
+    this.rules = { scoreToWin: mr.scoreToWin, duration: mr.duration, feedSize: MATCH.feedSize, paintOutsScore: mr.paintOutsScore, perPlace: mr.perPlace };
     this.ragdolls = new RagdollBudget(opts.ragdollCap);
     this.me = opts.me ?? 0;
     this.spectator = this.me < 0;
@@ -229,7 +223,9 @@ export class MatchRuntime {
     this.navMs = nav.ms;
     const pos = (team: TeamId) => this.spawns[team].map((s) => s.position);
     const goalOpts = { lanes: BOTS.lanes, spawnKeepOut: BOTS.spawnKeepOut };
-    this.ffaSpawns = this.mode === 'ffa' ? ffaSpots(map, this.nav) : [];
+    // Free-for-All spots (given or derived); should a map ever yield none, its plain spawn points (every map has some).
+    const ffa = this.mode === 'ffa' ? ffaSpots(map, this.nav) : [];
+    this.ffaSpawns = this.mode === 'ffa' && !ffa.length ? map.spawnPoints : ffa;
     if (this.mode === 'ffa') {
       // No teams: every bot roams the same points spread over the whole map (botGoals.ts).
       const roam = buildFfaGoals(this.nav, this.ffaSpawns.map((s) => s.position), { count: FFA.roamPoints, lanes: FFA.lanes, keepOut: FFA.spawnKeepOut });
@@ -239,7 +235,7 @@ export class MatchRuntime {
         pink: buildTeamGoals(this.nav, map.size, pos('pink'), pos('teal'), goalOpts),
         teal: buildTeamGoals(this.nav, map.size, pos('teal'), pos('pink'), goalOpts),
       };
-    this.ffaStart = this.mode === 'ffa' ? ffaStartSpots(this.ffaSpawns, this.roster.length) : [];
+    this.ffaStart = this.mode === 'ffa' ? ffaStartSpots(this.ffaSpawns, this.roster.length, ffaStartSeed(this.roster.map((e) => e.name), opts.round ?? 0)) : [];
     this.match = createMatch(this.roster.length, this.rules);
     this.shots = this.roster.map(() => 0);
     const slot = { pink: 0, teal: 0 };
@@ -317,6 +313,23 @@ export class MatchRuntime {
   }
 
   /**
+   * Where participant `index` goes when put back without being painted out (stuck and rescued, fell out of the map):
+   * in Free-for-All the spot farthest from everyone else in play (not its fixed start spot, which may be crowded by
+   * now); in team modes its start spawn, as before.
+   */
+  rescueSpawn(index: number): SpawnPoint {
+    if (this.mode !== 'ffa' || !this.ffaSpawns.length) return this.startSpawn(index);
+    return pickSpawn(this.ffaSpawns, this.othersInPlay(index), Infinity);
+  }
+
+  /** Feet of everyone but `index` who is in play (for picking a spawn away from them). */
+  private othersInPlay(index: number): { x: number; z: number }[] {
+    const others: { x: number; z: number }[] = [];
+    for (const o of this.participants) if (o.entry.index !== index && !isOut(o.state)) others.push(o.feet);
+    return others;
+  }
+
+  /**
    * Test hooks only: holds the whole match still (like a pause, without the pause screen) for screenshots, except
    * for `advance` more physics steps (counted down by the match director), so a script can stop at an exact moment.
    */
@@ -370,9 +383,10 @@ export class MatchRuntime {
    * anyone else). Never yourself, never someone outside the roster.
    */
   rivals(a: number, b: number): boolean {
-    const ea = this.roster[a];
-    const eb = this.roster[b];
-    return !!ea && !!eb && rivals(this.mode, ea, eb);
+    // The sides worked out once at the start (no strings made per call: this runs in the paint filter and bot loops).
+    const sa = this.sides[a];
+    const sb = this.sides[b];
+    return a !== b && sa !== undefined && sb !== undefined && rivalSides(sa, sb);
   }
 
   /** Participant `index`'s paint colour (their team's, or in Free-for-All their own); Pink for anyone unknown. */
@@ -485,21 +499,26 @@ export class MatchRuntime {
     if (this.mode === 'ffa') store.setBoard(this.board(), this.me);
   }
 
-  /** Free-for-All: everyone's points, best first (ffaRanking), as the leaderboard shows them. */
+  /** Free-for-All: everyone's points, best first, as the leaderboard shows them. */
   board(): BoardRow[] {
-    return ffaRanking(this.match.points, this.match.stats).map(({ index, place }) => ({
+    // Points, then the lower index: the same order on every device (a guest has no splat or times-out numbers).
+    return this.rows([]);
+  }
+
+  /** Free-for-All: the full ranking for the results screen (ties broken by the host's numbers, `ffaRanking`). */
+  ranking(): RankLine[] {
+    const m = this.match;
+    return this.rows(m.stats).map((r) => ({ ...r, paintOuts: m.stats[r.index]?.paintOuts ?? 0, timesOut: m.stats[r.index]?.timesOut ?? 0 }));
+  }
+
+  private rows(stats: MatchState['stats']): BoardRow[] {
+    return ffaRanking(this.match.points, stats).map(({ index, place }) => ({
       index,
       place,
       name: this.roster[index]?.name ?? '?',
       color: this.paintColor(index),
       points: this.match.points[index] ?? 0,
     }));
-  }
-
-  /** Free-for-All: the full ranking for the results screen. */
-  ranking(): RankLine[] {
-    const m = this.match;
-    return this.board().map((r) => ({ ...r, paintOuts: m.stats[r.index]?.paintOuts ?? 0, timesOut: m.stats[r.index]?.timesOut ?? 0 }));
   }
 
   /**
@@ -728,8 +747,7 @@ export class MatchRuntime {
       const p = this.participants[i];
       if (!isOut(p.state) && p.state.shield <= 0) continue;
       if (tickParticipant(p.state, dt, p.rules)) {
-        const others: { x: number; z: number }[] = [];
-        for (const o of this.participants) if (o !== p && !isOut(o.state)) others.push(o.feet);
+        const others = this.othersInPlay(i);
         // Free-for-All: the spot farthest from everyone in play; team modes: the team's spawns, in order past 6 m.
         const sp = this.mode === 'ffa' ? pickSpawn(this.ffaSpawns, others, Infinity) : pickSpawn(this.spawns[p.entry.team], others);
         p.feet.set(...sp.position);

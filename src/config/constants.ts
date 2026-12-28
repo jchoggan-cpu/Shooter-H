@@ -320,10 +320,11 @@ export const FFA = {
   /**
    * Everyone's own paint colour by place index (`paintColorOf`, match/teams.ts), so every device agrees with no
    * network data: bright, clearly different, told apart by lightness too (colour-blind aware), Pink and Teal first.
-   * The names go with them in the HUD and results.
+   * No white or grey: the bots' shells are off-white, and pale splats vanish on light floors. The names show beside
+   * each person in the home Wi-Fi lobby (for anyone who can't tell two colours apart).
    */
-  colors: ['#ff2d95', '#14e0c8', '#ffd21f', '#8b5cf6', '#ff7a1a', '#2f6bff', '#8ee000', '#f4f1ea'] as readonly string[],
-  colorNames: ['Pink', 'Teal', 'Yellow', 'Purple', 'Orange', 'Blue', 'Lime', 'White'] as readonly string[],
+  colors: ['#ff2d95', '#14e0c8', '#ffd21f', '#8b5cf6', '#ff7a1a', '#2f6bff', '#8ee000', '#d77bff'] as readonly string[],
+  colorNames: ['Pink', 'Teal', 'Yellow', 'Purple', 'Orange', 'Blue', 'Lime', 'Lilac'] as readonly string[],
   /** Spawn spots: at least `minSpawns`, each `spawnApart` m (flat) from every other, `fromPickup` m from pickups and
    *  `fromFlag` m from flag pads on the same floor (within `sameFloor` m up or down), and at least half of them
    *  `fromBase` m from every team spawn (ffaSpawns.ts). Derived spots aim for `deriveCount`. */
@@ -434,6 +435,9 @@ export const BRAIN = {
   strafeStopShare: 0.5,
   /** After a splat from out of view: aware all round, and turned towards it, for this long (s). */
   awareTime: 1.5,
+  /** Free-for-All: a bot waiting at a roam point watches where it last saw a rival, for this long (s); after that the
+   *  middle of the map (there is no enemy side to watch). */
+  ffaWatchMemory: 8,
   /** Goals count as reached within this distance (m); a chase ends within `chaseReach`. */
   arriveRadius: 2,
   chaseReach: 1.5,

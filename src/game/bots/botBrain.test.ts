@@ -398,4 +398,38 @@ describe('Free-for-All goals and thinking', () => {
     // Away from the rival at z 4 (not towards the map's centre at z 0).
     expect(r.goalZ).toBeGreaterThan(10);
   });
+
+  it('a bot that rolled the guard role goes back to roaming after a refill (no guard spots in Free-for-All)', () => {
+    const lvl = BOT_LEVELS.tricky;
+    const m = createMemory();
+    resetBrain(m, FFA_GOALS, lvl, 0, fixed(0.01)); // 0.01 is below every guard chance: a guard
+    expect(m.role).toBe('guard');
+    m.mode = 'refill';
+    think(m, input([], { time: 1 }), FFA_GOALS, lvl, CFG, fixed(0.5));
+    expect(m.mode).toBe('push');
+    // In Team Splat the same bot guards again after its refill.
+    const t = createMemory();
+    resetBrain(t, GOALS, lvl, 0, fixed(0.01));
+    t.mode = 'refill';
+    think(t, input([], { time: 1 }), GOALS, lvl, CFG, fixed(0.5));
+    expect(t.mode).toBe('guard');
+  });
+
+  it('waiting at a roam point it watches where it last saw a rival, then the middle once that is old', () => {
+    const lvl = BOT_LEVELS.buddy;
+    const wait = (lastSeenTime: number) => {
+      const m = createMemory();
+      resetBrain(m, FFA_GOALS, lvl, 0, fixed(0.9));
+      m.goalKind = 'attack';
+      m.goalX = 0;
+      m.goalZ = 10;
+      m.holdUntil = 100;
+      m.lastSeenX = 12;
+      m.lastSeenZ = -7;
+      m.lastSeenTime = lastSeenTime;
+      return think(m, input([], { time: 10 }), FFA_GOALS, lvl, CFG, fixed(0.9));
+    };
+    expect(wait(8)).toMatchObject({ hold: true, hasLook: true, lookX: 12, lookZ: -7 });
+    expect(wait(10 - BRAIN.ffaWatchMemory - 1)).toMatchObject({ hold: true, hasLook: true, lookX: FFA_GOALS.enemyHome[0], lookZ: FFA_GOALS.enemyHome[2] });
+  });
 });

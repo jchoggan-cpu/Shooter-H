@@ -3,7 +3,7 @@ import { encode } from 'uqr';
 import { askTiltPermission } from '../input/tiltInput';
 import { BOT_LEVELS, FFA, MATCH, NET, TEAM_COLORS, type BotLevelId } from '../config/constants';
 import { getCharacter } from '../game/characters/characters';
-import { ffaColor, TEAM_NAMES, TEAMS } from '../game/match/teams';
+import { ffaColor, ffaColorName, TEAM_NAMES, TEAMS } from '../game/match/teams';
 import { MAPS } from '../game/world/maps';
 import type { LobbyPlayerMsg } from '../net/protocol';
 import { session, useNetUi } from '../net/session';
@@ -62,7 +62,7 @@ function NameField({ onDone }: { onDone?: () => void }) {
   );
 }
 
-function PlayerChip({ p, me, onTap, children, round, color }: { p: LobbyPlayerMsg; me: boolean; onTap?: () => void; children?: React.ReactNode; round: boolean; color?: string }) {
+function PlayerChip({ p, me, onTap, children, round, color, colorName }: { p: LobbyPlayerMsg; me: boolean; onTap?: () => void; children?: React.ReactNode; round: boolean; color?: string; colorName?: string }) {
   const c = getCharacter(p.character);
   const note = p.host ? 'host' : !p.connected ? 'gone' : p.away ? 'away' : round && p.slot < 0 ? 'next round' : null;
   return (
@@ -71,6 +71,7 @@ function PlayerChip({ p, me, onTap, children, round, color }: { p: LobbyPlayerMs
         <strong>{p.name}</strong>
         <span>
           {c.name}
+          {colorName ? ` · ${colorName}` : ''}
           {note ? ` · ${note}` : ''}
         </span>
       </button>
@@ -98,12 +99,15 @@ function HandicapChips({ p }: { p: LobbyPlayerMsg }) {
  */
 function Everyone({ players, myId, host, round }: { players: LobbyPlayerMsg[]; myId: number; host: boolean; round: boolean }) {
   const playing = players.filter((p) => !p.host || p.plays !== false);
+  // Numbered like startRound: only people who play and are still connected take a place, in this order.
+  const order = playing.filter((p) => p.connected).map((p) => p.id);
+  const placeOf = (p: LobbyPlayerMsg) => (round ? p.slot : order.indexOf(p.id));
   return (
     <div className="lobby-team lobby-ffa" data-testid="lobby-ffa">
       <h3>Everyone for themselves</h3>
       <ul>
-        {playing.map((p, k) => (
-          <PlayerChip key={p.id} p={p} me={p.id === myId} round={round} color={ffaColor(round && p.slot >= 0 ? p.slot : k)}>
+        {playing.map((p) => (
+          <PlayerChip key={p.id} p={p} me={p.id === myId} round={round} color={placeOf(p) >= 0 ? ffaColor(placeOf(p)) : '#8a8496'} colorName={placeOf(p) >= 0 ? ffaColorName(placeOf(p)) : undefined}>
             {host && <HandicapChips p={p} />}
           </PlayerChip>
         ))}

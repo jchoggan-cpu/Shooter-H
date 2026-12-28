@@ -107,9 +107,12 @@ export const sideOf = (mode: MatchMode, e: Pick<RosterEntry, 'index' | 'team'>):
 /** Whether two sides are against each other (paint counts, mines trigger, shields block, stomps knock). */
 export const rivalSides = (a: Side, b: Side): boolean => a !== b;
 
-/** Whether roster entries `a` and `b` are against each other in `mode` (never yourself). */
+/**
+ * Whether roster entries `a` and `b` are against each other in `mode` (never yourself): the same answer as
+ * `rivalSides(sideOf(mode, a), sideOf(mode, b))`, without making side strings (it runs in hot loops).
+ */
 export const rivals = (mode: MatchMode, a: Pick<RosterEntry, 'index' | 'team'>, b: Pick<RosterEntry, 'index' | 'team'>): boolean =>
-  a.index !== b.index && rivalSides(sideOf(mode, a), sideOf(mode, b));
+  a.index !== b.index && (mode === 'ffa' || a.team !== b.team);
 
 /** Free-for-All colour of place `index` (FFA.colors, the same on every device), and its name. */
 export const ffaColor = (index: number): string => FFA.colors[((index % FFA.colors.length) + FFA.colors.length) % FFA.colors.length];

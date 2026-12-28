@@ -20,9 +20,20 @@ const jar = (k: Kit, x: number, y: number, z: number, r: number, h: number, c: s
 };
 function shoe(k: Kit, x: number, y: number, z: number, c: string, yaw = 0) {
   k.at(x, y, z, () => {
-    k.look({ c: '#ded8cc', r: 0.7 }).ball(0.045, 0.018, 0.125, 0, 0.018, 0, 8, 4);
-    k.look({ c, r: 0.6 }).ball(0.04, 0.035, 0.07, 0, 0.045, -0.045, 8, 4).ball(0.042, 0.062, 0.058, 0, 0.065, 0.055, 8, 4);
+    k.look({ c: '#ded8cc', r: 0.7 }).box(0.08, 0.024, 0.24, 0, 0.012, 0, 0);
+    k.look({ c, r: 0.6 }).ball(0.04, 0.036, 0.075, 0, 0.042, -0.042, 7, 4);
+    if (k.level === 2) k.ball(0.042, 0.062, 0.06, 0, 0.062, 0.052, 7, 4);
+    else k.box(0.07, 0.09, 0.09, 0, 0.066, 0.06, 0);
   }, 0, yaw);
+}
+/** A standing book as the shopper sees it: its rounded spine and top edge. */
+function spine(k: Kit, w: number, h: number) {
+  const z = -0.085;
+  const row = (y: number) => [k.v(w / 2, y, z + 0.008, 0.6, 0, -0.8), k.v(0, y, z, 0, 0, -1), k.v(-w / 2, y, z + 0.008, -0.6, 0, -0.8)];
+  const [lo, hi] = [row(-h / 2), row(h / 2)];
+  k.quad(lo[0], lo[1], hi[1], hi[0]);
+  k.quad(lo[1], lo[2], hi[2], hi[1]);
+  k.flat(w, 0.16, 0, h / 2, 0);
 }
 function books(k: Kit, x0: number, x1: number, y: number, z: number, seed: number) {
   let x = x0;
@@ -33,7 +44,7 @@ function books(k: Kit, x0: number, x1: number, y: number, z: number, seed: numbe
       continue;
     }
     const h = 0.2 + 0.1 * pick(i, seed + 2);
-    k.look({ c: oneOf([...GOODS, '#3a3f4a', '#6a3a2a'], i, seed), r: 0.75 }).at(x + w / 2, y + h / 2, z, () => k.box(w - 0.004, h, 0.17, 0, 0, 0, 0.004), 0, 0, pick(i, seed + 4) < 0.1 ? 0.12 : 0);
+    k.look({ c: oneOf([...GOODS, '#3a3f4a', '#6a3a2a'], i, seed), r: 0.75 }).at(x + w / 2, y + h / 2, z, () => spine(k, w - 0.004, h), 0, 0, pick(i, seed + 4) < 0.1 ? 0.12 : 0);
     x += w;
   }
 }
@@ -52,7 +63,7 @@ function goods(k: Kit, theme: string, w: number, y: number, z: number, h: number
   };
   switch (theme) {
     case 'shoes':
-      return row(0.28, (x, i) => {
+      return row(k.level === 2 ? 0.28 : 0.4, (x, i) => {
         const c = oneOf(GOODS, i, seed);
         shoe(k, x - 0.055, y, z, c, 0.25);
         shoe(k, x + 0.055, y, z, c, 0.25);
@@ -64,7 +75,7 @@ function goods(k: Kit, theme: string, w: number, y: number, z: number, h: number
     case 'toys':
       return row(0.34, (x, i) => {
         const q = Math.floor(pick(i, seed) * 4);
-        if (q < 2) plush(k, i + seed * 4, x, y, z, 0.72, (pick(i, seed + 1) - 0.5) * 0.8, k.level < 2);
+        if (q < 2) plush(k, i + seed * 4, x, y, z, 0.72, (pick(i, seed + 1) - 0.5) * 0.8, true);
         else if (q === 2) k.look({ c: '#ffffff', r: 0.5, uv: tile(`cover${(i + seed) % 8}`) }).block(0.24, Math.min(0.28, h - 0.04), 0.14, x, y, z, 0.004);
         else k.look({ c: oneOf(GOODS, i, seed), r: 0.35 }).ball(0.105, 0.105, 0.105, x, y + 0.105, z, 10);
       });
@@ -156,7 +167,7 @@ const counter: PropBuilder = (k, p) => {
     k.look({ c: '#2a2220', r: 0.8 }).block(w - 0.04, h - 0.5, 0.05, 0, 0.5, d / 2 - 0.03, 0);
     for (let i = 0; i <= n; i++) k.look({ c: BRASS, r: 0.35, m: 0.8 }).block(0.025, h - 0.48, 0.025, -w / 2 + 0.013 + (i * (w - 0.026)) / n, 0.5, -d / 2 + 0.013, 0);
     k.look({ c: '#cfe0e4', r: 0.05, a: 0.16 }).box(w - 0.02, h - 0.52, 0.012, 0, (h + 0.5) / 2, -d / 2 + 0.012, 0);
-    k.look({ c: '#ffe0a8', e: 1.3 }).box(w - 0.1, 0.02, 0.03, 0, h - 0.02, -d / 2 + 0.06, 0);
+    k.look({ c: '#ffe0a8', e: 2.47 }).box(w - 0.1, 0.02, 0.03, 0, h - 0.02, -d / 2 + 0.06, 0);
     k.look({ c: '#d8d0c0', r: 0.4 }).block(w - 0.06, 0.02, d * 0.7, 0, 0.76, 0.05, 0);
     k.fine(() => {
       goods(k, p.color2 ?? 'bread', w - 0.2, 0.505, -0.06, 0.24, p.variant ?? 0);
@@ -281,7 +292,7 @@ const mannequin: PropBuilder = (k, p) => {
   const v = p.variant ?? 0;
   const top = p.color ?? '#a8406a';
   const legs = ['#2f3648', '#6a5a48', '#3a3a3e'][v % 3];
-  const cell = [0.075, 0.056, 0.042][k.level];
+  const cell = [0.08, 0.064, 0.044][k.level];
   const key = `${v % 2}|${top}|${legs}|${cell}`;
   if (!figures.has(key)) figures.set(key, blobPool(mannequinBlob(v % 2, CREAM, top, legs), cell));
   k.look({ c: '#5a5c60', m: 0.7, r: 0.35 }).lathe([[0.24, 0], [0.24, 0.015], [0.2, 0.025], [0, 0.03]], 16);
@@ -353,7 +364,7 @@ const tank: PropBuilder = (k, p) => {
     k.look({ c: STEEL, m: 0.8, r: 0.3 }).ball(0.018, 0.018, 0.018, -w / 2 + ((i + 0.85) * w) / n - 0.02, stand / 2 + 0.05, -d / 2 - 0.02, 6);
   }
   k.look({ c: '#1c1e22', r: 0.4 }).block(w + 0.02, 0.05, d + 0.02, 0, stand, 0, 0.01).block(w + 0.02, 0.09, d + 0.02, 0, stand + water, 0, 0.02);
-  k.look({ c: '#bff0ff', e: 1.6 }).box(w - 0.2, 0.012, d * 0.5, 0, stand + water - 0.008, 0, 0);
+  k.look({ c: '#bff0ff', e: 3.04 }).box(w - 0.2, 0.012, d * 0.5, 0, stand + water - 0.008, 0, 0);
   k.look({ c: '#1f6a86', r: 0.8, e: 0.55 }).block(w - 0.04, water - 0.06, 0.02, 0, stand + 0.05, d / 2 - 0.03, 0);
   k.look({ c: '#58c0d8', r: 0.04, a: 0.2, e: 0.12 }).block(w - 0.02, water - 0.04, d - 0.03, 0, stand + 0.04, 0, 0);
   k.look({ c: '#c0a878', r: 0.95, e: 0.18 }).block(w - 0.06, 0.07, d - 0.08, 0, stand + 0.05, 0, 0.02);
@@ -512,7 +523,7 @@ const readingTable: PropBuilder = (k, p) => {
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.lathe([[0.035, 0], [0.05, 0.05], [0.03, 0.12], [0.045, 0.3], [0.03, 0.46], [0.055, 0.52], [0.055, h - 0.1]], 10, sx * (w / 2 - 0.13), 0, sz * (d / 2 - 0.13));
   k.look({ c: BRASS, m: 0.8, r: 0.35 }).lathe([[0.1, 0], [0.1, 0.02], [0.015, 0.05], [0.015, 0.3]], 10, 0, h, 0.1);
   k.look({ c: '#3f8a5a', r: 0.3, e: 0.55 }).at(0, h + 0.36, 0.1, () => k.lathe([[0.16, -0.05], [0.1, 0.05], [0.02, 0.07]], 14));
-  k.look({ c: '#fff0c8', e: 1.6 }).ball(0.035, 0.035, 0.035, 0, h + 0.32, 0.1, 7);
+  k.look({ c: '#fff0c8', e: 3.04 }).ball(0.035, 0.035, 0.035, 0, h + 0.32, 0.1, 7);
   k.fine(() => {
     for (const [x, z, r] of [[-0.7, -0.15, 0.3], [0.65, -0.2, -0.25], [0.5, 0.35, 2.8]] as const)
       k.at(x, h + 0.006, z, () => {
@@ -787,7 +798,7 @@ const gadgetTable: PropBuilder = (k, p) => {
         } else {
           // A little robot toy.
           k.look({ c: oneOf(GOODS, i + 3, v), r: 0.35 }).block(0.15, 0.13, 0.1, x, 0.05, 0, 0.02).block(0.11, 0.09, 0.09, x, 0.19, 0, 0.025);
-          k.look({ c: '#a8fff0', e: 1.4 });
+          k.look({ c: '#a8fff0', e: 2.66 });
           for (const e of [-1, 1]) k.ball(0.014, 0.014, 0.008, x + e * 0.026, 0.24, -0.046, 6);
           k.look({ c: '#3a3c40', r: 0.5 });
           for (const e of [-1, 1]) k.block(0.045, 0.055, 0.08, x + e * 0.045, 0, 0, 0.01).tube([[x + e * 0.08, 0.16, 0], [x + e * 0.12, 0.09, -0.03]], 0.014, 4);
@@ -802,7 +813,7 @@ const tv: PropBuilder = (k, p) => {
   const [w, h] = p.size!;
   k.look({ c: '#141518', r: 0.3 }).box(w, h, 0.07, 0, 0, 0, 0.015);
   k.look({ c: '#fff', r: 0.2, e: 0.95, uv: tile(`tv${(p.variant ?? 0) % 3}`) }).panel(w - 0.08, h - 0.1, 0, 0.01, -0.037);
-  k.look({ c: '#ff4a3a', e: 1.5 }).box(0.02, 0.012, 0.004, w / 2 - 0.08, -h / 2 + 0.022, -0.037, 0);
+  k.look({ c: '#ff4a3a', e: 2.85 }).box(0.02, 0.012, 0.004, w / 2 - 0.08, -h / 2 + 0.022, -0.037, 0);
 };
 
 /** A three-tier celebration cake, r 1.0, 1.9 m tall. */
@@ -861,7 +872,7 @@ const popcornCart: PropBuilder = (k) => {
   k.look({ c: '#ffffff', r: 0.9, e: 0.28, uv: tile('popcorn') }).lathe([[0.72, 0], [0.7, 0.2], [0.45, 0.5], [0.12, 0.62], [0, 0.63]], 14, 0, 0.98, 0);
   k.look({ c: '#d8e8ee', r: 0.03, a: 0.13 }).block(1.5, 1.38, 1.1, 0, 0.99, 0, 0);
   k.look({ c: '#b8683a', m: 0.7, r: 0.3 }).lathe([[0, 0], [0.17, 0.02], [0.21, 0.12], [0.18, 0.22], [0.2, 0.24]], 14, 0, 1.84, 0).look({ c: STEEL, m: 0.7, r: 0.3 }).tube([[0, 2.1, 0], [0, 2.4, 0]], 0.014, 4);
-  k.look({ c: '#fff0c0', e: 1.6 }).box(1.2, 0.02, 0.06, 0, 2.35, -0.3, 0);
+  k.look({ c: '#fff0c0', e: 3.04 }).box(1.2, 0.02, 0.06, 0, 2.35, -0.3, 0);
   // Striped hipped roof with a scalloped edge.
   const n = 12;
   for (let i = 0; i < n; i++) {
@@ -892,21 +903,23 @@ const poster: PropBuilder = (k, p) => {
   k.look({ c: p.style === 'ad' ? '#3a3c40' : BRASS, m: 0.7, r: 0.4 }).tube(roundRect(w - 0.04, h - 0.04, 0.03, 1).map(([x, y]): P3 => [x, y, -0.02]), 0.03, 5, true);
   k.look({ c: '#141214', r: 0.6 }).box(w - 0.04, h - 0.04, 0.03, 0, 0, 0.005, 0);
   k.look({ c: '#fff', r: 0.25, e: p.style === 'ad' ? 0.3 : 0.5, uv: tile(`${p.style === 'ad' ? 'ad' : 'film'}${(p.variant ?? 0) % 4}`) }).panel(w - 0.16, h - 0.16, 0, 0, -0.013);
-  if (p.style !== 'ad') for (let i = 0; i < 7; i++) k.look({ c: '#ffdf90', e: 1.7, fx: FX.chase + (i % 4) }).gem(0.03, -w / 2 + 0.12 + (i * (w - 0.24)) / 6, h / 2 - 0.02, -0.055);
+  if (p.style !== 'ad') for (let i = 0; i < 7; i++) k.look({ c: '#ffdf90', e: 3.23, fx: FX.chase + (i % 4) }).gem(0.03, -w / 2 + 0.12 + (i * (w - 0.24)) / 6, h / 2 - 0.02, -0.055);
 };
 
+/** A ball's visible part in a heap. */
+const TOP_HALF = arc(0, 0, 1, -0.45, PI / 2, 4);
 /** Loose balls heaped to `size` w x depth x d (a pit's filling); a flat layer below keeps gaps from showing. */
 const pitBalls: PropBuilder = (k, p) => {
   const [w, h, d] = p.size!;
   k.look({ c: '#2f4a6a', r: 0.8 }).block(w, h * 0.55, d, 0, 0, 0, 0);
-  const step = [0.62, 0.5, 0.4][k.level];
+  const step = [0.62, 0.55, 0.54][k.level];
   const r = step * 0.56;
   const cs = ['#b8453c', '#3c78ac', '#d0a434', '#4f9a5a', '#c4668a'];
   let i = 0;
   for (let x = -w / 2 + r; x <= w / 2 - r + 0.01; x += step)
     for (let z = -d / 2 + r; z <= d / 2 - r + 0.01; z += step) {
       i++;
-      k.look({ c: cs[Math.floor(pick(i, 2) * 5)], r: 0.35 }).ball(r, r, r, x + (pick(i, 3) - 0.5) * 0.05, h - r + 0.1 * pick(i, 4), z + (pick(i, 5) - 0.5) * 0.05, k.level === 2 ? 9 : 8, 5);
+      k.look({ c: cs[Math.floor(pick(i, 2) * 5)], r: 0.35 }).lathe(TOP_HALF.map(([a, b]): P2 => [a * r, b * r]), 9, x + (pick(i, 3) - 0.5) * 0.05, h - r + 0.1 * pick(i, 4), z + (pick(i, 5) - 0.5) * 0.05);
     }
 };
 
@@ -961,7 +974,7 @@ const bed: PropBuilder = (k, p) => {
 const lamp: PropBuilder = (k) => {
   k.look({ c: BRASS, m: 0.8, r: 0.35 }).lathe([[0.18, 0], [0.18, 0.02], [0.04, 0.05], [0.018, 0.1], [0.018, 1.35]], 12);
   k.look({ c: '#e8c890', r: 0.9, e: 0.9 }).lathe([[0.3, 1.25], [0.19, 1.65]], 18);
-  k.look({ c: '#fff0c8', e: 1.6 }).ball(0.07, 0.08, 0.07, 0, 1.42, 0, 8);
+  k.look({ c: '#fff0c8', e: 3.04 }).ball(0.07, 0.08, 0.07, 0, 1.42, 0, 8);
 };
 
 /** A market barrow, 2.4 x 1.15 (roof 2.5) x 1.2: wheels, heaped goods, striped scalloped awning on turned posts. */
@@ -996,8 +1009,8 @@ const kiosk: PropBuilder = (k, p) => {
       k.extrude(lobe, z - 0.006, z + 0.006);
     }
   }
-  k.look({ c: '#ffdf98', e: 1.6 });
-  for (let i = 0; i < 9; i++) k.look({ c: '#ffdf98', e: 1.6, fx: i % 5 === 3 ? FX.flicker : 0 }).gem(0.03, -1.2 + i * 0.3, 2.24, -0.72);
+  k.look({ c: '#ffdf98', e: 3.04 });
+  for (let i = 0; i < 9; i++) k.look({ c: '#ffdf98', e: 3.04, fx: i % 5 === 3 ? FX.flicker : 0 }).gem(0.03, -1.2 + i * 0.3, 2.24, -0.72);
   // Goods on the top.
   k.at(0, 1.14, 0, () => {
     const themes = ['hats', 'jars', 'gadgets', 'toys', 'bread', 'mixed', 'folded', 'shoes'];

@@ -5,6 +5,17 @@ import { letter } from './strokeFont';
 
 const PI = Math.PI;
 
+/** A soft patch of light facing -z, fading to nothing at its edges (drawn see-through). */
+function halo(k: Kit, w: number, h: number, x: number, y: number, z: number, c: string, strength: number) {
+  const [nx, ny] = k.level === 0 ? [6, 4] : [10, 6];
+  const f = (i: number, n: number) => Math.sin((PI * i) / n) ** 1.6;
+  const grid = Array.from({ length: ny + 1 }, (_, j) =>
+    Array.from({ length: nx + 1 }, (_, i) => k.look({ c, r: 1, e: 2.4, a: Math.min(0.99, strength * f(i, nx) * f(j, ny)) }).v(x + w / 2 - (i * w) / nx, y - h / 2 + (j * h) / ny, z, 0, 0, -1)),
+  );
+  for (const v of grid.flat()) k.glass.airy.add(v);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) k.quad(grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i]);
+}
+
 /** Neon lettering facing -z: a glowing tube bent along each stroke, held off its board by little stands. */
 function tubes(k: Kit, text: string, h: number, x: number, y: number, z: number, c: string, script: boolean, o: { r?: number; dead?: number; e?: number; max?: number } = {}): number {
   const l = letter(text, h, script);
@@ -16,7 +27,7 @@ function tubes(k: Kit, text: string, h: number, x: number, y: number, z: number,
     const path = kept.map(([a, b]): P3 => [x + (l.width / 2 - a) * s, y + b * s, z]);
     if (path.length === 2) path.splice(1, 0, [(path[0][0] + path[1][0]) / 2, (path[0][1] + path[1][1]) / 2, z]);
     const out = o.dead === i;
-    k.look(out ? { c: '#4a4442', r: 0.35 } : { c, r: 0.3, e: o.e ?? 2.1, fx: o.dead === i + 1 ? FX.flicker : 0 }).tube(path, (o.r ?? 0.026) * Math.max(0.7, s), k.level === 2 ? 5 : 3);
+    k.look(out ? { c: '#4a4442', r: 0.35 } : { c, r: 0.3, e: o.e ?? 4.2, fx: o.dead === i + 1 ? FX.flicker : 0 }).tube(path, (o.r ?? 0.026) * Math.max(0.7, s), k.level === 2 ? 5 : 3);
   });
   return l.width * s;
 }
@@ -29,6 +40,8 @@ function tubes(k: Kit, text: string, h: number, x: number, y: number, z: number,
  */
 const sign: PropBuilder = (k, p) => {
   const [w] = p.size!;
+  // The light it throws on the wall and the air round it.
+  if (p.style !== 'lightbox') halo(k, w + 1.5, 2.3, 0, 0.5, -0.24, p.color ?? '#e0508a', p.style === 'channel' ? 0.1 : 0.17);
   const c = p.color ?? '#e0508a';
   const c2 = p.color2 ?? '#58c0d8';
   const text = p.text ?? '';
@@ -42,13 +55,13 @@ const sign: PropBuilder = (k, p) => {
         const t = i / 12;
         return [(0.5 - t) * (lw + 0.5), 0.13 + 0.07 * Math.sin(t * PI * 2 + 0.6), -0.16];
       });
-      k.look({ c: c2, e: 2 }).tube(swoosh, 0.02, 4);
+      k.look({ c: c2, e: 3.8 }).tube(swoosh, 0.02, 4);
       break;
     }
     case 'neon': {
       k.look({ c: '#1a1718', r: 0.7 }).box(w, 0.92, 0.09, 0, 0.48, -0.045, 0.02);
       tubes(k, text, 0.44, 0, 0.26, -0.15, c, false, { r: 0.026, dead, max: w - 0.8 });
-      for (const [d, col] of [[0, c2], [0.075, c]] as const) k.look({ c: col, e: 1.8 }).tube(roundRect(w - 0.12 - d * 2, 0.82 - d * 2, 0.16, 4, 0, 0.48).map(([x, y]): P3 => [x, y, -0.12]), 0.013, 4, true);
+      for (const [d, col] of [[0, c2], [0.075, c]] as const) k.look({ c: col, e: 3.42 }).tube(roundRect(w - 0.12 - d * 2, 0.82 - d * 2, 0.16, 4, 0, 0.48).map(([x, y]): P3 => [x, y, -0.12]), 0.013, 4, true);
       break;
     }
     case 'channel': {
@@ -62,7 +75,7 @@ const sign: PropBuilder = (k, p) => {
     case 'lightbox': {
       k.look({ c: '#2b2a2c', r: 0.45, m: 0.5 }).box(w, 0.9, 0.2, 0, 0.47, -0.1, 0.03);
       k.look({ c, r: 0.5, e: 0.62 }).box(w - 0.12, 0.78, 0.02, 0, 0.47, -0.2, 0.004);
-      tubes(k, text, 0.42, 0, 0.27, -0.215, p.color2 ?? '#241a18', false, { r: 0.04, e: 0, max: w - 0.6 });
+      tubes(k, text, 0.42, 0, 0.27, -0.215, p.color2 ?? '#241a18', false, { r: 0.04, e: 0.0, max: w - 0.6 });
       k.look({ c: p.color2 ?? '#241a18', r: 0.6 });
       for (const s of [-1, 1]) k.box(w - 0.5, 0.025, 0.01, 0, 0.47 + s * 0.31, -0.212, 0);
       break;
@@ -73,7 +86,7 @@ const sign: PropBuilder = (k, p) => {
       k.look({ c: BRASS, r: 0.35, m: 0.7 }).tube(([[-w / 2, 0], [w / 2, 0], [w / 2, 0.72], [w * 0.3, 0.8], [w * 0.2, 1.02], [-w * 0.2, 1.02], [-w * 0.3, 0.8], [-w / 2, 0.72]] as P2[]).map(([x, y]): P3 => [x, y, -0.12]), 0.03, 5, true);
       tubes(k, text, 0.42, 0, 0.22, -0.18, c, false, { r: 0.032, dead, max: w - 0.9 });
       const n = Math.round(w / 0.24);
-      for (let i = 0; i <= n; i++) for (const y of [0.08, 0.7]) k.look({ c: '#ffd890', e: 1.8, fx: FX.chase + ((i + (y > 0.5 ? 2 : 0)) % 4) }).gem(0.028, -w / 2 + 0.09 + (i * (w - 0.18)) / n, y, -0.14);
+      for (let i = 0; i <= n; i++) for (const y of [0.08, 0.7]) k.look({ c: '#ffd890', e: 3.42, fx: FX.chase + ((i + (y > 0.5 ? 2 : 0)) % 4) }).gem(0.028, -w / 2 + 0.09 + (i * (w - 0.18)) / n, y, -0.14);
     }
   }
 };
@@ -84,7 +97,7 @@ const blade: PropBuilder = (k, p) => {
   for (const z of [-0.36, -0.8]) k.tube([[0, 0.43, z], [0, 0.3, z]], 0.008, 3);
   k.at(0, -0.06, -0.58, () => {
     k.look({ c: '#1c1618', r: 0.5 }).lathe([[0, -0.05], [0.38, -0.05], [0.4, -0.03], [0.4, 0.03], [0.38, 0.05], [0, 0.05]], 26);
-    k.look({ c: p.color ?? '#e0508a', e: 1.8 }).ring(0.405, 0.018, 0, 0, 0, 26, 5);
+    k.look({ c: p.color ?? '#e0508a', e: 3.42 }).ring(0.405, 0.018, 0, 0, 0, 26, 5);
   }, 0, 0, PI / 2);
   for (const y of [PI / 2, -PI / 2]) k.at(0, -0.06, -0.58, () => k.look({ c: '#fff', e: 0.55, r: 0.4, uv: tile(p.text ?? 'icon-paw') }).panel(0.52, 0.52, 0, 0, -0.056), 0, y);
 };
@@ -181,7 +194,7 @@ const pillar: PropBuilder = (k, p) => {
   slab(r * 1.14, h - 0.5, h - 0.36);
   slab(r * 1.35, h - 0.36, h - 0.12);
   k.look({ c: BRASS, m: 0.7, r: 0.35 }).ring(r * 1.05, 0.02, 0, 0.36, 0, 24, 5).ring(r * 1.05, 0.02, 0, h - 0.54, 0, 24, 5);
-  if (p.color2) k.look({ c: p.color2, e: 1.6 }).ring(r * 1.14, 0.022, 0, h - 0.66, 0, 24, 5);
+  if (p.color2) k.look({ c: p.color2, e: 3.04 }).ring(r * 1.14, 0.022, 0, h - 0.66, 0, 24, 5);
 };
 
 /**
@@ -213,7 +226,7 @@ const fascia: PropBuilder = (k, p) => {
   k.at(0, 0, 0, () => {
     k.look({ c: p.color ?? '#6a5f55', r: 0.6 }).extrude([[0, -0.44], [0.05, -0.44], [0.07, -0.38], [0.12, -0.34], [0.12, -0.14], [0.17, -0.1], [0.2, -0.04], [0.2, 0.0], [0, 0.0]], -w / 2, w / 2, true, [0.02, -0.05]);
   }, 0, PI / 2);
-  k.look({ c: p.color2 ?? '#7a58b0', r: 0.4, e: 1.3 }).tube([[-w / 2, -0.24, -0.145], [w / 2, -0.24, -0.145]], 0.022, 5);
+  k.look({ c: p.color2 ?? '#7a58b0', r: 0.4, e: 2.47 }).tube([[-w / 2, -0.24, -0.145], [w / 2, -0.24, -0.145]], 0.022, 5);
 };
 
 /** The same round a half circle (centre at the origin, bulging toward +x): `size[0]` radius, facing the middle, with a lip on top
@@ -221,7 +234,7 @@ const fascia: PropBuilder = (k, p) => {
 const fasciaRound: PropBuilder = (k, p) => {
   const r = p.size![0] - 0.34;
   k.look({ c: p.color ?? '#6a5f55', r: 0.6 }).lathe([[r + 0.36, 0.008], [r - 0.2, 0.008], [r - 0.2, -0.04], [r - 0.17, -0.1], [r - 0.12, -0.14], [r - 0.12, -0.34], [r - 0.07, -0.38], [r - 0.05, -0.44], [r + 0.6, -0.44]], 40, 0, 0, 0, PI, -PI / 2);
-  k.look({ c: p.color2 ?? '#7a58b0', r: 0.4, e: 1.3 }).tube(Array.from({ length: 25 }, (_, i): P3 => [Math.cos(-PI / 2 + (PI * i) / 24) * (r - 0.145), -0.24, Math.sin(-PI / 2 + (PI * i) / 24) * (r - 0.145)]), 0.022, 5);
+  k.look({ c: p.color2 ?? '#7a58b0', r: 0.4, e: 2.47 }).tube(Array.from({ length: 25 }, (_, i): P3 => [Math.cos(-PI / 2 + (PI * i) / 24) * (r - 0.145), -0.24, Math.sin(-PI / 2 + (PI * i) / 24) * (r - 0.145)]), 0.022, 5);
 };
 
 /** A hanging lamp over a walkway or table: enamel shade on a cord, `size[1]` cord length; `variant` 1 is out. */
@@ -231,19 +244,19 @@ const pendant: PropBuilder = (k, p) => {
   k.look({ c: INK, r: 0.6 }).tube([[0, 0, 0], [0, -drop, 0]], 0.009, 3);
   k.look({ c: p.color ?? '#3a4a44', r: 0.4, m: 0.3 }).lathe([[0.27, -0.2], [0.24, -0.1], [0.1, -0.02], [0.05, 0.06], [0, 0.07]], 16, 0, -drop, 0);
   k.look({ c: lit ? '#fff0c8' : '#6a665c', r: 0.6, e: lit ? 1.0 : 0 }).lathe([[0, -0.1], [0.23, -0.12], [0.265, -0.2]], 16, 0, -drop, 0);
-  if (lit) k.look({ c: '#fff4d8', e: 2 }).ball(0.055, 0.065, 0.055, 0, -drop - 0.15, 0, 7);
+  if (lit) k.look({ c: '#fff4d8', e: 3.8 }).ball(0.055, 0.065, 0.055, 0, -drop - 0.15, 0, 7);
 };
 
 /** A round recessed ceiling lamp; `variant` 1 is out. */
 const downlight: PropBuilder = (k, p) => {
   k.look({ c: '#8a867c', r: 0.4, m: 0.4 }).lathe([[0.13, -0.02], [0.2, -0.03], [0.21, 0]], 12);
-  k.look(p.variant === 1 ? { c: '#3a3834', r: 0.5 } : { c: '#fff0cc', e: 2 }).lathe([[0, -0.012], [0.135, -0.018]], 10);
+  k.look(p.variant === 1 ? { c: '#3a3834', r: 0.5 } : { c: '#fff0cc', e: 3.8 }).lathe([[0, -0.012], [0.135, -0.018]], 10);
 };
 
 /** An over-door exit light, facing -z. */
 const exitSign: PropBuilder = (k) => {
   k.look({ c: '#1f3a2a', r: 0.4, e: 0.35 }).box(0.72, 0.28, 0.08, 0, 0, -0.04, 0.015);
-  tubes(k, 'EXIT', 0.15, 0, -0.075, -0.09, '#8affb0', false, { r: 0.013, e: 1.5 });
+  tubes(k, 'EXIT', 0.15, 0, -0.075, -0.09, '#8affb0', false, { r: 0.013, e: 2.85 });
 };
 
 /** A lift doorway's dress, facing -z, `size[0]` wide: brass surround and a floor dial of lamps. */
@@ -280,7 +293,7 @@ const sheen: PropBuilder = (k, p) => {
   const f = (i: number, n: number) => Math.sin((PI * i) / n) ** 1.2;
   for (let i = 0; i < nx; i++)
     for (let j = 0; j < nz; j++) {
-      const v = [[i + 1, j], [i, j], [i, j + 1], [i + 1, j + 1]].map(([a, b]) => k.look({ c, r: 1, e: 1, a: Math.min(0.99, s * f(a, nx) * f(b, nz)) }).v(-w / 2 + (a * w) / nx, 0.014, -d / 2 + (b * d) / nz, 0, 1, 0));
+      const v = [[i + 1, j], [i, j], [i, j + 1], [i + 1, j + 1]].map(([a, b]) => k.look({ c, r: 1, e: 1.0, a: Math.min(0.99, s * f(a, nx) * f(b, nz)) }).v(-w / 2 + (a * w) / nx, 0.014, -d / 2 + (b * d) / nz, 0, 1, 0));
       k.quad(v[0], v[1], v[2], v[3]);
     }
 };
@@ -291,12 +304,12 @@ const stallArch: PropBuilder = (k, p) => {
   k.look({ c: WOOD, r: 0.6 });
   for (const s of [-1, 1]) k.block(0.22, 3.1, 0.22, (s * w) / 2, 0, 0, 0.03).block(0.32, 0.2, 0.32, (s * w) / 2, 0, 0, 0.03).block(0.32, 0.12, 0.32, (s * w) / 2, 3.0, 0, 0.03);
   k.block(w + 0.4, 0.24, 0.24, 0, 3.1, 0, 0.04);
-  k.look({ c: p.color ?? '#d9682a', e: 1.7 }).tube([[-w / 2 - 0.15, 3.05, -0.14], [w / 2 + 0.15, 3.05, -0.14]], 0.02, 5);
+  k.look({ c: p.color ?? '#d9682a', e: 3.23 }).tube([[-w / 2 - 0.15, 3.05, -0.14], [w / 2 + 0.15, 3.05, -0.14]], 0.02, 5);
   for (let i = 0; i < 5; i++)
     k.at(-w / 2 + ((i + 0.5) * w) / 5, 3.1, 0, () => {
       k.look({ c: INK, r: 0.6 }).tube([[0, 0, 0], [0, -0.38, 0]], 0.007, 3);
       k.look({ c: STEEL, m: 0.6, r: 0.4 }).lathe([[0.15, -0.52], [0.13, -0.45], [0.04, -0.38], [0, -0.37]], 12);
-      k.look({ c: '#ffe2a8', e: 1.9 }).ball(0.05, 0.05, 0.05, 0, -0.5, 0, 6);
+      k.look({ c: '#ffe2a8', e: 3.61 }).ball(0.05, 0.05, 0.05, 0, -0.5, 0, 6);
     });
 };
 

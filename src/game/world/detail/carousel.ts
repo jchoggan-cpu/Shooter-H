@@ -234,7 +234,7 @@ function twist(k: Kit, x: number, z: number, y0: number, y1: number) {
   k.ball(0.05, 0.05, 0.05, x, y0 + 0.05, z, 8).ball(0.045, 0.045, 0.045, x, y1 - 0.12, z, 8);
 }
 
-const bulb = (k: Kit, x: number, y: number, z: number, i: number, r = 0.034) => k.look({ c: '#ffd998', e: 1.9, fx: i % 13 === 5 ? 0 : FX.chase + (((i % 4) + 4) % 4) }).gem(r * 1.15, x, y, z);
+const bulb = (k: Kit, x: number, y: number, z: number, i: number, r = 0.034) => k.look({ c: '#ffb866', e: 5, fx: i % 13 === 5 ? 0 : FX.chase + (((i % 4) + 4) % 4) }).gem(r * 1.15, x, y, z);
 
 /** The turning platform without its riders. */
 export function carouselTurning(level: DetailLevel): Kit {
@@ -253,7 +253,7 @@ export function carouselTurning(level: DetailLevel): Kit {
 
   // Centre: mirrors and painted scenes between gilt columns, over a stepped base.
   k.look({ c: '#6e1f30', r: 0.4 }).lathe([[1.22, T], [1.22, T + 0.16], [1.12, T + 0.2], [1.05, T + 0.3], [1.05, T + 0.3]], 24);
-  k.look({ c: '#d8ccb0', r: 0.5 }).lathe([[0.98, T + 0.3], [0.98, 3.05], [1.1, 3.12], [1.2, 3.22], [1.2, 3.3]], 24);
+  k.look({ c: '#d8c39a', r: 0.5, e: 0.22 }).lathe([[0.98, T + 0.3], [0.98, 3.05], [1.1, 3.12], [1.2, 3.22], [1.2, 3.3]], 24);
   for (let i = 0; i < N; i++)
     k.at(0, 0, 0, () => {
       const z = -1.0;
@@ -269,7 +269,7 @@ export function carouselTurning(level: DetailLevel): Kit {
 
   // Canopy ceiling: cream panels lit from the bulbs, gilt ribs lined with bulbs, as in old photographs.
   const under = 3.3;
-  k.look({ c: '#d9c6a0', r: 0.75, e: 0.2 }).lathe([[1.15, under], [2.6, under + 0.08], [4.12, under + 0.02]], 36);
+  k.look({ c: '#e0bd86', r: 0.75, e: 0.5 }).lathe([[1.15, under], [2.6, under + 0.08], [4.12, under + 0.02]], 36);
   for (let i = 0; i < N; i++) {
     const a = (i + 0.5) * step;
     const [c, s] = [Math.cos(a), Math.sin(a)];

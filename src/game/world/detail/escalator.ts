@@ -98,7 +98,7 @@ export function escalatorKit(d: EscalatorDef, level: DetailLevel): Kit {
     // Outside: a deep steel stringer with a light line, and panelled cladding down to the floor.
     k.look({ c: '#6d7176', m: 0.6, r: 0.42 });
     strip(-0.52, 0.19, s * (w + 0.12), out);
-    k.look({ c: '#58a8c8', e: 1.5 }).tube(line(-0.12).slice(1, 3).map(([x, y]): P3 => [x, y, out + s * 0.005]), 0.02, 4);
+    k.look({ c: '#58a8c8', e: 2.85 }).tube(line(-0.12).slice(1, 3).map(([x, y]): P3 => [x, y, out + s * 0.005]), 0.02, 4);
     k.look({ c: STEEL, m: 0.8, r: 0.35 });
     for (const o of [0.17, -0.5]) k.tube(line(o).slice(1, 3).map(([x, y]): P3 => [x, y, out]), 0.022, 5);
     const n = 6;
@@ -126,8 +126,8 @@ export function escalatorKit(d: EscalatorDef, level: DetailLevel): Kit {
   // Green and red lamps say which way it runs.
   const good = d.travel === 'up';
   for (const s of [-1, 1]) {
-    k.look({ c: good ? '#6aff9a' : '#ff5a4a', e: 1.8 }).ball(0.03, 0.03, 0.02, 0.0, 0.42, s * (w + 0.0), 7);
-    k.look({ c: good ? '#ff5a4a' : '#6aff9a', e: 1.8, fx: FX.none }).ball(0.03, 0.03, 0.02, R, H + 0.42, s * (w + 0.0), 7);
+    k.look({ c: good ? '#6aff9a' : '#ff5a4a', e: 3.42 }).ball(0.03, 0.03, 0.02, 0.0, 0.42, s * (w + 0.0), 7);
+    k.look({ c: good ? '#ff5a4a' : '#6aff9a', e: 3.42, fx: FX.none }).ball(0.03, 0.03, 0.02, R, H + 0.42, s * (w + 0.0), 7);
   }
   return k;
 }

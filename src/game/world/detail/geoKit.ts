@@ -17,7 +17,7 @@ export interface Look {
   /** Roughness and metalness, 0..1. */
   r: number;
   m: number;
-  /** Glow: how much of the colour is emitted, 0..4 (above about 1 it blooms). */
+  /** Glow: how much of the colour is emitted, 0..8 (above about 1 it blooms; lettering and bulbs 3 to 5). */
   e: number;
   /** Opacity below 1 goes to the see-through mesh. */
   a: number;
@@ -45,6 +45,8 @@ export class Pool {
   surf: number[] = [];
   base: number[] = [];
   fine: number[] = [];
+  /** Vertices of mere light (halos, pools on the floor): seen, never hit. */
+  readonly airy = new Set<number>();
 
   get vertices() {
     return this.pos.length / 3;
@@ -99,12 +101,14 @@ export class Pool {
     return g;
   }
 
-  /** Only what paint and sight meet: the always-drawn triangles, positions and normals. */
+  /** Only what paint and sight meet: the always-drawn triangles (not the glow drawn in the air), positions and normals. */
   proxy(): BufferGeometry {
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(new Float32Array(this.pos), 3));
     g.setAttribute('normal', new BufferAttribute(new Float32Array(this.nor), 3));
-    g.setIndex(this.base.slice());
+    const solid: number[] = [];
+    for (let i = 0; i < this.base.length; i += 3) if (!this.airy.has(this.base[i])) solid.push(this.base[i], this.base[i + 1], this.base[i + 2]);
+    g.setIndex(solid);
     return g;
   }
 }
@@ -196,7 +200,7 @@ export class Kit {
     const t = k.uv;
     if (t) p.uv.push(t[0] + (t[2] - t[0]) * u, t[1] + (t[3] - t[1]) * w);
     else p.uv.push(WHITE_UV, WHITE_UV);
-    p.surf.push(k.r * 255, k.m * 255, Math.min(4, k.e) * 63.75, k.fx);
+    p.surf.push(k.r * 255, k.m * 255, Math.min(8, k.e) * 31.875, k.fx);
     return p.vertices - 1;
   }
 

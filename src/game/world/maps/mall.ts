@@ -540,7 +540,7 @@ function mannequin(id: string, group: string, x: number, z: number, y: number, y
 }
 
 /** Which stroke of a sign no longer lights (the next one flickers): a run-down mall never has every tube working. */
-const SIGN_FAULTS: Record<string, number> = { 'Paws & Gills': 6, 'Second Wind': 4, 'Loose Threads': 3, 'Blip Arcade': 5, 'Crumb Corner': 8 };
+const SIGN_FAULTS: Record<string, number> = { 'Paws & Gills': 3, 'Second Wind': 4, 'Loose Threads': 3, 'Blip Arcade': 5, 'Crumb Corner': 8 };
 
 /** One shop: front wall with door and windows, sign, ceiling light and the themed interior. */
 function shop(slot: ShopSlot, openFront = false): Solid[] {
@@ -1199,7 +1199,7 @@ const PALETTE: Record<string, MaterialDef> = {
   outerWall: { color: '#d8c8b6', texture: { set: 'brick_wall_10' }, wear: { color: '#1d1a17', amount: 0.45, scale: 3, streaks: 0.5 } },
   wall: { color: '#cfc5b5', texture: { set: 'concrete_wall_006', tile: 3.5 }, wear: { color: '#2a2621', amount: 0.45, streaks: 0.5 } },
   shopWall: { color: '#e6cdb4', texture: { set: 'painted_brick', tile: 2.2 }, wear: { color: '#2b2620', amount: 0.45, streaks: 0.5 } },
-  shopFront: { color: '#a3a9b0', metalness: 0.35, texture: { set: 'rusty_metal_02', tile: 2.2 }, wear: { color: '#17181a', amount: 0.55, scale: 2, streaks: 0.45 } },
+  shopFront: { color: '#8a7d70', roughness: 0.8, texture: { set: 'concrete_wall_006', tile: 3, normalScale: 0.6 }, wear: { color: '#1e1a17', amount: 0.55, scale: 1.6, streaks: 0.55 } },
   storeWall: { color: '#dcb2bc', texture: { set: 'concrete_wall_006', tile: 3.5 }, wear: { color: '#33262a', amount: 0.45, streaks: 0.5 } },
   glass: { color: '#9fb0b0', roughness: 0.22, metalness: 0.1, opacity: 0.2 },
   skyGlass: { color: '#7f8d99', roughness: 0.2, opacity: 0.22 },

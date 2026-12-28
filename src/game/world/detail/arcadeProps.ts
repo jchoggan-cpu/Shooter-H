@@ -32,7 +32,7 @@ function coinDoor(k: Kit, y: number, z: number) {
   k.fine(() => {
     for (const s of [-1, 1]) {
       k.look({ c: '#18181a', r: 0.5 }).box(0.075, 0.1, 0.012, s * 0.06, y + 0.05, z - 0.012, 0.004);
-      k.look({ c: '#ff5a2a', e: 1.3 }).box(0.035, 0.045, 0.01, s * 0.06, y + 0.06, z - 0.018, 0);
+      k.look({ c: '#ff5a2a', e: 2.47 }).box(0.035, 0.045, 0.01, s * 0.06, y + 0.06, z - 0.018, 0);
     }
     k.look({ c: '#18181a', r: 0.5 }).box(0.09, 0.055, 0.012, 0, y - 0.08, z - 0.012, 0.004);
   });
@@ -88,7 +88,7 @@ const upright: PropBuilder = (k, p) => {
 const racer: PropBuilder = (k, p) => {
   const c = p.color ?? '#a82a24';
   k.look({ c: '#22242a', r: 0.5 }).block(0.88, 0.14, 1.88, 0, 0, 0, 0.04);
-  k.look({ c: '#59d8f0', e: 1.4 }).tube(roundRect(0.92, 1.92, 0.08, 2).map(([x, z]): P3 => [x, 0.035, z]), 0.013, 4, true);
+  k.look({ c: '#59d8f0', e: 2.66 }).tube(roundRect(0.92, 1.92, 0.08, 2).map(([x, z]): P3 => [x, 0.035, z]), 0.013, 4, true);
   // Cabinet at the back.
   side(k, () => {
     const o: P2[] = [[-0.94, 0.1], [-0.12, 0.1], [-0.1, 0.62], [-0.02, 0.86], [-0.2, 0.98], [-0.36, 1.42], [-0.24, 1.5], [-0.26, 1.76], [-0.88, 1.8], [-0.94, 1.7]];
@@ -135,7 +135,7 @@ const puck: PropBuilder = (k) => {
   // The rail: a rounded rim standing over the playing surface.
   const rim = roundRect(W - 0.1, L - 0.1, 0.22, 4).map(([x, z]): P3 => [x, 0.8, z]);
   k.tube(rim, 0.05, 7, true);
-  k.look({ c: '#59d8f0', e: 1.3 }).tube(rim.map(([x, , z]): P3 => [x * 1.01, 0.68, z * 1.005]), 0.014, 4, true);
+  k.look({ c: '#59d8f0', e: 2.47 }).tube(rim.map(([x, , z]): P3 => [x * 1.01, 0.68, z * 1.005]), 0.014, 4, true);
   k.look({ c: '#dfe6ee', r: 0.12, uv: tile('puckTable') });
   k.at(0, 0.765, 0, () => k.flat(L - 0.2, W - 0.2), 0, PI / 2);
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
@@ -194,9 +194,9 @@ const claw: PropBuilder = (k, p) => {
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.look({ c, r: 0.35 }).block(0.09, 1.06, 0.09, sx * 0.64, 0.78, sz * 0.64, 0.02);
   k.look({ c, r: 0.4 }).block(1.4, 0.26, 1.4, 0, 1.84, 0, 0.05);
   for (const y of [0, PI / 2, PI, PI * 1.5]) k.at(0, 1.97, 0, () => k.look({ c: '#fff', e: 1.2, uv: tile('marquee-claw') }).panel(1.2, 0.2, 0, 0, -0.705), 0, y);
-  k.look({ c: '#fff2d0', e: 1.6 }).box(0.9, 0.02, 0.05, 0, 1.83, -0.5, 0);
+  k.look({ c: '#fff2d0', e: 3.04 }).box(0.9, 0.02, 0.05, 0, 1.83, -0.5, 0);
   // Bulbs along the top edge, running.
-  for (let i = 0; i < 9; i++) k.look({ c: '#ffe08a', e: 1.8, fx: FX.chase + (i % 4) }).gem(0.022, -0.6 + i * 0.15, 1.84, -0.71);
+  for (let i = 0; i < 9; i++) k.look({ c: '#ffe08a', e: 3.42, fx: FX.chase + (i % 4) }).gem(0.022, -0.6 + i * 0.15, 1.84, -0.71);
   k.look({ c: '#c8e0f0', r: 0.05, a: 0.13 }).box(1.26, 1.04, 1.26, 0, 1.31, 0, 0);
   // The heap of prizes and the claw.
   k.look({ c: '#3a2a50', r: 0.9 }).lathe([[0.6, 0], [0.5, 0.1], [0, 0.16]], 10, 0, 0.79, 0);
@@ -247,7 +247,7 @@ const hoops: PropBuilder = (k, p) => {
   for (const s of [-1, 1]) k.look({ c: STEEL, m: 0.7, r: 0.4 }).tube([[s * 0.465, 2.24, 0.72], [s * 0.465, 0.86, -0.95]], 0.014, 5);
   k.look({ c: '#fff', e: 1.25, uv: tile('marquee-hoops') }).panel(0.94, 0.24, 0, 2.22, 0.66);
   k.look({ c, r: 0.45 }).box(0.98, 0.28, 0.4, 0, 2.22, 0.88, 0.02);
-  k.look({ c: '#ff4a2a', e: 1.4 });
+  k.look({ c: '#ff4a2a', e: 2.66 });
   for (const s of [-1, 1]) k.box(0.2, 0.1, 0.02, s * 0.2, 1.98, 0.85, 0);
   // Balls waiting at the front.
   for (let i = 0; i < 4; i++) k.look({ c: '#c8662a', r: 0.75 }).ball(0.115, 0.115, 0.115, -0.3 + i * 0.2, 0.79, -0.82 + (i % 2) * 0.12, 11);
@@ -260,7 +260,7 @@ const dance: PropBuilder = (k) => {
     k.look({ c: '#ffffff', r: 0.2, e: 0.85, uv: tile('dancefloor') }).flat(0.92, 0.92, s * 0.52, 0.256, -0.5);
     k.look({ c: '#c8ccd0', m: 0.85, r: 0.3 }).tube([[s * 0.9, 0.25, 0.25], [s * 0.9, 1.0, 0.22], [s * 0.82, 1.12, 0.2], [s * 0.2, 1.12, 0.2], [s * 0.12, 1.0, 0.22], [s * 0.12, 0.25, 0.25]], 0.03, 7);
   }
-  k.look({ c: '#ff6fd0', e: 1.4 }).tube(roundRect(2.24, 1.84, 0.08, 2, 0, -0.4).map(([x, z]): P3 => [x, 0.13, z]), 0.018, 4, true);
+  k.look({ c: '#ff6fd0', e: 2.66 }).tube(roundRect(2.24, 1.84, 0.08, 2, 0, -0.4).map(([x, z]): P3 => [x, 0.13, z]), 0.018, 4, true);
   k.look({ c: '#3a1f7a', r: 0.4 }).block(2.0, 2.3, 0.4, 0, 0.1, 0.72, 0.06);
   k.look({ c: INK, r: 0.25 }).box(1.4, 0.94, 0.04, 0, 1.52, 0.5, 0.01);
   k.look({ c: '#fff', e: 1.05, uv: tile('game-jelly'), fx: FX.strip }).panel(1.26, 0.82, 0, 1.52, 0.475);
@@ -269,10 +269,10 @@ const dance: PropBuilder = (k) => {
   for (const s of [-1, 1]) {
     for (const y of [0.6, 1.0]) {
       k.look({ c: '#111216', r: 0.8 }).at(s * 0.84, y, 0.515, () => k.lathe([[0.15, 0], [0.15, 0.03], [0.13, 0.03], [0.05, 0], [0, 0.015]], 14), -PI / 2);
-      k.look({ c: s > 0 ? '#59e0ff' : '#ff6fd0', e: 1.5 }).at(s * 0.84, y, 0.49, () => k.ring(0.155, 0.01, 0, 0, 0, 16, 4), PI / 2);
+      k.look({ c: s > 0 ? '#59e0ff' : '#ff6fd0', e: 2.85 }).at(s * 0.84, y, 0.49, () => k.ring(0.155, 0.01, 0, 0, 0, 16, 4), PI / 2);
     }
     // Light columns with running bulbs.
-    for (let i = 0; i < 7; i++) k.look({ c: i % 2 ? '#ff6fd0' : '#ffe14a', e: 1.7, fx: FX.chase + (i % 4) }).gem(0.03, s * 0.98, 1.15 + i * 0.13, 0.5);
+    for (let i = 0; i < 7; i++) k.look({ c: i % 2 ? '#ff6fd0' : '#ffe14a', e: 3.23, fx: FX.chase + (i % 4) }).gem(0.03, s * 0.98, 1.15 + i * 0.13, 0.5);
   }
 };
 
@@ -296,7 +296,7 @@ const whack: PropBuilder = (k) => {
   }, -0.3);
   k.look({ c: '#fff', e: 1.2, uv: tile('marquee-whack') }).panel(1.0, 0.27, 0, 1.7, 0.1);
   k.look({ c: '#24361f', r: 0.6 }).box(1.0, 0.5, 0.02, 0, 1.25, 0.11, 0);
-  k.look({ c: '#ff5a3a', e: 1.4 });
+  k.look({ c: '#ff5a3a', e: 2.66 });
   for (let i = 0; i < 3; i++) k.box(0.14, 0.2, 0.02, -0.2 + i * 0.2, 1.28, 0.095, 0);
   k.fine(() => {
     // Two padded bonkers on cords.

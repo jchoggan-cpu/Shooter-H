@@ -75,7 +75,7 @@ export function detailMaterial(map: Texture, { glass = false, grime = 0.4, verte
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-        float detailGlow = vSurf.z / 63.75;
+        float detailGlow = vSurf.z / 31.875;
         float fx = floor( vSurf.w + 0.5 );
         if ( fx == ${FX.flicker}.0 ) {
           float q = detailNoise( vec2( floor( detailTime * 11.0 ), floor( vWorldAt.x * 0.2 ) + 7.0 ) );
@@ -97,7 +97,11 @@ export function detailMaterial(map: Texture, { glass = false, grime = 0.4, verte
       )
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor = clamp( vSurf.x / 255.0 + dirt * 0.3, 0.04, 1.0 );`)
       .replace('#include <metalnessmap_fragment>', `float metalnessFactor = vSurf.y / 255.0;`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * detailGlow;`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n  // Strong lights shine in a deeper shade of their colour, so tone mapping leaves them coloured instead of white.
+  vec3 detailShine = mix( diffuseColor.rgb, pow( diffuseColor.rgb, vec3( 1.7 ) ), clamp( detailGlow - 1.2, 0.0, 1.0 ) );
+  totalEmissiveRadiance += detailShine * detailGlow;
+  // ...and a lit tube shows its light, not the lamps falling on it.
+  diffuseColor.rgb *= 1.0 - 0.75 * clamp( detailGlow - 0.8, 0.0, 1.0 );`)
       .replaceAll('DETAIL_BELT', BELT_SPEED.toFixed(4));
   };
   m.customProgramCacheKey = () => `detail-${glass ? 'glass' : 'solid'}-${vertex?.key ?? ''}`;

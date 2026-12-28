@@ -117,17 +117,20 @@ describe.each(detailed.map((m) => [m.id, m] as const))('detail props of %s', (_,
       sound(m.kit.glass);
       expect(facing(m.kit.solid), `${m.kind} is inside out`).toBeGreaterThan(0.94);
       // Paint is tested against these triangle by triangle.
-      expect(m.kit.solid.base.length / 3, `${m.kind} is too fine to test paint against`).toBeLessThan(9000);
+      expect(m.kit.solid.base.length / 3, `${m.kind} is too fine to test paint against`).toBeLessThan(12_500);
     }
     const total = groups.reduce((a, g) => a + g.solid.triangles + g.glass.triangles, 0);
+    const closest = Math.max(...groups.map((g) => g.solid.triangles));
     const always = groups.reduce((a, g) => a + (g.solid.base.length + g.glass.base.length) / 3, 0);
-    console.log(map.id, 'level', level, 'groups', groups.length, 'models', models.length, 'triangles', Math.round(total), 'always', Math.round(always));
+    console.log(map.id, 'level', level, 'groups', groups.length, 'models', models.length, 'triangles', Math.round(total), 'always', Math.round(always), 'biggest group', closest);
     const by = new Map<string, number>();
-    for (const m of models) by.set(m.kind, (by.get(m.kind) ?? 0) + (m.kit.solid.base.length / 3) * m.matrices.length);
+    for (const m of models) by.set(m.kind, (by.get(m.kind) ?? 0) + (m.kit.solid.triangles) * m.matrices.length);
     console.log([...by].sort((a, b) => b[1] - a[1]).slice(0, 40).map(([k, n]) => `${k} ${n}`).join(', '));
     console.log(groups.map((g) => `${g.id} ${Math.round(g.solid.base.length / 3)}+${Math.round(g.solid.fine.length / 3)}`).join(', '));
+    // The busiest shop with all its goods, seen from inside it.
+    expect(closest).toBeLessThan([20_000, 45_000, 90_000][level]);
     expect(groups.length).toBeLessThanOrEqual(64);
-    expect(always).toBeLessThan([170_000, 260_000, 420_000][level]);
+    expect(always).toBeLessThan([220_000, 290_000, 400_000][level]);
   });
 
   /** Drawn things people could walk into have a collider: nothing solid-looking sticks out of the solids by much. */

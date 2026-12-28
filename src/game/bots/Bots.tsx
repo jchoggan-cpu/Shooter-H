@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useBeforePhysicsStep, useRapier, type RapierCollider, type RapierRigidBody } from '@react-three/rapier';
 import { Vector3, type Sprite } from 'three';
-import { ANIM, BOT_LEVELS, BOTS, BRAIN, CHARACTER, GEAR, NET, PAINT, PHYSICS, PLAYER, RAGDOLL, type BotLevel } from '../../config/constants';
+import { ANIM, BALL_PIT, BOT_LEVELS, BOTS, BRAIN, CHARACTER, GEAR, NET, PAINT, PHYSICS, PLAYER, RAGDOLL, UNDERGROUND, type BotLevel } from '../../config/constants';
 import { rivalSides } from '../match/teams';
 import { balloonDef, blasterDef, mineDef } from '../gear/gearDefs';
 import { activeGear } from '../gear/inventory';
@@ -18,6 +18,7 @@ import { useDeferredDispose } from '../characters/useRigDisposal';
 import { capsuleHalfHeight } from '../player/movementMath';
 import { CAPSULE_GROUPS, MOVE_QUERY_GROUPS, PLAYER_MOVE_GROUPS } from '../paint/paintGroups';
 import { surfaceHeightAt } from '../world/surface';
+import { hiddenInPit, pitAt } from '../world/ballPit';
 import type { MatchRuntime, Participant } from '../match/matchRuntime';
 import { isOut, isShielded, isTargetable } from '../match/splatState';
 import { spreadDirection, type Vec3Like } from '../paint/ballistics';
@@ -80,6 +81,8 @@ interface BotSim {
   stuck: StuckWatch;
   /** Plans that failed in a row (no walkable spot near it or its goal, or no path): see `planFailed`. */
   failStreak: number;
+  /** Seconds spent down in the map's tunnels (map.underground). */
+  belowFor: number;
   /** Last line-of-sight answer per participant index, and its match time (reused when the step's ray budget is spent). */
   sightClear: Uint8Array;
   sightAt: Float32Array;
@@ -203,6 +206,7 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
             pathSerial: -1,
             stuck: new StuckWatch(BOTS.stuckTime, BOTS.stuckDistance),
             failStreak: 0,
+            belowFor: 0,
             sightClear: new Uint8Array(match.participants.length),
             sightAt: new Float32Array(match.participants.length).fill(-Infinity),
             seen,
@@ -354,6 +358,12 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
     const i = o.entry.index;
     const age = time - sim.sightAt[i];
     if (age <= 0) return sim.sightClear[i] === 1; // already checked this think
+    // Crouched down in a ball pit and not close by: out of sight (the balls stop no ray).
+    if (hiddenInPit(match.map.ballPits, o.feet.x, o.feet.y, o.feet.z, o.look.crouched || o.look.special === 'slide', sim.feet.x, sim.feet.y + sim.variant.eyeHeight, sim.feet.z)) {
+      sim.sightClear[i] = 0;
+      sim.sightAt[i] = time;
+      return false;
+    }
     const wanted = age >= BOTS.sightRefresh;
     if (!wanted || tmp.thinkRays <= 0 || tmp.sightRays <= 0 || tmp.sightMs >= BOTS.sightBudgetMs) return age < BOTS.sightReuse && sim.sightClear[i] === 1;
     tmp.thinkRays--;
@@ -521,21 +531,26 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
     onStuck(sim.mem, match.goals[sim.p.entry.team], match.match.elapsed, sim.rand);
     if (sim.failStreak >= BOTS.rescueAfterFails) {
       sim.failStreak = 0;
-      const g = match.nav;
-      const n = nearestNode(g, sim.feet.x, sim.feet.y, sim.feet.z, BOTS.rescueRing);
-      if (n < 0) {
-        placeAt(sim, match.rescueSpawn(sim.index));
-        return;
-      }
-      match.leftPlace(sim.index);
-      sim.feet.set(g.x[n], g.y[n] + 0.05, g.z[n]);
-      sim.prevFeet.copy(sim.feet);
-      sim.vel.x = sim.vel.z = sim.vy = 0;
-      sim.path.count = sim.path.next = 0;
-      sim.stuck.reset(sim.feet.x, sim.feet.z);
-      sim.parts?.body.setNextKinematicTranslation(sim.feet);
-      sim.rescues++;
+      toNearestPath(sim);
     } else if (offGrid || sim.failStreak >= BOTS.unstickAfterFails) startUnstick(sim);
+  };
+
+  /** Rescue: on to the nearest walkable spot, or back to its base when there is none. */
+  const toNearestPath = (sim: BotSim) => {
+    const g = match.nav;
+    const n = nearestNode(g, sim.feet.x, sim.feet.y, sim.feet.z, BOTS.rescueRing);
+    if (n < 0) {
+      placeAt(sim, match.rescueSpawn(sim.index));
+      return;
+    }
+    match.leftPlace(sim.index);
+    sim.feet.set(g.x[n], g.y[n] + 0.05, g.z[n]);
+    sim.prevFeet.copy(sim.feet);
+    sim.vel.x = sim.vel.z = sim.vy = 0;
+    sim.path.count = sim.path.next = 0;
+    sim.stuck.reset(sim.feet.x, sim.feet.z);
+    sim.parts?.body.setNextKinematicTranslation(sim.feet);
+    sim.rescues++;
   };
 
   /** Looks around (view cone, range, sight rays) and decides what to do. */
@@ -903,6 +918,7 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
       // Walk round enemy mines it has noticed; heavy gear slows it while firing.
       if (sim.mineCount > 0 && (sim.wish.x !== 0 || sim.wish.z !== 0)) steerAroundMines(sim.feet.x, sim.feet.z, sim.wish, sim.mines, sim.mineCount, mineDef().triggerRadius + 0.8);
       speed *= gear.people[sim.index].moveScale * match.carrierScale(sim.index);
+      if (match.map.ballPits && pitAt(match.map.ballPits, sim.feet.x, sim.feet.y, sim.feet.z) >= 0) speed *= BALL_PIT.speedScale;
       accelerate(sim.vel, sim.wish.x, sim.wish.z, speed, stunned ? BOTS.accel * 0.15 : BOTS.accel, dt);
       sim.vy = sim.grounded && sim.vy <= 0 ? -1 : Math.max(sim.vy + PHYSICS.gravity[1] * dt, -40);
       const desired = tmp.desired;
@@ -941,6 +957,15 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
       sim.feet.z += moved.z;
       if (sim.feet.y < PLAYER.killY) placeAt(sim, match.rescueSpawn(sim.index));
       else parts.body.setNextKinematicTranslation(sim.feet);
+
+      // Down in the tunnels (knocked into an exit; bots never plan to go there): back up on the nearest path after a while.
+      if (match.map.underground && sim.feet.y < match.map.underground.below - 0.6) {
+        sim.belowFor += dt;
+        if (sim.belowFor > UNDERGROUND.botRescue) {
+          sim.belowFor = 0;
+          toNearestPath(sim);
+        }
+      } else sim.belowFor = 0;
 
       if (sim.stuck.update(sim.feet.x, sim.feet.z, dt, wantsToMove)) {
         // No progress for a while: shuffle off in a random direction for a moment, then head for a new goal.

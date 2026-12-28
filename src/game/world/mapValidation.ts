@@ -11,6 +11,11 @@ import { flagProblems } from './flagPlacement';
 import { ffaSpawnProblems } from './ffaSpawns';
 import { targetProblems } from './targetPlacement';
 import { moverProblems } from './movers';
+import { climbProblems } from './climb';
+import { ballPitProblems } from './ballPit';
+import { swingerProblems } from './swingers';
+import { undergroundProblems } from './tunnels';
+import { isKitKind } from './kitShapes';
 import { isTextureSet } from './textures';
 
 /**
@@ -229,6 +234,12 @@ export function validateMap(map: GameMap): string[] {
   if (map.ffaSpawns) for (const problem of ffaSpawnProblems(map, map.ffaSpawns)) err(problem);
   for (const problem of bouncePadProblems(map)) err(problem);
   for (const problem of moverProblems(map)) err(problem);
+  for (const problem of [...climbProblems(map), ...ballPitProblems(map), ...swingerProblems(map), ...undergroundProblems(map)]) err(problem);
+  (map.kit ?? []).forEach((p, i) => {
+    if (!isKitKind(p.kind)) err(`kit[${i}] has unknown shape "${p.kind}"`);
+    if (!map.materials[p.material]) err(`kit[${i}] uses unknown material "${p.material}"`);
+    if (![...p.position, p.yaw ?? 0, ...[p.scale ?? 1].flat()].every(Number.isFinite)) err(`kit[${i}] has a non-finite number`);
+  });
   if ((map.targets?.length ?? 0) > MAP_LIMITS.maxTargets) err(`${map.targets!.length} targets exceeds ${MAP_LIMITS.maxTargets}`);
   const rim = map.theme.rimLight;
   if (rim && (!isColor(rim.color) || !inRange(rim.intensity, 0, 5))) err('rimLight needs a #rgb or #rrggbb colour and intensity 0..5');

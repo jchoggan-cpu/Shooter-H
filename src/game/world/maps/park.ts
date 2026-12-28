@@ -1,5 +1,6 @@
-import { boundary, boxAt, coneAt, cylinderAt, groundSlab, mirrorZ, prefixIds, ramp, seededRandom } from '../mapBuilders';
-import type { BouncePadDef, GameMap, GrassFieldDef, PickupSpot, Rect, ScatterDef, Solid, SolidRole, SpawnPoint, TargetDef, Vec3 } from '../mapTypes';
+import { slabsAround, tunnelWalls } from '../tunnels';
+import { boundary, boxAt, coneAt, cylinderAt, mirrorZ, prefixIds, ramp, seededRandom } from '../mapBuilders';
+import type { BallPitDef, BouncePadDef, ClimbDef, GameMap, KitPieceDef, LampDef, SwingerDef, GrassFieldDef, PickupSpot, Rect, ScatterDef, Solid, SolidRole, SpawnPoint, TargetDef, Vec3 } from '../mapTypes';
 
 /**
  * Rainbow Park: a giant playground on a sunny afternoon. Pink's picnic pavilion is at the south end (+z), Teal's at
@@ -20,11 +21,9 @@ import type { BouncePadDef, GameMap, GrassFieldDef, PickupSpot, Rect, ScatterDef
 const SIZE = 90;
 const HALF = SIZE / 2;
 
-const DECK = 2.5; // ship main deck
-const QD = 4.6; // quarter-deck (6 stair treads of 0.3 m, then 0.3 m up onto it)
-const BEAM = 3.5; // half the ship's width
-/** The sails are trimmed at an angle so both teams see their rainbow stripes equally (decor only). */
-const SAIL_YAW = 0.7;
+const DECK = 3; // ship main deck
+const QD = 5.4; // quarter-deck (7 stair treads of 0.3 m, then 0.3 m up onto it)
+const BEAM = 4; // half the ship's width
 const PAV_Y = 0.15; // pavilion floor top
 /** Crawl tube: inner radius (its centre is this high, so the inside meets the lawn), stave ring radius, stave thickness and width. */
 const TUBE = { inner: 0.85, mid: 0.925, thick: 0.15, stave: 0.5 };
@@ -94,25 +93,15 @@ const lying = (id: string, role: SolidRole, material: string, x: number, y: numb
   ...(role === 'decor' ? { castShadow: true } : {}),
 });
 
-/** A round leafy tree: a solid trunk and three overlapping decor canopy balls. */
-function tree(id: string, x: number, z: number, s: number, k: number): Solid[] {
-  const leaf = ['leafA', 'leafB', 'leafC'][k % 3];
-  const ball = (bid: string, dx: number, y: number, dz: number, r: number): Solid => ({
-    id: `${id}-${bid}`,
-    role: 'decor',
-    castShadow: true,
-    shape: 'sphere',
-    material: leaf,
-    position: [x + dx * s, y * s, z + dz * s],
-    radius: r * s,
-  });
-  return [
-    cylinderAt(`${id}-trunk`, 'prop', 'trunk', x, z, 0.3 * s, 3.4 * s),
-    ball('c0', 0, 4.3, 0, 2.2),
-    ball('c1', 1.0, 3.5, 0.6, 1.6),
-    ball('c2', -0.9, 3.7, -0.7, 1.7),
-  ];
-}
+/** A tree: only its trunk's collider is a solid (paint passes it to the drawn bark); the drawn tree is in the kit. */
+const tree = (id: string, x: number, z: number, s: number): Solid => ({ ...cylinderAt(`${id}-trunk`, 'prop', 'trunk', x, z, 0.3 * s, 3.4 * s), invisible: true });
+
+/** Three greens, so neighbouring trees differ. */
+const LEAVES = ['#8fc24f', '#b3c95a', '#6fae55'];
+const treeLooks = (x: number, z: number, s: number, k: number): KitPieceDef[] => [
+  { kind: `trunk:${k % 2}`, material: 'trunk', position: [x, 0, z], scale: s, yaw: k * 1.9 },
+  { kind: `crown:${k % 3}`, material: 'leaf', position: [x, 0, z], scale: s, yaw: k * 2.4, tint: LEAVES[(k * 2 + 1) % 3] },
+];
 
 /** A rainbow arch over a path, in the x-y plane at depth z: six bands of box segments. */
 function rainbowArch(id: string, x: number, z: number): Solid[] {
@@ -142,72 +131,91 @@ function rainbowArch(id: string, x: number, z: number): Solid[] {
 // The Rainbow Ship
 // ---------------------------------------------------------------------------------------------
 
-/** The ship's parts that are symmetric across z = 0, built once. */
+const STERN = -13;
+const BREAK = -7; // where the quarter-deck ends and the main deck begins
+const BOW = 12.5; // where the sides start to close in; the tip is BEAM further
+/** The two masts players climb: x, the height of the crow's nest floor above the deck, and of the masthead. */
+const MASTS = [
+  { id: 'main', x: 2.5, nest: 7.4, top: 11.6, r: 0.25 },
+  { id: 'fore', x: 9.5, nest: 5.2, top: 9.2, r: 0.2 },
+] as const;
+/** Crow's nest: half sizes (x, z), wall height, and the gap in the wall over each climbing net. */
+const NEST = { hx: 1.4, hz: 1.3, wall: 1, gap: 1.5 };
+/** The climbing nets hang this far from the mast's middle, just outside the nest's floor. */
+const NET_Z = NEST.hz + 0.12;
+const NET_W = 1.4;
+
+/** The ship's parts that are symmetric across z = 0, built once. The hull's boxes are colliders; the kit draws it. */
 function shipCentre(): Solid[] {
   const out: Solid[] = [];
   const hullH = DECK - 0.2;
-  // Hull: the stern block rises to the quarter-deck; the mid hull is split by the crawl passage at x = ±1.5.
-  out.push(boxAt('ship-hull-stern', 'structure', 'hull', -8.25, 0, [5.5, QD - 0.2, BEAM * 2]));
-  out.push(boxAt('ship-qd-deck', 'ground', 'deck', -8.25, 0, [5.5, 0.2, BEAM * 2], QD - 0.2));
-  out.push(boxAt('ship-hull-w', 'structure', 'hull', -3.5, 0, [4, hullH, BEAM * 2]));
-  out.push(boxAt('ship-hull-e', 'structure', 'hull', 6.25, 0, [9.5, hullH, BEAM * 2]));
-  out.push(boxAt('ship-deck', 'ground', 'deck', 2.75, 0, [16.5, 0.2, BEAM * 2], hullH));
+  const hull = (s: Solid): Solid => ({ ...s, invisible: true });
+  // Hull: the stern block rises to the quarter-deck; the mid hull is split by the passage at x = ±1.5.
+  out.push(hull(boxAt('ship-hull-stern', 'structure', 'hull', (STERN + BREAK) / 2, 0, [BREAK - STERN, QD - 0.2, BEAM * 2])));
+  out.push(boxAt('ship-qd-deck', 'ground', 'deck', (STERN + BREAK) / 2, 0, [BREAK - STERN, 0.2, BEAM * 2], QD - 0.2));
+  out.push(hull(boxAt('ship-hull-w', 'structure', 'hull', (BREAK - 1.5) / 2, 0, [-1.5 - BREAK, hullH, BEAM * 2])));
+  out.push(hull(boxAt('ship-hull-e', 'structure', 'hull', (1.5 + BOW) / 2, 0, [BOW - 1.5, hullH, BEAM * 2])));
+  out.push(boxAt('ship-deck', 'ground', 'deck', (BREAK + BOW) / 2, 0, [BOW - BREAK, 0.2, BEAM * 2], hullH));
   // Pointed bow: a diamond (box turned 45°), hull below and deck planks on top. Its deck is 2 cm below the main deck,
-  // so where the two overlap (x 7.5 to 11) the main deck is always the one drawn: no z-fighting.
+  // so where the two overlap the main deck is always the one drawn: no z-fighting.
   const bowSide = BEAM * Math.SQRT2;
-  out.push({ id: 'ship-bow', role: 'structure', shape: 'box', material: 'hull', position: [11, hullH / 2, 0], size: [bowSide, hullH, bowSide], rotation: [0, Math.PI / 4, 0] });
-  out.push({ id: 'ship-bow-deck', role: 'ground', shape: 'box', material: 'deck', position: [11, hullH + 0.08, 0], size: [bowSide, 0.2, bowSide], rotation: [0, Math.PI / 4, 0] });
+  out.push({ id: 'ship-bow', role: 'structure', shape: 'box', material: 'hull', invisible: true, position: [BOW, hullH / 2, 0], size: [bowSide, hullH, bowSide], rotation: [0, Math.PI / 4, 0] });
+  out.push({ id: 'ship-bow-deck', role: 'ground', shape: 'box', material: 'deck', position: [BOW, hullH + 0.08, 0], size: [bowSide, 0.2, bowSide], rotation: [0, Math.PI / 4, 0] });
   // Bulwarks across the stern and along the front of the quarter-deck (gaps at the stair heads, see shipHalf).
-  out.push(boxAt('ship-qd-rail-w', 'cover', 'trim', -10.9, 0, [0.2, 0.9, BEAM * 2], QD));
-  out.push(boxAt('ship-qd-rail-front', 'cover', 'trim', -5.6, 0, [0.2, 0.9, 2.6], QD));
-  // Yellow stripe and portholes along both sides, stern windows.
-  for (const sz of [-1, 1]) {
-    // The stripe stops at the crawl passage (x ±1.5) instead of crossing its opening.
-    out.push(boxAt(`ship-stripe-${sz > 0 ? 's' : 'n'}w`, 'decor', 'trim', -6.25, sz * (BEAM + 0.03), [9.5, 0.3, 0.06], 1.75));
-    out.push(boxAt(`ship-stripe-${sz > 0 ? 's' : 'n'}e`, 'decor', 'trim', 6.125, sz * (BEAM + 0.03), [9.25, 0.3, 0.06], 1.75));
-    for (const [i, px] of [-9.5, -7.2, -4.2, 3.6, 6.2, 8.8].entries())
-      out.push({ id: `ship-porthole-${sz > 0 ? 's' : 'n'}${i}`, role: 'decor', shape: 'cylinder', material: 'porthole', position: [px, 1.05, sz * (BEAM + 0.03)], radius: 0.32, height: 0.08, rotation: [Math.PI / 2, 0, 0] });
+  out.push(boxAt('ship-qd-rail-w', 'cover', 'trim', STERN + 0.1, 0, [0.2, 0.9, BEAM * 2], QD));
+  out.push(boxAt('ship-qd-rail-front', 'cover', 'trim', BREAK - 0.1, 0, [0.2, 0.9, 2.6], QD));
+  // The captain's cabin: a door and two lit windows under the quarter-deck, and three tall windows across the stern.
+  out.push(boxAt('ship-cabin-door', 'decor', 'chest', BREAK + 0.05, 0, [0.1, 1.95, 1.05], DECK));
+  out.push(boxAt('ship-cabin-frame', 'decor', 'trim', BREAK + 0.03, 0, [0.08, 2.1, 1.3], DECK));
+  out.push({ id: 'ship-cabin-knob', role: 'decor', shape: 'sphere', material: 'brass', position: [BREAK + 0.14, DECK + 0.95, 0.38], radius: 0.06 });
+  for (const pz of [-2.3, 0, 2.3]) {
+    out.push(boxAt(`ship-stern-window${pz}`, 'decor', 'porthole', STERN - 0.06, pz, [0.1, 1.5, 1.2], 3.0));
+    for (const e of [-1, 0, 1]) out.push(boxAt(`ship-stern-mullion${pz}${e}`, 'decor', 'trim', STERN - 0.1, pz + e * 0.62, [0.12, 1.7, 0.09], 2.9));
+    for (const y of [2.85, 3.72, 4.52]) out.push(boxAt(`ship-stern-sill${pz}${y}`, 'decor', 'trim', STERN - 0.1, pz, [0.14, 0.1, 1.5], y));
   }
-  for (const pz of [-1.6, 0, 1.6]) out.push(boxAt(`ship-stern-window${pz}`, 'decor', 'porthole', -11.03, pz, [0.06, 0.9, 0.9], 2.6));
-  // Under-deck crawl passage: the rubber path carries on through it.
+  // Under-deck passage: the rubber path carries on through it, under a lantern.
   out.push(strip('path-tunnel', -1.5, -BEAM, 1.5, BEAM));
-  // Masts, rainbow sails, crow's nest and pennant (decor apart from the masts themselves).
-  out.push(cylinderAt('ship-mast', 'prop', 'mast', 2.5, 0, 0.25, 10.8, DECK));
-  out.push(cylinderAt('ship-foremast', 'prop', 'mast', 9.5, 0, 0.2, 7.2, DECK));
-  const bands = ['rainbowRed', 'rainbowOrange', 'rainbowYellow', 'rainbowGreen', 'rainbowBlue', 'rainbowPurple'];
-  bands.forEach((mat, k) => {
-    out.push(boxAt(`ship-sail${k}`, 'decor', mat, 2.85, 0, [0.06, 0.8, 6.2 - k * 0.25], DECK + 8.3 - k * 0.8, { castShadow: true, rotation: [0, SAIL_YAW, 0] }));
-    if (k < 4) out.push(boxAt(`ship-foresail${k}`, 'decor', bands[k + 2], 9.8, 0, [0.06, 0.7, 4.2 - k * 0.3], DECK + 6.3 - k * 0.7, { castShadow: true, rotation: [0, SAIL_YAW, 0] }));
-  });
-  const yard = (id: string, x: number, y: number, r: number, len: number): Solid => ({ ...lying(id, 'decor', 'mast', x, y, 0, r, len, 'z'), rotation: [Math.PI / 2, 0, -SAIL_YAW] });
-  out.push(yard('ship-yard-top', 2.75, DECK + 9.15, 0.09, 6.8), yard('ship-yard-low', 2.75, DECK + 3.55, 0.09, 6.8), yard('ship-foreyard', 9.7, DECK + 7.05, 0.08, 4.6));
-  out.push(cylinderAt('ship-nest', 'decor', 'trim', 2.5, 0, 0.8, 0.8, DECK + 9.4, { castShadow: true }));
-  out.push(boxAt('ship-pennant', 'decor', 'flag', 3.3, 0, [1.5, 0.8, 0.04], DECK + 10.0, { castShadow: true }));
-  out.push({ id: 'ship-bowsprit', role: 'decor', castShadow: true, shape: 'cylinder', material: 'mast', position: [15.4, 2.95, 0], radius: 0.12, height: 3.2, rotation: [0, 0, -(70 * Math.PI) / 180] });
-  // The helm on the quarter-deck, a treasure chest and barrels on the main deck.
-  out.push(cylinderAt('ship-helm-post', 'prop', 'mast', -9.6, 0, 0.12, 1.0, QD));
-  out.push(lying('ship-helm-wheel', 'decor', 'trim', -9.45, QD + 1.2, 0, 0.55, 0.08, 'x'));
-  for (const a of [0, Math.PI / 2, Math.PI / 4, -Math.PI / 4])
-    out.push({ id: `ship-helm-spoke${a.toFixed(2)}`, role: 'decor', shape: 'box', material: 'mast', position: [-9.4, QD + 1.2, 0], size: [0.06, 1.3, 0.06], rotation: [a, 0, 0] });
-  out.push(boxAt('ship-chest', 'prop', 'chest', -3.6, 0, [1.2, 0.75, 0.8], DECK));
-  out.push(boxAt('ship-chest-lid', 'decor', 'trim', -3.6, 0, [1.25, 0.12, 0.85], DECK + 0.75));
-  out.push({ id: 'ship-barrel-a', role: 'prop', shape: 'model', model: 'Barrel_01', position: [12.3, DECK, 0.75] });
-  out.push({ id: 'ship-barrel-b', role: 'prop', shape: 'model', model: 'Barrel_01', position: [12.3, DECK, -0.75], rotation: [0, 1.2, 0] });
+  for (const m of MASTS) {
+    out.push(cylinderAt(`ship-mast-${m.id}`, 'prop', 'mast', m.x, 0, m.r, m.top, DECK));
+    const y = DECK + m.nest;
+    // The nest: a floor to stand on, and low walls with a gap over each net (colliders; the basket is drawn by the kit).
+    out.push(boxAt(`ship-nest-${m.id}`, 'ground', 'deck', m.x, 0, [NEST.hx * 2, 0.16, NEST.hz * 2], y - 0.16));
+    for (const e of [-1, 1]) {
+      out.push({ ...boxAt(`ship-nest-${m.id}-${e > 0 ? 'e' : 'w'}`, 'cover', 'trim', m.x + e * NEST.hx, 0, [0.14, NEST.wall, NEST.hz * 2], y), invisible: true });
+      const w = NEST.hx - NEST.gap / 2;
+      for (const sz of [-1, 1]) out.push({ ...boxAt(`ship-nest-${m.id}-${sz > 0 ? 's' : 'n'}${e > 0 ? 'e' : 'w'}`, 'cover', 'trim', m.x + e * (NEST.gap / 2 + w / 2), sz * NEST.hz, [w, NEST.wall, 0.14], y), invisible: true });
+    }
+  }
+  out.push({ id: 'ship-bowsprit', role: 'decor', castShadow: true, shape: 'cylinder', material: 'mast', position: [17.6, 4.0, 0], radius: 0.13, height: 5, rotation: [0, 0, -(72 * Math.PI) / 180] });
+  // The helm's post (the wheel turns: map.swingers), a treasure chest and barrels.
+  out.push(boxAt('ship-helm-post', 'prop', 'mast', -11.3, 0, [0.28, 1.0, 0.36], QD));
+  out.push(boxAt('ship-chest', 'prop', 'chest', -2.7, 0, [0.8, 0.6, 1.2], DECK));
+  out.push({ id: 'ship-chest-lid', role: 'decor', castShadow: true, shape: 'cylinder', material: 'chest', position: [-2.7, DECK + 0.6, 0], radius: 0.4, height: 1.2, rotation: [Math.PI / 2, 0, 0] });
+  for (const z of [-0.45, 0, 0.45]) out.push({ id: `ship-chest-band${z}`, role: 'decor', shape: 'cylinder', material: 'brass', position: [-2.7, DECK + 0.6, z], radius: 0.42, height: 0.09, rotation: [Math.PI / 2, 0, 0] });
+  // The ship's bell in its frame on the quarter-deck's front rail.
+  for (const z of [-0.42, 0.42]) out.push(boxAt(`ship-bell-post${z}`, 'decor', 'mast', BREAK - 0.1, z, [0.1, 1.25, 0.1], QD + 0.9, { castShadow: true }));
+  out.push(boxAt('ship-bell-beam', 'decor', 'mast', BREAK - 0.1, 0, [0.12, 0.12, 1.1], QD + 2.1, { castShadow: true }));
   return out;
 }
 
 /** The ship's south side (mirrored for the north): gangplank, slide in its tube, quarter-deck stairs, bulwarks. */
+const PLANK_RUN = 6.2;
+const SLIDE_X = -8.4;
+const SLIDE_RUN = 9.4;
 function shipHalf(): Solid[] {
   const out: Solid[] = [];
-  // Gangplank from the lawn up to the main deck (26.6°).
-  out.push(ramp('ship-gangplank', 'plank', 6, BEAM + 5, 2.4, 5, DECK, '-z'));
-  for (const sx of [-1, 1]) out.push({ ...ramp(`ship-gangplank-rail${sx > 0 ? 'e' : 'w'}`, 'trim', 6 + sx * 1.16, BEAM + 5, 0.08, 5, DECK, '-z', 0.7, 0.12), role: 'decor' });
+  // Gangplank from the lawn up to the main deck (25.8°), with treads.
+  out.push(ramp('ship-gangplank', 'plank', 6, BEAM + PLANK_RUN, 2.4, PLANK_RUN, DECK, '-z'));
+  for (const sx of [-1, 1]) out.push({ ...ramp(`ship-gangplank-rail${sx > 0 ? 'e' : 'w'}`, 'trim', 6 + sx * 1.16, BEAM + PLANK_RUN, 0.08, PLANK_RUN, DECK, '-z', 0.7, 0.12), role: 'decor' });
+  for (let i = 0; i < 9; i++) {
+    const t = (i + 0.5) / 9;
+    for (const sx of i % 2 ? [-1, 1] : []) out.push(boxAt(`ship-gangplank-post${i}${sx}`, 'decor', 'trim', 6 + sx * 1.16, BEAM + PLANK_RUN * (1 - t), [0.09, 0.75, 0.09], DECK * t));
+    out.push({ ...boxAt(`ship-gangplank-tread${i}`, 'decor', 'trim', 6, BEAM + PLANK_RUN * (1 - t), [2.2, 0.05, 0.08], DECK * t - 0.02), rotation: [Math.atan2(DECK, PLANK_RUN), 0, 0] });
+  }
   // Slide from the quarter-deck down to the lawn (29.9°), with low sides and a see-through purple tube around it.
-  const run = 8;
-  out.push(ramp('ship-slide', 'slide', -8, BEAM + run, 1.6, run, QD, '-z'));
-  for (const sx of [-1, 1]) out.push({ ...ramp(`ship-slide-side${sx > 0 ? 'e' : 'w'}`, 'slideSide', -8 + sx * 0.86, BEAM + run, 0.12, run, QD, '-z', 0.35, 0.7), role: 'decor' });
-  const a = Math.atan2(QD, run);
-  const mid: Vec3 = [-8, QD / 2, BEAM + run / 2];
+  out.push(ramp('ship-slide', 'slide', SLIDE_X, BEAM + SLIDE_RUN, 1.6, SLIDE_RUN, QD, '-z'));
+  for (const sx of [-1, 1]) out.push({ ...ramp(`ship-slide-side${sx > 0 ? 'e' : 'w'}`, 'slideSide', SLIDE_X + sx * 0.86, BEAM + SLIDE_RUN, 0.12, SLIDE_RUN, QD, '-z', 0.35, 0.7), role: 'decor' });
+  const a = Math.atan2(QD, SLIDE_RUN);
   const lift = 0.8;
   out.push({
     id: 'ship-slide-tube',
@@ -215,22 +223,266 @@ function shipHalf(): Solid[] {
     castShadow: false,
     shape: 'cylinder',
     material: 'tube',
-    position: [mid[0], mid[1] + Math.cos(a) * lift, mid[2] + Math.sin(a) * lift],
+    position: [SLIDE_X, QD / 2 + Math.cos(a) * lift, BEAM + SLIDE_RUN / 2 + Math.sin(a) * lift],
     radius: 1.0,
-    height: Math.hypot(QD, run) - 1.2,
+    height: Math.hypot(QD, SLIDE_RUN) - 1.2,
     rotation: [a - Math.PI / 2, 0, 0],
   });
-  // Stairs from the main deck up to the quarter-deck along the side (six 0.3 m treads, 0.4 m deep).
-  for (let i = 1; i <= 6; i++) out.push(boxAt(`ship-qd-stair${i}`, 'ground', 'deck', -5.5 + (6 - i) * 0.4 + 0.2, 2.0, [0.4, 0.3 * i, 1.4], DECK));
+  // Stairs from the main deck up to the quarter-deck along the side (seven 0.3 m treads, 0.4 m deep, then 0.3 m up).
+  for (let i = 1; i <= 7; i++) out.push(boxAt(`ship-qd-stair${i}`, 'ground', 'deck', BREAK + (7 - i) * 0.4 + 0.2, 2.1, [0.4, 0.3 * i, 1.4], DECK));
   // Bulwarks with gaps at the gangplank, the slide and the stair head.
-  out.push(seg('ship-rail-main-a', 'cover', 'trim', -5.5, BEAM - 0.1, 4.8, BEAM - 0.1, 0.9, DECK));
-  out.push(seg('ship-rail-main-b', 'cover', 'trim', 7.2, BEAM - 0.1, 11, BEAM - 0.1, 0.9, DECK));
-  out.push(seg('ship-rail-bow', 'cover', 'trim', 11, BEAM - 0.1, 14.4, 0.05, 0.9, DECK));
-  out.push(seg('ship-qd-rail-a', 'cover', 'trim', -11, BEAM - 0.1, -8.8, BEAM - 0.1, 0.9, QD));
-  out.push(seg('ship-qd-rail-b', 'cover', 'trim', -7.2, BEAM - 0.1, -5.5, BEAM - 0.1, 0.9, QD));
-  out.push(boxAt('ship-qd-rail-front-out', 'cover', 'trim', -5.6, 3.0, [0.2, 0.9, 0.6], QD));
+  for (const [id, x0, z0, x1, z1, y] of RAILS) out.push(seg(id, 'cover', 'trim', x0, z0, x1, z1, 0.9, y));
+  out.push(boxAt('ship-qd-rail-front-out', 'cover', 'trim', BREAK - 0.1, 3.4, [0.2, 0.9, 1.0], QD));
+  // Yellow stripes along the side; the lower one stops at the passage instead of crossing its opening.
+  out.push(boxAt('ship-stripe-w', 'decor', 'trim', (STERN - 1.5) / 2, BEAM + 0.17, [-1.5 - STERN, 0.24, 0.08], 1.95));
+  out.push(boxAt('ship-stripe-e', 'decor', 'trim', (1.5 + BOW) / 2, BEAM + 0.17, [BOW - 1.5, 0.24, 0.08], 1.95));
+  out.push(boxAt('ship-stripe-stern', 'decor', 'trim', (STERN + BREAK) / 2, BEAM + 0.13, [BREAK - STERN, 0.2, 0.1], 4.6));
+  // The confetti horns stand on boxes by the rail.
+  for (const x of HORNS) out.push(boxAt(`ship-horn-box${x}`, 'prop', 'plank', x, 3.05, [0.72, 0.5, 0.85], DECK));
+  out.push({ id: 'ship-barrel', role: 'prop', shape: 'model', model: 'Barrel_01', position: [13.4, DECK, 0.8] });
   return out;
 }
+const HORNS = [-1.2, 11.2];
+/** Bulwarks: id, from (x, z) to (x, z), the deck they stand on. */
+const RAILS: [string, number, number, number, number, number][] = [
+  ['ship-rail-main-a', BREAK, BEAM - 0.1, 4.8, BEAM - 0.1, DECK],
+  ['ship-rail-main-b', 7.2, BEAM - 0.1, BOW, BEAM - 0.1, DECK],
+  ['ship-rail-bow', BOW, BEAM - 0.1, BOW + BEAM - 0.1, 0.05, DECK],
+  ['ship-qd-rail-a', STERN, BEAM - 0.1, SLIDE_X - 0.8, BEAM - 0.1, QD],
+  ['ship-qd-rail-b', SLIDE_X + 0.8, BEAM - 0.1, BREAK, BEAM - 0.1, QD],
+];
+
+/** What the ship looks like: hull, basket nests, nets, sails, rigging, horns, lanterns. */
+function shipLooks(): KitPieceDef[] {
+  const h = DECK - 0.2;
+  const line = (list: number[][]) => `hull:${list.flat().join(':')}`;
+  const out: KitPieceDef[] = [
+    { kind: line([[STERN, BEAM - 0.25, QD - 0.2], [STERN + 0.8, BEAM, QD - 0.2], [-10, BEAM, QD - 0.2], [BREAK, BEAM, QD - 0.2]]), material: 'hull', position: [0, 0, 0] },
+    { kind: line([[BREAK, BEAM, h], [-4, BEAM, h], [-1.5, BEAM, h]]), material: 'hull', position: [0, 0, 0] },
+    { kind: line([[1.5, BEAM, h], [6, BEAM, h], [10, BEAM, h], [BOW, BEAM, h], [13.3, 3.3, h], [14.2, 2.42, h], [15.1, 1.5, h], [15.9, 0.72, h], [16.65, 0.08, h]]), material: 'hull', position: [0, 0, 0] },
+    { kind: 'figurehead', material: 'toy', position: [16.9, 2.75, 0], scale: 1.1 },
+    { kind: 'streamer:3', material: 'flagRed', position: [2.5, DECK + 11.1, 0] },
+    { kind: 'streamer:2.4', material: 'flag', position: [9.5, DECK + 8.75, 0] },
+    // Sails lie along the ship (both teams see them face on), above everyone's heads on deck.
+    { kind: `sail:2.15:5.5:-5.7:5.7:-4.5:10.3:2.15:9.3`, material: 'sail', position: [0, 0, 0] },
+    { kind: `sail:9.2:5.4:3.6:5.5:4.4:8.1:9.2:7.5`, material: 'sail', position: [0, 0, 0] },
+    { kind: `sail:18.6:4.9:12.6:5.2:11.6:10.6:12.0:10.9`, material: 'sail', position: [0, 0, 0] },
+    { kind: 'spar:2.4:5.35:-6:5.55:0.1', material: 'mast', position: [0, 0, 0] },
+    { kind: 'spar:2.4:9.45:-4.9:10.55:0.09', material: 'mast', position: [0, 0, 0] },
+    { kind: 'spar:9.4:5.25:3.3:5.35:0.08', material: 'mast', position: [0, 0, 0] },
+    { kind: 'spar:9.4:7.65:4.1:8.3:0.07', material: 'mast', position: [0, 0, 0] },
+    { kind: 'spar:9.5:11.9:19.6:4.6:0.03', material: 'rope', position: [0, 0, 0] },
+    { kind: 'spar:2.5:14.2:9.5:11.7:0.03', material: 'rope', position: [0, 0, 0] },
+    { kind: `spar:2.5:14.2:${STERN}:${QD + 0.9}:0.03`, material: 'rope', position: [0, 0, 0] },
+    { kind: 'lanternFrame:0.5', material: 'brass', position: [0, DECK - 0.2, 0], castShadow: false },
+    { kind: 'lanternGlow:0.5', material: 'lampGlow', position: [0, DECK - 0.2, 0], castShadow: false },
+  ];
+  for (const m of MASTS) out.push({ kind: `nest:${NEST.hx}:${NEST.hz}:${NEST.wall}:${NEST.gap}`, material: 'plank', position: [m.x, DECK + m.nest, 0] });
+  for (const sz of [1, -1]) {
+    const yaw = sz > 0 ? 0 : Math.PI;
+    for (const m of MASTS) out.push({ kind: `net:${NET_W}:${m.nest}`, material: 'rope', position: [m.x, DECK, sz * NET_Z], paint: false });
+    for (const x of [-11.6, -9.9, -5.2, -3.2, 3.2, 5.4, 8.4, 10.6]) out.push({ kind: 'porthole', material: 'toy', position: [x, 1.2, sz * (BEAM + 0.16)], yaw });
+    for (const x of [-12, -10.3]) out.push({ kind: 'porthole', material: 'toy', position: [x, 3.6, sz * (BEAM + 0.16)], yaw });
+    out.push({ kind: 'anchor', material: 'iron', position: [12.0, 0.75, sz * (BEAM + 0.24)], yaw });
+    for (const x of HORNS) out.push({ kind: 'horn', material: 'toy', position: [x, DECK + 0.5, sz * 3.05], yaw });
+    for (const x of [STERN + 0.12]) {
+      out.push({ kind: 'spar:0:0:-0.5:1.5:0.05', material: 'brass', position: [x, QD + 0.6, sz * 3.7] });
+      out.push({ kind: 'lanternFrame:0.15', material: 'brass', position: [x - 0.5, QD + 2.15, sz * 3.7] }, { kind: 'lanternGlow:0.15', material: 'lampGlow', position: [x - 0.5, QD + 2.15, sz * 3.7], castShadow: false });
+    }
+    out.push({ kind: 'bunting:8', material: 'cloth', position: [BREAK + 0.3, DECK + 0.98, sz * (BEAM + 0.06)], castShadow: false });
+    for (const [, x0, z0, x1, z1, y] of RAILS) {
+      const l = Math.hypot(x1 - x0, z1 - z0);
+      out.push({ kind: `railCap:${l.toFixed(2)}:0.9`, material: 'plank', position: [(x0 + x1) / 2, y, (sz * (z0 + z1)) / 2], yaw: -Math.atan2(sz * (z1 - z0), x1 - x0) });
+    }
+  }
+  return out;
+}
+
+const shipClimbs: ClimbDef[] = MASTS.flatMap((m) => [1, -1].map((sz): ClimbDef => ({ id: `${m.id}-net-${sz > 0 ? 's' : 'n'}`, position: [m.x, DECK, sz * NET_Z], into: [0, -sz], width: NET_W, height: m.nest })));
+
+// ---------------------------------------------------------------------------------------------
+// Ball pits and the secret tunnels under the lawn
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * One ball pit each side (Pink's here, mirrored): a hole in the lawn with a padded rim, two ramps, and a trapdoor in the
+ * floor at the golden ball. Under it a room, and from there two ways to the other half: by the crystal cave under the
+ * sandbox to the hollow stump by the east fence, or by the mushroom cave under the ship's bow to the garden house.
+ * Mirrored, the two sides' ways cross in the caves, so the tunnels are one network with six ways in and out.
+ */
+const PIT: Rect = [29, 14, 37, 22];
+const PIT_FLOOR = -1.1;
+const PIT_SURFACE = 0.3;
+const TRAP: Rect = [34.6, 17.2, 36.3, 18.9];
+/** The tunnels' floor, and the underside of the lawn (its thickness), which is their roof. */
+const CAVE_FLOOR = -4.2;
+const CAVE_ROOF = -1.4;
+/** The way-out shafts: middle of the hole, its half size. Both open towards +x, away from the middle of the map. */
+const SHAFT = 0.9;
+const STUMP: [number, number] = [40, 26];
+const HOUSE: [number, number] = [10, 20];
+const hole = ([x, z]: [number, number]): Rect => [x - SHAFT, z - SHAFT, x + SHAFT, z + SHAFT];
+const mirrorRect = (r: Rect): Rect => [r[0], -r[3], r[2], -r[1]];
+
+const TUNNELS_SOUTH: Rect[] = [
+  [30.5, 15, 37.5, 21], // the room under the pit
+  [31.9, 4, 34.1, 15], // to the crystal cave
+  [38.9, 1.1, 41.1, 27], // from there to the stump
+  [20.9, 16.9, 30.5, 19.1], // west,
+  [20.9, 4, 23.1, 16.9], // then to the mushroom cave
+  [8.9, 1.1, 11.1, 21], // from there to the garden house
+];
+const TUNNELS: Rect[] = [
+  [29, -4, 37, 4], // crystal cave
+  [37, -1.1, 41.1, 1.1],
+  [13, -4, 23.1, 4], // mushroom cave
+  [8.9, -1.1, 13, 1.1],
+  ...TUNNELS_SOUTH,
+  ...TUNNELS_SOUTH.map(mirrorRect),
+];
+const HOLES_SOUTH: Rect[] = [PIT, hole(STUMP), hole(HOUSE)];
+const HOLES: Rect[] = [...HOLES_SOUTH, ...HOLES_SOUTH.map(mirrorRect)];
+
+/** A flat slab from a rectangle, its top at `top`. */
+const slab = (id: string, role: SolidRole, material: string, [x0, z0, x1, z1]: Rect, top: number, thick: number, extra: Partial<Pick<Solid, 'castShadow'>> = {}): Solid =>
+  boxAt(id, role, material, (x0 + x1) / 2, (z0 + z1) / 2, [x1 - x0, thick, z1 - z0], top - thick, extra);
+
+/** The lawn in slabs round the holes, and the deep floor under the whole park (the tunnels' floor). */
+function ground(): Solid[] {
+  const half = HALF + 4;
+  return [
+    ...slabsAround([-half, -half, half, half], HOLES).map((r, i) => slab(`lawn${i}`, 'ground', 'lawn', r, 0, -CAVE_ROOF)),
+    slab('cave-floor', 'ground', 'caveFloor', [-half, -half, half, half], CAVE_FLOOR, 1),
+    ...tunnelWalls('cave-wall', 'caveWall', TUNNELS, CAVE_FLOOR, CAVE_ROOF),
+    // A rough earth roof over the tunnels (the lawn's underside is what holds), open at the shafts and trapdoors.
+    ...TUNNELS.flatMap((r, i) => slabsAround(r, [...HOLES.filter((h) => h !== PIT && h[2] - h[0] < 3), TRAP, mirrorRect(TRAP)].filter((h) => h[0] < r[2] && h[2] > r[0] && h[1] < r[3] && h[3] > r[1])).map((q, k) => slab(`cave-roof${i}-${k}`, 'decor', 'caveRoof', q, CAVE_ROOF, 0.04))),
+  ];
+}
+
+/** The south pit's floor, ramps, rim and liner. */
+function ballPit(): Solid[] {
+  const [x0, z0, x1, z1] = PIT;
+  const out: Solid[] = slabsAround(PIT, [TRAP]).map((r, i) => slab(`pit-floor${i}`, 'ground', 'pitFloor', r, PIT_FLOOR, PIT_FLOOR - CAVE_ROOF));
+  // A way in and out at each end: from the rim down to the floor (25.7°).
+  out.push(ramp('pit-ramp-home', 'pitFloor', 31, z1 - 2.7, 2.2, 2.7, PIT_RIM - 0.14 - PIT_FLOOR, '+z', PIT_FLOOR));
+  out.push(ramp('pit-ramp-away', 'pitFloor', 31, z0 + 2.7, 2.2, 2.7, PIT_RIM - 0.14 - PIT_FLOOR, '-z', PIT_FLOOR));
+  // The padded rim, low enough to step over, in the team's colour with white corners.
+  const w = 0.5;
+  out.push(slab('pit-rim-s', 'cover', 'pinkVinyl', [x0, z1, x1, z1 + w], PIT_RIM, PIT_RIM), slab('pit-rim-n', 'cover', 'pinkVinyl', [x0, z0 - w, x1, z0], PIT_RIM, PIT_RIM));
+  out.push(slab('pit-rim-e', 'cover', 'pinkVinyl', [x1, z0, x1 + w, z1], PIT_RIM, PIT_RIM), slab('pit-rim-w', 'cover', 'pinkVinyl', [x0 - w, z0, x0, z1], PIT_RIM, PIT_RIM));
+  for (const [i, [cx, cz]] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]].entries()) {
+    const px = cx + (cx === x0 ? -w / 2 : w / 2);
+    const pz = cz + (cz === z0 ? -w / 2 : w / 2);
+    out.push(cylinderAt(`pit-post${i}`, 'prop', 'white', px, pz, 0.36, 0.6));
+    out.push({ id: `pit-knob${i}`, role: 'decor', castShadow: true, shape: 'sphere', material: ['rainbowRed', 'rainbowYellow', 'rainbowBlue', 'rainbowGreen'][i], position: [px, 0.72, pz], radius: 0.36 });
+  }
+  // Rounded pads along the rim's top, and the liner of the hole.
+  for (const [id, x, z, l, axis] of [['s', (x0 + x1) / 2, z1 + w / 2, x1 - x0, 'x'], ['n', (x0 + x1) / 2, z0 - w / 2, x1 - x0, 'x'], ['e', x1 + w / 2, (z0 + z1) / 2, z1 - z0, 'z'], ['w', x0 - w / 2, (z0 + z1) / 2, z1 - z0, 'z']] as const)
+    out.push(lying(`pit-pad-${id}`, 'decor', 'pinkVinyl', x, PIT_RIM - 0.19, z, 0.27, l, axis));
+  const liner = (id: string, r: Rect) => out.push(slab(`pit-liner-${id}`, 'decor', 'pitLiner', r, 0.3, 1.4, { castShadow: false }));
+  liner('s', [x0, z1 - 0.03, x1, z1]);
+  liner('n', [x0, z0, x1, z0 + 0.03]);
+  liner('e', [x1 - 0.03, z0, x1, z1]);
+  liner('w', [x0, z0, x0 + 0.03, z1]);
+  return out;
+}
+const PIT_RIM = 0.34;
+
+/** The two disguised ways out: a hollow stump by the fence and a little garden house (the mirrored ones are the other team's). */
+function wayOuts(): Solid[] {
+  const out: Solid[] = [];
+  const [sx, sz] = STUMP;
+  // The stump's bark wall (colliders only, a gap towards +x; the kit draws it).
+  const n = 11;
+  for (let i = 1; i < n; i++) {
+    const t = (i / n) * Math.PI * 2;
+    const r = 1.52;
+    out.push({ id: `stump-bark${i}`, role: 'cover', invisible: true, shape: 'box', material: 'trunk', position: [sx + Math.cos(t) * r, 0.75, sz + Math.sin(t) * r], size: [0.26, 1.5, 0.94], rotation: [0, -t, 0] });
+  }
+  // The garden house: three plank walls, a doorway towards +x, a shingled roof. A rug hides the hole.
+  const [hx, hz] = HOUSE;
+  const w = 1.45;
+  out.push(boxAt('house-back', 'structure', 'houseWall', hx - w, hz, [0.14, 2.2, w * 2]));
+  for (const s of [-1, 1]) {
+    out.push(boxAt(`house-side${s}`, 'structure', 'houseWall', hx, hz + s * (w - 0.07), [w * 2 - 0.14, 2.2, 0.14]));
+    out.push(boxAt(`house-front${s}`, 'structure', 'houseWall', hx + w, hz + s * 1.09, [0.14, 2.2, 0.72]));
+    out.push({ id: `house-roof${s}`, role: 'structure', shape: 'box', material: 'pinkRoof', position: [hx, 2.55, hz + s * 0.86], size: [3.5, 0.12, 2.05], rotation: [s * 0.62, 0, 0] });
+    out.push(boxAt(`house-window${s}`, 'decor', 'porthole', hx - 0.2, hz + s * (w + 0.01), [0.8, 0.7, 0.05], 1.0));
+    out.push(boxAt(`house-sill${s}`, 'decor', 'white', hx - 0.2, hz + s * (w + 0.05), [1.0, 0.08, 0.16], 0.92), boxAt(`house-mull${s}`, 'decor', 'white', hx - 0.2, hz + s * (w + 0.03), [0.06, 0.74, 0.06], 0.98));
+  }
+  for (const e of [-1, 1]) out.push({ id: `house-gable${e}`, role: 'decor', castShadow: true, shape: 'box', material: 'houseWall', position: [hx + e * (w - 0.02), 2.2, hz], size: [0.1, 1.55, 1.55], rotation: [Math.PI / 4, 0, 0] });
+  out.push(boxAt('house-lintel', 'decor', 'white', hx + w + 0.02, hz, [0.16, 0.14, 1.6], 2.06));
+  out.push(disc('house-rug', 'rug', hx, hz, 1.12, 0.045), disc('house-rug-ring', 'white', hx, hz, 1.26, 0.03));
+  return out;
+}
+
+const LAMP_WARM = '#ffb45c';
+/** Lanterns, glowing toadstools and crystals underground: spots on the south side (and centre), with their light. */
+const LAMPS_SOUTH: LampDef[] = [
+  { position: [36.6, -2.2, 20.2], color: LAMP_WARM, reach: 6 },
+  { position: [33, -2, 9.5], color: LAMP_WARM, reach: 6.5 },
+  { position: [40, -2, 8], color: LAMP_WARM, reach: 6.5 },
+  { position: [40, -2, 17], color: LAMP_WARM, reach: 6.5 },
+  { position: [39.4, -3.6, 24.4], color: '#5fe6c8', reach: 4.5 },
+  { position: [26, -2, 18], color: LAMP_WARM, reach: 6.5 },
+  { position: [22, -2, 10], color: LAMP_WARM, reach: 6.5 },
+  { position: [10, -2, 8], color: LAMP_WARM, reach: 6.5 },
+  { position: [10, -2, 14.5], color: LAMP_WARM, reach: 6 },
+  { position: [9.4, -3.6, 18.4], color: '#5fe6c8', reach: 4.5 },
+];
+const LAMPS_CENTRE: LampDef[] = [
+  { position: [33, -3.3, -2.6], color: '#6f9bff', reach: 7, power: 1.2 },
+  { position: [30.4, -3.3, 2.6], color: '#b06cff', reach: 6, power: 1.1 },
+  { position: [35.8, -3.3, 2.4], color: '#4fd6ff', reach: 6, power: 1.1 },
+  { position: [15, -3.4, 2.6], color: '#5fe6c8', reach: 6, power: 1.2 },
+  { position: [18, -3.4, -2.8], color: '#9dff6a', reach: 6, power: 1 },
+  { position: [21.6, -3.4, 2.5], color: '#5fe6c8', reach: 6, power: 1.2 },
+];
+const lamps: LampDef[] = [...LAMPS_CENTRE, ...LAMPS_SOUTH, ...LAMPS_SOUTH.map((l) => ({ ...l, position: [l.position[0], l.position[1], -l.position[2]] as Vec3 }))];
+
+function undergroundLooks(): KitPieceDef[] {
+  const out: KitPieceDef[] = [];
+  const y = CAVE_FLOOR;
+  const quiet = { castShadow: false } as const;
+  const shrooms = (x: number, z: number, scale: number, yaw: number) =>
+    out.push({ kind: 'mushrooms:0', material: 'stem', position: [x, y, z], scale, yaw, ...quiet }, { kind: 'mushrooms:1', material: 'glowCap', position: [x, y, z], scale, yaw, ...quiet });
+  for (const l of lamps)
+    if (l.color === LAMP_WARM) {
+      const [x, , z] = l.position;
+      out.push({ kind: 'lanternFrame:0.3', material: 'iron', position: [x, CAVE_ROOF - 0.02, z], ...quiet }, { kind: 'lanternGlow:0.3', material: 'lampGlow', position: [x, CAVE_ROOF - 0.02, z], ...quiet });
+    }
+  for (const s of [1, -1]) {
+    // Pit props every few metres (yaw 0: across a north-south way), rubble along the walls, roots from the roof.
+    for (const [x, z, yaw] of [[33, 6.5, 0], [33, 12.5, 0], [40, 3.5, 0], [40, 12.5, 0], [40, 21, 0], [22, 6.5, 0], [22, 13.5, 0], [10, 4.5, 0], [10, 11, 0], [10, 17.4, 0], [28, 18, Math.PI / 2], [24, 18, Math.PI / 2]] as const)
+      out.push({ kind: 'propFrame:2.2:2.8', material: 'pitProp', position: [x, y, s * z], yaw, ...quiet });
+    for (const [x, z, l] of [[31.95, 9.5, 9], [34.05, 9.5, 9], [38.95, 9, 14], [41.05, 9, 14], [38.95, 19.5, 6], [20.95, 10, 11], [23.05, 10, 11], [8.95, 7, 10], [11.05, 7, 10], [11.05, 15, 5]] as const)
+      out.push({ kind: `rubble:${l}`, material: 'caveRock', position: [x, y, s * z], yaw: Math.PI / 2, ...quiet });
+    out.push({ kind: 'rubble:7', material: 'caveRock', position: [26, y, s * 16.95], ...quiet }, { kind: 'rubble:7', material: 'caveRock', position: [26, y, s * 19.05], ...quiet }, { kind: 'rubble:6', material: 'caveRock', position: [34, y, s * 20.95], ...quiet });
+    for (const [x, z] of [[32.6, 7.6], [40.4, 6], [39.6, 14.8], [22.4, 15.6], [21.6, 8], [10.3, 6.2], [9.6, 12.6], [26.6, 18.3], [31.5, 16.2]]) out.push({ kind: 'roots', material: 'root', position: [x, CAVE_ROOF, s * z], yaw: x, scale: 1.3, ...quiet });
+    shrooms(39.4, s * 24.3, 1, 0.6);
+    shrooms(9.35, s * 18.5, 1, 2.2);
+    shrooms(31, s * 20.4, 1.1, 1);
+    shrooms(40.8, s * 10.4, 0.7, 2);
+    shrooms(21.3, s * 13, 0.8, 0.2);
+    // The ladders: up to the trapdoor, and up the two shafts.
+    out.push({ kind: `ladder:0.9:${(PIT_FLOOR - y).toFixed(2)}`, material: 'pitProp', position: [TRAP[2] - 0.05, y, (s * (TRAP[1] + TRAP[3])) / 2], yaw: Math.PI / 2, ...quiet });
+    for (const [x, z] of [STUMP, HOUSE]) out.push({ kind: `ladder:0.9:${-y}`, material: 'pitProp', position: [x + SHAFT - 0.06, y, s * z], yaw: Math.PI / 2, ...quiet });
+    // Above ground: the stump and the leaves over its hole, toadstools and bushes round both.
+    out.push({ kind: 'stump:1.35:1.6:1.35', material: 'trunk', position: [STUMP[0], 0, s * STUMP[1]] }, { kind: 'leafCover:1.25', material: 'cloth', position: [STUMP[0], 0, s * STUMP[1]] });
+    for (const [x, z, k, t] of [[37.7, 27.6, 1.2, 0], [38.2, 24, 1, 1], [40.4, 28.6, 1.1, 2], [8.0, 21.9, 0.9, 1], [8.1, 18.1, 0.85, 2]]) out.push({ kind: 'bush', material: 'leaf', position: [x, 0, s * z], scale: k, yaw: x * 3, tint: LEAVES[t] });
+  }
+  // The caves: crystals under the sandbox, toadstools under the bow.
+  for (const [x, z, k, tint] of [[33, -3.2, 1.6, '#8fb0ff'], [29.9, 2.9, 1.4, '#c79bff'], [36.1, 2.8, 1.3, '#8fe4ff'], [30, -2.9, 1, '#8fb0ff'], [36, -3, 1.1, '#c79bff'], [32.4, 3.5, 0.8, '#8fe4ff']] as const) out.push({ kind: 'crystals', material: 'crystal', position: [x, y, z], scale: k, yaw: x + z, tint, ...quiet });
+  for (const [x, z, k] of [[14.2, 3, 1.9], [18, -3.2, 1.8], [22.2, 2.9, 1.8], [14.4, -3, 1.2], [21.5, -3.1, 1.3], [18.4, 3.3, 1.3]]) shrooms(x, z, k, x * 2);
+  for (const [x, z, l, yaw] of [[33, 4, 7.6, 0], [33, -4, 7.6, 0], [18, 4, 9.6, 0], [18, -4, 9.6, 0], [29.05, 0, 7, Math.PI / 2]]) out.push({ kind: `rubble:${l}`, material: 'caveRock', position: [x, y, z], yaw, scale: 1.4, ...quiet });
+  return out;
+}
+
+const tunnelClimbs: ClimbDef[] = [1, -1].flatMap((s): ClimbDef[] => [
+  { id: `trapdoor-ladder-${s > 0 ? 's' : 'n'}`, position: [TRAP[2] - 0.05, CAVE_FLOOR, (s * (TRAP[1] + TRAP[3])) / 2], into: [1, 0], width: 1, height: PIT_FLOOR - CAVE_FLOOR },
+  { id: `stump-ladder-${s > 0 ? 's' : 'n'}`, position: [STUMP[0] + SHAFT - 0.06, CAVE_FLOOR, s * STUMP[1]], into: [1, 0], width: 1, height: -CAVE_FLOOR },
+  { id: `house-ladder-${s > 0 ? 's' : 'n'}`, position: [HOUSE[0] + SHAFT - 0.06, CAVE_FLOOR, s * HOUSE[1]], into: [1, 0], width: 1, height: -CAVE_FLOOR },
+]);
 
 // ---------------------------------------------------------------------------------------------
 // Flanks (symmetric, built once): splash pad west, sandbox east
@@ -363,6 +615,29 @@ function pavilion(): Solid[] {
   return out;
 }
 
+/** Where the moving things stand (their frames are solids above, the things themselves map.swingers). */
+const SWING_Y = 2.7;
+const TYRE_SWING: [number, number] = [-35, 18.5];
+const ROPES: [number, number] = [-36.5, 25.5];
+const TOTEM: [number, number] = [-29.5, 15];
+const RIDERS: [number, number, number][] = [[-25.6, 25.6, 0.5], [-27.9, 26.6, 0.1], [26, 28.2, -0.4], [28.2, 27.4, -0.1]];
+const PINWHEELS: Vec3[] = [[-8.8, 2.2, 16.5], [-7.2, 1.8, 16.5], [7.2, 1.8, 15.5], [8.8, 2.2, 15.5]];
+
+function swingersSouth(): SwingerDef[] {
+  const out: SwingerDef[] = [];
+  for (const [i, dx] of [-2, 0, 2].entries()) out.push({ id: `swing${i}`, kind: 'swing', position: [-12 + dx, SWING_Y, 26], variant: i });
+  out.push({ id: 'tyre', kind: 'tyre', position: [TYRE_SWING[0], 2.88, TYRE_SWING[1]] });
+  for (const i of [0, 1, 2]) out.push({ id: `rope${i}`, kind: 'rope', position: [ROPES[0] + (i - 1) * 1.35, 2.98, ROPES[1]], variant: i * 2 });
+  for (const i of [0, 1, 2]) out.push({ id: `drum${i}`, kind: 'spinner', position: [TOTEM[0], 0.5 + i * 0.52, TOTEM[1]], variant: i * 2 });
+  RIDERS.forEach(([x, z, yaw], i) => out.push({ id: `rider${i}`, kind: 'rider', position: [x, 0.03, z], yaw: Math.PI + yaw, variant: i % 2 }));
+  for (const [i, z] of [25, 27.6].entries()) out.push({ id: `seesaw${i}`, kind: 'seesaw', position: [13, 0.55, z], variant: i });
+  out.push({ id: 'merry', kind: 'merry', position: [0, 0.29, 21] });
+  PINWHEELS.forEach((p, i) => out.push({ id: `pinwheel${i}`, kind: 'pinwheel', position: p, variant: i }));
+  out.push({ id: 'climb-bell', kind: 'bell', position: [16.5, 3.65, 13] });
+  out.push({ id: 'climb-wheel', kind: 'wheel', position: [16.5, 2.35, 11.75], scale: 0.62 });
+  return out;
+}
+
 function playground(): Solid[] {
   const out: Solid[] = [];
 
@@ -373,11 +648,19 @@ function playground(): Solid[] {
       const L = Math.hypot(1.2, 2.7);
       out.push({ id: `swing-leg${fx}${sz}`, role: 'prop', shape: 'cylinder', material: 'metalRed', position: [fx, 1.35, sw.z + sz * 0.6], radius: 0.08, height: L, rotation: [-sz * Math.asin(1.2 / L), 0, 0] });
     }
-  out.push(lying('swing-beam', 'decor', 'metalRed', sw.x, 2.7, sw.z, 0.1, 7.6, 'x'));
-  for (const [i, dx] of [-2, 0, 2].entries()) {
-    out.push(boxAt(`swing-seat${i}`, 'decor', 'seat', sw.x + dx, sw.z, [0.6, 0.06, 0.25], 0.55, { castShadow: true }));
-    for (const cx of [-0.27, 0.27]) out.push(cylinderAt(`swing-chain${i}${cx}`, 'decor', 'metalGrey', sw.x + dx + cx, sw.z, 0.015, 2.1, 0.58));
-  }
+  out.push(lying('swing-beam', 'decor', 'metalRed', sw.x, SWING_Y, sw.z, 0.1, 7.6, 'x'));
+  // The tyre swing's frame, further west, and the rope bars behind it (what hangs there is in map.swingers).
+  const frame = (id: string, x: number, z: number, half: number, y: number, mat: string) => {
+    const L = Math.hypot(1, y);
+    for (const e of [-1, 1]) for (const sz of [-1, 1]) out.push({ id: `${id}-leg${e}${sz}`, role: 'prop', shape: 'cylinder', material: mat, position: [x + e * half, y / 2, z + sz * 0.5], radius: 0.08, height: L, rotation: [-sz * Math.asin(1 / L), 0, 0] });
+    out.push(lying(`${id}-beam`, 'decor', mat, x, y, z, 0.1, half * 2 + 0.4, 'x'));
+    for (const e of [-1, 1]) out.push({ id: `${id}-cap${e}`, role: 'decor', castShadow: true, shape: 'sphere', material: 'rainbowYellow', position: [x + e * (half + 0.2), y, z], radius: 0.15 });
+  };
+  frame('tyre-frame', TYRE_SWING[0], TYRE_SWING[1], 1.6, 2.9, 'metalYellow');
+  frame('rope-frame', ROPES[0], ROPES[1], 2.3, 3, 'metalBlue');
+  // The drum totem's pole and the riders' foot plates.
+  out.push(cylinderAt('totem-pole', 'prop', 'white', TOTEM[0], TOTEM[1], 0.09, 2.1), { id: 'totem-top', role: 'decor', castShadow: true, shape: 'sphere', material: 'rainbowRed', position: [TOTEM[0], 2.15, TOTEM[1]], radius: 0.17 });
+  for (const [i, [x, z]] of RIDERS.entries()) out.push(disc(`rider-pad${i}`, 'rubberYellow', x, z, 0.95, Y_RING), cylinderAt(`rider-plate${i}`, 'decor', 'metalGrey', x, z, 0.22, 0.05));
   // Crawl tubes: hollow concrete pipes lying on the lawn, a ring of staves (each a collider) round an open floor.
   // Inside they are 1.7 m across: everyone fits crouching (Big Bonk crouched is 1.39 m tall), small characters
   // walk through. The bots' nav grid sees no headroom inside, so bots go round them.
@@ -406,12 +689,7 @@ function playground(): Solid[] {
   const mg = { x: 0, z: 21 };
   out.push(disc('merry-pad', 'rubberYellow', mg.x, mg.z, 4.2, Y_RING));
   out.push(cylinderAt('merry', 'prop', 'pinkMerry', mg.x, mg.z, 2.1, 0.26, 0.03));
-  for (const rot of [0, Math.PI / 2])
-    out.push({ id: `merry-stripe${rot}`, role: 'decor', shape: 'box', material: 'rubberYellow', position: [mg.x, 0.3, mg.z], size: [4.1, 0.02, 0.5], rotation: [0, rot, 0] });
-  out.push(cylinderAt('merry-pole', 'prop', 'white', mg.x, mg.z, 0.09, 1.2, 0.29));
-  for (const [i, [dx, dz]] of [[1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5]].entries()) out.push(cylinderAt(`merry-post${i}`, 'decor', 'white', mg.x + dx, mg.z + dz, 0.04, 0.86, 0.29));
-  out.push(lying('merry-bar-x', 'decor', 'white', mg.x, 1.15, mg.z, 0.04, 3.08, 'x'));
-  out.push(lying('merry-bar-z', 'decor', 'white', mg.x, 1.15, mg.z, 0.04, 3.08, 'z'));
+  out.push({ ...cylinderAt('merry-pole', 'prop', 'white', mg.x, mg.z, 0.12, 1.1, 0.29), invisible: true });
   const planter = (id: string, x: number, z: number) => {
     out.push(boxAt(id, 'cover', 'planter', x, z, [2.2, 0.8, 1.0]));
     out.push(boxAt(`${id}-soil`, 'decor', 'soil', x, z, [2.0, 0.02, 0.8], 0.8));
@@ -424,13 +702,8 @@ function playground(): Solid[] {
   // --- East: seesaws and the climbing frame ---------------------------------------------------
   for (const [i, z] of [25, 27.6].entries()) {
     out.push(boxAt(`seesaw${i}-stand`, 'prop', 'pillarYellow', 13, z, [0.4, 0.45, 0.4]));
-    out.push({ id: `seesaw${i}`, role: 'cover', shape: 'box', material: 'seesaw', position: [13, 0.52, z], size: [4, 0.1, 0.35], rotation: [0, 0, i ? -0.2 : 0.2] });
-    for (const e of [-1, 1]) {
-      const tiltS = i ? -0.2 : 0.2;
-      const hx = 13 + e * 1.6 * Math.cos(tiltS);
-      const hy = 0.52 + e * 1.6 * Math.sin(tiltS);
-      out.push(cylinderAt(`seesaw${i}-handle${e}`, 'decor', 'metalRed', hx, z, 0.04, 0.4, hy));
-    }
+    // Knee-high collider under the plank (which tips: map.swingers), so nobody walks through the middle of it.
+    out.push({ ...boxAt(`seesaw${i}`, 'cover', 'seesaw', 13, z, [4, 0.5, 0.35]), invisible: true });
   }
   const cf = { x: 16.5, z: 13 };
   out.push(boxAt('climb-deck', 'structure', 'pillarPurple', cf.x, cf.z, [2.4, 0.2, 2.4], 1.4));
@@ -442,6 +715,9 @@ function playground(): Solid[] {
   out.push(ramp('climb-ramp', 'rubberPurple', cf.x, cf.z + 1.2 + 2.6, 1.3, 2.6, 1.6, '-z'));
   out.push(ramp('climb-slide', 'slide', cf.x + 1.2 + 2.8, cf.z, 1.0, 2.8, 1.6, '-x'));
   for (const y of [0.45, 0.9]) out.push(lying(`climb-bar${y}`, 'decor', 'metalYellow', cf.x, y, cf.z - 1.1, 0.04, 2.2, 'x'));
+
+  // Pinwheels in the planters.
+  for (const [i, [x, y, z]] of PINWHEELS.entries()) out.push(cylinderAt(`pin-pole${i}`, 'decor', 'white', x, z - 0.06, 0.035, y, 0, { castShadow: true }));
 
   // --- Back corners: a tyre wall (west) and an ice-cream kiosk (east) -------------------------
   out.push({ ...boxAt('tyre-wall', 'cover', 'pipeDark', -30, 33.5, [4.2, 0.85, 0.45]), invisible: true });
@@ -478,7 +754,7 @@ const TREES_SOUTH: [number, number, number][] = [
   [-41.5, 12.5, 0.95],
   [41.5, 13.5, 0.9],
   [-29, 22, 0.8],
-  [29, 23, 0.85],
+  [26.2, 24.2, 0.85],
 ];
 
 /** A white picket fence just inside the boundary walls (decor: the walls stop players). */
@@ -508,7 +784,7 @@ function paths(): Solid[] {
 }
 
 function southHalf(): Solid[] {
-  return [...shipHalf(), ...splashHalf(), ...sandHalf(), ...pavilion(), ...playground(), ...fence(), ...paths(), ...TREES_SOUTH.flatMap(([x, z, s], i) => tree(`tree${i}`, x, z, s, i))];
+  return [...shipHalf(), ...splashHalf(), ...sandHalf(), ...pavilion(), ...playground(), ...fence(), ...paths(), ...TREES_SOUTH.map(([x, z, s], i) => tree(`tree${i}`, x, z, s)), ...ballPit(), ...wayOuts()];
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -525,11 +801,24 @@ function backdrop(): Solid[] {
     const rad = 38 + r() * 18;
     out.push({ id: `hill${n++}`, role: 'decor', shape: 'sphere', material: i % 2 ? 'hillA' : 'hillB', position: [Math.cos(t) * d, -rad + 10 + r() * 8, Math.sin(t) * d], radius: rad, castShadow: false });
   }
-  for (let i = 0; i < 44; i++) {
-    const t = (i / 44) * Math.PI * 2;
-    const d = 54 + r() * 8;
-    const s = 1.4 + r() * 0.8;
-    out.push({ id: `bgtree${n++}`, role: 'decor', shape: 'sphere', material: ['leafA', 'leafB', 'leafC'][i % 3], position: [Math.cos(t) * d, 4.2 * s, Math.sin(t) * d], radius: 2.6 * s, castShadow: false });
+  // Meadow from the fence out to the hills, so the tree line stands on something.
+  const [near, far] = [HALF + 4, 170];
+  for (const e of [-1, 1]) {
+    out.push(slab(`meadow-x${e}`, 'decor', 'meadow', e > 0 ? [near, -far, far, far] : [-far, -far, -near, far], -0.02, 0.4, { castShadow: false }));
+    out.push(slab(`meadow-z${e}`, 'decor', 'meadow', e > 0 ? [-near, near, near, far] : [-near, -far, near, -near], -0.02, 0.4, { castShadow: false }));
+  }
+  return out;
+}
+
+/** The tree line beyond the fence: whole trees, trunks and all, in two loose rows. */
+function treeLine(): KitPieceDef[] {
+  const r = seededRandom(77);
+  const out: KitPieceDef[] = [];
+  for (let i = 0; i < 52; i++) {
+    const t = ((i + r() * 0.5) / 52) * Math.PI * 2;
+    // Along the square fence, not a circle: 5 to 26 m outside it.
+    const k = (HALF + 6 + (i % 2) * 9 + r() * 9) / Math.max(Math.abs(Math.cos(t)), Math.abs(Math.sin(t)));
+    out.push({ kind: `farTree:${i % 3}`, material: 'farLeaf', position: [Math.cos(t) * k, -0.05, Math.sin(t) * k], scale: 1.25 + r() * 0.75, yaw: r() * 6, tint: LEAVES[i % 3], castShadow: false, paint: false });
   }
   return out;
 }
@@ -543,7 +832,7 @@ const south = prefixIds('s', southHalf());
 const teamSwap = (m: string) => (m.startsWith('pink') ? `teal${m.slice(4)}` : m);
 
 const solids: Solid[] = [
-  groundSlab('lawn', SIZE, 'lawn'),
+  ...ground(),
   ...boundary(SIZE),
   ...south,
   ...mirrorZ(south, teamSwap).map((s) => ({ ...s, id: s.id.replace(/^n-s-/, 'n-') })),
@@ -553,6 +842,26 @@ const solids: Solid[] = [
   ...splashPad(),
   ...sandbox(),
   ...backdrop(),
+];
+
+const kit: KitPieceDef[] = [
+  ...TREES_SOUTH.flatMap(([x, z, s], i) => [...treeLooks(x, z, s, i), ...treeLooks(x, -z, s, i)]),
+  ...shipLooks(),
+  ...undergroundLooks(),
+  ...treeLine(),
+];
+
+const swingersOfSouth = swingersSouth();
+const swingers: SwingerDef[] = [
+  ...swingersOfSouth.map((d) => ({ ...d, id: `s-${d.id}` })),
+  ...swingersOfSouth.map((d) => ({ ...d, id: `n-${d.id}`, position: [d.position[0], d.position[1], -d.position[2]] as Vec3, yaw: Math.PI - (d.yaw ?? 0) })),
+  { id: 'helm', kind: 'wheel', position: [-11.12, QD + 1.15, 0], yaw: Math.PI / 2 },
+  { id: 'ship-bell', kind: 'bell', position: [BREAK - 0.1, QD + 2.05, 0], yaw: Math.PI / 2 },
+];
+
+const ballPits: BallPitDef[] = [
+  { id: 'pit-s', rect: PIT, floor: PIT_FLOOR, surface: PIT_SURFACE, trapdoor: { rect: TRAP, material: 'trapLid' } },
+  { id: 'pit-n', rect: mirrorRect(PIT), floor: PIT_FLOOR, surface: PIT_SURFACE, trapdoor: { rect: mirrorRect(TRAP), material: 'trapLid' } },
 ];
 
 const spawnPoints: SpawnPoint[] = SPAWNS_SOUTH.flatMap(([x, z], i) => [
@@ -566,10 +875,10 @@ const bothHalves = (r: Rect): Rect[] => [r, [r[0], -r[3], r[2], -r[1]]];
 const bouncePadsSouth: BouncePadDef[] = [
   // Beside the stern: a sprinting run-up toward the stern lands on the quarter-deck (checked in headless Chromium;
   // at walking pace you come down on the top of the slide).
-  { position: [-5, 0, 10], radius: 1.1, launch: 6.5 },
+  { position: [-5, 0, 10], radius: 1.1, launch: 7.3 },
   // By the gangplank: a sprint straight at the ship lands on the main deck (walking, you hit the bulwark and drop
   // back to the lawn); or bounce over the climbing frame.
-  { position: [9.5, 0, 9.8], radius: 1.1, launch: 5 },
+  { position: [9.5, 0, 9.8], radius: 1.1, launch: 5.6 },
 ];
 const bouncePads: BouncePadDef[] = bouncePadsSouth.flatMap((p) => [p, { ...p, position: [p.position[0], p.position[1], -p.position[2]] as Vec3 }]);
 
@@ -581,6 +890,9 @@ const NO_GRASS: Rect[] = [
   [SPLASH[0] - SPLASH_R - 0.5, -SPLASH_R - 0.5, SPLASH[0] + SPLASH_R + 0.5, SPLASH_R + 0.5],
   [SAND[0] - SAND_R - 0.4, -SAND_R - 0.4, SAND[0] + SAND_R + 0.4, SAND_R + 0.4],
   ...bothHalves([-4.3, 16.7, 4.3, 25.3]),
+  ...bothHalves([PIT[0] - 0.8, PIT[1] - 0.8, PIT[2] + 0.8, PIT[3] + 0.8]),
+  ...bothHalves([STUMP[0] - 1.5, STUMP[1] - 1.5, STUMP[0] + 2, STUMP[1] + 1.5]),
+  ...bothHalves([HOUSE[0] - 1.5, HOUSE[1] - 1.5, HOUSE[0] + 1.6, HOUSE[1] + 1.5]),
   // No grass growing inside the crawl tubes.
   ...TUBES.flatMap(([, x, z, len, axis]): Rect[] => {
     const hx = (axis === 'x' ? len / 2 : TUBE.inner + TUBE.thick) + 0.2;
@@ -626,7 +938,7 @@ const targetsSouth: TargetDef[] = [
 ];
 const targets: TargetDef[] = [
   ...targetsSouth.flatMap((t) => [t, { ...t, position: [t.position[0], t.position[1], -t.position[2]] as Vec3 }]),
-  { kind: 'balloon', position: [-3, 4.4, 0] },
+  { kind: 'balloon', position: [-4.6, 4.7, 0] },
   { kind: 'balloon', position: [34, 3.2, 0] },
   { kind: 'balloon', position: [-28.5, 2.6, 0] },
   { kind: 'buddy', position: [-5, 0, 27], yaw: Math.PI },
@@ -656,7 +968,7 @@ const SUN: Vec3 = [-84, 70, 24];
 
 /** Free-for-all spawn spots (the ship deck, the corners, both flanks): spread over the whole map, mirrored, each facing into the play area. */
 const ffaSpawns: SpawnPoint[] = [
-  { id: 'ffa-1', position: [0, 2.5, 0], yaw: -1.5708 },
+  { id: 'ffa-1', position: [0, DECK, 0], yaw: -1.5708 },
   { id: 'ffa-2', position: [40.5, 0, -38.5], yaw: 2.33 },
   { id: 'ffa-3', position: [40.5, 0, 38.5], yaw: 0.81 },
   { id: 'ffa-4', position: [-38.5, 0, -40.5], yaw: -2.38 },
@@ -676,6 +988,34 @@ export const parkMap: GameMap = {
   size: SIZE,
   materials: {
     boundary: { color: '#000000' },
+    meadow: { color: '#6f9c46', roughness: 1, wear: { color: '#8f8f46', amount: 0.7, scale: 11, grain: 0.3 } },
+    // Under the lawn: earth walls, a trodden floor, timber props; `lamps` lights them from the lanterns.
+    caveWall: { color: '#8a6d52', texture: { set: 'rock_wall_02', tile: 2.6, normalScale: 1.8 }, wear: { color: '#3c2c24', amount: 0.6, scale: 1.7, streaks: 0.35 }, lamps: true },
+    caveFloor: { color: '#a08468', texture: { set: 'stony_dirt_path', tile: 2.4, normalScale: 1.5 }, wear: { color: '#46352a', amount: 0.5, scale: 1.9, roughness: -0.3 }, lamps: true },
+    caveRoof: { color: '#6e5642', texture: { set: 'stony_dirt_path', tile: 2, normalScale: 1.8 }, wear: { color: '#2e221c', amount: 0.6, scale: 1.4 }, lamps: true },
+    caveRock: { color: '#9a8470', texture: { set: 'rock_wall_02', tile: 1.4, normalScale: 1 }, wear: { color: '#4a3a30', amount: 0.5, scale: 0.7 }, lamps: true },
+    pitProp: { color: '#c79a68', texture: { set: 'weathered_planks', tile: 1.1 }, lamps: true },
+    root: { color: '#7a5a40', wear: { color: '#4a3426', amount: 0.5, scale: 0.3 }, lamps: true },
+    stem: { color: '#e8e0cf', wear: { color: '#a89a80', amount: 0.4, scale: 0.2 }, lamps: true },
+    glowCap: { color: '#2fb8a0', emissive: '#3fe0bd', emissiveIntensity: 0.75, roughness: 0.5 },
+    crystal: { color: '#b8c8ff', emissive: '#5a6cff', emissiveIntensity: 0.5, roughness: 0.15 },
+    lampGlow: { color: '#ffd9a0', emissive: '#ffb04a', emissiveIntensity: 2.2 },
+    iron: { color: '#5c6068', roughness: 0.55, metalness: 0.4, wear: { color: '#6b4a38', amount: 0.6, scale: 0.4 } },
+    // The ball pits.
+    pinkVinyl: { color: '#e8589f', roughness: 0.45, wear: { color: '#b03f78', amount: 0.35, scale: 0.9, roughness: 0.2 } },
+    tealVinyl: { color: '#22aea6', roughness: 0.45, wear: { color: '#157670', amount: 0.35, scale: 0.9, roughness: 0.2 } },
+    pitLiner: { color: '#5b6ee0', roughness: 0.6, wear: { color: '#3a479e', amount: 0.4, scale: 0.8 } },
+    pitFloor: { color: '#4a59b8', roughness: 0.8, wear: { color: '#333f8a', amount: 0.5, scale: 0.7, grain: 0.3 } },
+    trapLid: { color: '#a9743f', texture: { set: 'weathered_planks', tile: 0.9 } },
+    // The garden house.
+    houseWall: { color: '#7fb4d8', texture: { set: 'weathered_planks', tile: 1.3, normalScale: 1.2, reliefOnly: true }, wear: { color: '#4d7594', amount: 0.5, scale: 0.9, streaks: 0.35 } },
+    rug: { color: '#c9503f', texture: { set: 'thatch_roof_angled', tile: 0.7, normalScale: 0.6, reliefOnly: true }, wear: { color: '#8a2f2a', amount: 0.5, scale: 0.35 } },
+    // Shapes with their own colours (kitShapes.ts).
+    toy: { color: '#ffffff', roughness: 0.45, wear: { color: '#cfc4b0', amount: 0.25, scale: 0.5 } },
+    cloth: { color: '#ffffff', roughness: 0.9 },
+    sail: { color: '#ffffff', texture: { set: 'weathered_planks', tile: 1.5, normalScale: 0.25, reliefOnly: true }, wear: { color: '#d8c8a8', amount: 0.3, scale: 1.4, streaks: 0.2 } },
+    rope: { color: '#cfae78', roughness: 0.95, wear: { color: '#8f7347', amount: 0.5, scale: 0.25 } },
+    brass: { color: '#e0b040', roughness: 0.35, metalness: 0.35, wear: { color: '#8a6426', amount: 0.4, scale: 0.4 } },
     lawn: { color: '#67a53f', texture: { set: 'forrest_ground_01', tile: 2.4, normalScale: 1.2, reliefOnly: true }, wear: { color: '#968638', amount: 0.75, scale: 5, grain: 0.6 } },
     rubberPath: { color: '#c9793f', texture: { set: 'asphalt_02', tile: 2, normalScale: 0.8, reliefOnly: true }, wear: { color: '#8a4c2a', amount: 0.6, scale: 2.6, grain: 0.8 } },
     rubberYellow: { color: '#dba632', texture: { set: 'asphalt_02', tile: 2, normalScale: 0.8, reliefOnly: true }, wear: { color: '#97702a', amount: 0.55, scale: 1.8, grain: 0.8 } },
@@ -702,6 +1042,7 @@ export const parkMap: GameMap = {
     chest: { color: '#b8733c', texture: { set: 'weathered_planks', tile: 0.8 } },
     // Neutral pennants (no team colour on the shared ground in the middle).
     flag: { color: '#ffcf3a', roughness: 0.9 },
+    flagRed: { color: '#e8503a', roughness: 0.9 },
     slide: { color: '#9660e8', roughness: 0.35, wear: { color: '#6a43ad', amount: 0.55, scale: 1.4, roughness: 0.25 } },
     slideSide: { color: '#6f3bc9', roughness: 0.45, wear: { color: '#472a85', amount: 0.5, scale: 1.2 } },
     tube: { color: '#b07cff', opacity: 0.35, roughness: 0.2 },
@@ -713,6 +1054,7 @@ export const parkMap: GameMap = {
     rainbowPurple: { color: '#9150e0', texture: { set: 'concrete_wall_006', tile: 2, normalScale: 0.6, reliefOnly: true }, wear: { color: '#5b3494', amount: 0.5, scale: 1.3, streaks: 0.3 } },
     // Playground kit.
     metalRed: { color: '#d9582f', roughness: 0.5, metalness: 0.2, wear: { color: '#6e3a26', amount: 0.6, scale: 0.7, roughness: 0.3 } },
+    metalBlue: { color: '#3a7fd0', roughness: 0.5, metalness: 0.2, wear: { color: '#2a4a7a', amount: 0.6, scale: 0.7, roughness: 0.3 } },
     metalYellow: { color: '#dcab30', roughness: 0.5, metalness: 0.2, wear: { color: '#7a5428', amount: 0.6, scale: 0.7, roughness: 0.3 } },
     metalGrey: { color: '#a9adb3', roughness: 0.45, metalness: 0.6, wear: { color: '#6b5a4c', amount: 0.5, scale: 0.6, roughness: 0.3 } },
     seat: { color: '#2b2b55', roughness: 0.8 },
@@ -740,9 +1082,8 @@ export const parkMap: GameMap = {
     table: { color: '#d89a62', texture: { set: 'weathered_planks', tile: 1.1 } },
     // Trees and the backdrop.
     trunk: { color: '#9a7a5a', texture: { set: 'tree_bark_03', tile: 1.2 } },
-    leafA: { color: '#9ccc5a', texture: { set: 'forrest_ground_01', tile: 1.6, normalScale: 2 }, wear: { color: '#3d5c24', amount: 0.6, scale: 1.3 } },
-    leafB: { color: '#c4d066', texture: { set: 'forrest_ground_01', tile: 1.6, normalScale: 2 }, wear: { color: '#5d6a26', amount: 0.6, scale: 1.3 } },
-    leafC: { color: '#7fb85a', texture: { set: 'forrest_ground_01', tile: 1.6, normalScale: 2 }, wear: { color: '#2c4a26', amount: 0.6, scale: 1.3 } },
+    leaf: { color: '#ffffff', texture: { set: 'forrest_ground_01', tile: 1.1, normalScale: 1.6, reliefOnly: true }, wear: { color: '#5e7f3c', amount: 0.45, scale: 0.55, grain: 0.7 } },
+    farLeaf: { color: '#ffffff', roughness: 1, wear: { color: '#6d8c48', amount: 0.4, scale: 1.4 } },
     hillA: { color: '#5f9f44', roughness: 1, wear: { color: '#7f8a3f', amount: 0.6, scale: 9 } },
     hillB: { color: '#75ad4e', roughness: 1, wear: { color: '#8f9246', amount: 0.6, scale: 9 } },
   },
@@ -766,5 +1107,11 @@ export const parkMap: GameMap = {
   pickups,
   bouncePads,
   ffaSpawns,
+  kit,
+  swingers,
+  ballPits,
+  climbs: [...shipClimbs, ...tunnelClimbs],
+  underground: { below: -2, floor: CAVE_FLOOR, rects: TUNNELS, lamps },
+  clouds: { count: 13, height: [58, 105], distance: [170, 300], size: [60, 120], drift: 1.1, color: '#ffffff', shade: '#9fbbe0', seed: 6 },
   flags: { pink: [0, PAV_Y, 40.4], teal: [0, PAV_Y, -40.4] },
 };

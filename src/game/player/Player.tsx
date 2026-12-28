@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useBeforePhysicsStep, useRapier, type RapierCollider, type RapierRigidBody } from '@react-three/rapier';
 import { Vector3 } from 'three';
-import { BOB, CAMERA, CHARACTER, MOVE, PHYSICS, PLAYER, RAGDOLL, SKILL_TUNING, THIRD_PERSON, PAINT } from '../../config/constants';
+import { BALL_PIT, BOB, CAMERA, CHARACTER, MOVE, PHYSICS, PLAYER, RAGDOLL, SKILL_TUNING, THIRD_PERSON, PAINT } from '../../config/constants';
 import { useMouseLook } from '../../hooks/useMouseLook';
 import { useMoveInput } from '../../hooks/useMoveInput';
 import { mergedMoveKeys, stickAxis } from '../../input/inputState';
@@ -25,6 +25,9 @@ import type { MoverRuntime } from '../world/moverRuntime';
 import { overMover } from '../world/movers';
 import { surfaceHeightAt } from '../world/surface';
 import { padBounce } from '../world/bouncePadRules';
+import { freshClimb, stepClimb } from '../world/climb';
+import { freshTrap, pitAt, stepTrapdoor } from '../world/ballPit';
+import { pitDoors } from '../world/ballPitRuntime';
 import { SkillEffects, type SkillFx } from './SkillEffects';
 import { exposePlayerTestHooks } from './testHooks';
 import {
@@ -158,6 +161,14 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
     () => ({ ...MOVE, walkSpeed: MOVE.walkSpeed * def.speed, sprintSpeed: MOVE.sprintSpeed * def.speed, crouchSpeed: MOVE.crouchSpeed * def.speed, jumpHeight: def.jumpHeight }),
     [def],
   );
+  /** The same, wading through a ball pit: slower, and a lower jump. */
+  const wading = useMemo(
+    () => ({ ...move, walkSpeed: move.walkSpeed * BALL_PIT.speedScale, sprintSpeed: move.sprintSpeed * BALL_PIT.speedScale, crouchSpeed: move.crouchSpeed * BALL_PIT.speedScale, jumpHeight: move.jumpHeight * BALL_PIT.jumpScale }),
+    [move],
+  );
+  // Climbing nets and ladders, and the ball pits' secret trapdoors (world/climb.ts, world/ballPit.ts).
+  const climb = useRef(freshClimb());
+  const trap = useRef(freshTrap());
   const kit = useCharacterKit();
   // In a match, this device's place in it (0 on one device; Step 3b: the roster place in a home Wi-Fi game).
   const me = match?.me ?? 0;
@@ -483,16 +494,20 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
     }
 
     const wish = wishDirection(keys, look.current.yaw, axis);
+    // In a ball pit: wading. (A Pounce or a Belly Slide is a short burst, like everywhere else.)
+    const inPit = map?.ballPits ? pitAt(map.ballPits, s.feet.x, s.feet.y, s.feet.z) : -1;
+    const tuning = inPit >= 0 ? wading : move;
     if (sliding) {
       s.slideT += dt;
       // A flag carrier slides slower too; a pounce and a bounce pad's launch are not scaled (short bursts, like a
       // jump: they don't carry anyone home faster than walking for long).
       const v = slideSpeed(s.slideT, skillDef.duration) * (match ? match.carrierScale(me) : 1);
       s.vel = { x: -Math.sin(s.slideYaw) * v, z: -Math.cos(s.slideYaw) * v };
-    } else s.vel = stepHorizontal(s.vel, wish, targetSpeed(s.crouched, isSprinting(keys, s.crouched), move) * (eye?.moveScale ?? 1) * (match ? match.carrierScale(me) : 1), s.grounded, dt, move);
+    } else s.vel = stepHorizontal(s.vel, wish, targetSpeed(s.crouched, isSprinting(keys, s.crouched), tuning) * (eye?.moveScale ?? 1) * (match ? match.carrierScale(me) : 1), s.grounded, dt, tuning);
     const gravity = PHYSICS.gravity[1] * hoverGravityScale(def.skill === 'superJump' && sk.active > 0, s.vertical.vy);
     const vyBefore = s.vertical.vy;
-    s.vertical = stepVertical(s.vertical, { grounded: s.grounded, jumpPressed, hitCeiling: s.hitCeiling }, dt, gravity, move);
+    s.vertical = stepVertical(s.vertical, { grounded: s.grounded, jumpPressed, hitCeiling: s.hitCeiling }, dt, gravity, tuning);
+    if (inPit >= 0 && s.vertical.vy < -BALL_PIT.maxFall) s.vertical = { ...s.vertical, vy: -BALL_PIT.maxFall };
     if (vyBefore <= 0 && s.vertical.vy > 0.5) s.takeoffs++;
     // A stomp from a rival (the other team, or in Free-for-All anyone else) throws you back.
     if (match?.player.knock.pending) {
@@ -516,6 +531,46 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
     if (padVy !== null) {
       s.vertical = { ...s.vertical, vy: padVy, coyote: 0 };
       s.takeoffs++;
+    }
+    // Nets and ladders: hanging on one, the climb moves the body instead (up, down, along it, or a hop off or over the top).
+    let climbing = false;
+    if (map?.climbs) {
+      const yaw = look.current.yaw;
+      const c = stepClimb(climb.current, map.climbs, {
+        x: s.feet.x,
+        y: s.feet.y,
+        z: s.feet.z,
+        radius: dims.radius,
+        wishX: wish.x,
+        wishZ: wish.z,
+        faceX: -Math.sin(yaw),
+        faceZ: -Math.cos(yaw),
+        vy: s.vertical.vy,
+        grounded: s.grounded,
+        jump: jumpPressed,
+        blocked: out || stunned || sliding || s.special === 'pounce',
+        scale: match ? match.carrierScale(me) : 1,
+        dt,
+      });
+      climbing = c.on >= 0;
+      if (c.moved) {
+        s.vel = { x: c.vx, z: c.vz };
+        s.vertical = { vy: c.vy, coyote: 0, buffer: 0 };
+      }
+    }
+    // A secret trapdoor in a ball pit's floor lets this player through (its lid stays shut for everyone else and paint).
+    let door = -1;
+    if (map?.ballPits) {
+      pitDoors.at = -1;
+      for (let k = 0; k < map.ballPits.length; k++) {
+        const pit = map.ballPits[k];
+        if (!pit.trapdoor || s.feet.x < pit.rect[0] || s.feet.x > pit.rect[2] || s.feet.z < pit.rect[1] || s.feet.z > pit.rect[3]) continue;
+        const passes = stepTrapdoor(trap.current, pit, s.feet.x, s.feet.y, s.feet.z, dims.radius, s.grounded && !out, s.crouched, Math.hypot(s.vel.x, s.vel.z), dt);
+        pitDoors.at = k;
+        pitDoors.charge = trap.current.charge;
+        pitDoors.open = trap.current.open;
+        if (passes) door = pitDoors.handles[k] ?? -1;
+      }
     }
     const desired = { x: s.vel.x * dt, y: s.vertical.vy * dt, z: s.vel.z * dt };
 
@@ -544,10 +599,12 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
       }
     }
 
-    p.controller.computeColliderMovement(p.collider, desired, rapier.QueryFilterFlags.EXCLUDE_SENSORS, PLAYER_MOVE_GROUPS);
+    p.controller.computeColliderMovement(p.collider, desired, rapier.QueryFilterFlags.EXCLUDE_SENSORS, PLAYER_MOVE_GROUPS, door >= 0 ? (c) => c.handle !== door : undefined);
     const moved = p.controller.computedMovement();
     const wasGrounded = s.grounded;
-    s.grounded = riding || p.controller.computedGrounded();
+    // On a net the body counts as standing (it doesn't flail as if falling); a ladder's foot lets go by itself.
+    const onFloor = p.controller.computedGrounded();
+    s.grounded = riding || onFloor;
     s.hitCeiling = desired.y > 0 && moved.y < desired.y - 1e-4;
     s.vel = clipToMovement(s.vel, desired, moved, dt);
     if (s.grounded && !wasGrounded && s.vertical.vy < 0) s.landingSpeed = -s.vertical.vy;
@@ -583,7 +640,7 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
       const l = me.look;
       l.pitch = look.current.pitch;
       l.vy = s.vertical.vy;
-      l.grounded = s.grounded;
+      l.grounded = s.grounded || climbing;
       l.crouched = s.crouched && s.special !== 'slide';
       l.special = sk.active > 0 || s.special === 'stomp' ? s.special : 'none';
       l.shots = eye?.shots ?? 0;
@@ -678,7 +735,7 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
     r.vx = s.vel.x;
     r.vz = s.vel.z;
     r.vy = s.vertical.vy;
-    r.grounded = s.grounded;
+    r.grounded = s.grounded || climb.current.on >= 0;
     r.crouched = s.crouched && s.special !== 'slide';
     r.shots = eye?.shots ?? 0;
     r.aiming = true;

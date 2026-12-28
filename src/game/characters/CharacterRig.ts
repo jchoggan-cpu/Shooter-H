@@ -20,9 +20,10 @@ import {
   type Texture,
 } from 'three';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { ANIM, SPRING } from '../../config/constants';
+import { ANIM, CHARACTER_DETAIL, SPRING, type QualityTier } from '../../config/constants';
+import type { ShellUniform } from './surfaces';
 import type { BotFace } from './botVariants';
-import { blobMaterial, bodyMaterial, bubbleMaterial, partMaterials, screenMaterial, showFace } from './characterMaterials';
+import { blobMaterial, bodyMaterial, bubbleMaterial, partMaterials, screenMaterial, showFace, type PartMaterials } from './characterMaterials';
 import { BONES, type BoneKey, type CharacterKit } from './characterKit';
 import { applyTwoBone, newTwoBoneResult, solveTwoBone } from './ik';
 import { advancePhase, clipSpeeds, crouchPlayRate, ease, easeLimited, hipTwist, locomotionWeights, lookTurn, playRate, shortAngle, stepBodyYaw, waistTwist, type LocoWeights } from './locomotion';
@@ -80,6 +81,8 @@ export interface RigInput {
   groundAt: ((x: number, z: number, ceiling: number) => number | undefined) | null;
   /** 0 = full detail, 1 = no foot planting / look-at / springs, 2 = also half-rate animation, 3 = quarter rate. */
   detail: number;
+  /** Metres from the camera, when known (0: right here): fur stands up only near it. */
+  distance?: number;
 }
 
 export const restInput = (): RigInput => ({
@@ -246,6 +249,10 @@ export class CharacterRig {
   private screens: { map: Texture; material: Material }[] = [];
   private faces: Texture[] = [];
   private blinking = false;
+  private mats: PartMaterials;
+  /** Fur layers drawn (1 all, 0 none) and how near the camera has to be for them (m). */
+  private shells: ShellUniform = { value: 1 };
+  private furDistance: number;
   private shadows: boolean;
   private shadowsOn = true;
   private skinnedExtras: SkinnedMesh[] = [];
@@ -277,7 +284,7 @@ export class CharacterRig {
   constructor(
     readonly kit: CharacterKit,
     readonly look: BuiltLook,
-    opts: { scale: number; paint: string; tint?: string; screenColor?: string; shadows?: boolean },
+    opts: { quality?: QualityTier; scale: number; paint: string; tint?: string; screenColor?: string; shadows?: boolean },
   ) {
     this.scale = opts.scale;
     this.speeds = clipSpeeds(opts.scale);
@@ -297,7 +304,9 @@ export class CharacterRig {
     extra.forEach((o) => o.removeFromParent());
     if (!skinned) throw new Error('rig has no skinned mesh');
     this.mesh = skinned;
-    const bodyMat = bodyMaterial(opts.tint);
+    const detail = CHARACTER_DETAIL[opts.quality ?? 'low'];
+    this.furDistance = detail.furDistance;
+    const bodyMat = bodyMaterial(opts.tint, detail, detail.shells > 0 ? this.shells : undefined);
     this.ownMaterials.push(bodyMat);
     // The look's proportions: new rest positions and inverse bind matrices, big hands / feet / head.
     applyLookPose(scene, look);
@@ -313,7 +322,8 @@ export class CharacterRig {
     this.body.scale.setScalar(opts.scale);
     this.body.add(scene);
     this.root.add(this.body);
-    const mats = partMaterials();
+    const mats = partMaterials(detail);
+    this.mats = mats;
     // Static accessories in special materials: skinned to the same skeleton (one mesh per material).
     for (const ex of look.extras) {
       const m = new SkinnedMesh(ex.geometry, mats[ex.material]);
@@ -360,7 +370,7 @@ export class CharacterRig {
         this.ownMaterials.push(material);
         this.ownGeometries.push(map);
       } else if (part.geometry) {
-        const m = new Mesh(part.geometry, mats[part.material]);
+        const m = new Mesh(part.geometry, part.material === 'toy' && part.geometry.userData.furry ? mats.furry : mats[part.material]);
         m.castShadow = part.material !== 'glass' && this.shadows;
         if (part.material === 'glass') m.renderOrder = 2;
         g.add(m);
@@ -410,7 +420,7 @@ export class CharacterRig {
       this.stars.add(star);
     }
     // Stars are vertex-coloured by nothing, so give them their own yellow glow.
-    const starMat = partMaterials().glow.clone() as MeshStandardMaterial;
+    const starMat = mats.glow.clone() as MeshStandardMaterial;
     starMat.vertexColors = false;
     starMat.color.set('#ffe14d');
     starMat.emissive.set('#ffcc00');
@@ -888,12 +898,13 @@ export class CharacterRig {
       for (const map of this.faces) showFaceCell(map, inp.face, blinking);
     }
     // Shadows only near the camera; culling off while a ragdoll may carry the body outside its bounds.
+    this.shells.value = (inp.distance ?? 0) < this.furDistance ? 1 : 0;
     const shadowsOn = this.shadows && inp.detail <= 1;
     if (shadowsOn !== this.shadowsOn) {
       this.shadowsOn = shadowsOn;
       this.mesh.castShadow = shadowsOn;
-      for (const m of this.skinnedExtras) m.castShadow = shadowsOn && m.material !== partMaterials().glass;
-      for (const m of this.partMeshes) m.castShadow = shadowsOn && m.material !== partMaterials().glass;
+      for (const m of this.skinnedExtras) m.castShadow = shadowsOn && m.material !== this.mats.glass;
+      for (const m of this.partMeshes) m.castShadow = shadowsOn && m.material !== this.mats.glass;
     }
     const cull = this.tumble.phase === 'off';
     if (this.mesh.frustumCulled !== cull) {

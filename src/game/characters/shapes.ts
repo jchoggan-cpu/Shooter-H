@@ -1,4 +1,5 @@
 import {
+  BoxGeometry,
   BufferAttribute,
   BufferGeometry,
   CapsuleGeometry,
@@ -15,6 +16,7 @@ import {
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { surfaceId, type Surface } from './surfaces';
 
 /**
  * A tiny modelling kit for the characters' accessories: simple shapes (spheres, capsules, cones, rounded boxes,
@@ -41,6 +43,22 @@ const c = new Color();
 
 export class Shapes {
   private parts: BufferGeometry[] = [];
+  private kind = 0;
+  private fur = 0;
+
+  /** What the shapes added from here on are made of (`fur`: how long its hair stands, m). */
+  as(surface: Surface, fur = 0): this {
+    this.kind = surfaceId(surface);
+    this.fur = fur;
+    return this;
+  }
+
+  /** The `surf` attribute (surfaces.ts): kind, fur layer, fur length, size. */
+  private surf(n: number): BufferAttribute {
+    const out = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) out.set([this.kind, 0, this.fur, 1], i * 4);
+    return new BufferAttribute(out, 4);
+  }
 
   /** Adds any geometry in one colour, placed. */
   add(geo: BufferGeometry, color: string, place: Place = {}): this {
@@ -60,11 +78,13 @@ export class Shapes {
     const col = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b], i * 3);
     g.setAttribute('color', new BufferAttribute(col, 3));
+    g.setAttribute('surf', this.surf(n));
     this.parts.push(g);
     return this;
   }
 
-  sphere(r: number, color: string, place: Place = {}, seg: [number, number] = [20, 14]): this {
+  // Small shapes get few triangles by themselves: a stitch or a rivet is a pixel or two across.
+  sphere(r: number, color: string, place: Place = {}, seg: [number, number] = r < 0.02 ? [7, 5] : r < 0.05 ? [12, 8] : [20, 14]): this {
     return this.add(new SphereGeometry(r, seg[0], seg[1]), color, place);
   }
 
@@ -74,7 +94,7 @@ export class Shapes {
   }
 
   capsule(r: number, length: number, color: string, place: Place = {}): this {
-    return this.add(new CapsuleGeometry(r, length, 6, 12), color, place);
+    return this.add(r < 0.012 ? new CapsuleGeometry(r, length, 1, 5) : r < 0.03 ? new CapsuleGeometry(r, length, 3, 8) : new CapsuleGeometry(r, length, 5, 12), color, place);
   }
 
   cone(r: number, h: number, color: string, place: Place = {}, seg = 14): this {
@@ -85,12 +105,12 @@ export class Shapes {
     return this.add(new CylinderGeometry(rTop, rBottom, h, seg, 1, open), color, place);
   }
 
-  torus(radius: number, tube: number, color: string, place: Place = {}, arc = Math.PI * 2, seg: [number, number] = [8, 24]): this {
+  torus(radius: number, tube: number, color: string, place: Place = {}, arc = Math.PI * 2, seg: [number, number] = tube < 0.012 ? [5, 18] : [8, 24]): this {
     return this.add(new TorusGeometry(radius, tube, seg[0], seg[1], arc), color, place);
   }
 
   box(w: number, h: number, d: number, round: number, color: string, place: Place = {}): this {
-    return this.add(new RoundedBoxGeometry(w, h, d, 2, round), color, place);
+    return this.add(Math.max(w, h, d) < 0.05 || Math.min(w, h, d) < 0.013 ? new BoxGeometry(w, h, d) : new RoundedBoxGeometry(w, h, d, Math.max(w, h, d) < 0.12 ? 1 : 2, round), color, place);
   }
 
   star(r: number, color: string, place: Place = {}): this {
@@ -105,6 +125,7 @@ export class Shapes {
     q.setFromEuler(e.set(...((place.rot ?? [0, 0, 0]) as [number, number, number])));
     p.set(...((place.at ?? [0, 0, 0]) as [number, number, number]));
     g.applyMatrix4(m.compose(p, q, s));
+    if (!g.getAttribute('surf')) g.setAttribute('surf', this.surf(g.getAttribute('position').count));
     this.parts.push(g);
     return this;
   }

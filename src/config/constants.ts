@@ -741,6 +741,17 @@ export const ANIM = {
   quarterRateDistance: 70,
 } as const;
 
+/**
+ * How finely characters are drawn, per graphics tier (characters/surfaces.ts): fur layers above the skin (0: the fur
+ * is only painted on), and whether surface patterns are blended over three directions (else the nearest one).
+ * Beyond `furDistance` (m) from the camera fur layers are not drawn.
+ */
+export const CHARACTER_DETAIL = {
+  high: { shells: 6, blend: true, furDistance: 22 },
+  medium: { shells: 3, blend: false, furDistance: 12 },
+  low: { shells: 0, blend: false, furDistance: 0 },
+} as const;
+
 /** Spring bones: ears, tails, antennas, hats, propellers (characters/springs.ts). */
 export const SPRING = {
   /** Default stiffness (1/s²) and damping (1/s); each attachment may override them. */

@@ -188,6 +188,7 @@ export function Puppets({ match, runtime }: { match: MatchRuntime; runtime: Pain
       inp.face = botFace({ out, stunned: inp.stunned, sinceSplat: now - pp.splatAt, aiming: inp.aiming });
       const dist = camera.position.distanceTo(inp.feet);
       inp.detail = dist < ANIM.detailDistance ? 0 : dist < ANIM.halfRateDistance ? 1 : dist < ANIM.quarterRateDistance ? 2 : 3;
+      inp.distance = dist;
       inp.lookAt = null;
       inp.groundAt = groundAt;
       pp.rig.holdGear(e?.held ?? 'splatShot', match.paintColor(p.entry.index));

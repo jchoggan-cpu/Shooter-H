@@ -25,7 +25,7 @@ import type { BotFace } from './botVariants';
 import { blobMaterial, bodyMaterial, bubbleMaterial, partMaterials, screenMaterial, showFace } from './characterMaterials';
 import { BONES, type BoneKey, type CharacterKit } from './characterKit';
 import { applyTwoBone, newTwoBoneResult, solveTwoBone } from './ik';
-import { advancePhase, clipSpeeds, crouchPlayRate, ease, hipTwist, locomotionWeights, playRate, stepBodyYaw, type LocoWeights } from './locomotion';
+import { advancePhase, clipSpeeds, crouchPlayRate, ease, easeLimited, hipTwist, locomotionWeights, lookTurn, playRate, shortAngle, stepBodyYaw, waistTwist, type LocoWeights } from './locomotion';
 import { faceMaterial, showFaceCell } from './faceDecals';
 import { applyLookPose, lookClips, type BuiltLook, type BuiltPart } from './looks';
 import { gearParts, HELD_OFFSET, worldGearGeometry, type ModelId } from '../gear/gearModels';
@@ -114,6 +114,9 @@ type UpperClip = (typeof UPPER)[number];
 const BLOB_BONES: readonly BoneKey[] = ['hips', 'spine2', 'spine3', 'head', 'upperArmL', 'upperArmR', 'forearmL', 'forearmR', 'thighL', 'thighR', 'shinL', 'shinR'];
 const MAX_BLOBS = 6;
 
+/** Bones turned after the clips (procedural layers, ragdoll, foot planting): see `keepClipPose`. */
+const POSED_BONES: readonly BoneKey[] = ['hips', 'spine1', 'spine2', 'spine3', 'neck', 'head', 'upperArmL', 'forearmL', 'upperArmR', 'forearmR', 'thighL', 'shinL', 'footL', 'thighR', 'shinR', 'footR'];
+
 const UP = new Vector3(0, 1, 0);
 const tmpQ = new Quaternion();
 const tmpQ2 = new Quaternion();
@@ -194,10 +197,19 @@ export class CharacterRig {
   private legs: [Bone, Bone, Bone][] = [];
   private speeds: { walk: number; jog: number; sprint: number };
   private w: LocoWeights = { idle: 1, walk: 0, jog: 0, sprint: 0 };
+  private wantW: LocoWeights = { idle: 1, walk: 0, jog: 0, sprint: 0 };
   private phase = 0;
   private clock = 0;
   private body2 = { yaw: 0, turning: false };
   private twist = 0;
+  /** Face the aim at once on the next update (new, or put somewhere else), instead of turning round to it. */
+  private snapFacing = true;
+  /** How far the aim is off the lower body (radians): what the chest makes up. Kept while painted out. */
+  private aimOff = 0;
+  private lastFeet = new Vector3();
+  /** The clips' own pose of POSED_BONES, before anything was turned on top. */
+  private clipPose: Quaternion[] = POSED_BONES.map(() => new Quaternion());
+  private clipHips = new Vector3();
   private crouchW = 0;
   private crouchMove = 0;
   private airW = 0;
@@ -418,7 +430,25 @@ export class CharacterRig {
     this.body.add(this.bubble);
 
     // Start standing in the idle pose (never a T-pose, even before the first update).
+    this.keepClipPose();
     this.update({ ...restInput(), dt: 0 });
+    this.snapFacing = true;
+  }
+
+  /** Remembers the pose the clips gave, for `restoreClipPose`. */
+  private keepClipPose(): void {
+    for (let i = 0; i < POSED_BONES.length; i++) this.clipPose[i].copy(this.bones[POSED_BONES[i]].quaternion);
+    this.clipHips.copy(this.bones.hips.position);
+  }
+
+  /**
+   * Undoes last frame's turns before the mixer runs. The mixer writes a bone only when the clips' value for it changed
+   * since last frame; with a pose that holds still (a frozen clock, a steady aim) it leaves the bone as it is, and the
+   * chest's and head's turns would be added again on top every frame: they spun round.
+   */
+  private restoreClipPose(): void {
+    for (let i = 0; i < POSED_BONES.length; i++) this.bones[POSED_BONES[i]].quaternion.copy(this.clipPose[i]);
+    this.bones.hips.position.copy(this.clipHips);
   }
 
   private action(name: string): AnimationAction {
@@ -590,7 +620,9 @@ export class CharacterRig {
 
   update(inp: RigInput): void {
     // Far away: animate every 2nd or 4th frame with the time gathered meanwhile.
-    if (inp.detail >= 2) {
+    if (this.lastFeet.distanceToSquared(inp.feet) > ANIM.snapJump * ANIM.snapJump) this.snapFacing = true;
+    this.lastFeet.copy(inp.feet);
+    if (inp.detail >= 2 && !this.snapFacing) {
       const every = inp.detail >= 3 ? 4 : 2;
       this.skipDt += inp.dt;
       if (++this.skip % every !== 0) {
@@ -607,8 +639,17 @@ export class CharacterRig {
     const moving = speed > ANIM.standSpeed;
     const out = inp.out;
     // Painted out, the body keeps the facing it had (it must not swing round its feet as the aim turns).
-    if (!out) stepBodyYaw(this.body2, inp.yaw, moving || inp.special !== 'none', dt);
-    else this.body2.turning = false;
+    if (this.snapFacing) {
+      this.snapFacing = false;
+      this.body2.yaw = inp.yaw;
+      this.body2.turning = false;
+      this.aimOff = this.twist = this.lookYaw = this.lookPitch = 0;
+      for (const sp of this.springs) sp.ready = false;
+    }
+    if (!out) {
+      stepBodyYaw(this.body2, inp.yaw, moving || inp.special !== 'none', dt);
+      this.aimOff = shortAngle(inp.yaw - this.body2.yaw);
+    } else this.body2.turning = false;
     const facing = this.body2.yaw;
     // Walking direction relative to facing (positive = to the right).
     const s = Math.sin(facing);
@@ -621,14 +662,18 @@ export class CharacterRig {
       ht.twist = 0;
       ht.reverse = false;
     }
-    this.twist = ease(this.twist, ht.twist, 10, dt);
+    this.twist = easeLimited(this.twist, ht.twist, 10, ANIM.twistRate, dt);
 
     // Standing loops blend by speed; crouched, the CrouchWalk loop carries the stride at its own natural speed.
-    locomotionWeights(inp.crouched ? 0 : speed, this.speeds, this.w);
+    const want = locomotionWeights(inp.crouched ? 0 : speed, this.speeds, this.wantW);
     if (this.body2.turning && !moving) {
-      this.w.idle = 0.45;
-      this.w.walk = 0.55;
+      want.idle = 0.45;
+      want.walk = 0.55;
     }
+    this.w.idle = ease(this.w.idle, want.idle, ANIM.gaitFade, dt);
+    this.w.walk = ease(this.w.walk, want.walk, ANIM.gaitFade, dt);
+    this.w.jog = ease(this.w.jog, want.jog, ANIM.gaitFade, dt);
+    this.w.sprint = ease(this.w.sprint, want.sprint, ANIM.gaitFade, dt);
     if (inp.crouched) {
       const rate = crouchPlayRate(speed, this.scale);
       const next = this.phase + ((ht.reverse ? -rate : rate) * dt) / Math.max(1e-3, this.crouchDur);
@@ -753,7 +798,9 @@ export class CharacterRig {
     this.upper.AimFire.time = Math.min(0.6, this.fireT);
     this.upper.Cast.time = Math.min(0.49, this.castT);
     this.upper.HitChest.time = Math.min(0.32, this.hitT);
+    this.restoreClipPose();
     this.mixer.update(0);
+    this.keepClipPose();
 
     // --- Procedural layers on top.
     this.place(inp);
@@ -766,8 +813,8 @@ export class CharacterRig {
     const tumbling = this.tumble.phase === 'tumble';
     if (!tumbling) {
       // Hips toward a sideways walk; the chest turns back to the aim (plus whatever the legs lag behind the aim).
-      const aimOff = Math.atan2(Math.sin(inp.yaw - facing), Math.cos(inp.yaw - facing));
-      const hipYaw = -this.twist * (1 - sp);
+      const aimOff = this.aimOff;
+      const hipYaw = -waistTwist(this.twist, aimOff) * (1 - sp);
       rotateWorld(b.hips, UP, hipYaw);
       refresh(b.hips);
       refresh(b.spine1);
@@ -793,7 +840,7 @@ export class CharacterRig {
         tmpV2.subVectors(inp.lookAt, tmpV);
         const fx = tmpV2.dot(axisF);
         const lx = tmpV2.dot(axisL);
-        ly = Math.max(-ANIM.lookYaw, Math.min(ANIM.lookYaw, Math.atan2(lx, fx) - chestYaw - hipYaw));
+        ly = lookTurn(Math.atan2(lx, fx) - chestYaw - hipYaw, ANIM.lookYaw);
         lp = Math.max(-ANIM.lookPitch, Math.min(ANIM.lookPitch, -Math.atan2(tmpV2.y, Math.hypot(fx, lx))));
       }
       this.lookYaw = ease(this.lookYaw, out ? 0 : ly, 8, dt);
@@ -940,6 +987,7 @@ export class CharacterRig {
     this.ragdollSource = null;
     this.ragdollPose.clear();
     this.tumbleOffset.set(0, 0, 0);
+    this.snapFacing = true;
     this.clearBlobs();
   }
 

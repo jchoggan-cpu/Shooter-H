@@ -85,42 +85,74 @@ export function advancePhase(phase: number, rate: number, w: LocoWeights, durati
   return next - Math.floor(next);
 }
 
+/** The same angle within ±π (the short way round). */
+export const shortAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+
+/** Walking further off the facing than this plays the loop backwards; once backwards, only below `REVERSE_OFF` does it
+ *  play forwards again (so a direction wavering round the boundary does not swing the hips to and fro). */
+const REVERSE_ON = Math.PI * 0.62;
+const REVERSE_OFF = Math.PI * 0.45;
+
 /**
  * Hip twist for walking in a direction `moveRel` radians off where the character faces (0 = forward, positive = to
  * its right, ±π = backwards). Mostly-backward walking plays the loop in reverse with the hips facing forward-ish;
- * sideways walking turns the hips towards the walk direction by up to `maxHipTwist`.
+ * sideways walking turns the hips towards the walk direction by up to `maxHipTwist`. `out.reverse` is also read: it
+ * is what the loop played last (see REVERSE_ON / REVERSE_OFF).
  */
 export function hipTwist(moveRel: number, cfg: Tuning = ANIM, out = { twist: 0, reverse: false }): { twist: number; reverse: boolean } {
-  const a = Math.atan2(Math.sin(moveRel), Math.cos(moveRel));
-  const reverse = Math.abs(a) > Math.PI * 0.6;
-  const along = reverse ? Math.atan2(Math.sin(a - Math.PI), Math.cos(a - Math.PI)) : a;
+  const a = shortAngle(moveRel);
+  const reverse = Math.abs(a) > (out.reverse ? REVERSE_OFF : REVERSE_ON);
+  const along = reverse ? shortAngle(a - Math.PI) : a;
   out.twist = Math.max(-cfg.maxHipTwist, Math.min(cfg.maxHipTwist, along));
   out.reverse = reverse;
   return out;
 }
 
+/** Eases toward `target` (1/s) but never faster than `maxRate` per second. */
+export function easeLimited(current: number, target: number, rate: number, maxRate: number, dt: number): number {
+  const step = ease(current, target, rate, dt) - current;
+  const most = maxRate * Math.max(0, dt);
+  return current + Math.max(-most, Math.min(most, step));
+}
+
 /**
- * Turning in place: while standing, the lower body keeps its own facing and only swings round to the aim once the
- * aim is more than `turnStart` away, then turns at `turnRate` until within `turnStop` (a shuffle plays meanwhile).
- * While moving it simply follows the aim. Updates `s` in place; `turning` says whether the feet should shuffle.
+ * The lower body's own facing. Standing, it stays put and only swings round to the aim once that is more than
+ * `turnStart` away, then turns at `turnRate` until within `turnStop` (a shuffle plays meanwhile). Moving, it eases
+ * round to the aim. Either way it is never left more than `maxChestTurn` behind, as the chest faces the aim and a
+ * waist only turns so far. Updates `s` in place; `turning` says whether the feet should shuffle.
  */
 export function stepBodyYaw(s: { yaw: number; turning: boolean }, aimYaw: number, moving: boolean, dt: number, cfg: Tuning = ANIM): void {
-  const diff = Math.atan2(Math.sin(aimYaw - s.yaw), Math.cos(aimYaw - s.yaw));
+  const diff = shortAngle(aimYaw - s.yaw);
   if (moving) {
-    s.yaw = aimYaw;
+    s.yaw += easeLimited(0, diff, cfg.followEase, cfg.followRate, dt);
     s.turning = false;
-    return;
+  } else {
+    if (!s.turning && Math.abs(diff) > cfg.turnStart) s.turning = true;
+    if (s.turning) {
+      s.yaw += Math.sign(diff) * Math.min(Math.abs(diff), cfg.turnRate * dt);
+      if (Math.abs(shortAngle(aimYaw - s.yaw)) <= cfg.turnStop) s.turning = false;
+    }
   }
-  if (!s.turning && Math.abs(diff) > cfg.turnStart) s.turning = true;
-  if (!s.turning) return;
-  const stepMax = cfg.turnRate * dt;
-  if (Math.abs(diff) <= Math.max(cfg.turnStop, stepMax)) {
-    s.yaw = Math.abs(diff) <= stepMax ? aimYaw : s.yaw + Math.sign(diff) * stepMax;
-    if (Math.abs(Math.atan2(Math.sin(aimYaw - s.yaw), Math.cos(aimYaw - s.yaw))) <= cfg.turnStop) s.turning = false;
-    return;
-  }
-  s.yaw += Math.sign(diff) * stepMax;
+  const left = shortAngle(aimYaw - s.yaw);
+  if (Math.abs(left) > cfg.maxChestTurn) s.yaw += left - Math.sign(left) * cfg.maxChestTurn;
 }
+
+/** The hip twist to draw with the chest `aimOff` off the lower body: less of it where the waist would over-turn. */
+export function waistTwist(twist: number, aimOff: number, cfg: Tuning = ANIM): number {
+  return Math.max(-cfg.maxChestTurn - aimOff, Math.min(cfg.maxChestTurn - aimOff, twist));
+}
+
+/**
+ * How far the head turns towards something `angle` radians off the way the chest faces: up to `limit`, and less and
+ * less for something behind (nothing straight behind, so it never whips from one shoulder to the other).
+ */
+export function lookTurn(angle: number, limit: number): number {
+  const a = shortAngle(angle);
+  const k = Math.max(0, Math.min(1, (Math.abs(a) - LOOK_FADE_FROM) / (LOOK_FADE_TO - LOOK_FADE_FROM)));
+  return Math.max(-limit, Math.min(limit, a)) * (1 - k * k * (3 - 2 * k));
+}
+const LOOK_FADE_FROM = 1.5;
+const LOOK_FADE_TO = 2.6;
 
 /** Frame-rate independent ease toward a target (never overshoots). */
 export const ease = (current: number, target: number, rate: number, dt: number) => target + (current - target) * Math.exp(-rate * Math.max(0, dt));

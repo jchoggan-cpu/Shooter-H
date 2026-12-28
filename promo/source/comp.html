@@ -1,0 +1,30 @@
+<!doctype html><meta charset=utf8><style>
+@font-face{font-family:LG;src:url(node_modules/@fontsource/luckiest-guy/files/luckiest-guy-latin-400-normal.woff2)}
+*{margin:0;box-sizing:border-box}body{width:1920px;height:1080px;overflow:hidden;background:transparent;font-family:LG;position:relative}
+.cap{position:absolute;left:112px;bottom:112px;transform-origin:0 100%}
+.big{font-size:128px;line-height:1;color:#fff;-webkit-text-stroke:22px #17102b;paint-order:stroke fill;filter:drop-shadow(8px 10px 0 rgba(23,16,43,.55));white-space:nowrap}
+.sub{font-size:58px;line-height:1.1;color:#ffcf3a;-webkit-text-stroke:13px #17102b;paint-order:stroke fill;margin-top:0;white-space:nowrap;letter-spacing:1px}
+#logo{position:absolute;left:0;right:0;top:52px;text-align:center;font-size:232px;white-space:nowrap;line-height:1}
+#logo span{display:inline-block;-webkit-text-stroke:0;position:relative}
+.dev{position:absolute;overflow:hidden;background:#111}.dev img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+</style><body></body><script>
+const ease=x=>1-Math.pow(1-Math.min(1,Math.max(0,x)),3);
+const body=document.body;
+function cap(big,sub,t,top){const k=ease(t/.2),s=ease((t-.1)/.2);
+ return `<div class=cap style="${top?'bottom:auto;top:150px;':''}transform:translateX(${(1-k)*-700}px) rotate(-3deg) skewX(-7deg) scale(${1+(1-k)*.25+t*.012});opacity:${k};filter:blur(${(1-k)*14}px)"><div class=big>${big}</div>${sub?`<div class=sub style="opacity:${s};transform:translateY(${(1-s)*30}px)">${sub}</div>`:''}</div>`}
+const COL=['#ff5fae,#ff3d96','#ffae4a,#ff8a1f','#ffe14d,#ffc400','#7fe05f,#4fbf3f','#4fe0d4,#12b5ab','','#a985ff,#8450f5','#ff8cc4,#ff4fa3','#ffa94a,#ff7f1f','#ffdc4a,#ffc21a','#3fd8cc,#10b0a8'];
+function logo(t){const g=t-.3;let h='';[...'SPLAT SQUAD'].forEach((c,i)=>{if(c===' '){h+='<span style="width:70px"></span>';return}
+ const k=ease((t-.02-i*.012)/.22);h+=`<span style="transform:translateY(${(1-k)*-420}px) rotate(${[-4,3,-2,4,-3,0,3,-3,2,-4,4][i]}deg) scale(${1+(1-k)*.6});opacity:${k};margin:0 -5px"><b style="position:absolute;left:0;top:0;color:#17102b;-webkit-text-stroke:34px #17102b;font-weight:400;filter:drop-shadow(6px 12px 6px rgba(0,0,0,.45));z-index:0">${c}</b><b style="position:relative;z-index:1;font-weight:400;background:linear-gradient(${COL[i]});-webkit-background-clip:text;color:transparent">${c}</b></span>`});
+ const m=ease((t-2.5)/.16);
+ const splat=`<svg style="position:absolute;left:1010px;top:228px;opacity:${m};transform:scale(${.4+.6*m}) rotate(3deg)" width=700 height=330 viewBox="0 0 700 330"><g fill=#ff3d8b><ellipse cx=350 cy=165 rx=265 ry=100 /><circle cx=150 cy=80 r=36 /><circle cx=560 cy=70 r=42 /><circle cx=610 cy=230 r=36 /><circle cx=95 cy=235 r=26 /><circle cx=340 cy=52 r=48 /><circle cx=410 cy=275 r=42 /><circle cx=240 cy=282 r=24 /><circle cx=664 cy=140 r=17 /><circle cx=40 cy=130 r=18 /></g></svg>`;
+ return `<div id=logo style="transform:rotate(1.2deg)">${h}</div>${m>0?splat+`<div class=big style="position:absolute;left:1080px;top:338px;font-size:112px;opacity:${m};transform:rotate(3deg) scale(${1+(1-m)*.8})">GET MESSY!</div>`:''}`}
+function splatOn(t){if(t>.55)return'';const k=ease(t/.12),o=1-Math.max(0,(t-.16)/.36);let c='';for(let i=0;i<16;i++){const a=i/16*6.283,r=310+((i*37)%7)*42;c+=`<circle cx="${960+Math.cos(a)*r*1.25}" cy="${540+Math.sin(a)*r}" r="${48+((i*53)%5)*22}"/><path stroke=#ff3d8b stroke-width=${36+(i%3)*16} d="M960 540L${960+Math.cos(a)*r*1.25} ${540+Math.sin(a)*r}"/>`}
+ return `<svg style="position:absolute;inset:0;opacity:${o};transform:scale(${.15+k*1.35})" width=1920 height=1080><g fill=#ff3d8b><ellipse cx=960 cy=540 rx=430 ry=330 />${c}</g></svg>`}
+function device(kind,src,t,text,sub){const bg={phone:'#0a9a8f,#152a5e',tablet:'#ff4292,#5a1360',pc:'#ffa800,#c33b00'}[kind];let d='';
+ if(kind==='phone'){const a=Math.sin(t*3.4)*9;d=`<div class=dev style="left:400px;top:150px;width:1180px;height:546px;border-radius:64px;border:20px solid #14141c;box-shadow:0 30px 70px #0008;transform:perspective(1800px) rotate(${a}deg) rotateY(${-a}deg)"><img src="${src}"></div>`}
+ if(kind==='tablet')d=`<div class=dev style="left:480px;top:92px;width:1040px;height:790px;border-radius:44px;border:32px solid #e9ebf2;box-shadow:0 30px 70px #0008;transform:scale(${1+t*.02})"><img src="${src}"></div>`;
+ if(kind==='pc')d=`<div style="position:absolute;left:850px;top:860px;width:240px;height:130px;background:#23242e;clip-path:polygon(22% 0,78% 0,100% 100%,0 100%)"></div><div style="position:absolute;left:720px;top:985px;width:500px;height:26px;border-radius:13px;background:#23242e"></div><div class=dev style="left:330px;top:100px;width:1290px;height:750px;border-radius:18px;border:22px solid #17171f;box-shadow:0 30px 70px #0008"><img src="${src}"></div>`;
+ return `<div style="position:absolute;inset:0;background:linear-gradient(${bg})">${d}</div>`+cap(text,sub,t)}
+window.show=async(kind,t,a)=>{body.innerHTML=kind==='cap'?cap(a.big,a.sub,t,a.top)+(a.splat?splatOn(t):'')+(a.score&&t>a.score?`<div class=big style="position:absolute;right:90px;top:190px;font-size:170px;color:#ffe14d;transform:rotate(4deg) scale(${1+(1-ease((t-a.score)/.15))*1.2});opacity:${ease((t-a.score)/.12)}">SCORE!</div>`:''):kind==='logo'?logo(t):device(kind,a.src,t,a.big,a.sub);
+ await document.fonts.ready;await Promise.all([...document.images].map(i=>i.decode()))};
+</script>

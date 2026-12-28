@@ -1,0 +1,74 @@
+diff --git a/src/game/Game.tsx b/src/game/Game.tsx
+index 584c914..8ffc56a 100644
+--- a/src/game/Game.tsx
++++ b/src/game/Game.tsx
+@@ -4,7 +4,8 @@ import { ACESFilmicToneMapping, NoToneMapping } from 'three';
+ import { Physics } from '@react-three/rapier';
+ import { MATCH, MOVERS, PHYSICS } from '../config/constants';
+ import { matchRunning, useGameStore } from '../state/gameStore';
+-import { getMap } from './world/maps';
++import { getMap, MAPS } from './world/maps';
++import { PromoRigs } from './PromoRigs';
+ import { MapEffects } from './world/MapEffects';
+ import { BouncePads } from './world/BouncePads';
+ import { MapDecorations } from './world/MapDecorations';
+@@ -90,6 +91,7 @@ export function Game() {
+     return () => clearTimeout(t);
+   }, [map, mode]);
+   // The DEV check is static, so production builds drop the match hooks.
++  (window as any).__m = match;
+   useEffect(() => (__SPLAT_TESTHOOKS__ ? exposeMatchTestHooks(match) : undefined), [match]);
+ 
+   return (
+@@ -134,6 +136,8 @@ export function Game() {
+       {/* Keyed by level: the composer's pass list is built once, so a different level builds a fresh chain. */}
+       {quality.effects !== 'none' && <MapEffects key={`fx-${map.id}-${quality.effects}`} settings={map.theme.post} level={quality.effects} />}
+       {showStats && <PerfStats />}
++      <PromoCam />
++      <Suspense fallback={null}><PromoRigs /></Suspense>
+     </Canvas>
+   );
+ }
+@@ -166,3 +170,12 @@ function QualityHooks() {
+   useEffect(() => exposeQualityTestHooks(scene, gl), [scene, gl]);
+   return null;
+ }
++
++/* eslint-disable */
++(window as any).__maps = MAPS;
++function PromoCam() {
++  const scene = useThree((s) => s.scene);
++  (window as any).__scene = scene;
++  useFrame(({ camera }) => { if ((window as any).__cam) { (window as any).__cam(camera); scene.traverse((o: any) => { if (o.isSprite) o.visible = false; }); } camera.updateMatrixWorld(); }, 0.5);
++  return null;
++}
+diff --git a/src/game/PromoRigs.tsx b/src/game/PromoRigs.tsx
+new file mode 100644
+index 0000000..7d034a1
+--- /dev/null
++++ b/src/game/PromoRigs.tsx
+@@ -0,0 +1,24 @@
++import { useMemo, useState } from 'react';
++import { useFrame } from '@react-three/fiber';
++import { useCharacterKit } from './characters/useCharacterKit';
++import { makeCharacterRig } from './characters/characterRigs';
++import { restInput } from './characters/CharacterRig';
++/* filming only: extra characters posed by window.__rigs */
++export function PromoRigs() {
++  const [list, set] = useState<any[]>([]);
++  (window as any).__setRigs = set;
++  return <>{list.map((r, i) => r.ball ? <mesh key={i} position={[r.x, r.y, r.z]} scale={r.scale} castShadow={!r.opacity} renderOrder={r.opacity ? 2 : 0}><sphereGeometry args={[1, 32, 24]} /><meshStandardMaterial color={r.ball} roughness={0.15} transparent={!!r.opacity} opacity={r.opacity ?? 1} depthWrite={!r.opacity} /></mesh> : <One key={i} r={r} />)}</>;
++}
++function One({ r }: { r: any }) {
++  const kit = useCharacterKit();
++  const rig = useMemo(() => makeCharacterRig(kit, r.id, r.paint ?? '#ff4fa3', { shadows: true }), [kit, r]);
++  const inp = useMemo(() => ({ ...restInput(), ...r.inp }), [r]) as any;
++  useFrame((_, d) => {
++    const hold = (window as any).__rigHold ?? false;
++    inp.dt = hold ? 0 : Math.min(d, 0.05);
++    inp.feet.set(r.x, r.y, r.z);
++    inp.yaw = r.yaw; inp.pitch = r.pitch ?? 0;
++    if (!hold) rig.update(inp);
++  });
++  return <primitive object={rig.root} />;
++}

@@ -1,0 +1,2 @@
+const c={...require('./more.cjs')};const L={open_village:44,open_downtown:45,h_whiskers:18,h_bonk:17,h_pip:15,h_glub:19,h_zappy:17,h_bloop:19,h_waddles:15,g_buzz:50,g_hose:41,g_pump:39,c_grab:30,c_run:30,c_score:30,ffa:30,m_station:30,m_training:30,m_park:30,m_mall:30,phone:53,tablet:37,d_mall:47,f_training:9,f_park:9,f_village:10,title:120};
+for(const k in L){c[k]={...c[k],len:(L[k]+1)/30}}module.exports=c;module.exports.L=L;

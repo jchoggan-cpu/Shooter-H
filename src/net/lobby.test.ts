@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { FFA, MATCH, NET } from '../config/constants';
 import { getCharacter, playerHitsToOut } from '../game/characters/characters';
 import { BOT_NAMES } from '../game/match/teams';
+import { defaultSettings } from '../game/match/roundSettings';
 import {
   autoBalance,
   backToLobby,
@@ -190,7 +191,7 @@ describe('teams and options', () => {
     expect(l.players[1].handicap).toBe(4);
     for (let i = 2; i <= 5; i++) joinLobby(l, i, `P${i}`, 'pip');
     setOptions(l, { teamSize: 2, mapId: 'yard', level: 'tricky' });
-    expect(l.options).toEqual({ mapId: 'yard', teamSize: 3, level: 'tricky', mode: 'splat', ffaSize: FFA.defaultSize });
+    expect(l.options).toEqual({ mapId: 'yard', teamSize: 3, level: 'tricky', mode: 'splat', ffaSize: FFA.defaultSize, settings: defaultSettings('splat') });
   });
   it('the game mode: Team Splat by default, Capture the Flag when the host picks it, sent to everyone, only in the lobby', () => {
     const l = fresh();
@@ -344,5 +345,49 @@ describe('lobby: Free-for-All', () => {
     leaveLobby(l, 1);
     const back = joinLobby(l, 7, 'Ana', 'pip', 'token-ana-123');
     expect(back.ok && back.player.slot).toBe(slot);
+  });
+});
+
+describe('round settings and Hide-and-Seek', () => {
+  it('go with the options, checked, start over with a new mode, and stay after a round', () => {
+    const l = fresh();
+    expect(l.options.settings).toEqual(defaultSettings('splat'));
+    setOptions(l, { settings: { time: 600, score: 0 } });
+    expect(lobbyMessage(l).options.settings).toMatchObject({ time: 600, score: 0 });
+    setOptions(l, { settings: { time: 0 } });
+    expect(l.options.settings).toMatchObject({ time: 0, score: 25 });
+    setOptions(l, { mode: 'splat' });
+    expect(l.options.settings.time).toBe(0);
+    startRound(l);
+    setOptions(l, { settings: { time: 120 } });
+    expect(l.options.settings.time).toBe(0);
+    backToLobby(l);
+    expect(l.options.settings.time).toBe(0);
+    setOptions(l, { mode: 'flag', settings: { score: 7 } });
+    expect(l.options.settings).toEqual({ ...defaultSettings('flag'), score: 7 });
+    // What the message carries is a copy.
+    lobbyMessage(l).options.settings.score = 1;
+    expect(l.options.settings.score).toBe(7);
+  });
+
+  it('puts everyone in joining order with paint-bots, and takes turns seeking, by device', () => {
+    const l = fresh();
+    joinLobby(l, 1, 'Piper', 'pip', 'token-piper');
+    setOptions(l, { mode: 'hide', ffaSize: 4, settings: { seekers: 1 } });
+    const seekersOf = () => {
+      const r = startRound(l, () => 0);
+      expect(r.map((x) => x.human)).toEqual([true, true, false, false]);
+      backToLobby(l);
+      return r.flatMap((x, i) => (x.team === 'pink' ? [i] : []));
+    };
+    expect(seekersOf()).toEqual([0]);
+    expect(seekersOf()).toEqual([1]);
+    expect(seekersOf()).toEqual([2]);
+    expect(seekersOf()).toEqual([0]);
+    // Piper on a new connection (and with another name) is still Piper.
+    leaveLobby(l, 1);
+    joinLobby(l, 5, 'P', 'pip', 'token-piper');
+    expect(seekersOf()).toEqual([1]);
+    expect(JSON.stringify(lobbyMessage(l))).not.toContain('token');
   });
 });

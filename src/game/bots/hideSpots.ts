@@ -83,23 +83,23 @@ interface Point {
 
 /**
  * The spot (index) a bot at `from` goes for, or -1: tucked away, far from the `seekers` it knows of, not where another
- * bot is hiding (`taken`), within `reach` m, and not past a seeker. `share`: picks among this share of the good ones.
+ * bot is hiding (`taken`), within `reach` m, and never past a seeker. `share`: picks among this share of the good ones.
  */
 export function chooseSpot(spots: readonly HideSpot[], from: Point, seekers: readonly Point[], taken: readonly Point[], reach: number, share: number, rand: () => number): number {
   const good: { i: number; v: number }[] = [];
-  spots.forEach((s, i) => {
+  next: for (const [i, s] of spots.entries()) {
     const d = Math.hypot(s.x - from.x, s.z - from.z, s.y - from.y);
-    if (d > reach || taken.some((t) => Math.hypot(t.x - s.x, t.z - s.z, t.y - s.y) < HIDE.spotApart)) return;
+    if (d > reach || taken.some((t) => Math.hypot(t.x - s.x, t.z - s.z, t.y - s.y) < HIDE.spotApart)) continue;
     let v = s.score;
     for (const k of seekers) {
       const away = Math.hypot(s.x - k.x, s.z - k.z, s.y - k.y);
-      v += Math.min(away, 40) / 80;
       // Never towards them: closer to them than to here, or in their direction.
       const kd = Math.hypot(k.x - from.x, k.z - from.z) || 1;
-      if (away < d || ((s.x - from.x) * (k.x - from.x) + (s.z - from.z) * (k.z - from.z)) / (kd * (d || 1)) > 0.6) v -= 1;
+      if (away < d || ((s.x - from.x) * (k.x - from.x) + (s.z - from.z) * (k.z - from.z)) / (kd * (d || 1)) > 0.6) continue next;
+      v += Math.min(away, 40) / 80;
     }
     good.push({ i, v });
-  });
+  }
   if (!good.length) return -1;
   good.sort((a, b) => b.v - a.v || a.i - b.i);
   const n = Math.max(1, Math.ceil(Math.min(good.length, 24) * share));

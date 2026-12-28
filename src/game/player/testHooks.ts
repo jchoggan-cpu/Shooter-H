@@ -2,7 +2,9 @@ import type { RefObject } from 'react';
 import { Vector3, type Camera, type DirectionalLight, type Scene, type WebGLRenderer } from 'three';
 import type { LookAngles } from '../../hooks/lookMath';
 import type { MoveInput } from '../../hooks/useMoveInput';
-import { useGameStore } from '../../state/gameStore';
+import { useGameStore, type MatchMode } from '../../state/gameStore';
+import { noiseTime } from '../match/hideState';
+import type { RoundSettings } from '../match/roundSettings';
 import { localControls } from '../../input/inputState';
 import { PHYSICS, type QualityTier } from '../../config/constants';
 import { NO_KEYS, type MoveKeys } from './movementMath';
@@ -199,9 +201,10 @@ export function exposeMatchTestHooks(match: MatchRuntime | null): (() => void) |
   if (!enabled) return;
   const store = useGameStore.getState;
   const hooks = {
-    start: (opts: { teamSize?: number; ffaSize?: number; level?: 'rookie' | 'buddy' | 'tricky'; handicap?: number; matchMode?: 'splat' | 'flag' | 'ffa' } = {}) => {
+    start: (opts: { teamSize?: number; ffaSize?: number; level?: 'rookie' | 'buddy' | 'tricky'; handicap?: number; matchMode?: MatchMode; settings?: Partial<RoundSettings> } = {}) => {
       const s = store();
       if (opts.matchMode) s.setMatchMode(opts.matchMode);
+      if (opts.settings) s.setSettings(store().matchMode, opts.settings);
       if (opts.teamSize) s.setTeamSize(opts.teamSize);
       if (opts.ffaSize) s.setFfaSize(opts.ffaSize);
       if (opts.level) s.setBotLevel(opts.level);
@@ -361,6 +364,35 @@ export function exposeMatchTestHooks(match: MatchRuntime | null): (() => void) |
         rivals: match.participants.map((_, i) => match.rivals(match.me, i)),
       };
     },
+    /**
+     * Hide-and-Seek: the phase and its clock, everyone's role, finds and place, noises made, what the HUD shows and
+     * whether this device draws each one's name; null in other modes.
+     */
+    hide: () => {
+      const h = match?.hide;
+      if (!match || !h) return null;
+      return {
+        phase: h.phase,
+        timeLeft: +match.match.timeLeft.toFixed(1),
+        sought: +h.sought.toFixed(1),
+        seekers: h.seeker.flatMap((x, i) => (x ? [i] : [])),
+        starters: h.starter.flatMap((x, i) => (x ? [i] : [])),
+        foundAt: [...h.foundAt],
+        finds: [...h.finds],
+        closeCalls: [...h.closeCalls],
+        noises: [...h.noise],
+        nextNoise: h.noise.map((k, i) => +noiseTime(i, k).toFixed(1)),
+        pings: match.pings.length,
+        mayFire: match.participants.map((_, i) => match.mayFire(i)),
+        held: match.participants.map((_, i) => match.held(i)),
+        tags: match.participants.map((_, i) => match.showsTag(i)),
+        sides: [...match.sides],
+        colors: [...match.colors],
+        hud: store().hide,
+      };
+    },
+    /** The round's settings as this device plays them. */
+    settings: () => (match ? { mode: match.mode, round: store().roundSettings, scoreToWin: match.rules.scoreToWin, duration: match.rules.duration, capturesToWin: match.flagRules.capturesToWin } : null),
     /** (dirX, dirZ): the way the paint travels (default: from the shooter towards the victim). */
     splat: (victim: number, by: number, dirX?: number, dirZ?: number) => {
       if (!match) return 'ignored';

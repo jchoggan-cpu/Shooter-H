@@ -2458,3 +2458,174 @@ ul.flag-help {
     top: 104px;
   }
 }
+
+/* Round settings (RoundChoices.tsx): the game's length and the score to win, as − value + rows. */
+.round-choices {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem 1.6rem;
+  flex-basis: 100%;
+}
+
+.round-choices .hint {
+  flex-basis: 100%;
+  margin: 0;
+  text-align: center;
+}
+
+.stepper {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.stepper-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.stepper output {
+  min-width: 5.6rem;
+  text-align: center;
+  font-size: 1.1rem;
+  font-weight: 800;
+}
+
+.stepper button {
+  width: 44px;
+  height: 40px;
+  padding: 0;
+  font: inherit;
+  font-size: 1.4rem;
+  font-weight: 800;
+  line-height: 1;
+  color: #0b1a10;
+  background: #14e0c8;
+  border: 0;
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.stepper button:disabled {
+  color: rgba(255, 255, 255, 0.45);
+  background: rgba(255, 255, 255, 0.12);
+  cursor: default;
+}
+
+.round-line {
+  margin: 0;
+  font-weight: 700;
+  text-align: center;
+}
+
+/* Hide-and-Seek (HideHud.tsx). */
+.seeker-cover {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: calc(16px + var(--sat, 0px)) calc(16px + var(--sar, 0px)) calc(16px + var(--sab, 0px)) calc(16px + var(--sal, 0px));
+  box-sizing: border-box;
+  text-align: center;
+  color: #fff;
+  background: radial-gradient(circle at 50% 42%, #57206f 0, #2b1246 55%, #180a2c 100%);
+}
+
+.seeker-cover p {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.seeker-cover .seeker-cover-role {
+  font-size: clamp(1.6rem, 6vw, 2.6rem);
+  font-weight: 900;
+  color: #ff7fbe;
+}
+
+.seeker-cover-clock {
+  font-size: clamp(5rem, 30vmin, 11rem);
+  font-weight: 900;
+  line-height: 1;
+  color: #ffe14d;
+}
+
+.seeker-cover .seeker-cover-tip {
+  max-width: 30rem;
+  min-height: 2.6em;
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+.role-banner {
+  position: absolute;
+  z-index: 2;
+  top: 24%;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 10px 26px;
+  border-radius: 22px;
+  border: 3px solid #fff;
+  background: rgba(10, 160, 145, 0.92);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.25);
+  white-space: nowrap;
+  animation: flag-banner-in 0.3s ease-out;
+}
+
+.role-banner.seeker {
+  background: rgba(226, 32, 128, 0.92);
+}
+
+.role-banner strong {
+  font-size: 1.7rem;
+  font-weight: 900;
+}
+
+.role-banner span {
+  font-weight: 700;
+}
+
+.hud-card.role-card {
+  border-left: 6px solid #14e0c8;
+}
+
+.hud-card.role-card.seeker {
+  border-left-color: #ff2d95;
+}
+
+.found-next {
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.still-hidden {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+@media (max-width: 600px) {
+  /* Portrait phones: the words fit beside Pause (the numbers' colours say the same). */
+  .touch-mode .hide-board {
+    transform: translateX(-50%) scale(0.85);
+  }
+  .role-banner {
+    padding: 8px 16px;
+  }
+  .role-banner strong {
+    font-size: 1.3rem;
+  }
+  .role-banner span {
+    font-size: 0.85rem;
+  }
+}

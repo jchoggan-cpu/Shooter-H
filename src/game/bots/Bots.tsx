@@ -262,7 +262,7 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
             threats: [],
             lookStartFor: -1,
             lookStart: 0,
-            seekLevel: { ...level, viewRange: HIDE.bots[p.entry.level].view, flankChance: 0 } as BotLevel,
+            seekLevel: { ...level, viewRange: HIDE.bots[p.entry.level].view, flankChance: 0 } as unknown as BotLevel,
           };
           resetBrain(sim.mem, match.goals[p.entry.team], level, 0, rand);
           return sim;

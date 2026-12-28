@@ -29,7 +29,7 @@ import type { RoundSettings } from '../game/match/roundSettings';
  * home) also goes as an ordered event for the sounds, and the flag feed lines travel with the score event.
  *
  * Hide-and-Seek: the round start's roster says who seeks first (Pink); the phase and who seeks now ride in every snapshot
- * (2 bytes, with `timeLeft` the phase's clock), so a guest that missed something is right again within one.
+ * (one byte more, with `timeLeft` the phase's clock), so a guest that missed something is right again within one.
  */
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -677,13 +677,13 @@ export function encodeSnapshot(s: Snapshot, w: ByteWriter = new ByteWriter()): U
   w.u16(s.timeLeft === Infinity ? NO_LIMIT : clampInt(s.timeLeft * 10, 0, NO_LIMIT - 1));
   w.u8(clampInt(s.pink, 0, 255));
   w.u8(clampInt(s.teal, 0, 255));
-  w.u8(s.running ? 1 : 0);
+  // Bit 0: running; bits 1-2: Hide-and-Seek's phase (then its seekers follow at the end).
+  w.u8((s.running ? 1 : 0) | ((s.hidePhase ?? 0) << 1));
   w.u8(s.entities.length);
   for (const e of s.entities) writeEntity(w, e);
   const nf = Math.min(2, s.flags.length);
   w.u8(nf);
   for (let i = 0; i < nf; i++) writeFlag(w, s.flags[i]);
-  w.u8(s.hidePhase ?? 0);
   if (s.hidePhase) w.u8(s.seekers ?? 0);
   return w.done();
 }
@@ -699,7 +699,9 @@ export function decodeSnapshot(bytes: Uint8Array, into?: Snapshot): Snapshot {
   s.timeLeft = left === NO_LIMIT ? Infinity : left / 10;
   s.pink = r.u8();
   s.teal = r.u8();
-  s.running = (r.u8() & 1) === 1;
+  const bits = r.u8();
+  s.running = (bits & 1) === 1;
+  s.hidePhase = (bits >> 1) & 3;
   const n = r.u8();
   while (s.entities.length < n) s.entities.push(freshEntity());
   s.entities.length = n;
@@ -708,7 +710,6 @@ export function decodeSnapshot(bytes: Uint8Array, into?: Snapshot): Snapshot {
   while (s.flags.length < nf) s.flags.push(freshFlagWire());
   s.flags.length = nf;
   for (let i = 0; i < nf; i++) readFlag(r, s.flags[i]);
-  s.hidePhase = r.u8();
   s.seekers = s.hidePhase ? r.u8() : 0;
   return s;
 }

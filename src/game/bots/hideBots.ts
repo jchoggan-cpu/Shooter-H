@@ -183,7 +183,8 @@ export function thinkHider(h: HiderMind, m: BotMemory, inp: HiderInput, goals: T
   m.target = -1;
   const go = (reach: number) => {
     const near = inp.threats.filter((t) => Math.hypot(t.x - inp.x, t.z - inp.z) < 40);
-    const i = chooseSpot(inp.spots, inp, near, inp.taken, reach, level.spotShare, rand);
+    // On to somewhere else: never the spot it is already in.
+    const i = chooseSpot(inp.spots, inp, near, h.spot ? [...inp.taken, h.spot] : inp.taken, reach, level.spotShare, rand);
     if (i < 0) return false;
     const s = inp.spots[i];
     h.spot = { x: s.x, y: s.y, z: s.z };

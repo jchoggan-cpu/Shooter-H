@@ -387,7 +387,9 @@ export function TouchControls() {
     pause: 'Pause',
     recentre: tiltStatus === 'needs-permission' ? 'Turn on tilt' : 'Re-centre tilt: the way you hold the phone now is standing still',
   };
-  const shownIds = MODE_BUTTONS[mode];
+  // Hide-and-Seek: no gear in the arena; hiders have no paint, and seekers with their eyes covered only Pause.
+  const part = useGameStore((s) => (!s.hide ? null : s.hide.role === 'hider' ? 'hider' : s.hide.phase === 'hide' ? 'covered' : 'seeker'));
+  const shownIds = MODE_BUTTONS[mode].filter((id) => !part || (part === 'covered' ? id === 'pause' : !['extra', 'switch', 'swap'].includes(id) && (part === 'seeker' || (id !== 'fire' && id !== 'refill'))));
 
   return (
     <div ref={layerRef} className={`touch-layer mode-${mode}`} data-testid="touch-layer" data-controls={mode} data-tilt={tiltStatus} data-stick={withStick ? 'on' : 'off'} data-auto={features.autoSplat ? 'on' : 'off'}>

@@ -1,6 +1,7 @@
 import { TEAM_COLORS } from '../config/constants';
-import { plural } from '../game/match/matchState';
+import { formatClock, plural } from '../game/match/matchState';
 import { TEAM_NAMES } from '../game/match/teams';
+import { reachedLine } from '../game/match/roundSettings';
 import { ordinal, podiumSplit, textOn, winnerLine } from '../game/match/ffaText';
 import { modeRules, useGameStore, type RankLine } from '../state/gameStore';
 import { session } from '../net/session';
@@ -14,10 +15,13 @@ export function EndScreen({ onStart }: { onStart: () => void }) {
   const { winner, scores, awards, mine, endReason, flagMine } = result;
   const flag = result.mode === 'flag';
   const ffa = result.mode === 'ffa';
+  const hide = result.mode === 'hide';
+  const still = result.stillHidden ?? [];
+  const settings = useGameStore((s) => s.roundSettings);
   const ranking = result.ranking ?? [];
   const myIndex = result.myIndex ?? -1;
   const firsts = ranking.filter((r) => r.place === 1);
-  const headline = ffa ? winnerLine(ranking, myIndex) : winner === 'tie' ? "It's a tie!" : `${TEAM_NAMES[winner]} team wins!`;
+  const headline = hide ? (winner === 'pink' ? 'The seekers win!' : 'The hiders win!') : ffa ? winnerLine(ranking, myIndex) : winner === 'tie' ? "It's a tie!" : `${TEAM_NAMES[winner]} team wins!`;
   const color = ffa ? (firsts.length === 1 ? firsts[0].color : '#ffe14d') : winner === 'tie' ? '#ffe14d' : TEAM_COLORS[winner];
   const again = () => {
     useGameStore.getState().startMatch();
@@ -31,6 +35,10 @@ export function EndScreen({ onStart }: { onStart: () => void }) {
       </h1>
       {ffa ? (
         <Ranking ranking={ranking} myIndex={myIndex} />
+      ) : hide ? (
+        <p className="still-hidden" data-testid="still-hidden">
+          {still.length ? `Still hidden: ${still.join(', ')}` : 'Everyone was found!'}
+        </p>
       ) : (
         <div className="end-score">
           <span className="team-pink">Pink {scores.pink}</span>
@@ -39,7 +47,7 @@ export function EndScreen({ onStart }: { onStart: () => void }) {
         </div>
       )}
       <p className="end-reason">
-        {endReason === 'score' ? (flag ? `First to ${modeRules('flag').scoreToWin} captures!` : ffa ? `First to ${modeRules('ffa').scoreToWin} paint-outs!` : 'First to the target score!') : "Time's up!"}
+        {endReason === 'time' ? "Time's up!" : hide ? 'Every hiding spot searched!' : reachedLine(result.mode ?? 'splat', settings)}
       </p>
       <ul className="awards">
         {awards.map((a) => (
@@ -66,10 +74,17 @@ export function EndScreen({ onStart }: { onStart: () => void }) {
           {plural(flagMine.returns, 'return', 'returns')}
         </p>
       )}
+      {result.hideMine && (
+        <p className="mine">
+          You: {result.hideMine.hiddenFor < 0 ? 'a seeker from the start' : `hidden for ${formatClock(result.hideMine.hiddenFor)}`} · found {result.hideMine.finds}
+        </p>
+      )}
+      {!hide && (
       <p className="mine">
         You: {mine.paintOuts} {plural(mine.paintOuts, 'paint-out', 'paint-outs')} · {mine.splatsPlaced} {plural(mine.splatsPlaced, 'splat', 'splats')} placed · painted out {mine.timesOut}{' '}
         {plural(mine.timesOut, 'time', 'times')}
       </p>
+      )}
       {netGame ? (
         // Step 3b: Play again takes everyone back to the lobby, with the same people.
         <div className="end-buttons">

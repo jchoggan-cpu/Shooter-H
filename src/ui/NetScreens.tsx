@@ -3,7 +3,8 @@ import { paintColorOf } from '../game/match/teams';
 import { net } from '../net/link';
 import { session, useNetUi } from '../net/session';
 import { modeRules, useGameStore } from '../state/gameStore';
-import { FfaHelp, FlagHelp, PauseScore } from './StartScreen';
+import { ModeHelp, PauseScore } from './StartScreen';
+import { RoundLine } from './RoundChoices';
 import { TeamHud } from './TeamHud';
 import { ControlsChoice } from './StartScreen';
 
@@ -95,8 +96,8 @@ export function NetPlaying({ onStart, hud }: { onStart: () => void; hud: ReactEl
       <div className="overlay pause" data-net="ready">
         <h1>Get ready!</h1>
         <p className="round-mode">{modeRules(roundMode).name}</p>
-        {roundMode === 'flag' && <FlagHelp short />}
-        {roundMode === 'ffa' && <FfaHelp short />}
+        <RoundLine />
+        <ModeHelp mode={roundMode} />
         <p className="countdown-inline" aria-live="assertive">
           {net.countdown !== null ? `Starting in ${net.countdown}…` : 'Waiting for everyone to load the map…'}
         </p>
@@ -137,7 +138,14 @@ function WatchBar() {
   const watch = useNetUi((s) => s.watch);
   const roster = net.setup?.roster ?? [];
   const n = roster.length;
-  const step = (d: number) => useNetUi.setState({ watch: ((watch + 1 + d + (n + 1)) % (n + 1)) - 1 });
+  // Hide-and-Seek: only seekers can be followed (this screen may stand where they can see it).
+  const seekers = useGameStore((s) => s.hide?.mask);
+  const step = (d: number) => {
+    let to = watch;
+    do to = ((to + 1 + d + (n + 1)) % (n + 1)) - 1;
+    while (to >= 0 && seekers !== undefined && !(seekers & (1 << to)));
+    useNetUi.setState({ watch: to });
+  };
   const who = watch >= 0 ? roster[watch] : null;
   const mode = net.setup?.mode ?? 'splat';
   return (
@@ -147,7 +155,7 @@ function WatchBar() {
         <button type="button" className="secondary" onClick={() => step(-1)} aria-label="Previous player">
           ◀
         </button>
-        <span className={`watch-who ${who && mode !== 'ffa' ? `team-${who.team}` : ''}`} style={who && mode === 'ffa' ? { color: paintColorOf(mode, { index: watch, team: who.team }) } : undefined}>
+        <span className={`watch-who ${who && mode !== 'ffa' ? `team-${mode === 'hide' ? 'pink' : who.team}` : ''}`} style={who && mode === 'ffa' ? { color: paintColorOf(mode, { index: watch, team: who.team }) } : undefined}>
           {who ? `Watching ${who.name}` : 'Watching the whole map'}
         </span>
         <button type="button" className="secondary" onClick={() => step(1)} aria-label="Next player">

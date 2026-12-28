@@ -108,7 +108,7 @@ function HideHud({ watching }: { watching: boolean }) {
   if (seeking && covered) return null;
   return (
     <div className="hud team-hud hide-mode">
-      {!watching && seeking && <Crosshair />}
+      {!watching && seeking && !out && <Crosshair />}
       <HideScoreboard />
       <SplatFeed />
       {!watching && (

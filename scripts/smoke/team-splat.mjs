@@ -843,6 +843,12 @@ async function hideJourney() {
   check(!!(await page.$('.tank')) && !!(await page.$('[data-role=seeker]')), 'and plays on as a seeker, with paint');
   await shot('hide-10-now-seeking');
   // The last ones, near the end so the pings show.
+  const hiderAt = (await bots()).find((b) => b.hiding.hidden)?.feet;
+  if (hiderAt)
+    await g(([x, , z]) => {
+      const f = window.__player.state().feet;
+      window.__player.look(Math.atan2(f[0] - x, f[2] - z), 0.05);
+    }, hiderAt);
   await g(() => window.__match.setTimeLeft(29));
   await page.waitForFunction(() => window.__match.hide()?.pings > 0 || window.__match.state().phase === 'over', null, { timeout: 120000 * slow }).catch(() => {});
   soft((await hide())?.pings > 0, 'a late noise shows the seekers a ping');

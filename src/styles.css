@@ -2537,6 +2537,11 @@ ul.flag-help {
   background: radial-gradient(circle at 50% 42%, #57206f 0, #2b1246 55%, #180a2c 100%);
 }
 
+/* A card over the cover (paused, "Jump back in"): only the card's own words. */
+.seeker-cover ~ .overlay {
+  background: radial-gradient(circle at 50% 42%, #57206f 0, #2b1246 55%, #180a2c 100%);
+}
+
 .seeker-cover p {
   margin: 0;
   font-size: 1.15rem;

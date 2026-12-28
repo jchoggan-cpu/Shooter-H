@@ -344,7 +344,7 @@ function TouchHelp() {
         <li>
           {autoSplat ? (
             <>
-              <b>Auto-splat:</b> in rounds with paint-bots, paint shoots by itself while the crosshair is on someone from the other team (in Free-for-All, anyone else). The small{' '}
+              <b>Auto-splat:</b> in rounds with paint-bots, paint shoots by itself while the crosshair is on someone from the other team (in Free-for-All, anyone else; never in Hide-and-Seek). The small{' '}
               <b>Splat!</b> button shoots too.
             </>
           ) : (
@@ -368,7 +368,7 @@ function TouchHelp() {
       <li>
         {controls === 'thumbs' && autoSplat ? (
           <>
-            <b>Auto-splat:</b> in rounds with paint-bots, paint shoots by itself while the crosshair is on someone from the other team (in Free-for-All, anyone else). <b>Splat!</b> shoots too (slide it to aim).
+            <b>Auto-splat:</b> in rounds with paint-bots, paint shoots by itself while the crosshair is on someone from the other team (in Free-for-All, anyone else; never in Hide-and-Seek). <b>Splat!</b> shoots too (slide it to aim).
           </>
         ) : (
           <>

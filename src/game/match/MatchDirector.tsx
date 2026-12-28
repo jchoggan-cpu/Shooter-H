@@ -27,7 +27,10 @@ export function MatchDirector({ match }: { match: MatchRuntime }) {
     // (StrictMode runs this effect twice with the same match).
     match.syncFlagHud(true);
     // Back to the plain paint colour when the match goes (Practice's tank).
-    return () => useGameStore.getState().setMyPaint(PAINT.color);
+    return () => {
+      useGameStore.getState().setMyPaint(PAINT.color);
+      useGameStore.getState().setHide(null);
+    };
   }, [match]);
 
   useBeforePhysicsStep(() => {

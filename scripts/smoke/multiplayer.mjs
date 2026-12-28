@@ -12,6 +12,7 @@
  *          http://localhost:5173 for `npm run dev`)  --map training  --level rookie  --shots <folder>  --scale 1
  *          --guest-quality low (the iPhone guest's ?quality)  --only flag (just the lobby, the Capture the Flag round
  *          and "The host left")  --only ffa (just the lobby, the Free-for-All round and "The host left")
+ *          --only hide (just the lobby, the Hide-and-Seek round with chosen times, and "The host left")
  *          --secure (Step 3c: the guests open the secure address https://localhost:<secure port> and play over wss;
  *          the host stays on http; --secure-port 4443). Guest B plays with ?controls=classic either way, so its
  *          checks are the Step 3b ones (auto-splat would fire at people on its own).
@@ -39,7 +40,11 @@
  * device; paint-outs (the host's hooks) score for the painter and the points reach every device (leaderboard, the
  * guest's own pill, feed); guest B pauses and every "Paused by" card shows the Free-for-All scores; guest A's
  * connection drops and it comes back to its place with its point and colour;
- * results rank everyone on all three. Closing the host shows "The
+ * results rank everyone on all three. Round 5, Hide-and-Seek: the host picks the mode and its times, the guests see them
+ * in the lobby and on the get-ready card; the host seeks first (its screen covered, held on the host), the guests hide
+ * (no paint: the host refuses it too); phase, roles and counts are the same everywhere; guest A is found and seeks (its
+ * paint now counts), keeps that role after a dropped connection and after opening the page again; the results show who
+ * stayed hidden on all three. Closing the host shows "The
  * host left". It prints the bandwidth, the round trip and the host's shot checks (localhost only: no real Wi-Fi).
  */
 import { spawn } from 'node:child_process';
@@ -645,6 +650,85 @@ async function ffaRound() {
   await ev(host, () => window.__match.holdBots(false));
 }
 
+/** Round 5, Hide-and-Seek on home Wi-Fi, with chosen times: the host seeks first. */
+async function hideRound() {
+  const hideOf = (d) => ev(d, () => window.__match.hide());
+  await host.page.locator('[data-lobby-mode=hide]').click();
+  await ev(host, () => window.__net.options({ ffaSize: 4 }));
+  await until(host, () => !!document.querySelector('[data-setting=hide]'), null, 20000);
+  // 30 s -> 45 s to hide, 3 -> 5 min to seek, by the lobby's own buttons.
+  await host.page.locator('[data-setting=hide] button').last().click();
+  await host.page.locator('[data-setting=time] button').last().click();
+  check(await until(host, () => { const o = window.__net.inspect().lobby.options; return o.mode === 'hide' && o.settings.hide === 45 && o.settings.time === 300; }, null, 20000), 'the host picks Hide-and-Seek, 45 s to hide and 5 min to seek');
+  for (const g of guests)
+    check(await until(g, () => /45 s to hide · 5 min to seek · 1 seeker/.test(document.querySelector('[data-testid=guest-settings]')?.textContent ?? '') && !!document.querySelector('.hide-help'), null, 20000), `${g.label} sees the mode and its times in the lobby`);
+  await host.page.locator('[data-testid=round-choices]').scrollIntoViewIfNeeded();
+  await shot(host, '50-hide-host-lobby');
+  await guestB.page.locator('[data-testid=guest-settings]').scrollIntoViewIfNeeded();
+  await shot(guestB, '51-hide-guest-lobby-iphone');
+
+  await startRound('the Hide-and-Seek round', all);
+  const meH = (await netOf(host)).me;
+  const meA = (await netOf(guestA)).me;
+  const meB = (await netOf(guestB)).me;
+  const h0 = await hideOf(host);
+  check(h0.phase === 'hide' && h0.starters.join() === String(meH) && h0.timeLeft <= 45, `the host seeks first, everyone else hides (${h0.timeLeft} s left)`);
+  check(await until(host, () => !!document.querySelector('[data-testid=seeker-cover]'), null, 20000), "the seeker's screen is covered");
+  for (const g of guests) check(await until(g, () => document.querySelector('[data-role=hider]') && !document.querySelector('[data-testid=seeker-cover]') && !document.querySelector('.crosshair'), null, 20000), `${g.label} hides: no cover, no crosshair`);
+  check((await ev(guestB, () => !document.querySelector('[data-touch=fire]') && !!document.querySelector('[data-touch=jump]'))), 'the iPhone hider has no Splat! button');
+  await shot(host, '52-hide-cover');
+  await shot(guestB, '53-hide-hider-iphone');
+  await ev(host, () => window.__match.holdBots(true));
+  const gap = Math.abs((await hideOf(host)).timeLeft - (await hideOf(guestA)).timeLeft);
+  check(gap < 6, `the guests' clock follows (${gap.toFixed(1)} s apart, slow pages included)`);
+  await ev(host, () => window.__match.setTimeLeft(2));
+  for (const d of all) check(await until(d, () => window.__match.hide().phase === 'seek' && !document.querySelector('[data-testid=seeker-cover]'), null, 60000), `${d.label}: the seeking begins`);
+  await ev(host, () => window.__match.setTimeLeft(290));
+
+  // The host finds guest A.
+  check(await paintOutOnHost(meA, meH), 'the host finds guest A');
+  for (const d of all) check(await until(d, ([a]) => { const h = window.__match.hide(); return h.seekers.includes(a) && h.hud.hidden === 2 && h.tags[a] && /found/.test(document.querySelector('.splat-feed')?.textContent ?? ''); }, [meA], 20000), `${d.label}: guest A seeks now, 2 still hidden`);
+  check(await until(guestA, () => window.__match.hide().hud.role === 'seeker' && document.querySelector('[data-role=seeker]') && document.querySelector('.tank'), null, 30000), 'guest A has the seeker HUD, with paint');
+  await shot(guestA, '54-hide-found-guest');
+  await until(guestA, () => window.__match.state().player.status === 'ready', null, 60000);
+  const shotsOk = async () => (await netOf(host)).fire.ok;
+  const ok0 = await shotsOk();
+  await ev(guestA, () => window.__paint.fire(2));
+  check(await until(host, ([n]) => window.__net.inspect().fire.ok > n, [ok0], 30000), "guest A's paint counts on the host");
+  const ok1 = await shotsOk();
+  await ev(guestB, () => window.__paint.fire(2));
+  await sleep(3000);
+  check((await shotsOk()) === ok1 && (await ev(guestB, () => window.__paint.state().shotsFired)) === 0, 'guest B, still hiding, has none');
+
+  // A dropped connection, then a closed page: the same place and the same role.
+  const idA = (await netOf(guestA)).myId;
+  await ev(guestA, () => window.__net.drop());
+  check(await until(guestA, ([id]) => window.__net.inspect().status === 'open' && window.__net.inspect().myId !== id && window.__match?.hide()?.hud.role === 'seeker', [idA], 60000), 'guest A drops, reconnects and still seeks');
+  await guestA.page.close();
+  await guestA.open('&join');
+  await until(guestA, () => !!document.querySelector('.overlay.lobby input'));
+  await guestA.page.locator('.overlay.lobby .play').click();
+  check(await until(guestA, ([a]) => { const h = window.__match?.hide?.(); return h && h.phase === 'seek' && h.seekers.includes(a) && window.__net.inspect().me === a && h.hud.role === 'seeker'; }, [meA], 180000), 'guest A opens the page again and is a seeker in its place at once');
+  check((await ev(guestA, () => window.__match.settings()?.round.time)) === 300, "with the round's own settings");
+  check(await ev(guestA, () => !document.querySelector('[data-testid=seeker-cover]')), 'and no cover');
+  await ev(guestA, () => window.__match.resume());
+
+  await ev(host, () => window.__match.setTimeLeft(1));
+  for (const d of all) check(await until(d, () => document.querySelector('.overlay.end .round-mode')?.textContent === 'Hide-and-Seek' && /The hiders win!/.test(document.querySelector('.overlay.end').textContent) && /Still hidden: .*Piper/.test(document.querySelector('[data-testid=still-hidden]')?.textContent ?? ''), null, 60000), `${d.label}: the hiders win, Piper still hidden`);
+  check(await until(guestB, () => /You: hidden for \d+:\d\d/.test(document.querySelector('.overlay.end').textContent), null, 10000), "guest B's results say how long it stayed hidden");
+  await shot(host, '55-hide-results-host');
+  await shot(guestB, '56-hide-results-iphone');
+  await ev(host, () => window.__match.holdBots(false));
+
+  // Play again: the same settings, somebody else's turn.
+  await guestB.page.locator('.end-buttons .play').tap();
+  await until(host, () => !!document.querySelector('.overlay.lobby'), null, 90000);
+  check((await netOf(host)).lobby.options.settings.hide === 45, 'back in the lobby the settings are kept');
+  await startRound('the second Hide-and-Seek round', all);
+  const h2 = await hideOf(host);
+  check(!h2.starters.includes(meH) && h2.starters.length === 1, `somebody else seeks this time (${h2.starters.join()})`);
+}
+
 try {
   // -------------------------------------------------------------------------------------------------------------
   // Lobby
@@ -1075,6 +1159,13 @@ try {
       for (const d of all) check(await until(d, () => !!document.querySelector('.overlay.lobby'), null, 90000), `${d.label}: back in the lobby for Free-for-All`);
     }
     await ffaRound();
+  }
+  if (!only || only === 'hide') {
+    if (!only) {
+      await guestB.page.locator('.end-buttons .play').tap();
+      for (const d of all) check(await until(d, () => !!document.querySelector('.overlay.lobby'), null, 90000), `${d.label}: back in the lobby for Hide-and-Seek`);
+    }
+    await hideRound();
   }
 
   // The host closes: guests see "The host left".

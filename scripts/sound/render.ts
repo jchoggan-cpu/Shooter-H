@@ -1,8 +1,8 @@
 /**
- * Renders every sound of the game (src/game/audio/) to WAV files and one demo file with them all in a row, since a cloud
- * session cannot listen: `measure.py` next to this measures them. Run (from the project folder):
- *   npx vite-node is not a dependency here, so: npx vitest run --config scripts/sound/vitest.config.ts
- * with SOUND_OUT=<folder>.
+ * Renders every sound of the game (src/game/audio/) to WAV files, and one demo with them all in a row and a list of
+ * times, since a cloud session cannot listen (measure.py next to this measures them). From the project folder:
+ *   SOUND_OUT=<folder> npx vitest run --config scripts/sound/vitest.config.ts
+ *   python3 scripts/sound/measure.py <folder> [name prefix ...]     (needs numpy, scipy, matplotlib)
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

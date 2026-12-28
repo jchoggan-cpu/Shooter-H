@@ -29,7 +29,7 @@ export interface FeetResult {
 const result: FeetResult = { event: 'none', force: 0, hard: false };
 
 /** A jump further than this in one frame is a respawn, not a stride (m). */
-const TELEPORT = 3;
+const TELEPORT = 5;
 
 /** One frame. `sliding`: on the ground but not on their feet. `size`: how big they are (1 is a grown-up), for the stride. */
 export function stepFeet(f: Feet, x: number, z: number, vy: number, grounded: boolean, crouched: boolean, sliding: boolean, size: number, dt: number): FeetResult {

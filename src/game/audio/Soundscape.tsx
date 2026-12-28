@@ -102,7 +102,8 @@ export function Soundscape({ map, match, eye, gear }: { map: GameMap; match: Mat
     sounds.tick();
     const s = useGameStore.getState();
     if (match ? !match.running : s.mode === 'team' && !matchRunning(s)) return;
-    const dt = Math.min(rawDt, 0.25);
+    // (The physics catches up at most half a second per frame, so nobody moves further than that.)
+    const dt = Math.min(rawDt, 0.5);
     const me = match?.me ?? 0;
     if (eye.ready && !match?.spectator) {
       const m = eye.motion;

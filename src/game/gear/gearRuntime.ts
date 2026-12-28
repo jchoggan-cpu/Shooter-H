@@ -1,5 +1,5 @@
 import { GEAR } from '../../config/constants';
-import type { TeamId } from '../match/teams';
+import { rivalSides, type Side } from '../match/teams';
 import { spreadDirection, type Vec3Like } from '../paint/ballistics';
 import {
   blasterDef,
@@ -28,6 +28,9 @@ import { canGrab, createItems, dropItem, holdItem, stepItems, useUpItem, type It
 import { hitShield, openShield, shieldBlocks, stepShield, type Shield } from './shields';
 import { BlastTally, drySoak, soakHit, splashVictims, type SplashPerson } from './splash';
 import { cancelTrigger, freshTrigger, resetTrigger, stepTrigger, type TriggerStep } from './trigger';
+
+/** The toast when a mine, shield or bounce pad would go down over an elevator. */
+export const NOT_IN_LIFT = 'Not over the elevator!';
 import { seededRandom } from '../characters/botVariants';
 
 /** One player's or bot's gear: what they carry, their trigger and their extra item's cooldown. */
@@ -134,11 +137,29 @@ export class GearRuntime {
   private d: Vec3Like = { x: 0, y: 0, z: 0 };
   /** Who gets first go at items each step: turns round, so a tie never always goes to the same person. */
   private touchStart = 0;
+  /**
+   * Where mines and shields may not be put down (set by the paint system from the map): over an elevator's
+   * footprint, where the cabin would leave them floating in the shaft. (x, z, margin) → refused.
+   */
+  noPlace: ((x: number, z: number, margin: number) => boolean) | null = null;
+  /** A short toast for the local player (shown like the pickup toast). */
+  note(text: string): void {
+    this.toast.serial++;
+    this.toast.text = text;
+    this.hudSerial++;
+  }
+
+  /** Something can't go down here (over an elevator): tell the local player why nothing happened. */
+  private refuse(i: number): false {
+    if (i === this.local) this.note(NOT_IN_LIFT);
+    return false;
+  }
+
   private hud: GearHud = { active: 'starter', main: null, mainPaint: 0, mainMax: 0, extra: null, extraCount: 0, swap: null };
 
   constructor(
     readonly spots: readonly PickupSpotLike[],
-    teams: readonly TeamId[],
+    teams: readonly Side[],
     public host: GearHost,
     private rand: () => number = Math.random,
   ) {
@@ -164,7 +185,7 @@ export class GearRuntime {
     this.items = spots.length ? createItems(spots, GEAR.counts, fullAmount, rand) : [];
   }
 
-  teamOf(i: number): TeamId {
+  teamOf(i: number): Side {
     return this.bodies[i]?.team ?? 'pink';
   }
 
@@ -280,7 +301,7 @@ export class GearRuntime {
       let near = false;
       if (m.status === 'armed')
         for (const b of this.bodies)
-          if (!b.out && b.team !== m.team && inTriggerRange(m, def, b.x, b.y, b.z)) {
+          if (!b.out && rivalSides(b.team, m.team) && inTriggerRange(m, def, b.x, b.y, b.z)) {
             near = true;
             break;
           }
@@ -456,6 +477,11 @@ export class GearRuntime {
     if (!extra || !b || b.out || p.extraCooldown > 0) return false;
     const def = extraDef(extra.id);
     if (def.kind === 'mine' && !canPlaceMine(this.mines, i, def)) return false;
+    if (def.kind === 'mine' && this.noPlace?.(b.x, b.z, GEAR.bodyRadius)) return this.refuse(i);
+    if (def.kind === 'shield' && this.noPlace) {
+      const planted = openShield(-1, i, b.team, b.x, b.y, b.z, yaw, def);
+      if (this.noPlace(b.x, b.z, GEAR.bodyRadius) || this.noPlace(planted.x, planted.z, def.width / 2)) return this.refuse(i);
+    }
     p.extraCooldown = def.cooldown;
     p.uses++;
     if (def.kind === 'throw') this.throwBalloon(i, def, origin, fwd, lift);
@@ -566,7 +592,7 @@ export class GearRuntime {
 
   /** Other-team paint hit a mine: it pops harmlessly (a balloon still splashes). */
   hitMine(mine: Mine, kind: ShotKind, owner: number, x: number, y: number, z: number, normal: Vec3Like = UP): void {
-    if (this.teamOf(owner) === mine.team) return;
+    if (!rivalSides(this.teamOf(owner), mine.team)) return;
     if (kind === SHOT_KIND.balloon) this.balloonSplash(x, y, z, owner, normal);
     if (defuseMine(mine)) {
       this.worldSerial++;
@@ -588,7 +614,7 @@ export class GearRuntime {
       this.host.splat(b.index, owner, b.x, b.y + b.height * 0.5, b.z, b.x - x, b.z - z);
     }
     for (const s of this.shields) {
-      if (s.gone || s.team === team) continue;
+      if (s.gone || !rivalSides(s.team, team)) continue;
       if (Math.hypot(s.x - x, s.z - z) > radius + wet.width / 2) continue;
       if (hitShield(s, team, shieldHits) === 'popped') {
         this.worldSerial++;
@@ -596,7 +622,7 @@ export class GearRuntime {
       }
     }
     for (const m of this.mines) {
-      if (m.status === 'gone' || m.team === team || Math.hypot(m.x - x, m.z - z) > radius) continue;
+      if (m.status === 'gone' || !rivalSides(m.team, team) || Math.hypot(m.x - x, m.z - z) > radius) continue;
       defuseMine(m);
       this.worldSerial++;
     }
@@ -615,7 +641,7 @@ export class GearRuntime {
     const ox = x + normal.x * GEAR.splashLift;
     const oy = y + normal.y * GEAR.splashLift;
     const oz = z + normal.z * GEAR.splashLift;
-    for (const s of this.shields) if (!s.gone && s.team === b.team && shieldBlocks(s, wet, ox, oy, oz, b.x, by, b.z)) return false;
+    for (const s of this.shields) if (!s.gone && !rivalSides(s.team, b.team) && shieldBlocks(s, wet, ox, oy, oz, b.x, by, b.z)) return false;
     return this.host.clear(ox, oy, oz, b.x, by, b.z);
   }
 

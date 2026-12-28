@@ -50,9 +50,107 @@ never "kill", "damage", "die").
 - Step 2.6 gear is procedural (`src/game/gear/gearModels.ts`): no downloaded models, sounds or icons. Gear numbers
   live in the `GEAR_DEFS` table (`gearDefs.ts`, balance-tested) and `GEAR` in constants; pickup spots are map data
   (`map.pickups`, checked by `validateMap`).
+- Game modes: a round is played in one match mode (`MatchMode` in `gameStore.ts`: `'splat'` Team Splat, the
+  default, `'flag'` Capture the Flag or `'ffa'` Free-for-All; every mode works on every map), picked on the start screen's mode cards and remembered on the device
+  (`splat-squad:matchMode`, `?matchMode=` for one visit); `startMatch` copies it into `roundMode` (a home Wi-Fi
+  round passes the host's mode instead, `startMatch(mode)`), which the HUD (it names the mode under the clock),
+  get-ready, pause and results screens read, and `MatchRuntime` takes it as `opts.mode` (its score to win, round
+  length, whether paint-outs score and whether points go to each place come from `modeRules`; one-device rounds are
+  built from `roundMode` too). A new mode adds an id there and its own pure rules
+  file, like `match/flagState.ts`. In home Wi-Fi play the host picks the mode in its lobby (`LobbyOptionsMsg.mode`,
+  remembered like its other options), the round start carries it (`StartMsg.mode` → `net.setup.mode` → `Game.tsx`)
+  and the results carry it back (`OverMsg.mode`, with each place's flag numbers). Capture the Flag numbers are `CTF` in constants; its rules are pure and tested
+  (`flagState.ts`: grab / capture / return / drop / auto-return / win; a carrier whose feet jump more than
+  `CTF.jumpDrop` in one step drops the flag where they were, and whoever dropped it can't grab it back until out of
+  reach; every change goes through its `emit`; captures count straight into the match's `scores` object, so the score
+  lives once; `flagEventToMatch` is the runtime's feed / win glue, pure), bots' flag goals are
+  `bots/botFlag.ts` (tested), flag spots are map data (`map.flags`, optional: without it each spot is derived from
+  the team spawns by `world/flagPlacement.ts`, a few metres in from them and at least `CTF.fromSpawn` from every
+  spawn; given spots are checked by `validateMap`, and maps.test.ts checks the spots in use and the derived ones on
+  every map; a dropped flag lands on the nav grid, keeping the carrier's spot only when the map's ground there is
+  that floor). Flags are drawn procedurally (`match/flagModels.ts`,
+  `FlagWorld.tsx`): a carried flag hangs on the carrier's drawn body (`Participant.body`, set by the Player, Bots and
+  Puppets). MatchRuntime exposes the flag state (`flags`), events (`flagListener`) and `leftPlace` / `dropCarried`
+  as the seams for home Wi-Fi: only the host steps the flag rules (from guests' checked poses); both flags ride in
+  every snapshot (`FlagWire`, 9 bytes each, put into a guest's mirror by `applyFlags` in `net/snapshot.ts`), flag
+  moments go as ordered `flag` events (sounds, `playFlag`) and flag feed lines in the score event (`flagFeedCode`).
+  Step 3c's auto-splat picks targets the same way in every mode (`fillAutoCandidates` in `input/autoSplat.ts`: a
+  rival, in play, not shielded, not away; a flag carrier is a target like anyone else, team-mates never).
+- Free-for-All (`'ffa'`): everyone on their own side. Every "is this someone else's?" question (paint hits and
+  pass-through, splat rules, stomp, auto-splat, bot sight and targets, mines, shields, splashes, friendly name tags)
+  goes through one helper in `match/teams.ts`: `sideOf(mode, entry)` (the team in team modes, `p<index>` in
+  Free-for-All), `rivalSides(a, b)` and `rivals(mode, a, b)` (string-free, the same answer, tested);
+  `MatchRuntime.rivals(i, j)` compares its precomputed `.sides`, `.paintColor(i)` its colours, and `GearRuntime` takes
+  sides (`Side`), not teams. Paint colours come from `paintColorOf(mode, entry)`: the team colour, or
+  `FFA.colors[index]` (8 saturated colours, Pink and Teal first, far apart in hue or lightness, none pale or greyish
+  (the bots' shells are off-white), each readable on the dark HUD; tested), used for splats, the body tint, name
+  tags, mines, shields, the feed, the HUD, the paint tank (the store's `myPaint`, the team colour in team modes) and
+  the results; `FFA.colorNames` / `ffaColorName` show beside each person in the home Wi-Fi lobby. Numbers are `FFA`
+  in constants (10 to win, 300 s, 4 / 6 / 8 players, `ffaSize` in the store, not remembered between visits).
+  `modeRules(mode)` carries `paintOutsScore` and `perPlace`, which `MatchRuntime` copies into its match rules.
+  Scoring per place is in `matchState.ts` (`points[]`, a tie when the top is shared, `ffaRanking`, `ffaAwards`: Most
+  Paint-Outs, Most Paint Spread, Best Dodger); the HUD / results words are pure in `match/ffaText.ts` (`placeLine`
+  "2nd · 4 pts", `boardPills`, `topAndMe`, `winnerLine` with "Nobody scored – it's a tie!", `podiumSplit`: up to three
+  places that scored, `textOn`). The HUD board orders places by points then index on every device (a guest has no
+  tie-break numbers); the results keep the host's ranking (ties by times painted out, then splats landed). Spots are
+  `map.ffaSpawns` when given, else derived by farthest-point sampling on the nav grid (`world/ffaSpawns.ts`,
+  `derivedFfaSpawns`, cached per map; a map with no spots at all would fall back to `map.spawnPoints`);
+  `ffaSpawnProblems` is run by `validateMap` for given spots and by `maps.test.ts` for the spots in use and the
+  derived ones on every map. Its rules: at least `FFA.minSpawns` (8); each `FFA.spawnApart` (8 m, flat) from every
+  other; no team; at least 1.5 m inside the playable area; standing on a walkable surface on a reachable nav node
+  (within 0.5 m up or down); a 0.6 m half-width, 2 m tall box clear of solids; `FFA.fromPickup` (3 m) from pickups and
+  `FFA.fromFlag` (4 m) from flag pads on the same floor (within `FFA.sameFloor`, 2 m, up or down: spots a floor
+  above or below are fine); off every bounce pad and its `BOUNCE_PADS.clearance` rim; not on or under an elevator
+  shaft (0.5 m margin); and at least half of them `FFA.fromBase` (10 m) from every team spawn. Place 0 starts on a
+  seeded spot (`ffaStartSeed`: an FNV-1a hash of the roster names and the round number, so every device agrees;
+  `StartMsg.round` → `net.setup.round` → `opts.round`), the others as far as possible from the spots already given.
+  A respawn, and a rescue or a fall out of the map (`MatchRuntime.rescueSpawn`), takes the spot farthest from everyone
+  in play (`pickSpawn`); team modes rescue at the start spawn as before. Bots use `buildFfaGoals` (`bots/botGoals.ts`:
+  roam points spread over the map away from the spawn spots, retreat away from the rival, never a guard spot, even
+  after a refill; waiting at a point they watch where they last saw a rival for `BRAIN.ffaWatchMemory` s, else the
+  middle). In every mode a bot's sight rays go to the rivals in view with the oldest answer first
+  (`bots/sightTurns.ts`, tested), so nobody is hunted more for a low place index. Home Wi-Fi: the host picks the mode
+  and `LobbyOptionsMsg.ffaSize` in its lobby (one list of everyone in their colour, numbered over the people who play
+  and are connected, as `startRound` places them; no team columns); every person gets a place, joining order, host
+  first, and paint-bots fill to `ffaSize` (at most 8); the score event carries every place's points (`pts`, put into
+  the guest's store by `applyPoints`), a rejoin is sent the scores at hand-back, and `OverMsg.ranking` carries the
+  results. Every pause card (one device, and the home Wi-Fi ones) shows the same `PauseScore` (StartScreen.tsx).
+  `NET.version` is 3 (with `RELAY_VERSION`).
 - Map looks are data too: `theme.cover` / `particles` / `skyBody` / `fog.density`, `map.scatter`, `map.grass`,
   `map.effects` (fire, hologram, lightShaft, screen); all documented in `mapTypes.ts` and checked by
   `validateMap`, including budgets (fire lights count toward the 8 point lights). Check performance with `?stats`.
+- Bounce pads are map data too (`map.bouncePads`: position on a walkable surface, radius, `launch` = peak height in
+  metres; `BOUNCE_PADS` in constants). The rules are pure in `src/game/world/bouncePadRules.ts` (which pad is under the
+  feet, `padBounce` with the world's full gravity even while Super Jump hovers, `bouncePadProblems` run by
+  `validateMap`: flat ground round the whole rim, nothing solid in or over it up to launch plus the tallest body, clear
+  of spawns, pickups, flags, targets, elevators and other pads); `Player.tsx` bounces only the local player (guests
+  move themselves, so they bounce too; a bounce counts in the test hooks' `takeoffs`), crouching stays down, bots walk
+  over pads, and `BouncePads.tsx` draws them (instanced, rims in the team colour of their half, registered as paint
+  surfaces; mounted in `Game.tsx` outside the decorations' Suspense; no collider: they lie on the map's own ground).
+  Rainbow Park (`maps/park.ts`) is the first map with them. `map.ffaSpawns` (no team) are hand-placed Free-for-All
+  spots on Rainbow Park and Starlight Mall, checked by `validateMap` (`ffaSpawnProblems`); the other maps use derived
+  spots. Rainbow Park's south team spawns sit at z 35.2-35.5 so they are `CTF.fromSpawn` from the derived flag spot;
+  flag spot checks skip spawns more than `CTF.otherFloor` above or below (Starlight Mall's flags are a floor up). `mirrorZ` (mapBuilders.ts) builds a map's second half,
+  with an optional material rename (park turns `pink…` materials into `teal…`).
+- Moving platforms are map data too: `map.movers` (`MoverDef` in `mapTypes.ts`; for now glass elevators). The
+  timetable, the shaft volume, how a rider is carried and the checks are pure (`movers.ts`: `moverState`,
+  `platformCarry`, `moverExit`, `moverGates`, `overMover`, `moverProblems`, run by `validateMap`, which also refuses
+  decor inside a shaft); its numbers are `MOVERS` in constants. `moverRuntime.ts` works out each cabin's height at the
+  start of every physics step and moves its kinematic body from last step's height to this one (a real velocity, so
+  ragdolls ride), shuts each landing gate (a thin collider across every open side at every stop, drawn as glass) while
+  the cabin is away from that floor, and `MoverCabins.tsx` makes the bodies and gates and draws them with the player's
+  camera blend. `Player.tsx` adds the carry to the step's move (so the camera blends it like walking); while the cabin
+  travels the carry keeps the rider's centre `radius + CHARACTER.offset` inside every open side. The cabin floor's top
+  slab is in `MOVER_FLOOR_GROUPS`, which the player's controller skips (`PLAYER_MOVE_GROUPS`), and a bot's only while
+  it is carried: Rapier's controller sticks fast walking across a collider on a kinematic body moved every step (and
+  the slab's collider is still at the step's start height while controllers run), so the carry holds them up there;
+  the column below stays solid. The runtime keeps its own time, one step per prepare; with a match
+  clock (`match.match.elapsed`, frozen while paused, the host's on a guest) it is pulled towards it, snaps when far
+  off, and stands still when the clock does (at once on the host, after `MOVERS.clockHold` on a guest, whose clock
+  changes once a frame). The bots' nav grid treats each shaft as solid: bots never plan rides; a bot pushed in is
+  carried and walked out at the next landing (`botCarry`). Mines, pop-up shields and Bloop's pad are refused over a
+  cabin (`GearRuntime.noPlace`, `Player.tsx`) with a short toast ("Not over the elevator!"); paint on a cabin or a
+  shut gate bursts into droplets without a splat.
 
 - Step 3a input: every input source (keyboard / mouse hooks, `TouchControls.tsx`, test hooks; later the network)
   writes the one control-state shape in `src/input/inputState.ts` (`localControls`); game code reads that, never
@@ -88,7 +186,7 @@ never "kill", "damage", "die").
   `tiltInput.ts` (iOS `requestPermission()` only from a tap: `lock()` and Join call `askTiltPermission()`). Tilt writes
   `localControls.move.stick` only while its status is 'on', so movement code is unchanged; when tilt can't work the
   controls fall back to Thumbs with a note (a "Don't Allow" falls back for that visit and keeps the saved choice;
-  iOS asks again only after Safari is closed completely). Auto-splat (Team Splat rounds only; `autoSplat.ts`, `AUTO_SPLAT`) is decided in `PaintSystem.tsx` each physics
+  iOS asks again only after Safari is closed completely). Auto-splat (every match round, not Practice; `autoSplat.ts`, `AUTO_SPLAT`) is decided in `PaintSystem.tsx` each physics
   step and written to `localControls.fire.autoHeld` (read with `triggerDown`), so tank, fire rate, spin-up, the Long Drip charge and a
   guest's host checks are unchanged; touch only, never bots or the mouse. The relay URL scheme follows the page
   (`relayUrl`: wss from https).
@@ -106,6 +204,18 @@ never "kill", "damage", "die").
 
 - **What unit tests cover:** pure logic only.
   - Maps: structure and validation, kit pieces, surface heights, scatter and grass placement and budgets, target placement.
+  - Movers: the elevator timetable (stops, waits, easing, cycle, offset, negative time, step sizes, depending on time
+    and offset only), carrying a rider up and down, keeping a travelling rider clear of the open sides, catching a
+    faller, never holding down a jump, nudging someone in the doorway out of the shaft, a bot's way out, the landing
+    gates' panels, where gear may not go, the mover checks, the shaft kept out of the nav grid, and `MoverRuntime`
+    with a fake world (once per step, the body moved from last step's height to this one, its own clock without a
+    match, standing still while the clock is frozen, a guest's once-a-frame clock followed smoothly with snaps only
+    when far off, the carry's skin gap, the gates switching), and the floor slab deeper than the controller's step and
+    snap; Starlight Mall's nav grid reaching all three floors, both stores, both flags and the staff hallway from each
+    base, by escalator and store ramp, its mirror symmetry, the shafts off the bridges and the two lifts half a cycle
+    apart, and its furniture (within 1400 solids, room round every pickup spot, nothing floating: a flood fill from the
+    floors through touching pieces, shop names shaping ids and signs); the gear runtime refusing a mine over a
+    mover with the toast.
   - Player: look math, movement math (including the analog stick axis), key bindings (including ignoring
     Ctrl/Cmd/Alt shortcuts).
   - Touch and quality (Step 3a): touch-mode detection, joystick maths (dead zone, rescale, clamp, sprint, the
@@ -119,6 +229,48 @@ never "kill", "damage", "die").
     painted-out wobble, and the HUD store's map reset.
   - Team Splat: teams, roster, names and spawn picking, the splat / painted-out / shield rules, scores, clock,
     win and tie, awards, the store's match options and phases, and team spawn validation on every map.
+  - Capture the Flag: the flag rules (grab, reach up and down, the lower index winning a tie, painted-out people
+    not grabbing, the flag following its carrier, capture only while your own flag is home, drops, returns,
+    re-grabbing a dropped flag, auto-return and its timer stopping at dt 0, a carrier no longer in play dropping it,
+    a carrier jumping more than `CTF.jumpDrop` in one step dropping it where they were and a move just under that
+    keeping it, the landing spot and going home (told) with nowhere to land, a carrier gone from the list sending it
+    home (told), the one who dropped it not grabbing it back until out of reach while someone else may at once, the
+    win and nothing after it, the state's own objects kept), the runtime glue as pure functions (captures being the
+    match scores, a paint-out drop landed and credited as a carrier stop with no feed line, a drop with nowhere to
+    land going home with a feed line, the winning capture finishing the match), paint-outs not scoring, captures and
+    flag feed lines, the awards (Flag Hero, Best Defender, ties, friendly words), the store's match mode (default,
+    remembered and read back by a fresh module load with a stubbed storage, each mode's clock and score, a home Wi-Fi
+    round's mode over the device's pick), the pointer's goal (the other flag, home while carrying even while your own
+    flag is carried, never that carrier, your own dropped flag), flag spots (derived a few metres in from the spawns
+    and clear of them, less on a small map, moved off a crate, given ones used and checked: outside, in a wall,
+    floating, too close, near a spawn, unreachable from one team), every map's flag spots (in use and derived, both
+    with no problems at all), where a dropped flag lands (on open ground, off a box, from the edge of a box top onto
+    the floor beside it, beside a box, back inside the map, giving up), auto-splat's target choice in a flag line-up
+    (team-mate carrier, enemy carrier, painted out, shielded, away), and the bots' roles and flag goals (grab, carry
+    home and wait, return, stop the carrier and never into the enemy base even while it waits on its pad, escort
+    outside the enemy base, defend spots, the lane first and again for a new grab trip, range slack for the errand
+    a bot is on, items on the way only when the goal allows a detour and an unreached item kept, walking urgent goals
+    while firing, new paths only past `CTF.replan`, Team Splat's lane push without a flag goal).
+  - Free-for-All: the sides helper (`sideOf`, `rivals`, `rivalSides`: everyone a rival of everyone else, team modes
+    unchanged), the roster and colours (8 different, deterministic, pink and teal first, far apart), per-place
+    scoring (a point per paint-out, the win at 10, a shared top a tie, nothing after the win, the leaders), the
+    ranking (shared places, ties broken by times painted out and splats landed), the awards (Most Paint-Outs, Most
+    Paint Spread, Best Dodger, no winner with 0 points), the HUD and results words (`ffaText.ts`: ordinals, "2nd · 4
+    pts", the pills, top 3 plus you, "It's a tie between Ana and Pip!", readable text on every colour), the store's
+    mode and player count, the respawn farthest from everyone, the spots (`ffaSpots`: given and derived spots on every
+    map with no problems, and each rule refusing a bad spot: too few, too close, on a team, outside, in a solid, near a
+    pickup / flag / bounce pad, over an elevator), the bots' roam goals on every map (no guards, no spawn spots,
+    nearest rival, retreat away), auto-splat aiming at anyone else, gear (mines, shields and splashes hitting anyone
+    else and never their owner), gear sync of sides, the lobby (size kept in range, people in joining order then
+    bots to the count, at most 8, option changes) and the score / results on a guest (`applyPoints`, the ranking).
+    After the review: the string-free `rivals` agreeing with the sides in every mode, the sight-ray turns (seven
+    rivals in view each get a fair share; the old index order gave all rays to two), the seeded start spot (the same
+    seed from the same roster and round, every spot used for place 0 over many rounds, no shared starts), the HUD
+    order without stats (points, then index), "Nobody scored – it's a tie!" and a podium only of places that scored,
+    `modeRules` carrying `paintOutsScore` / `perPlace`, the palette (no pale or greyish colour, each readable on the
+    dark HUD), and FFA bots roaming after a refill and watching where they last saw a rival.
+    Merge checks: Rainbow Park's and Starlight Mall's flag spots, and an elevator ride or a bounce pad never moving a
+    carrier as far as `CTF.jumpDrop` in one step.
   - Characters (Step 2.5): roster ranges and balance (size against sturdiness and speed, the balance band,
     handicap clamping, friendly wording), skills (cooldowns, each skill's maths, timers stopping at dt 0),
     locomotion blend weights, play rate and stride phase, hip twist and turn in place, springs and hit sway, two-bone
@@ -156,6 +308,14 @@ never "kill", "damage", "die").
     from guest id 4), the test-hook scan (every hook the source exposes is one it looks for), LAN
     address ranking with real Windows adapter names (Wi-Fi, Ethernet, vEthernet External, Mobile Hotspot, WSL,
     Hyper-V, VirtualBox, VPNs) and formatting, and the terminal QR code (read back, light on dark).
+    Capture the Flag on home Wi-Fi: the mode in the lobby options (Team Splat by default, picked, sent out, an
+    unknown mode ignored, changed only in the lobby, kept after a round), both flags in snapshots (round trip within
+    1 cm / 0.1 s, every map's flag spots in range, the return timer fitting its byte, no flags in Team Splat, a
+    carried flag without a carrier or an unknown status read as home, objects reused, a cut-off field, the bandwidth
+    with flags), the flag feed codes and flag events, the host's flags put into a guest's mirror step by step (a grab,
+    carrying it, a drop with its timer, the chip changing only on whole seconds, a capture with the flag home and the
+    captures, a flag at home on the guest's own home spot, a carrier outside the roster), a guest's results with its
+    flag numbers, and a carrier's slower walk (or a full-speed one before it knows) never held back by the pose guard.
 - **Paint glue not covered:** nothing automatically proves the glue code in `PaintSystem.tsx`, `Targets.tsx`,
   `Blaster.tsx` and `paintSurfaces.ts` (Rapier ray casts, drawn-mesh ray casts, splat placement, target bodies).
   - Nor that shooting feels right, splats sit on the surface they hit without floating or flickering, the
@@ -170,6 +330,47 @@ never "kill", "damage", "die").
   - Nor that bots get round every map without sticking (the smoke script reports it for one map per run), are fun
     to play against, or that Rookie is beatable.
   - `botGoals.ts` has no test file of its own; one brain test builds goals on a real map and uses them.
+- **Capture the Flag glue not covered:** nothing automatically proves the flag parts of `matchRuntime.ts` (stepping
+  the rules from everyone's feet, `landFlag` calling `flagDropSpot`, `syncFlagHud` writing the store only on changes,
+  the pointer), the explicit drops at the teleports in `Bots.tsx` (rescue, falling out) and `Player.tsx` (falling
+  out), the bots' item choice gated by the flag goal's `detour` in `Bots.tsx`, the slower Belly Slide,
+  `FlagWorld.tsx` / `flagModels.ts` (the drawn flags, pads, beams, the return ring, a carried flag hung on the
+  drawn body), the carrier's slower walk in `Player.tsx` and `Bots.tsx`, the bots' flag glue in `Bots.tsx`, or the
+  flag HUD (`FlagHud.tsx`, its touch CSS: compact chips on touch, the short desktop window layout), the mode name
+  under the clock (hidden on portrait phones, where the clock's small line is), the mode cards, get-ready / pause /
+  results text. The smoke script's `--mode flag` checks the journey (see below); looks are judged by eye in
+  screenshots (the review fixes' HUD on an emulated iPhone 13 with Tilt and Thumbs, portrait and landscape, and an
+  800x450 window; at 800x450 the bottom row's gear card overlaps your splats card and the tank in either mode, a
+  Team Splat layout from before Capture the Flag, left as it was).
+  - A Pounce and a bounce pad's launch are not slowed for a carrier (short bursts); the Belly Slide is.
+  - Nor that Capture the Flag is fun or fair: bots grab flags in the smoke runs but rarely capture (defenders
+    respawn at their flag); the flag spots are judged by eye in screenshots only (village, station and training use
+    the derived spots, downtown has its own because the derived ones hid behind the plaza dumpsters). Since the
+    review fixes the derived spots sit about 6 m in from the spawns (training's moved to the sides, as its spawns are
+    only 33 m apart): only training's was looked at again, in the HUD screenshots.
+  - Home Wi-Fi Capture the Flag: nothing automatically proves the flag glue in `NetHost.tsx` (the snapshot's flags,
+    the `flag` events, the feed tuples) or `NetGuest.tsx` (applying them, the guest's HUD and pointer), the lobby's
+    mode cards, the mode on the guests' get-ready and pause cards, or the flag sounds (`playFlag`, heard by nobody in
+    the cloud); the multiplayer smoke's flag round checks the journey (see below), only as a host-only round with two
+    guests, so a playing host's own player carrying a flag as seen from a guest is not checked (it is drawn by the
+    same Puppets path as the bots and guests). A guest going away while carrying (`__net.away(true)`) is run in the
+    smoke (the host drops the flag); a paint-bot taking over a carrier's place after the away timeout relies on the
+    same `leftPlace` / away check in `matchRuntime.ts`, reasoned about, not run in a browser with a flag.
+- **Free-for-All glue not covered:** nothing automatically proves the Free-for-All parts of `matchRuntime.ts`
+  (sides, colours, start spots, respawns, the board written to the store), the colours as drawn (splat decals per
+  colour in `PaintSystem.tsx`, body tints and name tags in `Bots.tsx` / `Puppets.tsx` / `Player.tsx`, mines and
+  shields in `GearWorld.tsx`), the bots actually roaming and fighting everyone in `Bots.tsx`, the HUD (`FfaHud` in
+  `TeamHud.tsx`), the podium (`EndScreen.tsx`), the mode card and player count (`StartScreen.tsx`), the lobby list
+  (`Lobby.tsx`) or the `pts` glue in `NetHost.tsx` / `NetGuest.tsx`; the smoke scripts' `--mode ffa` and `--only ffa`
+  check the journey (see below), and the layout was judged by eye in screenshots (emulated iPhone 13 portrait and
+  landscape at device scale 2 with Tilt controls, 1280x720 desktop, village).
+  - Nor that Free-for-All is fun or fair: the derived spots are judged only by the validator and by eye in one
+    map's screenshots; bots score against each other in the smoke runs, but how often they camp, chase or flee is
+    unmeasured. At 800x450 the bottom row's gear card overlap of the Team Splat layout (above) applies here too.
+  - Home Wi-Fi Free-for-All was run only as a round with the host playing, two guests and one paint-bot held still,
+    with paint-outs made by the host's hooks (not by real paint from a guest); a paint-bot taking over a guest's
+    place after the away timeout keeps the place's points by design (the place index does not change), reasoned
+    about, not run in a browser in this mode.
 - **Character glue not covered:** nothing automatically proves `CharacterRig.ts` (clip blending on the real rig,
   procedural layers, foot planting, springs, faces, blobs), `ragdoll.ts` (Rapier bodies and joints), how the looks
   render (face decals, merged accessories), the skills as applied in `Player.tsx`, the third-person camera, or the picker preview.
@@ -193,6 +394,31 @@ never "kill", "damage", "die").
     component test would need a renderer the project doesn't have).
   - The balance model samples 4, 5, 6, 8, 10, 20 and 35 m only; nothing checks the ranges in between, and the
     real game (aim, cover, movement) differs from the model.
+- **Bounce pad glue not covered:** nothing automatically proves the bounce in `Player.tsx` (it was checked in headless
+  Chromium on Rainbow Park: feet peaked at 6.5 m on the 6.5 m pad and 5.0 m on the 5 m pad, none just outside the
+  radius; a sprinting run-up landed on the ship's quarter-deck and main deck, at walking pace on the slide top / back
+  on the lawn), how `BouncePads.tsx` looks or that splats sit on it without flicker, or how a guest's bounce looks
+  on the host (the pose limit `NET.maxSpeed` is above the take-off speed plus a sprint, by a unit test only).
+  Bots never bounce and don't plan routes over pads. Rainbow Park's crawl tubes (rings of box staves) were walked
+  through once in headless Chromium (Whiskers standing and crouched, Big Bonk crouched); bots never use them (no
+  nav headroom inside).
+- **Mover glue not covered:** nothing automatically proves the Rapier side of `moverRuntime.ts` (the kinematic body's
+  motion as the solver runs it, ragdolls riding), `MoverCabins.tsx` (the drawn cabin and gates, the gate colliders),
+  the carry as applied in `Player.tsx` and `Bots.tsx` (Rapier's controller starting from the carried spot), the gear
+  and pad refusals and their toast as wired, or the droplets on a cabin or a gate. `scripts/smoke/elevator.mjs` (run by hand, not in CI; with a
+  dev server running, `NODE_PATH=$(npm root -g) node scripts/smoke/elevator.mjs --url <server>`) rides the pink
+  elevator 1 → 3 → 2 → 1 on the practice scene, walks at the door while it travels, walks off north and back in at
+  every stop, then walks at floor 2's door with the cabin away (the gate), and prints the feet and cabin heights. It
+  rides only mid-cabin as the local player on the practice scene: never in a match, as a guest, or as a bot. The walk
+  back in is crouched: at SwiftShader frame rates a walking player coasts a metre or two after the key is let go.
+  Last run (two lifts, gates, the open-side clamp): 14 ok, 0 FAIL; walking at the door while travelling the rider got
+  no nearer than z -6.52 (door line -6.85), the gate held at floor 2 (furthest z -7.35, feet never below 5.02), the
+  largest gap between feet and moving floor 0.020 m (the controller's skin), never below it.
+  - Nor that riding feels smooth on a real screen, that a remote player riding looks right on other devices (their
+    pose comes by snapshot; the cabin is drawn from each device's clock), that a guest's cabin stays smooth on real
+    Wi-Fi (the clock following is unit-tested only), that ragdolls really ride, or that a bot pushed in gets out (never
+    seen happen). Gear dropped by someone painted out in the cabin stays where it fell (in the air of the shaft once the
+    cabin moves on) until it goes back to a spot after `GEAR.dropLife`.
 - **Touch glue not covered (Step 3a):** nothing automatically proves `TouchControls.tsx` (DOM touch listeners,
   drawing the stick, reading safe areas, measuring the layer, the pressed highlight, the crouch label poll,
   `--touch-hud-top`), the touch / pointer-lock switch in `usePointerLock.ts` and the Auto switching and Esc pause in
@@ -268,8 +494,9 @@ never "kill", "damage", "die").
     The player's own **Tilt fix** (start / pause screens with Tilt: None / Went right / Went left / Went back,
     `applyTiltFix`, remembered per device) turns the stick back and switches the automatic check off.
     `?tiltdebug` shows the raw beta / gamma, both reported screen angles, the page size, the angle used and the turn.
-  - Auto-splat is Team Splat only (Practice targets are not candidates; the help text says "in Team Splat rounds");
-    its sight ray ignores people, so it can fire at an enemy behind a team-mate; it was checked only against Rookie bots on Training Ground in SwiftShader.
+  - Auto-splat runs in every match round (Team Splat, Capture the Flag, Free-for-All), not in Practice (its targets
+    are not candidates); its sight ray ignores people, so it can fire at a rival standing behind someone else (a
+    team-mate, or in Free-for-All another player); it was checked only against Rookie bots on Training Ground in SwiftShader.
   - The insecure-page note on the start screen sits below the character picker (scroll), and also shows in the round.
 - **How these are checked:** by hand in a browser each phase.
   - `?testhooks` exposes `window.__player`, `window.__paint`, `window.__match`, `window.__gear` and (Step 3b)
@@ -277,7 +504,12 @@ never "kill", "damage", "die").
     connection, away timeout, rewind cap, the host's screen hidden, the device token, `inspect()` with traffic,
     round trip and shot checks) on the dev server and in `npm run host -- --testhooks` (never a normal build), so a
     headless browser can fire shots, read counts and the last hit, start / pause a Team Splat round, read the
-    bots, land splats and fast-forward the clock.
+    bots, land splats and fast-forward the clock. Capture the Flag adds `__match.flags()` (both flags, captures, the
+    HUD, and `onBack`: whether a carried flag hangs on the carrier's drawn body on that device), `giveFlag`,
+    `sendHome` (both change the flag state directly, without a flag event: no feed line, sound or net event),
+    `setReturnIn` and `holdBots` (paint-bots stand still and hold their fire, for the multiplayer
+    smoke's flag round). Free-for-All adds `__match.ffa()` (points, colours, sides, leaders, the spots in use, the
+    leaderboard rows, this device's place and who its rivals are) and `ffaSize` in `__match.start`.
   - `?nopaint` compares with and without the painterly effect.
 - **No end-to-end test:** nothing automatically proves the main journey (spawn, move, shoot paint, see the splat).
   - Step 1 was smoke-tested by hand in headless Chromium with `window.__paint`: wall, ground, tree, model and
@@ -295,6 +527,20 @@ never "kill", "damage", "die").
     (about 70 minutes in SwiftShader; run nothing else meanwhile, or Chromium can run out of memory). It checks that
     bots walk over and take gear themselves, counted by `GearRuntime` (that check found bots and the paint system
     using two different gear runtimes on the dev server, now fixed).
+    `--mode flag` (Capture the Flag) skips the character and gear look checks and instead checks: the round starts
+    in flag mode with both flags home, the flag chips and pause screen, the player grabs the enemy flag (slower,
+    banner, pointer home), carries it home and captures (score 1), a painted-out carrier drops it, a dropped flag
+    goes home by itself when its timer runs out, a painted-out bot carrier drops it and the player returns it,
+    the feed lines, bots grabbing on their own, and the results screen's mode and flag awards. A bot carrying a
+    flag towards home is a soft check (reported, not failed). Last run (Capture the Flag): village 4v4 at
+    --scale 2, --seconds 60, all checks passed; soft: bots grabbed 3 times but no bot carried a flag nearer home.
+    The plain Team Splat run after it (village, --scale 1, --seconds 40) failed one check, "pause freezes bot
+    animation", on two runs; the commit before Capture the Flag fails it the same way at --scale 1, so it is older
+    than this work and still open. After the Capture the Flag review fixes and the merge of Step 3c (`--mode flag`
+    now also checks that a carrier teleported home drops the flag where they were, the capture uses the hooks'
+    `giveFlag` on the pad, and bots taking gear is a hard check again): village 4v4 Buddy as Whiskers, --scale 1,
+    --seconds 60: 36 ok, 0 FAIL, one soft (bots grabbed once; no bot carried a flag nearer home); bots took gear 26
+    times.
   - Step 3a has a touch smoke script, run by hand and not in CI: `scripts/smoke/touch.mjs`. With `npm run dev`
     running, `NODE_PATH=$(npm root -g) node scripts/smoke/touch.mjs --shots <folder>` (options `--map`, `--size`,
     `--level`, `--scale`, `--quality`, `--only <case>,...` with cases portrait, landscape, tablet-portrait,
@@ -323,6 +569,14 @@ never "kill", "damage", "die").
     log, so the player's teleport next to it did not reach it; it passed in the second run); the second failed
     "pause freezes bot animation", "walking over the bloopPump picks it up" and "dropped gear goes back to a pickup
     spot", all of which passed in the first. The touch script (`--only portrait`) passed every check (54).
+  - Starlight Mall (the first map with movers): after the review fixes (two lifts, gates, furniture placed rather than
+    removed) the Team Splat script on mall 4v4 Buddy as Whiskers, --seconds 40, --scale 1 passed all 43 checks, with
+    stuck counts 2, 1, 1, 0, 0, 0, 0, 0 plan failures and 0 rescues; nav grid 7851 reachable nodes in 77 ms. A separate
+    probe (not in the repo) watched a 4v4 round for about 200 s of game time: 0 stuck events, all 7 bots reached all
+    three floors. After the last fixes (carried bots skip the cabin slab, 1363 solids): 42 ok, 1 FAIL, the known flaky
+    "dropped gear goes back to a pickup spot" (dropped after 21 s); stuck 0, 0, 0, 1, 0, 0, 0, no plan failures or
+    rescues; the elevator smoke 14 ok, 0 FAIL. `?stats` was last measured on the mall's first version (`?quality=medium`, 800x450, first spawn,
+    SwiftShader: mall median 4 fps, village 3 fps; says nothing about real GPUs), not after this round's changes.
   - Step 3b has a multiplayer smoke script, run by hand and not in CI: `scripts/smoke/multiplayer.mjs`.
     `NODE_PATH=$(npm root -g) node scripts/smoke/multiplayer.mjs --shots <folder>` starts the real host server itself
     (`node scripts/host/host.mjs --testhooks`, what `npm run host -- --testhooks` runs: it builds dist-testhooks/
@@ -344,9 +598,26 @@ never "kill", "damage", "die").
     three, Play again from a guest. Round 2, host only: unticking the option takes the host off the teams, guest B
     renamed "Jason" keeps the name, the host takes no place and shows the watching bar, guest A closes its page and
     a paint-bot takes the place after the away timeout (shortened to 4 s with `__net.awayTimeout`), A opens the page
-    again and its device token puts it back into the same place where the bot left it; then "The host left". It
+    again and its device token puts it back into the same place where the bot left it; results, and back to the lobby
+    (Play again). Round 3, Capture the Flag, host only (`--only flag` runs just the lobby, this round and "The host
+    left"): the host picks the mode in its lobby (remembered), both guests see it in the lobby and on the get-ready card
+    or HUD, the paint-bots are held still on the host (`__match.holdBots`, else they grab and capture during the slow
+    checks), guest A is teleported onto the enemy flag and the host judges the grab from its poses; the host and guest B
+    see the flag on A's back (`onBack`), guest B's feed shows the grab, A sees its banner and walks at 0.9; A captures at
+    home (1 on every scoreboard), grabs again and is painted out by the host's hook: both guests see the flag dropped
+    where the host dropped it, with its timer; A grabs again and goes away (`__net.away(true)`): the host drops it; the
+    results show the mode, the flag awards and A's own capture on all three; then "The host left". It
     prints bandwidth, round trip and the host's shot checks. Do not run it alongside `npm run check` or the other
-    smoke scripts (memory). Last run (Step 3b fixes): training 2v2, rookie, --scale 1, guest B at
+    smoke scripts (memory). Last runs (home Wi-Fi Capture the Flag), training 2v2, rookie: `--only flag --scale 2`
+    59 ok, 0 FAIL; the full script at --scale 1 146 ok, 0 FAIL (the walking-bot hit took 32 tries; guests received
+    about 2.1 kB/s); an earlier full --scale 1 run failed only that walking-bot hit (0 in 41 tries; the commit before
+    this work passed it in 3 tries in one run, and this work's game code with the old script in 5, so it is flaky; the
+    flag round's DOM watcher, then installed on every page from the start, was moved into round 3 in case it slowed
+    rounds 1 and 2). At --scale 2 rounds 1 and 2 are too slow in SwiftShader to pass reliably: one full run had
+    143 ok, 3 FAIL (guest B seeing guest A where it walked, 1.2-1.3 m off; guest B seeing the bot move; the
+    walking-bot hit), every flag-round check passing; another failed the walking checks and then guest A's reopened
+    page could not reach the relay ("Couldn't reach the game", the rare failure described below), which ended the
+    script before round 3. Earlier runs (Step 3b fixes): training 2v2, rookie, --scale 1, guest B at
     `?quality=low`, three runs in a row with every check passed (99 each, about 25 minutes per run), and once more after the
     last small fixes (retries, relay backpressure direction, skill checks, names, the test-hook scan): 99 ok, 0 FAIL; each guest
     received about 1.8-2.1 kB/s and sent about 60 B/s (round trip about 1.7-2 s on localhost, all of it SwiftShader
@@ -373,6 +644,50 @@ never "kill", "damage", "die").
     again and again and Teal reached the target score of 25, ending the round under the later checks (a test
     weakness, not a code change; nothing in the fixes touches bots or the network) After the final small fixes (stale tilt notes, one touch tracker
     for the round, the auto trigger reset on pause, host port messages): tilt case 47 ok, 0 FAIL.
+  - After merging Step 3c into Capture the Flag and the Capture the Flag review fixes: touch `--only portrait`
+    (Classic, dev server) 54 ok, 0 FAIL; multiplayer `--only flag --scale 1` 60 ok, 0 FAIL (it now checks that
+    guest A teleported home while carrying has the flag dropped by the host, no capture, before the hooks hand it the
+    flag on its pad). Not re-run after the merge: the full multiplayer script, `--secure`, the tilt case, the other
+    touch cases and a plain Team Splat run. A flag round with Tilt and Thumbs controls was only looked at in
+    screenshots (an emulated iPhone 13, portrait and landscape: the compact flag chips, banner and pointer clear of
+    the touch buttons and the gear card), not driven by a smoke script; auto-splat in a flag round is covered by the
+    unit tests (`fillAutoCandidates`), not run in a browser.
+  - Rainbow Park (`--map park`, Step 3b code plus the map and bounce pads): the Team Splat script on park 4v4 Buddy as
+    Whiskers, --seconds 40, --scale 1: all 43 checks passed; stuck 0, plan failures 0, rescues 0 for every bot; nav
+    grid 7768 reachable nodes in 47 ms. `?stats` at `?quality=medium` in the same headless SwiftShader setup: park
+    about 2 fps (415-428 ms a frame, 273-286 draw calls, 565-594k triangles), village about 1 fps (713-718 ms, 252-274
+    calls, 757-761k triangles); says nothing about a real phone GPU. After the review fixes (merged with Starlight
+    Mall and Step 3c; hollow crawl tubes, new pad rules) one more run: 42 ok, 1 FAIL ("pause freezes bot animation",
+    one of the known SwiftShader-flaky checks above); stuck 0, plan failures 0, rescues 0; 7768 nav nodes in 55 ms.
+  - Free-for-All: the Team Splat script's `--mode ffa` (`--players 4|6|8`, default 6; it skips the Step 2.5 / 2.6
+    look checks) checks the round starting in ffa mode with everyone in a different colour and on their own side, at
+    least 8 spots, the HUD (mode line, leaderboard pills, no flag chips), the pause screen, a bot painting out another
+    bot and scoring (feed line), the player painting out a bot and scoring (points, leaderboard, the player's pill),
+    bots walking, firing and taking gear, bots painting each other out on their own (soft), and the results (podium
+    plus the rest, the mode, Most Paint-Outs and Best Dodger, friendly words). The multiplayer script's `--only ffa`
+    runs the lobby and a Free-for-All round (see the script's header). Last runs (Free-for-All): `--mode ffa`
+    village 6 players Buddy, --seconds 60, --scale 1: 29 ok, 0 FAIL (bots made 10 paint-outs on their own; stuck 0,
+    2, 0, 0, 2); park and mall --seconds 40: 29 ok, 0 FAIL each; `--mode flag` park --seconds 40: 36 ok, 0 FAIL (soft:
+    no bot carried a flag nearer home); `--mode flag` mall --seconds 40, three runs: the first failed "bots walk"
+    (net moves 4, 0, 12, 1, 11, 49, 7 m: defenders stayed near their flag), the second failed "a carrier painted out
+    drops the flag at their feet" (the flag did drop there with its timer; the check now prints the carrier and splat
+    results), the third passed every check (37); plain Team Splat on mall --seconds 40: the first run stopped at the
+    gear checks (every item listed at the start had been taken by bots; the script now reads the items again after
+    holding the match), the second 44 ok, 0 FAIL. Multiplayer `--only ffa --scale 1`: 49 ok, 0 FAIL (an earlier run
+    failed only the reconnect check, which waited for a status name the session doesn't use; fixed in the script);
+    `--only flag --scale 1`: 60 ok, 0 FAIL; touch `--only portrait`: 54 ok, 0 FAIL. Not re-run: the full multiplayer
+    script, `--secure`, the tilt case and the other touch cases.
+    After the Free-for-All review fixes (sight-ray turns in every mode, seeded starts, rescues, shared pause score,
+    palette, podium; the multiplayer `--only ffa` round now also has guest B pause and checks the "Paused by" cards
+    show the Free-for-All scores; the flag script holds the bots still from the carrier's drop to the auto-return
+    check): `--mode ffa` village 60 s 29 ok, 0 FAIL; `--mode ffa` mall 40 s 29 ok, 0 FAIL; plain Team Splat park 40 s
+    44 ok, 0 FAIL; `--mode flag` village 40 s first run 2 FAIL ("the dropped flag stays on the ground while nobody
+    touches it" and then "a dropped flag goes home by itself": a teal bot walked into its own dropped flag while the
+    player waited to come back), after holding the bots 37 ok, 0 FAIL; multiplayer `--only ffa --scale 1` 55 ok,
+    0 FAIL; `--only flag --scale 1` 60 ok, 0 FAIL; touch `--only portrait` 54 ok, 0 FAIL. Screenshots judged by eye:
+    an 800x450 Free-for-All round (the feed moved below the leaderboard row, which it overlapped) and an all-zero
+    results screen (desktop and iPhone portrait: no podium, everyone listed as sharing 1st). Not re-run: the full
+    multiplayer script, `--secure`, the tilt case and the other touch cases.
   - Decision: accepted for now; a browser smoke test that runs automatically in CI is still to come.
 
 ## Manual steps ledger

@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { getCharacter, playerHitsToOut } from '../game/characters/characters';
-import { matchRunning, useGameStore } from './gameStore';
+import { CTF, FFA, MATCH } from '../config/constants';
+import { freshFlagHud, isMatchMode, MATCH_MODES, matchRunning, modeRules, useGameStore } from './gameStore';
 
 describe('game store', () => {
   it('keeps the HUD numbers when the map already loaded is picked again', () => {
@@ -139,5 +140,83 @@ describe('game store: gear (Step 2.6)', () => {
     useGameStore.getState().setMapId(other);
     expect(useGameStore.getState().gear.extra).toBeNull();
     useGameStore.getState().backToMenu();
+  });
+});
+
+describe('game store: match modes', () => {
+  it('defaults to Team Splat and remembers a picked mode on the device (read back by a fresh start)', async () => {
+    const saved = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => void saved.set(k, v), removeItem: (k: string) => void saved.delete(k) });
+    try {
+      vi.resetModules();
+      const first = (await import('./gameStore')).useGameStore;
+      expect(first.getState().matchMode).toBe('splat');
+      first.getState().setMatchMode('flag');
+      expect(first.getState().matchMode).toBe('flag');
+      expect(saved.get('splat-squad:matchMode')).toBe('flag');
+      first.getState().setMatchMode('nonsense' as never);
+      expect(first.getState().matchMode).toBe('flag');
+      expect(saved.get('splat-squad:matchMode')).toBe('flag');
+      // The page loads again: the store starts with the saved mode.
+      vi.resetModules();
+      expect((await import('./gameStore')).useGameStore.getState().matchMode).toBe('flag');
+      // Something unknown saved: the default.
+      saved.set('splat-squad:matchMode', 'tag');
+      vi.resetModules();
+      expect((await import('./gameStore')).useGameStore.getState().matchMode).toBe('splat');
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+    useGameStore.getState().setMatchMode('flag');
+  });
+
+  it('a home Wi-Fi round takes the round\'s mode, never this device\'s own pick', () => {
+    const s = useGameStore.getState();
+    s.setMatchMode('splat');
+    s.startMatch('flag');
+    expect(useGameStore.getState()).toMatchObject({ roundMode: 'flag', clock: CTF.duration });
+    s.setMatchMode('flag');
+    s.startMatch('splat');
+    expect(useGameStore.getState()).toMatchObject({ roundMode: 'splat', clock: MATCH.duration });
+    useGameStore.getState().backToMenu();
+  });
+
+  it('starts a Capture the Flag round with its own clock and fresh flags, and Team Splat with its own', () => {
+    const s = useGameStore.getState();
+    s.setMatchMode('flag');
+    s.setFlags({ ...freshFlagHud(), carrying: true });
+    s.startMatch();
+    expect(useGameStore.getState()).toMatchObject({ phase: 'playing', clock: CTF.duration, matchMode: 'flag', roundMode: 'flag' });
+    expect(useGameStore.getState().flags).toEqual(freshFlagHud());
+    s.setMatchMode('splat');
+    s.startMatch();
+    expect(useGameStore.getState().clock).toBe(MATCH.duration);
+    useGameStore.getState().backToMenu();
+  });
+
+  it('gives each mode its score to win, length and name', () => {
+    expect(modeRules('splat')).toEqual({ scoreToWin: MATCH.scoreToWin, duration: MATCH.duration, name: 'Team Splat', paintOutsScore: true, perPlace: false });
+    expect(modeRules('flag')).toEqual({ scoreToWin: CTF.capturesToWin, duration: CTF.duration, name: 'Capture the Flag', paintOutsScore: false, perPlace: false });
+    expect(modeRules('ffa')).toEqual({ scoreToWin: FFA.scoreToWin, duration: FFA.duration, name: 'Free-for-All', paintOutsScore: true, perPlace: true });
+    expect(MATCH_MODES).toEqual(['splat', 'flag', 'ffa']);
+    expect(isMatchMode('flag')).toBe(true);
+    expect(isMatchMode('ffa')).toBe(true);
+  });
+
+  it('starts a Free-for-All round with its clock, an empty leaderboard, and a player count from FFA.sizes', () => {
+    const s = useGameStore.getState();
+    expect(s.ffaSize).toBe(FFA.defaultSize);
+    s.setFfaSize(8);
+    expect(useGameStore.getState().ffaSize).toBe(8);
+    s.setFfaSize(5);
+    expect(useGameStore.getState().ffaSize).toBe(FFA.defaultSize);
+    useGameStore.getState().setBoard([{ index: 0, place: 1, name: 'You', color: FFA.colors[0], points: 2 }], 0);
+    useGameStore.getState().startMatch('ffa');
+    const t = useGameStore.getState();
+    expect(t.roundMode).toBe('ffa');
+    expect(t.clock).toBe(FFA.duration);
+    expect(t.board).toEqual([]);
+    expect(isMatchMode('team')).toBe(false);
   });
 });

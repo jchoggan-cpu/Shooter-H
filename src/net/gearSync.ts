@@ -3,7 +3,7 @@ import type { Inventory } from '../game/gear/inventory';
 import type { Mine } from '../game/gear/mines';
 import type { WorldItem } from '../game/gear/pickups';
 import type { Shield } from '../game/gear/shields';
-import type { TeamId } from '../game/world/mapTypes';
+import type { Side } from '../game/match/teams';
 import { r2, type GearWorldMsg, type InvMsg } from './protocol';
 
 /**
@@ -15,8 +15,9 @@ import { r2, type GearWorldMsg, type InvMsg } from './protocol';
 
 const STATUS = ['resting', 'held', 'dropped', 'waiting'] as const;
 const MINE_STATUS = ['arming', 'armed', 'triggered'] as const;
-const teamCode = (t: TeamId) => (t === 'teal' ? 1 : 0);
-const teamOf = (n: number): TeamId => (n === 1 ? 'teal' : 'pink');
+/** A side on the wire: 0 pink, 1 teal, and in Free-for-All place k's own side ('pk') as k + 2. */
+export const sideCode = (t: Side) => (t === 'teal' ? 1 : t === 'pink' ? 0 : /^p\d+$/.test(t) ? Number(t.slice(1)) + 2 : 0);
+export const sideFromCode = (n: number): Side => (n === 1 ? 'teal' : n >= 2 && Number.isInteger(n) ? `p${n - 2}` : 'pink');
 
 export interface GearWorldLike {
   items: WorldItem[];
@@ -28,8 +29,8 @@ export interface GearWorldLike {
 export function worldMessage(g: GearWorldLike): GearWorldMsg {
   return {
     items: g.items.map((it) => [Math.max(0, STATUS.indexOf(it.status as (typeof STATUS)[number])), r2(it.x), r2(it.y), r2(it.z), it.amount, r2(it.timer), it.serial, it.holder]),
-    mines: g.mines.filter((m) => m.status !== 'gone').map((m) => [m.id, m.owner, teamCode(m.team), r2(m.x), r2(m.y), r2(m.z), Math.max(0, MINE_STATUS.indexOf(m.status as (typeof MINE_STATUS)[number])), r2(m.t)]),
-    shields: g.shields.filter((s) => !s.gone).map((s) => [s.id, s.owner, teamCode(s.team), r2(s.x), r2(s.y), r2(s.z), r2(s.yaw), r2(s.health), r2(s.t), r2(s.hitT)]),
+    mines: g.mines.filter((m) => m.status !== 'gone').map((m) => [m.id, m.owner, sideCode(m.team), r2(m.x), r2(m.y), r2(m.z), Math.max(0, MINE_STATUS.indexOf(m.status as (typeof MINE_STATUS)[number])), r2(m.t)]),
+    shields: g.shields.filter((s) => !s.gone).map((s) => [s.id, s.owner, sideCode(s.team), r2(s.x), r2(s.y), r2(s.z), r2(s.yaw), r2(s.health), r2(s.t), r2(s.hitT)]),
   };
 }
 
@@ -52,9 +53,9 @@ export function applyWorld(g: GearWorldLike, w: GearWorldMsg): boolean {
   const mines = new Map(g.mines.map((m) => [m.id, m]));
   g.mines.length = 0;
   for (const [id, owner, team, x, y, z, status, t] of w.mines) {
-    const m = mines.get(id) ?? { id, owner, team: teamOf(team), x, y, z, status: 'arming' as Mine['status'], t, age: 0 };
+    const m = mines.get(id) ?? { id, owner, team: sideFromCode(team), x, y, z, status: 'arming' as Mine['status'], t, age: 0 };
     m.owner = owner;
-    m.team = teamOf(team);
+    m.team = sideFromCode(team);
     m.x = x;
     m.y = y;
     m.z = z;
@@ -65,8 +66,8 @@ export function applyWorld(g: GearWorldLike, w: GearWorldMsg): boolean {
   const shields = new Map(g.shields.map((s) => [s.id, s]));
   g.shields.length = 0;
   for (const [id, owner, team, x, y, z, yaw, health, t, hitT] of w.shields) {
-    const s = shields.get(id) ?? { id, owner, team: teamOf(team), x, y, z, yaw, health, t, gone: false, hitT };
-    Object.assign(s, { owner, team: teamOf(team), x, y, z, yaw, health, t, hitT, gone: false });
+    const s = shields.get(id) ?? { id, owner, team: sideFromCode(team), x, y, z, yaw, health, t, gone: false, hitT };
+    Object.assign(s, { owner, team: sideFromCode(team), x, y, z, yaw, health, t, hitT, gone: false });
     g.shields.push(s);
   }
   const changed = before !== idsOf(g);

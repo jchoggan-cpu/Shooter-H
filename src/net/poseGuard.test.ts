@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CTF, MOVE, NET } from '../config/constants';
 import { PoseGuard, sanePitch, saneVelocity, type GuardedPose } from './poseGuard';
 
 const limits = { maxSpeed: 32, teleport: 6, teleportGrace: 0.75, halfX: 40, halfZ: 40, minY: -60 };
@@ -6,6 +7,20 @@ const dt = 1 / 60;
 const out = (): GuardedPose => ({ x: 0, y: 0, z: 0, how: 'first' });
 
 describe('PoseGuard', () => {
+  it('Capture the Flag: a flag carrier walks slower and is never held back, nor is one still at full speed (it learns it carries a moment late)', () => {
+    const real = { maxSpeed: NET.maxSpeed, teleport: NET.teleport, teleportGrace: NET.teleportGrace, halfX: 40, halfZ: 40, minY: -60 };
+    for (const speed of [MOVE.sprintSpeed * CTF.carrierSpeedScale, MOVE.sprintSpeed]) {
+      const g = new PoseGuard(real);
+      const o = out();
+      g.reset(0, 0, 0);
+      let x = 0;
+      for (let k = 0; k < 90; k++) {
+        x += speed / 30;
+        expect(g.apply(x, 0, 0, 1 / 30, k / 30, o).how).toBe('ok');
+      }
+      expect(o.x).toBeCloseTo(x, 9);
+    }
+  });
   it('takes the first pose, then ordinary moves as they are', () => {
     const g = new PoseGuard(limits);
     const o = out();

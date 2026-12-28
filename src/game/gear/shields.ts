@@ -1,4 +1,4 @@
-import type { TeamId } from '../match/teams';
+import { rivalSides, type Side } from '../match/teams';
 import type { ShieldDef } from './gearDefs';
 
 /**
@@ -10,7 +10,8 @@ import type { ShieldDef } from './gearDefs';
 export interface Shield {
   id: number;
   owner: number;
-  team: TeamId;
+  /** The owner's side (`sideOf`: their team, or in Free-for-All the owner's own): only rivals count. */
+  team: Side;
   /** Centre of the canopy at ground level (x, z) and its foot height (y); facing yaw (game convention). */
   x: number;
   y: number;
@@ -24,19 +25,19 @@ export interface Shield {
   hitT: number;
 }
 
-export function openShield(id: number, owner: number, team: TeamId, feetX: number, feetY: number, feetZ: number, yaw: number, def: ShieldDef): Shield {
+export function openShield(id: number, owner: number, team: Side, feetX: number, feetY: number, feetZ: number, yaw: number, def: ShieldDef): Shield {
   const d = def.distance;
   return { id, owner, team, x: feetX - Math.sin(yaw) * d, y: feetY, z: feetZ - Math.cos(yaw) * d, yaw, health: def.health, t: 0, gone: false, hitT: 9 };
 }
 
 /** Whether paint of `team` stops on it (only the other team's, and only while it is up). */
-export const shieldStops = (s: Shield, team: TeamId): boolean => !s.gone && team !== s.team;
+export const shieldStops = (s: Shield, team: Side): boolean => !s.gone && rivalSides(team, s.team);
 
 /** Paint hit it: other-team paint takes `amount` off. Returns 'popped' when that used it up, else 'hit' (or 'none' when gone / friendly). */
-export function hitShield(s: Shield, team: TeamId, amount: number): 'none' | 'hit' | 'popped' {
+export function hitShield(s: Shield, team: Side, amount: number): 'none' | 'hit' | 'popped' {
   if (s.gone) return 'none';
   s.hitT = 0;
-  if (team === s.team) return 'hit';
+  if (!rivalSides(team, s.team)) return 'hit';
   s.health -= amount;
   if (s.health <= 1e-6) {
     s.health = 0;

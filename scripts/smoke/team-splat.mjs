@@ -6,10 +6,12 @@
  *   1. npm run dev                                  (leave it running)
  *   2. node scripts/smoke/team-splat.mjs [options]  (in a second terminal)
  *
- * Options: --map village (or downtown, station, training) --seconds 60 (game time to play) --level buddy
+ * Options: --map village (or downtown, park, station, training) --seconds 60 (game time to play) --level buddy
  *          --size 4 --url http://localhost:5173 --shots <folder> (save screenshots there)
  *          --character whiskers (picked on the start screen: whiskers, bigBonk, pip, glub, zappy, bloop, waddles)
  *          --scale 1 (device pixel ratio for screenshots, e.g. 2)
+ *          --mode flag (Capture the Flag instead of Team Splat; see "Capture the Flag checks" below)
+ *          --mode ffa (Free-for-All; see "Free-for-All checks" below) --players 6 (Free-for-All: 4, 6 or 8)
  *
  * Playwright is not a project dependency (nothing in the game needs it). Install it anywhere and point NODE_PATH
  * at that node_modules folder, e.g. `NODE_PATH=$(npm root -g) node scripts/smoke/team-splat.mjs`; it also needs a
@@ -30,6 +32,23 @@
  * back later); a water balloon flies and splashes; a mine arms and pops on someone of the other team; a pop-up
  * shield stops paint and wears down; gear drops when its holder is painted out, lies there and goes back to a spot;
  * bots pick up and use gear during the round. With --shots it also saves the gear lineup (?lineup=gear).
+ * Capture the Flag checks (--mode flag; they replace the Step 2.5 / 2.6 checks, which are Team Splat's): the round
+ * starts in flag mode (state, flag chips, both flags at home, the clock, the mode on the pause screen); the player
+ * walks into the enemy flag (teleported by the hooks) and carries it (banner, slower, the pointer says Home); a
+ * carrier teleported home drops it where they were (no free capture); carrying it on the home pad (handed over there
+ * by the hooks) captures (score 1, feed line); a carrier painted out drops the flag on the ground (return ring),
+ * the other team's paint-out counted as a carrier stop; a bot carrying the player's flag is painted out and the
+ * player walks into the dropped flag, which goes home (a return); a dropped flag goes home by itself when its
+ * timer runs out (fast-forwarded); bots grab and carry a flag on their own during the round (a soft check: it
+ * reports, but does not fail the run); bots take gear in a flag round too; the results screen shows Flag Hero and
+ * Best Defender.
+ * Free-for-All checks (--mode ffa; they replace the Step 2.5 / 2.6 checks too): the round starts in ffa mode with
+ * --players people, every one with a different paint colour and their own side, nobody's spawn spot shared; the
+ * HUD shows the mode line and the leaderboard pills and no flag chips; the pause screen names the mode; a bot
+ * painting out another bot scores one point for that bot (feed line, leaderboard); the player painting out a bot
+ * scores (points, the player's pill, the leaderboard order); bots take gear and paint each other out on their own
+ * during the round (a bot's points above 0 is a soft check); the results screen shows the ranking (podium) with
+ * colours, the mode and the Free-for-All awards (Most Paint-Outs, Best Dodger).
  * Screenshots of those moments are taken with the match held still (`__match.freeze` / `advance`). It prints the score, paint-outs, each bot's stuck
  * count, path-plan failures and rescues, the nav grid build time and the bot step timings.
  */
@@ -48,6 +67,9 @@ const base = args.url ?? 'http://localhost:5173';
 const shots = args.shots ?? null;
 const character = args.character ?? 'whiskers';
 const scale = Number(args.scale ?? 1);
+const mode = args.mode === 'flag' || args.mode === 'ffa' ? args.mode : 'splat';
+/** Free-for-All: how many people in the round (4, 6 or 8). */
+const ffaSize = Number(args.players ?? 6);
 /** More pixels render slower in SwiftShader: give waits on game time that much longer. */
 const slow = scale * scale;
 
@@ -66,6 +88,8 @@ const check = (ok, what) => {
   console.log(`${ok ? 'ok  ' : 'FAIL'}  ${what}`);
   if (!ok) failures.push(what);
 };
+/** A check that reports but never fails the run (things that depend on how the bots happen to play). */
+const soft = (ok, what) => console.log(`${ok ? 'ok  ' : 'SOFT'}  ${what}`);
 
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: scale });
@@ -237,7 +261,13 @@ async function stepTwoSix() {
   check((await state()).player.status === 'ready', 'the player is in play for the gear checks');
 
   // Walk over an item: picked up, with a toast.
-  const drip = s0.items.find((it) => it.gear === 'longDrip' && it.status === 'resting') ?? s0.items.find((it) => it.status === 'resting' && it.gear !== 'waterBalloons');
+  // Read the items again now the match is held still: bots may have taken every one listed earlier.
+  const items = (await gs()).items;
+  const drip =
+    items.find((it) => it.gear === 'longDrip' && it.status === 'resting') ??
+    items.find((it) => it.status === 'resting' && it.gear !== 'waterBalloons') ??
+    items.find((it) => it.status === 'resting');
+  if (!drip) throw new Error(`no item resting on a spot for the pickup check (${items.map((it) => `${it.gear}:${it.status}`).join(', ')})`);
   await g(([x, y, z]) => {
     window.__player.teleport(x + 2.6, y + 0.02, z);
     window.__player.look(Math.PI / 2, -0.22);
@@ -419,6 +449,246 @@ async function stepTwoSix() {
   });
 }
 
+/** Capture the Flag (--mode flag): grab, carry, capture, drops, returns, auto-return. The match is held still. */
+async function flagChecks() {
+  const g = (f, a) => page.evaluate(f, a);
+  const flags = () => g(() => window.__match.flags());
+  const me = () => g(() => window.__player.state());
+  /** Stand at (x, z) facing the point (tx, tz). */
+  const standLooking = (x, y, z, tx, tz, pitch = -0.12) =>
+    g(([x, y, z, tx, tz, pitch]) => {
+      window.__player.teleport(x, y + 0.02, z);
+      window.__player.look(Math.atan2(-(tx - x), -(tz - z)), pitch);
+    }, [x, y, z, tx, tz, pitch]);
+  const f0 = await flags();
+  check(!!f0 && f0.pink.status === 'home' && f0.teal.status === 'home', `both flags start at home (pink ${f0?.pink.home.join(', ')}, teal ${f0?.teal.home.join(', ')})`);
+  check((await g(() => document.querySelectorAll('.flag-chips .flag-chip').length)) === 2, 'the HUD shows two flag chips');
+  await g(() => window.__match.pause());
+  await page.waitForSelector('.overlay.pause', { timeout: 30000 });
+  const pauseText = await g(() => document.querySelector('.overlay.pause')?.textContent ?? '');
+  check(/Capture the Flag/.test(pauseText), 'the pause screen names the mode (Capture the Flag)');
+  await shot('flag-00-pause');
+  await g(() => window.__match.resume());
+  await page.waitForTimeout(1000);
+
+  await g(() => {
+    window.__match.protect(true);
+    window.__match.freeze(true);
+  });
+  for (let k = 0; k < 20 && (await state()).player.status !== 'ready'; k++) await advance(1);
+  await g(() => {
+    window.__match.sendHome('pink');
+    window.__match.sendHome('teal');
+  });
+  const pinkHome = f0.pink.home;
+  const tealHome = f0.teal.home;
+
+  // A look at the enemy base from a few metres away: pad, flag, beam.
+  await standLooking(tealHome[0] + 6, tealHome[1], tealHome[2] + 7, tealHome[0], tealHome[2]);
+  await advance(0.3);
+  await shot('flag-01-enemy-flag');
+
+  // Grab: walk into the teal flag.
+  await standLooking(tealHome[0], tealHome[1], tealHome[2], pinkHome[0], pinkHome[2]);
+  await advance(0.3);
+  const f1 = await flags();
+  check(f1.teal.status === 'carried' && f1.teal.carrier === 0 && f1.carrying === 'teal', `walking into the teal flag grabs it (${f1.teal.status}, carrier ${f1.teal.carrier})`);
+  check(f1.speedScale < 1, `the carrier is slower (speed x${f1.speedScale})`);
+  const banner = await g(() => document.querySelector('.flag-banner')?.textContent ?? '');
+  check(/You have the flag/.test(banner), `the carrier banner shows ("${banner}")`);
+  const pointer = await g(() => {
+    const el = document.querySelector('.flag-pointer');
+    return el && getComputedStyle(el).display !== 'none' ? el.textContent : '';
+  });
+  check(/Home/.test(pointer ?? ''), `the pointer points home ("${pointer}")`);
+  await g(() => window.__player.thirdPerson(true));
+  await advance(0.3);
+  await shot('flag-02-carrying-third-person');
+  await g(() => window.__player.thirdPerson(false));
+
+  // No free ride home: a carrier put somewhere else in one step (a teleport, like a fall out of the map) drops the
+  // flag where they were.
+  await standLooking(pinkHome[0] + 0.6, pinkHome[1], pinkHome[2], tealHome[0], tealHome[2]);
+  await advance(0.3);
+  const fj = await flags();
+  const jumpGap = Math.hypot(fj.teal.at[0] - tealHome[0], fj.teal.at[2] - tealHome[2]);
+  check(fj.teal.status === 'dropped' && fj.captures.pink === 0 && jumpGap < 3, `a carrier teleported home drops the flag where they were, no capture (${fj.teal.status} ${jumpGap.toFixed(1)} m from the teal pad, captures ${fj.captures.pink})`);
+  // Capture: carrying it on the pink pad (pink's own flag is at home). The hooks hand the flag over where the player
+  // now stands, as walking it across the map would take minutes in SwiftShader.
+  await g(() => window.__match.giveFlag('teal', 0));
+  await advance(0.3);
+  const f2 = await flags();
+  const s2 = await state();
+  check(f2.captures.pink === 1 && s2.scores.pink === 1 && f2.teal.status === 'home', `carrying it home captures (captures ${f2.captures.pink}, score ${s2.scores.pink}, teal flag ${f2.teal.status})`);
+  check(s2.feed.some((l) => / capture teal$/.test(l)), `the feed has the capture (${s2.feed.slice(-2).join('; ')})`);
+  await shot('flag-03-captured');
+
+  // A carrier painted out drops the flag: the player carries it in the middle of the map and is painted out.
+  // The pickup spot nearest the middle of the map: open, walkable ground.
+  const mid = await g(() => window.__gear.spots());
+  const at = mid.sort((a, b) => Math.hypot(a.position[0], a.position[2]) - Math.hypot(b.position[0], b.position[2]))[0].position;
+  await standLooking(at[0] + 2.5, at[1], at[2], at[0], at[2] - 10);
+  await advance(0.2);
+  await g(() => window.__match.giveFlag('teal', 0));
+  await advance(0.3);
+  const carrying = (await flags()).teal.carrier === 0;
+  const tealBot = (await state()).roster.find((r) => r.team === 'teal').index;
+  // Bots stand still and hold their fire until the auto-return check: while the player waits to come back, a teal bot
+  // walking into its own dropped flag would send it home before the "stays on the ground" check.
+  await g(() => window.__match.holdBots(true));
+  await g(() => window.__match.protect(false));
+  const where = (await me()).feet;
+  const outResult = await g((e) => {
+    const n = window.__match.state().player.hitsToOut;
+    let r = '';
+    for (let i = 0; i < n; i++) r = window.__match.splat(0, e);
+    return r;
+  }, tealBot);
+  await g(() => window.__match.protect(true));
+  const f3 = await flags();
+  const dropGap = Math.hypot(f3.teal.at[0] - where[0], f3.teal.at[2] - where[2]);
+  check(carrying && outResult === 'out' && f3.teal.status === 'dropped' && dropGap < 2 && f3.teal.returnIn > 15, `a carrier painted out drops the flag at their feet (${f3.teal.status} ${dropGap.toFixed(2)} m away, ${f3.teal.returnIn} s to go home; carrying ${carrying}, splat ${outResult})`);
+  check(f3.stats[tealBot].carrierStops === 1, `the paint-out counts as a carrier stop for ${tealBot} (${f3.stats[tealBot].carrierStops})`);
+  await backInPlay();
+  // Look at the dropped flag from 4 m (not touching it: the player would pick it up again).
+  const d = f3.teal.at;
+  await standLooking(d[0] + 3, d[1], d[2] + 3, d[0], d[2], -0.3);
+  await advance(0.3);
+  await shot('flag-04-dropped');
+  check((await flags()).teal.status === 'dropped', 'the dropped flag stays on the ground while nobody touches it');
+
+  // Auto-return: its timer runs out (fast-forwarded) and it goes home by itself.
+  await g(() => window.__match.setReturnIn('teal', 0.4));
+  await advance(0.8);
+  const f4 = await flags();
+  check(f4.teal.status === 'home' && (await state()).feed.some((l) => / home teal$/.test(l)), `a dropped flag goes home by itself when its timer runs out (${f4.teal.status})`);
+  await g(() => window.__match.holdBots(false));
+
+  // Own team returns it: a teal bot carries the pink flag, is painted out, and the player walks into the pink flag.
+  const victims = (await bots()).filter((b) => b.team === 'teal' && b.status === 'ready' && b.shield <= 0);
+  const carrier = victims[0] ?? (await bots()).find((b) => b.team === 'teal');
+  const gave = await g((i) => window.__match.giveFlag('pink', i), carrier.index);
+  await advance(0.1);
+  const res = await g((i) => {
+    let r = '';
+    for (let k = 0; k < 6 && r !== 'out'; k++) r = window.__match.splat(i, 0);
+    return r;
+  }, carrier.index);
+  const f5 = await flags();
+  check(gave && res === 'out' && f5.pink.status === 'dropped', `a bot carrying the pink flag drops it when painted out (${res}, ${f5.pink.status})`);
+  const returnsBefore = f5.stats[0].returns;
+  const p = f5.pink.at;
+  await standLooking(p[0], p[1], p[2], pinkHome[0], pinkHome[2]);
+  await advance(0.3);
+  const f6 = await flags();
+  check(f6.pink.status === 'home' && f6.stats[0].returns === returnsBefore + 1, `walking into your own dropped flag sends it home (${f6.pink.status}, returns ${f6.stats[0].returns})`);
+  check((await state()).feed.some((l) => / return pink$/.test(l)), 'the feed has the return');
+
+  await g(() => {
+    window.__match.sendHome('pink');
+    window.__match.sendHome('teal');
+    window.__match.protect(false);
+    window.__match.freeze(false);
+  });
+}
+
+/** Capture the Flag: watches the bots until the match time `untilElapsed`; returns what they did with the flags. */
+async function watchBotFlags(untilElapsed) {
+  const seen = { grabs: 0, carriers: new Set(), carriedFar: 0, captures: 0, returns: 0, shot: false };
+  const start = new Map();
+  while ((await state()).elapsed < untilElapsed) {
+    const f = await page.evaluate(() => window.__match.flags());
+    const roster = (await state()).roster;
+    for (const t of ['pink', 'teal']) {
+      const x = f[t];
+      if (x.status !== 'carried' || x.carrier === 0) continue;
+      seen.carriers.add(x.carrier);
+      const home = f[roster[x.carrier].team].home;
+      const dist = Math.hypot(x.at[0] - home[0], x.at[2] - home[2]);
+      const key = `${t}:${x.carrier}`;
+      if (!start.has(key)) start.set(key, dist);
+      seen.carriedFar = Math.max(seen.carriedFar, start.get(key) - dist);
+      if (!seen.shot && shots) {
+        // A look at a bot carrying a flag, held still for the screenshot.
+        seen.shot = true;
+        await page.evaluate(() => window.__match.freeze(true));
+        const b = (await bots()).find((q) => q.index === x.carrier);
+        if (b) {
+          const [bx, by, bz] = b.feet;
+          await page.evaluate(([bx, by, bz]) => {
+            window.__player.teleport(bx + 3.2, by + 0.02, bz + 3.2);
+            window.__player.look(Math.atan2(3.2, 3.2), -0.12);
+          }, [bx, by, bz]);
+          await advance(0.1);
+          await shot('flag-06-bot-carrier');
+        }
+        await page.evaluate(() => window.__match.freeze(false));
+      }
+    }
+    const botStats = f.stats.slice(1);
+    seen.grabs = botStats.reduce((a, s) => a + s.grabs, 0);
+    seen.captures = botStats.reduce((a, s) => a + s.captures, 0);
+    seen.returns = botStats.reduce((a, s) => a + s.returns, 0);
+    if ((await state()).over || (seen.grabs > 0 && seen.carriedFar > 8 && (seen.shot || !shots))) break;
+    await page.waitForTimeout(1500);
+  }
+  return seen;
+}
+
+async function ffaChecks() {
+  const f = await page.evaluate(() => window.__match.ffa());
+  check(!!f && f.colors.length === ffaSize && new Set(f.colors).size === ffaSize, `everyone has their own paint colour (${f?.colors.join(' ')})`);
+  check(!!f && new Set(f.sides).size === ffaSize && f.rivals.filter(Boolean).length === ffaSize - 1, 'everyone is on their own side: every other person is a rival');
+  check(!!f && f.spawns.length >= 8, `the map has at least 8 Free-for-All spots (${f?.spawns.length})`);
+  const hud = await page.evaluate(() => ({
+    pills: document.querySelectorAll('[data-ffa-pill]').length,
+    clock: document.querySelector('.team-hud')?.textContent ?? document.body.textContent,
+    flagChips: document.querySelectorAll('.flag-chips').length,
+  }));
+  check(hud.pills >= 1 && /Free-for-All/.test(hud.clock) && /first to 10/.test(hud.clock) && hud.flagChips === 0, `the HUD shows the mode line and leaderboard pills, no flag chips (${hud.pills} pills)`);
+  await shot('ffa-01-hud');
+
+  // Pause screen names the mode.
+  await page.evaluate(() => window.__match.pause());
+  await page.waitForTimeout(600);
+  const pauseText = await page.evaluate(() => document.querySelector('.overlay')?.textContent ?? '');
+  check(/Free-for-All/.test(pauseText) && !!(await page.$('[data-testid=ffa-pause]')), 'the pause screen names Free-for-All and shows the scores');
+  await shot('ffa-02-pause');
+  await page.evaluate(() => window.__match.resume());
+  await page.waitForTimeout(800);
+
+  // A bot paints out another bot: one point for the bot that did it.
+  await page.waitForFunction(() => window.__match.state().people.slice(1, 3).every((p) => p.status === 'ready' && p.shield <= 0), null, { timeout: 120000 * slow });
+  const before = (await page.evaluate(() => window.__match.ffa())).points;
+  const botOut = await page.evaluate(() => {
+    const n = window.__match.state().player.hitsToOut;
+    let r = '';
+    for (let i = 0; i < n + 2 && window.__match.state().people[2].status !== 'out'; i++) r = window.__match.splat(2, 1);
+    return { r, status: window.__match.state().people[2].status };
+  });
+  await page.waitForTimeout(400);
+  const after = await page.evaluate(() => window.__match.ffa());
+  const s = await state();
+  check(botOut.status === 'out' && after.points[1] === before[1] + 1, `a bot paints out another bot and scores (bot 1: ${before[1]} -> ${after.points[1]})`);
+  check(s.feed.some((l) => / painted out /.test(l)), `the feed shows it (${s.feed.slice(-1)[0] ?? 'nothing'})`);
+
+  // The player paints out a bot and scores.
+  await page.waitForFunction(() => window.__match.state().people[3].status === 'ready' && window.__match.state().people[3].shield <= 0, null, { timeout: 120000 * slow });
+  const mine = after.points[0];
+  await page.evaluate(() => {
+    const n = window.__match.state().player.hitsToOut;
+    for (let i = 0; i < n + 2 && window.__match.state().people[3].status !== 'out'; i++) window.__match.splat(3, 0);
+  });
+  await page.waitForTimeout(600);
+  const f2 = await page.evaluate(() => window.__match.ffa());
+  check(f2.points[0] === mine + 1, `the player paints out a bot and scores (${mine} -> ${f2.points[0]})`);
+  const myRow = f2.board.find((r) => r.index === f2.myIndex);
+  check(!!myRow && myRow.points === f2.points[0] && f2.board.length === ffaSize, `the leaderboard follows the points (you: ${myRow?.place} place, ${myRow?.points} pts)`);
+  const pillText = await page.evaluate(() => document.querySelector('[data-ffa-pill].mine, .ffa-pill.mine')?.textContent ?? '');
+  check(new RegExp(`${f2.points[0]}`).test(pillText), `the player's pill shows the new score (${pillText.trim()})`);
+  await shot('ffa-03-scored');
+}
+
 const waitGame = (t) => page.waitForFunction((t) => window.__match.state().elapsed >= t, t, { timeout: Math.max(120000, t * 4000) * slow, polling: 250 });
 
 try {
@@ -441,10 +711,13 @@ try {
   await page.waitForTimeout(2500);
   await shot('01b-picker');
 
-  await page.evaluate((o) => window.__match.start(o), { teamSize: size, level, handicap: 3 });
+  await page.evaluate((o) => window.__match.start(o), { teamSize: size, ffaSize, level, handicap: 3, matchMode: mode });
   await page.waitForFunction(() => window.__match.state().running, null, { timeout: 120000 * slow });
   const s0 = await state();
-  check(s0.phase === 'playing' && s0.roster.length === size * 2, `round started on ${map}: ${size} vs ${size}, ${level}`);
+  const people = mode === 'ffa' ? ffaSize : size * 2;
+  check(s0.phase === 'playing' && s0.roster.length === people, `round started on ${map}: ${mode === 'ffa' ? `${ffaSize} players, everyone for themselves` : `${size} vs ${size}`}, ${level}`);
+  check(s0.matchMode === mode, `the round is in ${mode} mode (${s0.matchMode})`);
+  if (mode === 'flag') check(s0.timeLeft > 290 && !!(await page.evaluate(() => window.__match.flags())), `Capture the Flag state is there, clock ${s0.timeLeft.toFixed(0)} s`);
   const start = await bots();
 
   // Play.
@@ -484,8 +757,17 @@ try {
   const c = await state();
   check(c.running && c.timeLeft < b.s.timeLeft, 'resume carries on');
 
-  await stepTwoFive();
-  await stepTwoSix();
+  let botFlags = null;
+  if (mode === 'flag') {
+    await flagChecks();
+    // Bots need a while to cross the map: watch up to --seconds (at least 60 s) more, or until one has carried a flag.
+    botFlags = await watchBotFlags((await state()).elapsed + Math.max(60, seconds));
+  } else if (mode === 'ffa') {
+    await ffaChecks();
+  } else {
+    await stepTwoFive();
+    await stepTwoSix();
+  }
 
   // Painted out (once the spawn shield is gone), then back in.
   await page.waitForFunction(() => {
@@ -509,11 +791,23 @@ try {
   const moved = end.map((x, i) => Math.hypot(x.feet[0] - start[i].feet[0], x.feet[2] - start[i].feet[2]));
   check(moved.filter((d) => d > 3).length >= Math.ceil(end.length * 0.75), `bots walk (moved: ${moved.map((d) => d.toFixed(0)).join(', ')} m)`);
   check(s1.shots.slice(1).reduce((x, y) => x + y, 0) > 0, `bots fire paint (shots: ${s1.shots.slice(1).join(', ')})`);
-  console.log(`      score pink ${s1.scores.pink} - teal ${s1.scores.teal} after ${s1.elapsed.toFixed(0)} s of game time`);
+  if (mode === 'ffa') {
+    const f = await page.evaluate(() => window.__match.ffa());
+    console.log(`      points ${f.points.join(', ')} after ${s1.elapsed.toFixed(0)} s of game time`);
+    const botOuts = s1.stats.slice(1).reduce((a, x) => a + (x.paintOuts ?? 0), 0);
+    soft(botOuts > 1, `bots paint each other out on their own (${botOuts} paint-outs by bots, including the one the hooks made)`);
+  } else console.log(`      score pink ${s1.scores.pink} - teal ${s1.scores.teal} after ${s1.elapsed.toFixed(0)} s of game time`);
   console.log(`      stuck per bot: ${end.map((x) => x.stuck).join(', ')}; plan failures: ${end.map((x) => x.planFails).join(', ')}; rescues: ${end.map((x) => x.rescues).join(', ')}`);
+  if (botFlags) {
+    const more = await page.evaluate(() => window.__match.flags());
+    const grabs = more.stats.slice(1).reduce((a, s) => a + s.grabs, 0);
+    soft(grabs > 0, `bots grab a flag on their own (${grabs} grabs by ${botFlags.carriers.size} different bots)`);
+    soft(botFlags.carriedFar > 5, `a bot carries a flag towards its home (${botFlags.carriedFar.toFixed(0)} m closer)`);
+    console.log(`      bot captures ${more.stats.slice(1).reduce((a, s) => a + s.captures, 0)}, returns ${more.stats.slice(1).reduce((a, s) => a + s.returns, 0)}; roles: ${end.map((x) => `${x.name}:${x.flagRole}/${x.goal}`).join(', ')}`);
+  }
   const gearUse = end.map((x) => x.gear);
   const takers = gearUse.filter((x) => x.taken > 0).length;
-  check(takers >= 1, `bots walk over and take gear themselves (${gearUse.map((x) => `${x.active}${x.extra ? '+' + x.extra : ''} wanted ${x.pickupsWanted} took ${x.taken} used ${x.extrasUsed}`).join('; ')})`);
+  check(takers >= 1, `bots walk over and take gear themselves${mode === 'flag' ? ' (in a flag round too)' : ''} (${gearUse.map((x) => `${x.active}${x.extra ? '+' + x.extra : ''} wanted ${x.pickupsWanted} took ${x.taken} used ${x.extrasUsed}`).join('; ')})`);
   console.log(`      nav grid: ${s1.navNodes} reachable nodes in ${s1.navMs} ms; bot step ${s1.botStepMs} ms average, ${s1.botStepMaxMs} ms worst (sight ${s1.sightMaxMs}, plan ${s1.planMaxMs})`);
 
   // End of the round.
@@ -523,6 +817,24 @@ try {
   check(true, 'the round ends with the results screen');
   await page.waitForTimeout(500);
   await shot('04-end-screen');
+  if (mode === 'flag') {
+    const text = await page.evaluate(() => document.querySelector('.overlay.end')?.textContent ?? '');
+    check(/Capture the Flag/.test(text) && /Flag Hero/.test(text) && /Best Defender/.test(text) && /Most Paint Spread/.test(text), 'the results screen shows the mode and the Capture the Flag awards');
+    check(/Your flags: 1 capture/.test(text), 'the results screen shows the player\'s flag numbers');
+  }
+  if (mode === 'ffa') {
+    const r = await page.evaluate(() => {
+      const el = document.querySelector('[data-testid=ffa-ranking]');
+      return {
+        text: document.querySelector('.overlay.end')?.textContent ?? '',
+        steps: el ? el.querySelectorAll('.ffa-podium > *').length : 0,
+        rest: el ? el.querySelectorAll('.ffa-rest li').length : 0,
+      };
+    });
+    check(r.steps >= 1 && r.steps <= 3 && r.steps + r.rest === ffaSize, `the results screen ranks everyone (${r.steps} on the podium, ${r.rest} more)`);
+    check(/Free-for-All/.test(r.text) && /Most Paint-Outs/.test(r.text) && /Best Dodger/.test(r.text), 'the results screen shows the mode and the Free-for-All awards');
+    check(!/kill|damage|\bdie\b|dead/i.test(r.text), 'the results screen uses friendly words only');
+  }
 } catch (e) {
   check(false, `ran to the end (${e.message.split('\n')[0]})`);
 }

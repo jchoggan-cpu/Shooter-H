@@ -1,5 +1,3 @@
-import { TEAM_COLORS } from '../../config/constants';
-import type { TeamId } from '../world/mapTypes';
 import type { BotVariant } from './botVariants';
 import type { CharacterId } from './characters';
 import type { LookContext, LookSpec, Proportions } from './looks';
@@ -607,12 +605,12 @@ export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {
  */
 export const VISOR_TINTS = ['#59d0ff', '#9dff8a', '#ffd166', '#ff9ff3'];
 
-export function botLookSpec(v: BotVariant, team: TeamId): LookSpec {
-  const tc = TEAM_COLORS[team];
+export function botLookSpec(v: BotVariant, paint: string): LookSpec {
+  const tc = paint;
   const shell = '#f6f3ee';
   const dark = '#2b2f4a';
   return {
-    id: `bot:${team}:${v.hat}:${v.antenna}:${v.backpack}:${v.goggles ? 1 : 0}`,
+    id: `bot:${paint}:${v.hat}:${v.antenna}:${v.backpack}:${v.goggles ? 1 : 0}`,
     palette: { head: shell, torso: tc, belly: tc, upperArm: shell, forearm: tc, hand: dark, thigh: shell, shin: tc, foot: dark },
     front: { belly: shell },
     body: { ...CHUNKY, legs: 0.66, torso: 0.78, chest: 1.3, armThick: 1.45, legThick: 1.45 },

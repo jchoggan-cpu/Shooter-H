@@ -236,3 +236,40 @@ export function playGearFx(kind: string, distance = 0): void {
       break;
   }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Capture the Flag (heard by everyone, wherever it happens: they are the round's big moments)
+// ---------------------------------------------------------------------------------------------
+
+/** A note of `freq` Hz starting `delay` s from now. */
+function note(c: AudioContext, freq: number, delay: number, length: number, peak: number, type: OscillatorType = 'triangle') {
+  const g = c.createGain();
+  const t = c.currentTime + delay;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(peak, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + length);
+  g.connect(master!);
+  const o = c.createOscillator();
+  o.type = type;
+  o.frequency.setValueAtTime(freq, t);
+  o.connect(g);
+  o.start(t);
+  o.stop(t + length + 0.05);
+}
+
+/** A flag moment: grabbed (a rising pair), captured (a happy run up), returned or gone home (a soft fall), dropped (a plonk). */
+export function playFlag(kind: 'grab' | 'capture' | 'return' | 'home' | 'drop'): void {
+  const c = ready();
+  if (!c) return;
+  if (kind === 'grab') {
+    note(c, 523, 0, 0.16, 0.22);
+    note(c, 784, 0.1, 0.22, 0.22);
+  } else if (kind === 'capture') {
+    [523, 659, 784, 1047].forEach((f, i) => note(c, f, i * 0.09, 0.3, 0.24));
+  } else if (kind === 'drop') {
+    tone(c, 'sine', 380, 120, 0.25, envelope(c, 0.3, 0.25));
+  } else {
+    note(c, 784, 0, 0.18, 0.18, 'sine');
+    note(c, 523, 0.12, 0.26, 0.18, 'sine');
+  }
+}

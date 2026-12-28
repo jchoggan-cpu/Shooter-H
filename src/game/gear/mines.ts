@@ -1,4 +1,4 @@
-import type { TeamId } from '../match/teams';
+import type { Side } from '../match/teams';
 import type { MineDef } from './gearDefs';
 
 /**
@@ -13,7 +13,8 @@ export type MineEvent = 'none' | 'armed' | 'triggered' | 'pop' | 'fizzle';
 export interface Mine {
   id: number;
   owner: number;
-  team: TeamId;
+  /** The owner's side (`sideOf`: their team, or in Free-for-All the owner's own): only rivals count. */
+  team: Side;
   x: number;
   y: number;
   z: number;
@@ -23,7 +24,7 @@ export interface Mine {
   age: number;
 }
 
-export function placeMine(id: number, owner: number, team: TeamId, x: number, y: number, z: number): Mine {
+export function placeMine(id: number, owner: number, team: Side, x: number, y: number, z: number): Mine {
   return { id, owner, team, x, y, z, status: 'arming', t: 0, age: 0 };
 }
 

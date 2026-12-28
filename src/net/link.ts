@@ -5,6 +5,7 @@ import type { GearId } from '../game/gear/gearDefs';
 import { InterpBuffer, HostClock } from './interpolation';
 import { PoseClock, PositionHistory, ShotGate, SkillGate } from './hostRules';
 import { PoseGuard, type GuardLimits } from './poseGuard';
+import type { MatchMode } from '../state/gameStore';
 import { freshEntity, type ActMsg, type EntityState, type FireMsg, type NetEvent, type RosterMsg, type ShotMsg } from './protocol';
 
 /**
@@ -63,6 +64,8 @@ export interface MatchSetup {
   roster: RosterMsg[];
   me: number;
   started: boolean;
+  /** The round's game mode (from the lobby options, in the round start). */
+  mode: MatchMode;
 }
 
 const interpOpts = { maxExtrapolate: NET.maxExtrapolate, maxGap: NET.maxGap };

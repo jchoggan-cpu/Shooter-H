@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useBeforePhysicsStep, useRapier, type RapierCollider, type RapierRigidBody } from '@react-three/rapier';
 import { Vector3, type Sprite } from 'three';
-import { ANIM, BOT_LEVELS, BOTS, BRAIN, CHARACTER, GEAR, NET, PAINT, PHYSICS, PLAYER, RAGDOLL, TEAM_COLORS, type BotLevel } from '../../config/constants';
+import { ANIM, BOT_LEVELS, BOTS, BRAIN, CHARACTER, GEAR, NET, PAINT, PHYSICS, PLAYER, RAGDOLL, type BotLevel } from '../../config/constants';
+import { rivalSides } from '../match/teams';
 import { balloonDef, blasterDef, mineDef } from '../gear/gearDefs';
 import { activeGear } from '../gear/inventory';
 import { choosePickup, extraUse, preferredSlot, steerAroundMines, wantsItem, type ExtraContext, type ItemSeen } from './botGear';
@@ -15,7 +16,7 @@ import { endTumble, fallBackToFlop, startTumble, stepTumble } from '../character
 import { useCharacterKit } from '../characters/useCharacterKit';
 import { useDeferredDispose } from '../characters/useRigDisposal';
 import { capsuleHalfHeight } from '../player/movementMath';
-import { CAPSULE_GROUPS, MOVE_QUERY_GROUPS } from '../paint/paintGroups';
+import { CAPSULE_GROUPS, MOVE_QUERY_GROUPS, PLAYER_MOVE_GROUPS } from '../paint/paintGroups';
 import { surfaceHeightAt } from '../world/surface';
 import type { MatchRuntime, Participant } from '../match/matchRuntime';
 import { isOut, isShielded, isTargetable } from '../match/splatState';
@@ -26,6 +27,7 @@ import { paintSurfaces } from '../paint/paintSurfaces';
 import { fullTank, stepTank, type TankConfig, type TankState } from '../paint/tank';
 import { clipToMovement } from '../player/movementMath';
 import type { SpawnPoint } from '../world/mapTypes';
+import type { MoverRuntime } from '../world/moverRuntime';
 import {
   createMemory,
   arriveRadiusFor,
@@ -46,9 +48,11 @@ import { accelerate, followPath, StuckWatch, strafeDirection, type PathCursor } 
 import { nearestNode } from './navGrid';
 import { NavSearch, smoothPath } from './navPath';
 import { BotBody } from './BotBody';
+import { chooseFlagGoal, flagRoles, freshFlagGoal, type FlagView } from './botFlag';
 import { net, type RemoteDrive } from '../../net/link';
 import { freshSample } from '../../net/interpolation';
 import { sanePitch } from '../../net/poseGuard';
+import { sightOrder } from './sightTurns';
 
 type CharacterController = ReturnType<ReturnType<typeof useRapier>['world']['createCharacterController']>;
 
@@ -140,7 +144,7 @@ interface BotSim {
  * while the match is paused or over. A bot that cannot plan a path walks a random way and, failing that, is put on
  * the nearest walkable spot (`planFailed`), so none stands idle for good.
  */
-export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRuntime }) {
+export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; runtime: PaintRuntime; movers?: MoverRuntime | null }) {
   const { world, rapier } = useRapier();
   const gear = runtime.gear!;
   /** Items lying in the arena, as bots see them (refreshed when a bot thinks about gear). */
@@ -165,7 +169,7 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
           const level = BOT_LEVELS[p.entry.level];
           const sp = match.startSpawn(p.entry.index);
           const feet = new Vector3(sp.position[0], sp.position[1] + PLAYER.spawnLift, sp.position[2]);
-          const enemies = match.participants.filter((o) => o.entry.team !== p.entry.team).length;
+          const enemies = match.participants.filter((o) => match.rivals(p.entry.index, o.entry.index)).length;
           let seed = (p.entry.index * 2654435761) >>> 0;
           const rand = () => {
             seed = (seed + 0x6d2b79f5) >>> 0;
@@ -177,7 +181,7 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
           const human = p.entry.isPlayer;
           const def = human ? getCharacter(p.entry.character) : null;
           const variant = def ? characterVariant(def) : botVariant(nameSeed(p.entry.name));
-          const rig = def ? makeCharacterRig(charKit, def.id, p.entry.team) : makeBotRig(charKit, variant, p.entry.team);
+          const rig = def ? makeCharacterRig(charKit, def.id, match.paintColor(p.entry.index)) : makeBotRig(charKit, variant, match.paintColor(p.entry.index));
           const drive = human ? (net.drives.get(p.entry.index) ?? null) : null;
           const tankCfg = { tankSize: PAINT.tankSize, fireRate: PAINT.fireRate * level.fireFraction, reloadTime: PAINT.reloadTime };
           const seen = Array.from({ length: enemies }, () => ({ index: -1, x: 0, y: 0, z: 0, vx: 0, vz: 0, h: BOTS.height, targetable: false }));
@@ -242,6 +246,21 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
         }),
     [match, charKit],
   );
+  // Capture the Flag: each bot's role (attack or defend), and the flag goal reused every decision.
+  const flagBits = useMemo(() => {
+    const flags = match.flags;
+    const view: FlagView | null = flags
+      ? { index: -1, team: 'pink', role: 'attacker', x: 0, z: 0, own: flags.flags.pink, enemy: flags.flags.teal, slot: 0, slots: 1, prev: 'none' }
+      : null;
+    return { roles: flagRoles(match.roster), goal: freshFlagGoal(), view };
+  }, [match]);
+  // Their drawn bodies carry a flag on their backs (FlagWorld hangs it on the rig's root).
+  useEffect(() => {
+    for (const sim of sims) sim.p.body = sim.rig.root;
+    return () => {
+      for (const sim of sims) if (sim.p.body === sim.rig.root) sim.p.body = null;
+    };
+  }, [sims]);
   // The rigs go when the match does (deferred a tick: StrictMode mounts effects twice in development).
   useDeferredDispose(useMemo(() => ({ dispose: () => sims.forEach((sim) => sim.rig.dispose()) }), [sims]));
 
@@ -278,6 +297,11 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
       sightMs: 0,
       /** Rays cast in all (for the test hooks). */
       raysCast: 0,
+      /** Rivals in view, oldest sight answer first (sightTurns.ts), and what `sightEligible` reads. */
+      sightTurn: new Int32Array(16),
+      sightSim: null as BotSim | null,
+      sightCone: 0,
+      sightRange: 0,
     }),
     [],
   );
@@ -343,8 +367,18 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
     return clear;
   };
 
+  /** A rival `sightOrder` may hand a ray: in play, targetable and inside the current bot's view cone. */
+  const sightEligible = (i: number): boolean => {
+    const sim = tmp.sightSim!;
+    const o = match.participants[i];
+    return match.rivals(sim.index, i) && isTargetable(o.state) && inViewCone(sim.feet.x, sim.feet.z, sim.yaw, o.feet.x, o.feet.z, tmp.sightRange, tmp.sightCone);
+  };
+
   /** Puts a bot at a spawn point, fresh: full tank, new brain, no paint on it. */
   const placeAt = (sim: BotSim, sp: SpawnPoint) => {
+    // Capture the Flag: put somewhere else without being painted out (fell out of the map, rescued): a flag it
+    // carries drops where it was (flagState.ts also catches the jump).
+    match.leftPlace(sim.index);
     sim.feet.set(sp.position[0], sp.position[1] + PLAYER.spawnLift, sp.position[2]);
     sim.prevFeet.copy(sim.feet);
     sim.vel.x = sim.vel.z = sim.vy = 0;
@@ -425,7 +459,7 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
         sim.splatAt = match.match.elapsed;
         sim.vel.x += sim.hitDirX * ANIM.staggerPush;
         sim.vel.z += sim.hitDirZ * ANIM.staggerPush;
-        sim.rig.hit(point, sim.hitDirX, 0, sim.hitDirZ, TEAM_COLORS[match.roster[shooter].team], sim.yaw);
+        sim.rig.hit(point, sim.hitDirX, 0, sim.hitDirZ, match.paintColor(shooter), sim.yaw);
         sim.hitReactions++;
       };
       sim.p.onKnock = (dx, dz) => {
@@ -490,9 +524,10 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
       const g = match.nav;
       const n = nearestNode(g, sim.feet.x, sim.feet.y, sim.feet.z, BOTS.rescueRing);
       if (n < 0) {
-        placeAt(sim, match.startSpawn(sim.index));
+        placeAt(sim, match.rescueSpawn(sim.index));
         return;
       }
+      match.leftPlace(sim.index);
       sim.feet.set(g.x[n], g.y[n] + 0.05, g.z[n]);
       sim.prevFeet.copy(sim.feet);
       sim.vel.x = sim.vel.z = sim.vy = 0;
@@ -532,9 +567,15 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
     // The current target gets its ray first; the loop below then reuses that answer.
     const tgt = sim.mem.target >= 0 ? match.participants[sim.mem.target] : undefined;
     if (tgt && isTargetable(tgt.state) && inViewCone(sim.feet.x, sim.feet.z, sim.yaw, tgt.feet.x, tgt.feet.z, lvl.viewRange, cone)) canSee(sim, tgt, time);
+    // Then the rivals in view, oldest answer first, so every one takes turns at the few rays (sightTurns.ts).
+    tmp.sightSim = sim;
+    tmp.sightCone = cone;
+    tmp.sightRange = lvl.viewRange;
+    const turns = sightOrder(match.participants.length, sim.sightAt, sightEligible, tmp.sightTurn);
+    for (let k = 0; k < turns && tmp.thinkRays > 0; k++) canSee(sim, match.participants[tmp.sightTurn[k]], time);
     let n = 0;
     for (const o of match.participants) {
-      if (o.entry.team === sim.p.entry.team) continue;
+      if (!match.rivals(sim.index, o.entry.index)) continue;
       const targetable = isTargetable(o.state);
       // Out or shielded enemies are never aimed at; only the one it was chasing is noted (so it stops chasing).
       if (!targetable && o.entry.index !== sim.mem.target) continue;
@@ -553,7 +594,25 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
       e.targetable = targetable;
     }
     inp.seenCount = n;
-    const d = think(sim.mem, inp, match.goals[sim.p.entry.team], lvl, brainCfg, sim.rand);
+    // Capture the Flag: the flag goal for this decision (botFlag.ts), which the brain follows.
+    let flagGoal = null;
+    const flags = match.flags;
+    const v = flagBits.view;
+    if (flags && v) {
+      const team = sim.p.entry.team;
+      v.index = sim.index;
+      v.team = team;
+      v.role = flagBits.roles[sim.index] ?? 'attacker';
+      v.x = sim.feet.x;
+      v.z = sim.feet.z;
+      v.own = flags.flags[team];
+      v.enemy = flags.flags[team === 'pink' ? 'teal' : 'pink'];
+      v.slot = sim.mem.lane;
+      v.slots = match.goals[team].lanes.length;
+      v.prev = sim.mem.goalKind;
+      flagGoal = chooseFlagGoal(v, match.goals[team], flagBits.goal);
+    }
+    const d = think(sim.mem, inp, match.goals[sim.p.entry.team], lvl, brainCfg, sim.rand, flagGoal);
     if (d.reload) sim.reloadQueued = true;
     if (time >= sim.gearAt) {
       sim.gearAt = time + GEAR.botGearEvery;
@@ -573,21 +632,22 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
     const me = gear.people[sim.index];
     const d = sim.mem.out;
     const time = match.match.elapsed;
-    const team = sim.p.entry.team;
+    const team = match.sides[sim.index];
     // Blaster for the range.
     const dist = d.hasAim ? Math.hypot(d.aimX - sim.feet.x, d.aimZ - sim.feet.z) : Infinity;
     gear.choose(sim.index, preferredSlot(me.inv.main?.id ?? null, dist));
     // Mines noticed: enemy ones within sight distance.
     sim.mineCount = 0;
     for (const mine of gear.mines) {
-      if (mine.status === 'gone' || mine.team === team || sim.mineCount >= sim.mines.length) continue;
+      if (mine.status === 'gone' || !rivalSides(mine.team, team) || sim.mineCount >= sim.mines.length) continue;
       if (Math.hypot(mine.x - sim.feet.x, mine.z - sim.feet.z) > lvl.mineSight) continue;
       const m = sim.mines[sim.mineCount++];
       m.x = mine.x;
       m.z = mine.z;
     }
-    // Items: only when not fighting and not already on the way to one.
-    if (!d.hasAim && sim.mem.goalKind !== 'pickup') {
+    // Items: only when not fighting and not already on the way to one; in Capture the Flag only while the flag goal
+    // allows a detour (`flagBits.goal` still holds this bot's goal: thinkGear runs right after its think).
+    if (!d.hasAim && sim.mem.goalKind !== 'pickup' && (!match.flags || flagBits.goal.detour)) {
       let n = 0;
       for (const it of gear.items) {
         if (it.status !== 'resting' && it.status !== 'dropped') continue;
@@ -647,7 +707,7 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
     if (lvl.shootsGear && !d.hasAim) {
       let best = 14;
       for (const sh of gear.shields) {
-        if (sh.gone || sh.team === team) continue;
+        if (sh.gone || !rivalSides(sh.team, team)) continue;
         const dd = Math.hypot(sh.x - sim.feet.x, sh.z - sim.feet.z);
         if (dd < best) {
           best = dd;
@@ -698,7 +758,8 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
     if (driven !== sim.driven) {
       sim.driven = driven;
       if (!driven) {
-        // Gone: a paint-bot plays the place from here.
+        // Gone: a paint-bot plays the place from here (a flag the person carried drops where they were).
+        match.leftPlace(sim.index);
         resetBrain(sim.mem, match.goals[p.entry.team], sim.level, match.match.elapsed, sim.rand);
         sim.path.count = sim.path.next = 0;
         sim.pathSerial = -1;
@@ -789,6 +850,12 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
         p.vel.x = p.vel.z = 0;
         continue;
       }
+      // Test hooks only (`__match.holdBots`): paint-bots stand still and hold their fire.
+      if (__SPLAT_TESTHOOKS__ && match.botsHeld) {
+        sim.vel.x = sim.vel.z = 0;
+        p.vel.x = p.vel.z = 0;
+        continue;
+      }
 
       if ((step + sim.thinkPhase) % THINK_EVERY === 0) perceiveAndThink(sim);
       const d = sim.mem.out;
@@ -835,16 +902,36 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
       }
       // Walk round enemy mines it has noticed; heavy gear slows it while firing.
       if (sim.mineCount > 0 && (sim.wish.x !== 0 || sim.wish.z !== 0)) steerAroundMines(sim.feet.x, sim.feet.z, sim.wish, sim.mines, sim.mineCount, mineDef().triggerRadius + 0.8);
-      speed *= gear.people[sim.index].moveScale;
+      speed *= gear.people[sim.index].moveScale * match.carrierScale(sim.index);
       accelerate(sim.vel, sim.wish.x, sim.wish.z, speed, stunned ? BOTS.accel * 0.15 : BOTS.accel, dt);
       sim.vy = sim.grounded && sim.vy <= 0 ? -1 : Math.max(sim.vy + PHYSICS.gravity[1] * dt, -40);
       const desired = tmp.desired;
       desired.x = sim.vel.x * dt;
       desired.y = sim.vy * dt;
       desired.z = sim.vel.z * dt;
-      parts.controller.computeColliderMovement(parts.collider, desired, rapier.QueryFilterFlags.EXCLUDE_SENSORS, MOVE_QUERY_GROUPS);
+      // Bots never plan rides, but a stomp or the hose can push one into an elevator: carried while it travels, and
+      // walked out of the open side at the next landing (moverRuntime.botCarry).
+      let ride = null as ReturnType<MoverRuntime['botCarry']>;
+      if (movers) {
+        movers.prepare(world);
+        ride = movers.botCarry(sim.feet.x, sim.feet.y, sim.feet.z, sim.vy, sim.variant.radius);
+        if (ride) {
+          sim.feet.x += ride.dx;
+          sim.feet.y += ride.dy;
+          sim.feet.z += ride.dz;
+          parts.collider.setTranslation({ x: sim.feet.x, y: sim.feet.y + sim.variant.radius + capsuleHalfHeight(sim.variant.height, sim.variant.radius), z: sim.feet.z });
+          if (ride.riding) {
+            if (desired.y < 0) desired.y = 0;
+            sim.vy = 0;
+          }
+        }
+      }
+      // While carried, skip the cabin's floor slab like the player does: its collider still sits at the step's start
+      // height while the controller runs, so a descending bot's carried feet would start inside it and stick fast.
+      parts.controller.computeColliderMovement(
+        parts.collider, desired, rapier.QueryFilterFlags.EXCLUDE_SENSORS, ride?.riding ? PLAYER_MOVE_GROUPS : MOVE_QUERY_GROUPS);
       const moved = parts.controller.computedMovement();
-      sim.grounded = parts.controller.computedGrounded();
+      sim.grounded = !!ride?.riding || parts.controller.computedGrounded();
       // Like the player: running into a wall drops the into-wall speed, but climbing a step or ramp keeps it.
       const clipped = clipToMovement(sim.vel, desired, moved, dt);
       sim.vel.x = clipped.x;
@@ -852,7 +939,7 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
       sim.feet.x += moved.x;
       sim.feet.y += moved.y;
       sim.feet.z += moved.z;
-      if (sim.feet.y < PLAYER.killY) placeAt(sim, match.startSpawn(sim.index));
+      if (sim.feet.y < PLAYER.killY) placeAt(sim, match.rescueSpawn(sim.index));
       else parts.body.setNextKinematicTranslation(sim.feet);
 
       if (sim.stuck.update(sim.feet.x, sim.feet.z, dt, wantsToMove)) {
@@ -1019,7 +1106,7 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
         inp.face = botFace({ out, stunned: inp.stunned, sinceSplat: match.match.elapsed - sim.splatAt, aiming: look.aiming });
       }
       inp.groundAt = groundAt;
-      sim.rig.holdGear(activeGear(gear.people[sim.index].inv), TEAM_COLORS[sim.p.entry.team]);
+      sim.rig.holdGear(activeGear(gear.people[sim.index].inv), match.paintColor(sim.index));
       sim.rig.update(inp);
       if (sim.tag) {
         sim.tag.position.set(inp.feet.x, inp.feet.y + sim.variant.height + 0.35, inp.feet.z);
@@ -1058,6 +1145,7 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
         yaw: +s.yaw.toFixed(2),
         mode: s.mem.mode,
         role: s.mem.role,
+        flagRole: match.flags ? (flagBits.roles[s.index] ?? null) : null,
         goal: s.mem.goalKind,
         target: s.mem.target,
         hits: s.p.state.target.hits,
@@ -1094,12 +1182,12 @@ export function Bots({ match, runtime }: { match: MatchRuntime; runtime: PaintRu
     return () => {
       match.inspectBots = null;
     };
-  }, [match, sims, gear]);
+  }, [match, sims, gear, flagBits]);
 
   return (
     <>
       {sims.map((s) => (
-        <BotBody key={s.index} rig={s.rig} team={s.p.entry.team} name={s.p.entry.name} friendly={s.p.entry.team === match.roster[match.me]?.team} tagRef={(t) => void (s.tag = t)} />
+        <BotBody key={s.index} rig={s.rig} color={match.paintColor(s.index)} name={s.p.entry.name} friendly={!match.spectator && !match.rivals(match.me, s.index)} tagRef={(t) => void (s.tag = t)} />
       ))}
     </>
   );

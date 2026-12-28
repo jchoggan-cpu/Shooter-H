@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useAfterPhysicsStep, useBeforePhysicsStep } from '@react-three/rapier';
-import { PHYSICS } from '../../config/constants';
-import { useGameStore } from '../../state/gameStore';
+import { PAINT, PHYSICS } from '../../config/constants';
+import { freshFlagHud, useGameStore } from '../../state/gameStore';
 import type { MatchRuntime } from './matchRuntime';
 
 /**
@@ -15,8 +15,18 @@ export function MatchDirector({ match }: { match: MatchRuntime }) {
     const s = useGameStore.getState();
     s.setScores({ ...match.match.scores });
     s.setFeed([]);
+    s.setFlags(freshFlagHud());
+    // Free-for-All: everyone on 0 points, in order (empty in team modes).
+    s.setBoard(match.mode === 'ffa' ? match.board() : [], match.me);
+    s.setRoundMode(match.mode);
+    s.setMyPaint(match.me >= 0 ? match.paintColor(match.me) : PAINT.color);
     s.setMe({ splats: 0, hitsToOut: match.player.rules.hitsToOut, out: null, paintOuts: 0 });
     match.syncHud();
+    // Forced: the flag HUD was just reset above, so it is written again even if the match showed it before
+    // (StrictMode runs this effect twice with the same match).
+    match.syncFlagHud(true);
+    // Back to the plain paint colour when the match goes (Practice's tank).
+    return () => useGameStore.getState().setMyPaint(PAINT.color);
   }, [match]);
 
   useBeforePhysicsStep(() => {

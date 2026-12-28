@@ -1,6 +1,7 @@
-import { MATCH, NET, type BotLevelId } from '../config/constants';
+import { FFA, MATCH, NET, type BotLevelId } from '../config/constants';
 import { getCharacter, isCharacterId, playerHitsToOut, DEFAULT_CHARACTER, type CharacterId } from '../game/characters/characters';
 import { BOT_NAMES, type RosterEntry, type TeamId } from '../game/match/teams';
+import { isMatchMode } from '../state/gameStore';
 import type { LobbyMsg, LobbyOptionsMsg, LobbyPlayerMsg, RosterMsg } from './protocol';
 
 /**
@@ -75,8 +76,21 @@ export function fitTeamSize(lobby: Lobby, wanted: number = lobby.options.teamSiz
   return MATCH.teamSizes.find((n) => n >= need) ?? MAX_TEAM;
 }
 
-export function createLobby(host: { name: string; character: CharacterId }, options: LobbyOptionsMsg): Lobby {
-  const lobby: Lobby = { phase: 'lobby', options: { ...options }, players: [] };
+/** People taking part in the rounds (connected or keeping a place). */
+const peopleCount = (lobby: Lobby) => lobby.players.filter(plays).length;
+
+/** Free-for-All: the smallest offered player count that fits everyone and is at least `wanted` (at most FFA.maxSize). */
+export function fitFfaSize(lobby: Lobby, wanted: number = lobby.options.ffaSize): number {
+  const need = Math.max(peopleCount(lobby), FFA.sizes.includes(wanted) ? wanted : FFA.defaultSize);
+  return FFA.sizes.find((n) => n >= need) ?? Math.min(FFA.maxSize, Math.max(need, ...FFA.sizes));
+}
+
+export function createLobby(host: { name: string; character: CharacterId }, options: Omit<LobbyOptionsMsg, 'ffaSize'> & { ffaSize?: number }): Lobby {
+  const lobby: Lobby = {
+    phase: 'lobby',
+    options: { ...options, mode: isMatchMode(options.mode) ? options.mode : 'splat', ffaSize: FFA.sizes.includes(options.ffaSize ?? -1) ? options.ffaSize! : FFA.defaultSize },
+    players: [],
+  };
   lobby.players.push({
     id: HOST_ID,
     name: cleanName(host.name),
@@ -110,6 +124,7 @@ export function setHostPlays(lobby: Lobby, on: boolean): void {
   // Off: a guest given a number because of the host's name ("Jason 2") gets the name it asked for back.
   if (!on) for (const p of lobby.players) if (!p.host) giveAskedName(lobby, p);
   lobby.options.teamSize = fitTeamSize(lobby);
+  lobby.options.ffaSize = fitFfaSize(lobby);
 }
 
 /** `p` takes the name it asked for if nobody else has it now (it had a number added while someone did). */
@@ -161,6 +176,7 @@ export function joinLobby(lobby: Lobby, id: number, name: string, character: Cha
   };
   lobby.players.push(player);
   lobby.options.teamSize = fitTeamSize(lobby);
+  lobby.options.ffaSize = fitFfaSize(lobby);
   return { ok: true, player, rejoined: false };
 }
 
@@ -220,21 +236,28 @@ export function setHandicap(lobby: Lobby, id: number, handicap: number): void {
   if (p && MATCH.handicaps.includes(handicap)) p.handicap = handicap;
 }
 
-/** Map, team size (never smaller than the people need) and bot level. */
+/**
+ * Map, team size and Free-for-All player count (never smaller than the people need), bot level and game mode (an
+ * unknown mode is ignored).
+ */
 export function setOptions(lobby: Lobby, o: Partial<LobbyOptionsMsg>): void {
   if (lobby.phase !== 'lobby') return;
   if (o.mapId) lobby.options.mapId = o.mapId;
   if (o.level) lobby.options.level = o.level;
+  if (isMatchMode(o.mode)) lobby.options.mode = o.mode;
   if (o.teamSize !== undefined) lobby.options.teamSize = fitTeamSize(lobby, MATCH.teamSizes.includes(o.teamSize) ? o.teamSize : lobby.options.teamSize);
+  if (o.ffaSize !== undefined) lobby.options.ffaSize = fitFfaSize(lobby, FFA.sizes.includes(o.ffaSize) ? o.ffaSize : lobby.options.ffaSize);
 }
 
 /**
  * Starts a round: everyone connected gets a roster place (people first on each team, then paint-bots up to the team
- * size); players' `slot` is their roster index. Bot names never repeat or match a person's name.
+ * size; in Free-for-All everyone in joining order, host first, then paint-bots up to the player count); players'
+ * `slot` is their roster index. Bot names never repeat or match a person's name.
  */
 export function startRound(lobby: Lobby, rand: () => number = Math.random): RosterMsg[] {
   const size = fitTeamSize(lobby);
   lobby.options.teamSize = size;
+  lobby.options.ffaSize = fitFfaSize(lobby);
   const level = lobby.options.level;
   const pool = BOT_NAMES.filter((b) => !lobby.players.some((p) => sameName(p.name, b)));
   for (let i = pool.length - 1; i > 0; i--) {
@@ -243,6 +266,17 @@ export function startRound(lobby: Lobby, rand: () => number = Math.random): Rost
   }
   const roster: RosterMsg[] = [];
   for (const p of lobby.players) p.slot = -1;
+  if (lobby.options.mode === 'ffa') {
+    // Nobody shares a side (`sideOf`); the team field only alternates, it is never compared.
+    const teamAt = (k: number): TeamId => (k % 2 ? 'teal' : 'pink');
+    for (const p of lobby.players.filter((x) => plays(x) && x.connected)) {
+      p.slot = roster.length;
+      roster.push({ name: p.name, team: teamAt(roster.length), human: true, hitsToOut: playerHitsToOut(getCharacter(p.character), p.handicap), level, character: p.character, client: p.id });
+    }
+    while (roster.length < lobby.options.ffaSize) roster.push({ name: pool.shift() ?? `Bot ${roster.length}`, team: teamAt(roster.length), human: false, hitsToOut: MATCH.hitsToOut, level, character: null, client: -1 });
+    lobby.phase = 'round';
+    return roster;
+  }
   for (const team of ['pink', 'teal'] as TeamId[]) {
     const people = lobby.players.filter((p) => plays(p) && p.team === team && p.connected);
     for (const p of people) {
@@ -264,6 +298,7 @@ export function backToLobby(lobby: Lobby): void {
     p.away = false;
   }
   lobby.options.teamSize = fitTeamSize(lobby);
+  lobby.options.ffaSize = fitFfaSize(lobby);
 }
 
 /** The roster as the match runtime wants it. */

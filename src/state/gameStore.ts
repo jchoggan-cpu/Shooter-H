@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { MATCH, PAINT, type BotLevelId, type QualityTier } from '../config/constants';
+import { CTF, FFA, MATCH, PAINT, type BotLevelId, type QualityTier } from '../config/constants';
 import { DEFAULT_CHARACTER, getCharacter, isCharacterId, playerHitsToOut, type CharacterId } from '../game/characters/characters';
 import type { MatchWinner } from '../game/match/matchState';
 import type { TeamId } from '../game/world/mapTypes';
@@ -43,6 +43,46 @@ function initialName(): string {
 
 export type GameMode = 'team' | 'practice';
 /**
+ * The rules a round is played by: `'splat'` Team Splat (paint-outs score for the team, the default), `'flag'` Capture
+ * the Flag (captures score) or `'ffa'` Free-for-All (no teams: each paint-out scores for the shooter). Picked on the
+ * start screen and remembered on the device; more modes can be added here.
+ */
+export type MatchMode = 'splat' | 'flag' | 'ffa';
+export const MATCH_MODES: readonly MatchMode[] = ['splat', 'flag', 'ffa'];
+export const isMatchMode = (v: unknown): v is MatchMode => MATCH_MODES.includes(v as MatchMode);
+/** Whether a mode has teams (Free-for-All has none: everyone is on their own). */
+/**
+ * A mode's round settings: the score to win, the round length, its name, whether a paint-out scores
+ * (`paintOutsScore`) and whether points go to each place instead of a team (`perPlace`). MatchRuntime spreads these
+ * into its match rules, so a new mode is one more entry here (plus its own rules file).
+ */
+export interface ModeRules {
+  scoreToWin: number;
+  duration: number;
+  name: string;
+  paintOutsScore: boolean;
+  perPlace: boolean;
+}
+const MODE_RULES: Record<MatchMode, ModeRules> = {
+  splat: { scoreToWin: MATCH.scoreToWin, duration: MATCH.duration, name: 'Team Splat', paintOutsScore: true, perPlace: false },
+  flag: { scoreToWin: CTF.capturesToWin, duration: CTF.duration, name: 'Capture the Flag', paintOutsScore: false, perPlace: false },
+  ffa: { scoreToWin: FFA.scoreToWin, duration: FFA.duration, name: 'Free-for-All', paintOutsScore: true, perPlace: true },
+};
+export const modeRules = (mode: MatchMode): ModeRules => MODE_RULES[mode] ?? MODE_RULES.splat;
+
+/** The match mode saved on this device (`splat-squad:matchMode`), or `?matchMode=` for one visit. */
+function initialMatchMode(): MatchMode {
+  const fromUrl = urlParams.get('matchMode');
+  if (isMatchMode(fromUrl)) return fromUrl;
+  try {
+    const saved = globalThis.localStorage?.getItem('splat-squad:matchMode');
+    if (isMatchMode(saved)) return saved;
+  } catch {
+    // Storage blocked: the default.
+  }
+  return 'splat';
+}
+/**
  * Step 3b home Wi-Fi game state the game loop needs (the lobby and connection live in net/netStore.ts): this device's
  * role ('solo' = one device), whether the round has begun (after the synced countdown), who paused it (anyone may),
  * and the countdown's seconds left (null when none).
@@ -61,10 +101,18 @@ export type MatchPhase = 'setup' | 'playing' | 'over';
 /** One line of the splat feed, ready to show. */
 export interface FeedLine {
   id: number;
+  /** Who did it ('' for a flag that went home by itself). */
   by: string;
   byTeam: TeamId;
+  /** Painted out ('' on flag lines). */
   victim: string;
   victimTeam: TeamId;
+  /** Capture the Flag lines: what happened to the `flag` team's flag (absent: a paint-out). */
+  kind?: 'grab' | 'capture' | 'return' | 'home';
+  flag?: TeamId;
+  /** Each name's paint colour (their team's, or in Free-for-All their own). */
+  byColor: string;
+  victimColor: string;
 }
 
 export interface AwardLine {
@@ -73,7 +121,30 @@ export interface AwardLine {
   /** Null when nobody has earned it yet. */
   name: string | null;
   team: TeamId | null;
+  /** The winner's paint colour (null when nobody has earned it). */
+  color: string | null;
   value: number;
+}
+
+/** Free-for-All: one place in the ranking (best first; equal points share a place number). */
+export interface RankLine {
+  /** 1 for first place; places sharing points share the number. */
+  place: number;
+  index: number;
+  name: string;
+  color: string;
+  points: number;
+  paintOuts: number;
+  timesOut: number;
+}
+
+/** Free-for-All HUD: one leaderboard row (written when the scores change). */
+export interface BoardRow {
+  index: number;
+  place: number;
+  name: string;
+  color: string;
+  points: number;
 }
 
 export interface MatchResult {
@@ -83,7 +154,38 @@ export interface MatchResult {
   awards: AwardLine[];
   /** The player's own numbers. */
   mine: { paintOuts: number; timesOut: number; splatsPlaced: number };
+  /** The mode the round was played in (absent: Team Splat), and in Capture the Flag the player's flag numbers. */
+  mode?: MatchMode;
+  flagMine?: { grabs: number; captures: number; returns: number };
+  /** Free-for-All: everyone ranked (best first), and this device's place index in it (-1: only watching). */
+  ranking?: RankLine[];
+  myIndex?: number;
 }
+
+/** One flag as the Capture the Flag HUD shows it: at home, carried (by whom), or dropped (whole seconds left). */
+export interface FlagChip {
+  status: 'home' | 'carried' | 'dropped';
+  by: string | null;
+  returnIn: number;
+}
+
+/** The Capture the Flag HUD: both flags, whether the player carries one, and whether their own flag is away. */
+export interface FlagHud {
+  pink: FlagChip;
+  teal: FlagChip;
+  /** This device's player's team. */
+  team: TeamId;
+  carrying: boolean;
+  ownHome: boolean;
+}
+
+export const freshFlagHud = (): FlagHud => ({
+  pink: { status: 'home', by: null, returnIn: 0 },
+  teal: { status: 'home', by: null, returnIn: 0 },
+  team: 'pink',
+  carrying: false,
+  ownHome: true,
+});
 
 /** The player's skill (E), as the HUD shows it: ready, or the whole seconds of cooldown left; and whether it is on. */
 export interface SkillHud {
@@ -114,7 +216,7 @@ export interface MyStatus {
   splats: number;
   hitsToOut: number;
   /** Painted out: by whom, and whole seconds until back in (null while in play). */
-  out: { by: string; byTeam: TeamId; respawnIn: number } | null;
+  out: { by: string; byTeam: TeamId; byColor: string; respawnIn: number } | null;
   shielded: boolean;
   paintOuts: number;
 }
@@ -133,7 +235,11 @@ export interface GameState {
 
   // Start-screen options.
   mode: GameMode;
+  /** Team rounds: Team Splat or Capture the Flag (remembered on the device). */
+  matchMode: MatchMode;
   teamSize: number;
+  /** Free-for-All on one device: players in all (the player plus bots, FFA.sizes). */
+  ffaSize: number;
   botLevel: BotLevelId;
   /** Splats that paint the player out (2 = Dad mode, 4 = Kid mode), applied on top of the character's own number. */
   handicap: number;
@@ -154,6 +260,16 @@ export interface GameState {
   /** Whole seconds left on the match clock. */
   clock: number;
   feed: FeedLine[];
+  /** The mode of the round being played (set by startMatch from `matchMode`, then by the match itself; a home Wi-Fi
+   *  round takes the host's lobby pick). The HUD, get-ready, pause and results screens read this, not `matchMode`. */
+  roundMode: MatchMode;
+  /** Capture the Flag only: both flags and the player's part (written on changes). */
+  flags: FlagHud;
+  /** Free-for-All only: everyone's points, best first (written when they change), and this device's place index. */
+  board: BoardRow[];
+  myIndex: number;
+  /** This device's own paint colour in the round (the team's, or in Free-for-All its place's): the paint tank. */
+  myPaint: string;
   me: MyStatus;
   /** Bumped each time the player is splatted, with the hit's direction relative to the view (radians, 0 = ahead,
    *  positive = to the right) and the paint colour, for the screen-edge splotch. */
@@ -186,19 +302,26 @@ export interface GameState {
   setLockRefused: (refused: boolean) => void;
   setMapId: (id: string) => void;
   setMode: (mode: GameMode) => void;
+  setMatchMode: (mode: MatchMode) => void;
   setTeamSize: (n: number) => void;
+  setFfaSize: (n: number) => void;
   setBotLevel: (level: BotLevelId) => void;
   setHandicap: (n: number) => void;
   setCharacter: (id: CharacterId) => void;
   toggleThirdPerson: () => void;
   setSkill: (skill: Partial<SkillHud>) => void;
   /** Starts a fresh Team Splat match with the chosen options. */
-  startMatch: () => void;
+  /** Starts a team round; `mode`: a home Wi-Fi round's mode (the host's), else this device's `matchMode` on one device. */
+  startMatch: (mode?: MatchMode) => void;
   endMatch: (result: MatchResult) => void;
   backToMenu: () => void;
   setScores: (scores: Record<TeamId, number>) => void;
   setClock: (clock: number) => void;
   setFeed: (feed: FeedLine[]) => void;
+  setFlags: (flags: FlagHud) => void;
+  setBoard: (board: BoardRow[], myIndex: number) => void;
+  setMyPaint: (color: string) => void;
+  setRoundMode: (mode: MatchMode) => void;
   setMe: (me: Partial<MyStatus>) => void;
   flashSplat: (angle: number, color: string) => void;
   setTank: (paintShots: number, refilling: boolean) => void;
@@ -230,7 +353,9 @@ export const useGameStore = create<GameState>()((set) => ({
   lockRefused: false,
   mapId: initialMapId,
   mode: 'team',
+  matchMode: initialMatchMode(),
   teamSize: MATCH.defaultTeamSize,
+  ffaSize: FFA.defaultSize,
   botLevel: 'rookie',
   handicap: MATCH.defaultHandicap,
   phase: 'setup',
@@ -239,6 +364,11 @@ export const useGameStore = create<GameState>()((set) => ({
   scores: { pink: 0, teal: 0 },
   clock: MATCH.duration,
   feed: [],
+  flags: freshFlagHud(),
+  board: [],
+  myIndex: 0,
+  myPaint: PAINT.color,
+  roundMode: 'splat',
   characterId: startCharacter,
   thirdPerson: false,
   skill: { cooldown: 0, active: false, uses: 0 },
@@ -269,7 +399,17 @@ export const useGameStore = create<GameState>()((set) => ({
       return mapId === s.mapId ? s : { mapId, paintShots: getCharacter(s.characterId).tankSize, refilling: false, balloonsPopped: 0, gear: freshGearHud() };
     }),
   setMode: (mode) => set((s) => (mode === s.mode ? s : { mode, phase: 'setup', result: null })),
+  setMatchMode: (matchMode) => {
+    if (!isMatchMode(matchMode)) return;
+    try {
+      globalThis.localStorage?.setItem('splat-squad:matchMode', matchMode);
+    } catch {
+      // Not saved; the pick still holds for this visit.
+    }
+    set({ matchMode });
+  },
   setTeamSize: (n) => set({ teamSize: pick(MATCH.teamSizes, n, MATCH.defaultTeamSize) }),
+  setFfaSize: (n) => set({ ffaSize: pick(FFA.sizes, n, FFA.defaultSize) }),
   setBotLevel: (botLevel) => set({ botLevel }),
   setHandicap: (n) => set({ handicap: pick(MATCH.handicaps, n, MATCH.defaultHandicap) }),
   setCharacter: (id) => {
@@ -283,27 +423,39 @@ export const useGameStore = create<GameState>()((set) => ({
   },
   toggleThirdPerson: () => set((s) => ({ thirdPerson: !s.thirdPerson })),
   setSkill: (skill) => set((s) => ({ skill: { ...s.skill, ...skill } })),
-  startMatch: () =>
-    set((s) => ({
+  startMatch: (round) =>
+    set((s) => {
+      // The round's mode: given (a home Wi-Fi round's, from the host), this device's pick on one device, else the
+      // round's mode so far (never this device's own pick on a guest).
+      const mode = round ?? (s.net.role === 'solo' ? s.matchMode : s.roundMode);
+      return {
       mode: 'team',
       phase: 'playing',
       matchLocked: s.pointerLocked,
       matchId: s.matchId + 1,
       scores: { pink: 0, teal: 0 },
-      clock: MATCH.duration,
+      clock: modeRules(mode).duration,
       feed: [],
+      flags: freshFlagHud(),
+      board: [],
+      roundMode: mode,
       me: freshMe(playerHitsToOut(getCharacter(s.characterId), s.handicap)),
       result: null,
       paintShots: getCharacter(s.characterId).tankSize,
       refilling: false,
       skill: { cooldown: 0, active: false, uses: s.skill.uses },
       gear: freshGearHud(),
-    })),
+      };
+    }),
   endMatch: (result) => set({ phase: 'over', result }),
   backToMenu: () => set({ phase: 'setup', result: null }),
   setScores: (scores) => set({ scores }),
   setClock: (clock) => set({ clock }),
   setFeed: (feed) => set({ feed }),
+  setFlags: (flags) => set({ flags }),
+  setBoard: (board, myIndex) => set({ board, myIndex }),
+  setMyPaint: (myPaint) => set({ myPaint }),
+  setRoundMode: (roundMode) => set({ roundMode }),
   setMe: (me) => set((s) => ({ me: { ...s.me, ...me } })),
   flashSplat: (angle, color) => set((s) => ({ splatFlash: { n: s.splatFlash.n + 1, angle, color } })),
   syncPaintHud: (paintShots, refilling, balloonsPopped) => set({ paintShots, refilling, balloonsPopped }),

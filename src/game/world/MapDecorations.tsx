@@ -14,7 +14,8 @@ const ofKind = <K extends EffectDef['kind']>(effects: EffectDef[], kind: K) => e
 
 /**
  * Everything decorative that has no collider: scatter (foliage, clutter), procedural grass and effects (fires,
- * holograms, light shafts, screens). `density` thins scatter and grass (the quality tier's `decorDensity`). Each part frees its own GPU
+ * holograms, light shafts, screens); the bounce pads are drawn in Game.tsx, outside this Suspense. `density` thins
+ * scatter and grass (the quality tier's `decorDensity`). Each part frees its own GPU
  * resources when the map unloads; scatter models are freed with the map's other models.
  */
 export function MapDecorations({ map, density = 1 }: { map: GameMap; density?: number }) {

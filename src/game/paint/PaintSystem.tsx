@@ -20,18 +20,18 @@ import {
   Vector3,
 } from 'three';
 import { DecalGeometry } from 'three/examples/jsm/geometries/DecalGeometry.js';
-import { AUTO_SPLAT, DROPLETS, GEAR, NET, PAINT, PHYSICS, PLAYER, SKILL_TUNING, SPLATS, TEAM_COLORS } from '../../config/constants';
+import { DROPLETS, GEAR, NET, PAINT, PHYSICS, PLAYER, SKILL_TUNING, SPLATS } from '../../config/constants';
 import { stompKnock } from '../characters/skills';
 import type { GearFx } from '../gear/gearRuntime';
 import { useFireInput } from '../../hooks/useFireInput';
 import { useGameStore } from '../../state/gameStore';
 import type { MatchRuntime } from '../match/matchRuntime';
 import { isOut, isTargetable } from '../match/splatState';
-import type { TeamId } from '../match/teams';
+import { rivalSides } from '../match/teams';
 import type { GameMap } from '../world/mapTypes';
 import type { PlayerEye } from '../player/Player';
 import { exposeGearTestHooks, exposePaintTestHooks } from '../player/testHooks';
-import { GearRuntime, type GearHost } from '../gear/gearRuntime';
+import { GearRuntime, NOT_IN_LIFT, type GearHost } from '../gear/gearRuntime';
 import { GearWorld } from '../gear/GearWorld';
 import { SHOT_GEAR, SHOT_KIND, type ShotKind } from '../gear/gearDefs';
 import { activeGear } from '../gear/inventory';
@@ -42,7 +42,7 @@ import { Bots } from '../bots/Bots';
 import { Blaster } from './Blaster';
 import { playBalloonPop, playCharge, playFire, playGearFx, playGearShot, playRefill, playSplat } from './paintAudio';
 import { keepsPaint, PAINT_RAY_GROUPS } from './paintGroups';
-import { autoReach, autoTrigger, freshAutoTrigger, pickAutoTarget, type AutoCandidate } from '../../input/autoSplat';
+import { autoReach, autoTrigger, fillAutoCandidates, freshAutoTrigger, pickAutoTarget, type AutoCandidate } from '../../input/autoSplat';
 import { autoAim } from '../../input/autoAim';
 import { controlsFeatures } from '../../input/controlsMode';
 import { triggerDown } from '../../input/inputState';
@@ -63,9 +63,18 @@ import { isMainGear, balloonDef, blasterDef, blasterReach, GEAR_DEFS, mineDef, t
 import { nearBody, pausedFire, rewindFor, segmentHitsCapsule, type PastBody } from '../../net/hostRules';
 import { SkillShows } from '../../net/SkillShows';
 import type { ActMsg, FireMsg } from '../../net/protocol';
+import type { MoverRuntime } from '../world/moverRuntime';
+import { overMover } from '../world/movers';
 
 const ZERO = new Matrix4().makeScale(0, 0, 0);
 const Z_AXIS = new Vector3(0, 0, 1);
+/** A loose prop, an elevator cabin or a landing gate: paint bursts into droplets there but leaves no splat (it would not
+ * move or vanish with it). */
+const movesWithBody = (collider: { parent(): { isDynamic(): boolean; userData?: unknown } | null }) => {
+  const body = collider.parent();
+  return !!body && (body.isDynamic() || !!(body.userData as { mover?: string } | undefined)?.mover);
+};
+
 /** Drawn size in flight per shot kind (times a paintball): ball, pellet, rapid, droplet, drip, balloon. */
 const KIND_SCALE = [1, GEAR.pelletScale, GEAR.rapidScale, GEAR.dropletScale, GEAR.dripScale, GEAR.balloonRadius / PAINT.ballRadius, GEAR.luckyScale];
 /** Droplets per splat by shot kind (small paint splashes less). */
@@ -119,7 +128,7 @@ function makeSplatMaterial() {
  * Per frame: balls are drawn blended between their last two step positions, starting at the blaster's muzzle
  * and gliding onto their true path; droplets fly and fade.
  */
-export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: PlayerEye; match?: MatchRuntime | null }) {
+export function PaintSystem({ map, eye, match = null, movers = null }: { map: GameMap; eye: PlayerEye; match?: MatchRuntime | null; movers?: MoverRuntime | null }) {
   const camera = useThree((s) => s.camera);
   // Step 3b: this device's place in the match (0 on one device), and its part in a home Wi-Fi game. A guest's paint
   // is only for show (the host's copy of every shot counts); the host also launches the paint guests fire.
@@ -139,8 +148,10 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
     const r = new PaintRuntime();
     r.match = match;
     r.tank = fullTank(tankConfig(character));
-    r.gear = new GearRuntime(map.pickups ?? [], match ? match.roster.map((t) => t.team) : ['pink'], NO_HOST);
+    r.gear = new GearRuntime(map.pickups ?? [], match ? match.sides : ['pink'], NO_HOST);
     r.gear.local = match?.me ?? 0;
+    // No mines or shields over an elevator: the cabin would leave them floating in the shaft.
+    if (map.movers?.length) r.gear.noPlace = (x, z, margin) => overMover(map, x, z, margin);
     return r;
   }, [map, match, character]);
   const gear = runtime.gear!;
@@ -160,15 +171,33 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
   const triggerSeen = useRef(0);
   const sinceStep = useRef(0);
   const hudSeen = useRef(-1);
+  const refusalsSeen = useRef(0);
   const chargeNotch = useRef(0);
   const sputter = useMemo(() => ({ t: 0 }), []);
 
   const paintColor = useMemo(() => new Color(PAINT.color), []);
-  /** Paint colour per team, and of whoever fired a ball (the player is Pink; in Practice everything is). */
-  const teamPaint = useMemo(() => ({ pink: new Color(TEAM_COLORS.pink), teal: new Color(TEAM_COLORS.teal) }), []);
-  // A Lucky Glob glows: its team's paint, much lighter.
-  const luckyPaint = useMemo(() => ({ pink: new Color(TEAM_COLORS.pink).lerp(new Color('#fff6c8'), 0.55), teal: new Color(TEAM_COLORS.teal).lerp(new Color('#fff6c8'), 0.55) }), []);
-  const teamOf = (owner: number): TeamId => match?.roster[owner]?.team ?? 'pink';
+  /**
+   * Whoever fired a ball's paint colour (`MatchRuntime.paintColor`: their team's, or in Free-for-All their own; in
+   * Practice everything is Pink), and a three.js Color per colour (and a much lighter one for a glowing Lucky Glob),
+   * made once per colour.
+   */
+  const colorOf = (owner: number): string => match?.paintColor(owner) ?? PAINT.color;
+  const paints = useMemo(() => {
+    const plain = new Map<string, Color>();
+    const lucky = new Map<string, Color>();
+    return {
+      plain(hex: string): Color {
+        let c = plain.get(hex);
+        if (!c) plain.set(hex, (c = new Color(hex)));
+        return c;
+      },
+      lucky(hex: string): Color {
+        let c = lucky.get(hex);
+        if (!c) lucky.set(hex, (c = new Color(hex).lerp(new Color('#fff6c8'), 0.55)));
+        return c;
+      },
+    };
+  }, []);
   const pool = useMemo(() => new ProjectilePool(PAINT.maxInFlight), []);
   /** Per ball: world offset from its true (eye) position to the muzzle at launch, faded out over muzzleBlend. */
   const muzzleOffset = useMemo(() => new Float32Array(PAINT.maxInFlight * 3), []);
@@ -233,10 +262,19 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
       polygonOffsetFactor: -4,
       polygonOffsetUnits: -8,
     });
-    const teal = material.clone();
-    teal.color.set(TEAM_COLORS.teal);
+    // One material per paint colour (Pink is the first; the others are made on first use).
+    const materials = new Map<string, MeshStandardMaterial>([[PAINT.color, material]]);
+    const materialFor = (hex: string) => {
+      let m = materials.get(hex);
+      if (!m) {
+        m = material.clone();
+        m.color.set(hex);
+        materials.set(hex, m);
+      }
+      return m;
+    };
     const group = new Group();
-    return { material, materials: { pink: material, teal } as Record<TeamId, MeshStandardMaterial>, group, meshes: [] as Mesh[], ring: new RingSlots(SPLATS.maxDecals) };
+    return { material, materials, materialFor, group, meshes: [] as Mesh[], ring: new RingSlots(SPLATS.maxDecals) };
   }, [splatMesh]);
 
   // Droplets: a fixed pool of tiny spheres flung out of each splat or pop.
@@ -259,8 +297,7 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
   useLayoutEffect(
     () => () => {
       for (const m of decals.meshes) m.geometry.dispose();
-      decals.material.dispose();
-      decals.materials.teal.dispose();
+      for (const m of decals.materials.values()) m.dispose();
       for (const m of [ballMesh, splatMesh, drops.mesh]) {
         m.geometry.dispose();
         const mat = m.material as MeshStandardMaterial;
@@ -343,8 +380,8 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
     };
   }, [runtime, drops, tmp]);
 
-  /** Leaves a splat in `team`'s paint at `point` on a surface facing `normal`. */
-  const placeSplat = (point: Vector3, normal: Vector3, team: TeamId, scale = 1) => {
+  /** Leaves a splat in paint colour `team` (a '#rrggbb' from `colorOf`) at `point` on a surface facing `normal`. */
+  const placeSplat = (point: Vector3, normal: Vector3, team: string, scale = 1) => {
     const slot = ring.next();
     runtime.splatsPlaced++;
     const size = (SPLATS.minSize + Math.random() * (SPLATS.maxSize - SPLATS.minSize)) * scale;
@@ -355,7 +392,7 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
     tmp.s.set(size * (0.85 + Math.random() * 0.3), size * (0.85 + Math.random() * 0.3), 1);
     tmp.m.compose(tmp.p, tmp.q, tmp.s);
     splatMesh.setMatrixAt(slot, tmp.m);
-    tmp.c.copy(teamPaint[team]).offsetHSL(0, 0, (Math.random() - 0.5) * 0.06);
+    tmp.c.copy(paints.plain(team)).offsetHSL(0, 0, (Math.random() - 0.5) * 0.06);
     splatMesh.setColorAt(slot, tmp.c);
     const variant = splatMesh.geometry.getAttribute('aVariant') as InstancedBufferAttribute;
     variant.setX(slot, Math.floor(Math.random() * SPLAT_VARIANTS));
@@ -372,7 +409,7 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
   };
 
   /** Fits a splat to a drawn mesh (geometry with world `matrix`) at `point`; falls back to a flat splat. */
-  const placeDecal = (point: Vector3, normal: Vector3, geometry: BufferGeometry, matrix: Matrix4, team: TeamId, scale = 1) => {
+  const placeDecal = (point: Vector3, normal: Vector3, geometry: BufferGeometry, matrix: Matrix4, team: string, scale = 1) => {
     const size = (SPLATS.minSize + Math.random() * (SPLATS.maxSize - SPLATS.minSize)) * scale;
     tmp.probe.geometry = geometry;
     tmp.probe.matrixWorld.copy(matrix);
@@ -403,7 +440,7 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
       decals.group.add(mesh);
     }
     mesh.geometry = geo;
-    mesh.material = decals.materials[team];
+    mesh.material = decals.materialFor(team);
   };
 
   // Hit test for the segment a ball travelled: a Rapier ray that only sees colliders that stop paint (visible
@@ -424,7 +461,7 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
       if (sensor) {
         const team = runtime.gear?.teamOf(shooter.current) ?? 'pink';
         if (sensor.shield) return shieldStops(sensor.shield, team);
-        return !!sensor.mine && sensor.mine.status !== 'gone' && sensor.mine.team !== team;
+        return !!sensor.mine && sensor.mine.status !== 'gone' && rivalSides(sensor.mine.team, team);
       }
       return (c.parent()?.userData as { role?: string } | undefined)?.role !== 'player';
     },
@@ -516,15 +553,15 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
     if (!match) return;
     const result = match.splat(person, owner, p, dx, dz);
     if (result === 'ignored' || result === 'friendly') return;
-    runtime.burst(p, n, TEAM_COLORS[teamOf(owner)], result === 'shielded' ? 5 : drops, result === 'shielded' ? 1.6 : 1);
+    runtime.burst(p, n, colorOf(owner), result === 'shielded' ? 5 : drops, result === 'shielded' ? 1.6 : 1);
     playSplat(p.distanceTo(camera.position));
   };
 
   const onHit = (i: number, point: Vec3Like, normal: Vec3Like) => {
     const owner = pool.owner[i];
     const kind = pool.kind[i] as ShotKind;
-    const team = teamOf(owner);
-    const color = TEAM_COLORS[team];
+    const team = colorOf(owner);
+    const color = team;
     // Own scratch vectors: placeSplat and the targets use tmp.p / tmp.n themselves.
     const p = tmp.hp.set(point.x, point.y, point.z);
     const n = tmp.hn.set(normal.x, normal.y, normal.z).normalize();
@@ -559,7 +596,7 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
           else placeSplat(p, n, team, size);
         }
       } else if (collider) {
-        const dynamic = collider.parent()?.isDynamic() ?? false;
+        const dynamic = movesWithBody(collider);
         if (!keepsPaint(collider.collisionGroups()) && !dynamic) return;
         if (!dynamic && size > 0) placeSplat(p, n, team, size);
       }
@@ -636,10 +673,10 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
       }
     } else if (collider) {
       const groups = collider.collisionGroups();
-      const dynamic = collider.parent()?.isDynamic() ?? false;
+      const dynamic = movesWithBody(collider);
       // Boundary walls stop paint without a trace: there is nothing drawn there to splat.
       if (!keepsPaint(groups) && !dynamic) return;
-      // Loose props get droplets but no splat (it would not move with them).
+      // Loose props and elevator cabins get droplets but no splat (it would not move with them).
       if (!dynamic && size > 0) {
         placeSplat(p, n, team, size);
         match?.splatPlaced(owner);
@@ -686,7 +723,7 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
     muzzleOffset[slot * 3] = offset ? offset.x : 0;
     muzzleOffset[slot * 3 + 1] = offset ? offset.y : 0;
     muzzleOffset[slot * 3 + 2] = offset ? offset.z : 0;
-    ballMesh.setColorAt(slot, kind === SHOT_KIND.lucky ? luckyPaint[teamOf(owner)] : teamPaint[teamOf(owner)]);
+    ballMesh.setColorAt(slot, kind === SHOT_KIND.lucky ? paints.lucky(colorOf(owner)) : paints.plain(colorOf(owner)));
     if (ballMesh.instanceColor) ballMesh.instanceColor.needsUpdate = true;
     // Step 3b: guests fly every shot the host launches themselves (the host still decides what it hits).
     if (hosting)
@@ -696,10 +733,10 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
 
   /** Paint splashed on the ground round (x, y, z): a few big splats and a burst of droplets (for show only). */
   const paintGround = (x: number, y: number, z: number, owner: number, radius: number) => {
-    const team = teamOf(owner);
+    const team = colorOf(owner);
     tmp.hp.set(x, y, z);
     tmp.hn.set(0, 1, 0);
-    runtime.burst(tmp.hp, tmp.hn, TEAM_COLORS[team], DROPLETS.perPop, 1.8);
+    runtime.burst(tmp.hp, tmp.hn, team, DROPLETS.perPop, 1.8);
     for (let k = 0; k < GEAR.splashSplats; k++) {
       const a = (k / GEAR.splashSplats) * Math.PI * 2 + Math.random();
       const r = k === 0 ? 0 : radius * (0.3 + Math.random() * 0.35);
@@ -856,7 +893,7 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
         if (kind === 'shieldPop' || kind === 'mineFizzle' || kind === 'appear') {
           tmp.hp.set(x, y, z);
           tmp.hn.set(0, 1, 0);
-          runtime.burst(tmp.hp, tmp.hn, kind === 'appear' ? '#ffffff' : TEAM_COLORS[teamOf(owner >= 0 ? owner : me)], kind === 'appear' ? 10 : 14, 1.4);
+          runtime.burst(tmp.hp, tmp.hn, kind === 'appear' ? '#ffffff' : colorOf(owner >= 0 ? owner : me), kind === 'appear' ? 10 : 14, 1.4);
         }
       },
     };
@@ -988,25 +1025,7 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
     let onTarget = false;
     const def = usingMain && mine.inv.main ? blasterDef(mine.inv.main.id) : GEAR_DEFS.splatShot;
     if (enabled && match) {
-      const myTeam = teamOf(me);
-      const list = auto.candidates;
-      list.length = 0;
-      for (const p of match.participants) {
-        if (p.entry.index === me) continue;
-        let c = auto.pool[list.length];
-        if (!c) {
-          c = { index: 0, enemy: false, targetable: false, x: 0, y: 0, z: 0, radius: AUTO_SPLAT.bodyRadius };
-          auto.pool.push(c);
-        }
-        c.index = p.entry.index;
-        c.enemy = p.entry.team !== myTeam;
-        c.targetable = isTargetable(p.state) && !p.look.away;
-        c.x = p.feet.x;
-        c.y = p.feet.y + p.height * AUTO_SPLAT.aimHeight;
-        c.z = p.feet.z;
-        c.radius = AUTO_SPLAT.bodyRadius;
-        list.push(c);
-      }
+      const list = fillAutoCandidates(match.participants, me, match.mode, isTargetable, auto.pool, auto.candidates);
       const fwd = auto.fwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
       const pick = pickAutoTarget(camera.position, fwd, list, autoReach(blasterReach(def)));
       let c: AutoCandidate | null = null;
@@ -1074,7 +1093,7 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
       playGearFx('sputter');
       tmp.hp.set(origin.x + runtime.muzzleOffset.x, origin.y + runtime.muzzleOffset.y, origin.z + runtime.muzzleOffset.z);
       tmp.hn.set(0, -1, 0);
-      runtime.burst(tmp.hp, tmp.hn, TEAM_COLORS[teamOf(me)], 3, 0.6);
+      runtime.burst(tmp.hp, tmp.hn, colorOf(me), 3, 0.6);
     }
     if (usingMain) {
       // A pickup blaster: its own trigger (pump, spin-up, stream, charge) and limited paint (gearRuntime.ts).
@@ -1160,6 +1179,10 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
       }
     } else if (eye.ready) gear.setBody(0, eye.feet.x, eye.feet.y, eye.feet.z, 1.7, false);
     if (!guest) gear.step(dt);
+    if (eye.refusals !== refusalsSeen.current) {
+      refusalsSeen.current = eye.refusals;
+      if (!spectator) gear.note(NOT_IN_LIFT);
+    }
     if (!spectator && gear.hudSerial !== hudSeen.current) {
       hudSeen.current = gear.hudSerial;
       const h = gear.playerHud();
@@ -1182,7 +1205,7 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
 
     // The player's character holds the blaster in hand (third person); the Long Drip's charge zooms the view in.
     const held = spectator ? 'splatShot' : activeGear(gear.people[me].inv);
-    if (!spectator) eye.rig?.holdGear(held, TEAM_COLORS[teamOf(me)]);
+    if (!spectator) eye.rig?.holdGear(held, colorOf(me));
     const cam = camera as PerspectiveCamera;
     if (cam.isPerspectiveCamera) {
       const base = (cam.userData.baseFov as number | undefined) ?? (cam.userData.baseFov = cam.fov);
@@ -1286,7 +1309,7 @@ export function PaintSystem({ map, eye, match = null }: { map: GameMap; eye: Pla
       {map.targets?.length && !match ? <Targets targets={map.targets} runtime={runtime} /> : null}
       {/* Team Splat's paint-bots fire through this paint system's pool (runtime.launch). Step 3b: on the host they
           also move the guests' players (from their poses); a guest draws everyone else from the host's snapshots. */}
-      {match && !guest && <Bots match={match} runtime={runtime} />}
+      {match && !guest && <Bots match={match} runtime={runtime} movers={movers} />}
       {match && guest && <Puppets match={match} runtime={runtime} />}
       {match && hosting && <NetHost match={match} runtime={runtime} />}
       {match && guest && <NetGuest match={match} runtime={runtime} paintGround={paintGround} />}

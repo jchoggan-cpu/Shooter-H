@@ -1,4 +1,5 @@
-import { BRAIN, GEAR, type BotLevel } from '../../config/constants';
+import { BRAIN, CTF, GEAR, type BotLevel } from '../../config/constants';
+import type { FlagGoal } from './botFlag';
 import { keepOutOfBase, type TeamGoals } from './botGoals';
 
 /**
@@ -22,7 +23,24 @@ import { keepOutOfBase, type TeamGoals } from './botGoals';
  */
 
 export type BotMode = 'push' | 'guard' | 'engage' | 'chase' | 'refill';
-export type GoalKind = 'none' | 'lane' | 'attack' | 'guard' | 'chase' | 'approach' | 'retreat' | 'flank' | 'pickup';
+export type GoalKind =
+  | 'none'
+  | 'lane'
+  | 'attack'
+  | 'guard'
+  | 'chase'
+  | 'approach'
+  | 'retreat'
+  | 'flank'
+  | 'pickup'
+  // Capture the Flag (botFlag.ts): grab the other team's flag, carry it home, return their own, stop its carrier,
+  // escort a team-mate carrying, defend a spot near their own flag.
+  | 'grab'
+  | 'carry'
+  | 'return'
+  | 'stop'
+  | 'escort'
+  | 'defend';
 
 /** An enemy the bot can see this decision (in its view cone, in range, nothing in between). */
 export interface SeenEnemy {
@@ -117,6 +135,8 @@ export interface BotMemory {
   nextWobble: number;
   errYaw: number;
   errPitch: number;
+  /** Capture the Flag: went through its lane point on the way to the enemy flag (reset on respawn). */
+  flagLaneDone: boolean;
   out: BotDecision;
 }
 
@@ -143,6 +163,7 @@ export function createMemory(): BotMemory {
     nextWobble: 0,
     errYaw: 0,
     errPitch: 0,
+    flagLaneDone: false,
     out: {
       mode: 'push',
       hold: false,
@@ -249,7 +270,48 @@ function setGoal(m: BotMemory, kind: GoalKind, p: readonly number[] | { x: numbe
  */
 /** How close counts as reaching a goal of this kind: an item must be walked right over to be taken. */
 export function arriveRadiusFor(kind: GoalKind): number {
-  return kind === 'pickup' ? Math.min(GEAR.botPickupArrive, GEAR.pickupRadius) : BRAIN.arriveRadius;
+  if (kind === 'pickup') return Math.min(GEAR.botPickupArrive, GEAR.pickupRadius);
+  // Capture the Flag: a flag must be walked right into (grab, return), and home right onto the pad.
+  if (kind === 'grab' || kind === 'return') return Math.min(BRAIN.flagArrive, CTF.grabRadius);
+  if (kind === 'carry') return Math.min(BRAIN.flagArrive, CTF.captureRadius);
+  if (kind === 'stop') return BRAIN.chaseReach;
+  return BRAIN.arriveRadius;
+}
+
+/** Flag goals other than the grab trip itself. */
+const FLAG_ERRANDS: ReadonlySet<GoalKind> = new Set<GoalKind>(['carry', 'return', 'stop', 'escort', 'defend']);
+
+/**
+ * Capture the Flag: heads for the flag goal (botFlag.ts), first through its lane point when the enemy flag is far
+ * (so attackers come by different routes); a new goal (and path) only when the kind changes or the point moved
+ * more than `CTF.replan`.
+ */
+function followFlag(m: BotMemory, goals: TeamGoals, flag: FlagGoal, x: number, z: number, t: number, rand: () => number): void {
+  // On the way to an item (Bots.tsx chose it while the flag goal allowed a detour): keep going until it is reached.
+  if (m.goalKind === 'pickup' && flag.detour && Math.hypot(m.goalX - x, m.goalZ - z) >= arriveRadiusFor('pickup')) {
+    m.mode = 'push';
+    return;
+  }
+  let kind: GoalKind = flag.kind;
+  let gx = flag.x;
+  let gy = flag.y;
+  let gz = flag.z;
+  // A new trip for the enemy flag after another flag errand (it was captured, returned or went home meanwhile): by
+  // a lane again when it is far.
+  if (kind === 'grab' && FLAG_ERRANDS.has(m.goalKind)) m.flagLaneDone = false;
+  if (kind === 'grab' && !m.flagLaneDone) {
+    const lane = goals.lanes[m.lane];
+    if (!lane || Math.hypot(flag.x - x, flag.z - z) <= CTF.laneFirst || Math.hypot(lane[0] - x, lane[2] - z) < BRAIN.arriveRadius * 2) m.flagLaneDone = true;
+    else {
+      kind = 'lane';
+      [gx, gy, gz] = lane;
+    }
+  }
+  if (m.goalKind !== kind || Math.hypot(m.goalX - gx, m.goalZ - gz) > CTF.replan) {
+    setGoal(m, kind, { x: gx, y: gy, z: gz });
+    m.holdUntil = kind === 'defend' ? t + BRAIN.guardHoldMin + rand() * BRAIN.guardHoldRandom : t;
+  }
+  m.mode = kind === 'defend' ? 'guard' : 'push';
 }
 
 export function goForItem(m: BotMemory, x: number, y: number, z: number, time: number): void {
@@ -298,6 +360,7 @@ export function resetBrain(m: BotMemory, goals: TeamGoals, level: BotLevel, time
   m.target = -1;
   m.lastSeenTime = -Infinity;
   m.strafe = 0;
+  m.flagLaneDone = false;
   nextGoal(m, goals, time, rand);
 }
 
@@ -318,7 +381,13 @@ const scratchFrom = { x: 0, y: 0, z: 0 };
 const scratchTo = { x: 0, y: 0, z: 0 };
 const scratchAim = { x: 0, y: 0, z: 0 };
 
-export function think(m: BotMemory, inp: BrainInput, goals: TeamGoals, level: BotLevel, cfg: BrainConfig, rand: () => number): BotDecision {
+/**
+ * One decision. `flag` (Capture the Flag only, from botFlag.ts): the flag goal this decision; urgent ones are walked
+ * even while trading paint, and flag goals replace the lanes, push points and guard spots.
+ */
+export function think(m: BotMemory, inp: BrainInput, goals: TeamGoals, level: BotLevel, cfg: BrainConfig, rand: () => number, flag: FlagGoal | null = null): BotDecision {
+  const flagOn = !!flag?.active;
+  const flagRush = flagOn && flag!.urgent;
   const o = m.out;
   o.hold = false;
   o.backOff = false;
@@ -364,8 +433,8 @@ export function think(m: BotMemory, inp: BrainInput, goals: TeamGoals, level: Bo
       m.target = e.index;
       m.targetSince = t;
       m.nextWobble = t; // fresh aim error for a fresh target
-      // Flank a far target now and then instead of trading paint head-on.
-      if (d > BRAIN.flankMinRange && rand() < level.flankChance) {
+      // Flank a far target now and then instead of trading paint head-on (not while on an urgent flag errand).
+      if (!flagRush && d > BRAIN.flankMinRange && rand() < level.flankChance) {
         const dx = (e.x - inp.x) / d;
         const dz = (e.z - inp.z) / d;
         const side = rand() < 0.5 ? -1 : 1;
@@ -398,12 +467,17 @@ export function think(m: BotMemory, inp: BrainInput, goals: TeamGoals, level: Bo
     o.errYaw = m.errYaw;
     o.errPitch = m.errPitch;
     o.fire = t - m.targetSince >= level.reaction && inp.shots > 0 && !inp.reloading;
-    if (inp.reloading) {
+    if (flagRush && !inp.reloading) {
+      // Capture the Flag: keep going (grab, carry home, return, stop the carrier), firing on the way.
+      followFlag(m, goals, flag!, inp.x, inp.z, t, rand);
+      m.mode = 'engage';
+    } else if (inp.reloading) {
       // Refilling with someone in sight: back off towards home.
       m.mode = 'refill';
       if (m.goalKind !== 'retreat') {
-        const hx = goals.home[0] - inp.x;
-        const hz = goals.home[2] - inp.z;
+        // Free-for-All has no home: straight away from whoever is in sight.
+        const hx = goals.retreatAway ? inp.x - e.x : goals.home[0] - inp.x;
+        const hz = goals.retreatAway ? inp.z - e.z : goals.home[2] - inp.z;
         const hl = Math.hypot(hx, hz) || 1;
         setGoal(m, 'retreat', { x: inp.x + (hx / hl) * BRAIN.retreatDistance, y: inp.y, z: inp.z + (hz / hl) * BRAIN.retreatDistance });
       }
@@ -427,16 +501,20 @@ export function think(m: BotMemory, inp: BrainInput, goals: TeamGoals, level: Bo
     return o;
   }
 
-  // Lost sight: chase to the last place they were seen for a while.
+  // Lost sight: chase to the last place they were seen for a while (not while on an urgent flag errand).
   m.strafe = 0;
-  if (m.target >= 0 && t - m.lastSeenTime < cfg.chaseTime) {
+  if (m.target >= 0 && t - m.lastSeenTime < cfg.chaseTime && !flagRush) {
     m.mode = 'chase';
     if (m.goalKind !== 'chase') setOpenGoal(m, goals, 'chase', m.lastSeenX, m.lastSeenY, m.lastSeenZ);
     if (Math.hypot(m.goalX - inp.x, m.goalZ - inp.z) < BRAIN.chaseReach) {
       m.target = -1;
       m.goalKind = 'none';
-      nextGoal(m, goals, t, rand);
+      if (flagOn) followFlag(m, goals, flag!, inp.x, inp.z, t, rand);
+      else nextGoal(m, goals, t, rand);
     }
+  } else if (flagOn) {
+    m.target = -1;
+    followFlag(m, goals, flag!, inp.x, inp.z, t, rand);
   } else if (m.target >= 0 || m.mode === 'engage' || m.mode === 'chase' || m.goalKind === 'approach' || m.goalKind === 'flank' || m.goalKind === 'retreat') {
     m.target = -1;
     m.goalKind = m.role === 'guard' ? 'none' : 'attack';
@@ -446,7 +524,7 @@ export function think(m: BotMemory, inp: BrainInput, goals: TeamGoals, level: Bo
   // Refill when low and nobody is around.
   if (inp.shots <= cfg.lowPaint && inp.shots < inp.tankSize && !inp.reloading) o.reload = true;
   if (inp.reloading || o.reload) m.mode = 'refill';
-  else if (m.mode === 'refill') m.mode = m.role === 'guard' ? 'guard' : 'push';
+  else if (m.mode === 'refill') m.mode = (m.role === 'guard' && goals.guard.length > 0) || m.goalKind === 'defend' ? 'guard' : 'push';
 
   // Splatted from out of view: turn towards it.
   if (t - inp.hitTime < BRAIN.awareTime) {
@@ -457,16 +535,29 @@ export function think(m: BotMemory, inp: BrainInput, goals: TeamGoals, level: Bo
 
   // Goal reached (and held long enough): on to the next.
   const arrived = Math.hypot(m.goalX - inp.x, m.goalZ - inp.z) < arriveRadiusFor(m.goalKind);
-  if (m.goalKind === 'none') nextGoal(m, goals, t, rand);
+  if (flagOn) {
+    // Capture the Flag: the next decision picks the next flag goal; a defend spot (or home, waiting for their own
+    // flag) is held, watching the enemy side, and a defender moves on to another spot after its hold.
+    if (arrived && flag!.hold && m.mode !== 'chase') {
+      o.hold = true;
+      if (!o.hasLook) {
+        o.hasLook = true;
+        o.lookX = goals.enemyHome[0];
+        o.lookZ = goals.enemyHome[2];
+      }
+      if (m.goalKind === 'defend' && t >= m.holdUntil) m.lane = (m.lane + 1) % Math.max(1, goals.lanes.length);
+    }
+  } else if (m.goalKind === 'none') nextGoal(m, goals, t, rand);
   else if (arrived && m.mode !== 'chase') {
     if (t >= m.holdUntil) nextGoal(m, goals, t, rand);
     else {
       o.hold = true;
       if (!o.hasLook) {
-        // Waiting at a spot: watch the enemy side.
+        // Waiting at a spot: watch the enemy side (Free-for-All: where a rival was last seen, else the middle).
         o.hasLook = true;
-        o.lookX = goals.enemyHome[0];
-        o.lookZ = goals.enemyHome[2];
+        const recent = goals.retreatAway && t - m.lastSeenTime < BRAIN.ffaWatchMemory;
+        o.lookX = recent ? m.lastSeenX : goals.enemyHome[0];
+        o.lookZ = recent ? m.lastSeenZ : goals.enemyHome[2];
       }
     }
   }

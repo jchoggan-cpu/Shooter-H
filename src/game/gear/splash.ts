@@ -1,4 +1,4 @@
-import type { TeamId } from '../match/teams';
+import { rivalSides, type Side } from '../match/teams';
 
 /**
  * How gear paint turns into splats (pure), so that every item counts the same way as the starter: 3 splats paint
@@ -13,7 +13,8 @@ import type { TeamId } from '../match/teams';
 
 export interface SplashPerson {
   index: number;
-  team: TeamId;
+  /** The owner's side (`sideOf`: their team, or in Free-for-All the owner's own): only rivals count. */
+  team: Side;
   /** Feet position, body height and radius (m). */
   x: number;
   y: number;
@@ -44,14 +45,14 @@ export function splashVictims(
   py: number,
   pz: number,
   radius: number,
-  team: TeamId,
+  team: Side,
   people: readonly SplashPerson[],
   out: number[],
   clear: (person: SplashPerson) => boolean = () => true,
 ): number {
   let n = 0;
   for (const p of people) {
-    if (p.team === team || p.out) continue;
+    if (!rivalSides(p.team, team) || p.out) continue;
     if (distanceToBody(px, py, pz, p) > radius) continue;
     if (!clear(p)) continue;
     out[n++] = p.index;

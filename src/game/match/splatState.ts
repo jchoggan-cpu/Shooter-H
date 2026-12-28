@@ -1,5 +1,5 @@
 import { freshTarget, hitTarget, tickTarget, type TargetRules, type TargetState } from '../paint/targetState';
-import { paintCounts, type TeamId } from './teams';
+import { paintCounts, type Side } from './teams';
 
 /**
  * A player's or bot's paint state (pure): Step 1's target state machine (take `hitsToOut` splats, sit out
@@ -16,7 +16,7 @@ export interface ParticipantState {
   shield: number;
 }
 
-/** What a paintball did to someone: counted, painted them out, or nothing (team-mate, shielded, already out). */
+/** What a paintball did to someone: counted, painted them out, or nothing (same side, shielded, already out). */
 export type SplatResult = 'splat' | 'out' | 'friendly' | 'shielded' | 'ignored';
 
 /** Fresh at the start of a match: in play, no splats, with a spawn shield. */
@@ -29,11 +29,11 @@ export const isTargetable = (s: ParticipantState) => !isOut(s) && s.shield <= 0;
 
 export function splatParticipant(
   s: ParticipantState,
-  shooterTeam: TeamId,
-  victimTeam: TeamId,
+  shooterSide: Side,
+  victimSide: Side,
   rules: ParticipantRules,
 ): { state: ParticipantState; result: SplatResult } {
-  if (!paintCounts(shooterTeam, victimTeam)) return { state: s, result: 'friendly' };
+  if (!paintCounts(shooterSide, victimSide)) return { state: s, result: 'friendly' };
   if (isOut(s)) return { state: s, result: 'ignored' };
   if (s.shield > 0) return { state: s, result: 'shielded' };
   const r = hitTarget(s.target, rules);

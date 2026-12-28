@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { MATCH } from '../../config/constants';
-import { addSkillShow, awards, createMatch, formatClock, leader, plural, recordHit, recordPaintOut, recordSplat, tickMatch, type MatchRules } from './matchState';
-import { buildRoster } from './teams';
+import { FFA, MATCH } from '../../config/constants';
+import { addSkillShow, awards, bestOf, captureScored, createMatch, ffaAwards, ffaRanking, recordFlagFeed, spreadAward, formatClock, leader, plural, recordHit, recordPaintOut, recordSplat, tickMatch, type MatchRules } from './matchState';
+import { buildFfaRoster, buildRoster } from './teams';
 
 const RULES: MatchRules = { scoreToWin: MATCH.scoreToWin, duration: MATCH.duration, feedSize: MATCH.feedSize };
 const roster = buildRoster(4, { level: 'rookie', playerHits: 3, botHits: 3 }, () => 0.5);
@@ -116,5 +116,161 @@ describe('addSkillShow', () => {
     const list = [show('pad', 1, 0), show('pad', 2, 1), show('stomp', 1, 2)];
     addSkillShow(list, show('pad', 1, 3), 24);
     expect(list.map((s) => `${s.kind}${s.index}@${s.at}`)).toEqual(['pad2@1', 'stomp1@2', 'pad1@3']);
+  });
+});
+
+describe('Capture the Flag scoring (matchState)', () => {
+  const FLAG_RULES: MatchRules = { scoreToWin: 3, duration: 300, feedSize: MATCH.feedSize, paintOutsScore: false };
+
+  it('counts paint-outs in the stats and feed but never scores them', () => {
+    const m = createMatch(8, FLAG_RULES);
+    for (let i = 0; i < 10; i++) expect(recordPaintOut(m, 0, 5, roster, FLAG_RULES)).toBe(false);
+    expect(m.scores).toEqual({ pink: 0, teal: 0 });
+    expect(m.stats[0].paintOuts).toBe(10);
+    expect(m.over).toBe(false);
+    expect(m.feed.at(-1)).toMatchObject({ by: 0, victim: 5 });
+  });
+
+  it('ends at the target once the captures (counted into the scores by the flag rules) reach it', () => {
+    const m = createMatch(8, FLAG_RULES);
+    m.scores.teal = 2;
+    expect(captureScored(m, 'teal', FLAG_RULES)).toBe(false);
+    expect(m.over).toBe(false);
+    m.scores.teal = 3;
+    expect(captureScored(m, 'teal', FLAG_RULES)).toBe(true);
+    expect(m).toMatchObject({ over: true, winner: 'teal', endReason: 'score', scores: { pink: 0, teal: 3 } });
+    m.scores.pink = 3;
+    expect(captureScored(m, 'pink', FLAG_RULES)).toBe(false);
+    expect(m.winner).toBe('teal');
+  });
+
+  it('a level score when time runs out is a tie', () => {
+    const m = createMatch(8, FLAG_RULES);
+    m.scores.pink = 1;
+    m.scores.teal = 1;
+    expect(tickMatch(m, 301)).toBe(true);
+    expect(m.winner).toBe('tie');
+  });
+
+  it('adds flag lines to the same feed, with their kind and flag', () => {
+    const m = createMatch(8, FLAG_RULES);
+    recordFlagFeed(m, 'grab', 4, 'pink', FLAG_RULES);
+    recordFlagFeed(m, 'home', -1, 'pink', FLAG_RULES);
+    expect(m.feed.map((f) => [f.kind, f.by, f.flag, f.victim])).toEqual([
+      ['grab', 4, 'pink', -1],
+      ['home', -1, 'pink', -1],
+    ]);
+  });
+
+  it('Team Splat rules without paintOutsScore still score paint-outs', () => {
+    const m = createMatch(8, RULES);
+    recordPaintOut(m, 0, 5, roster, RULES);
+    expect(m.scores.pink).toBe(1);
+  });
+});
+
+describe('bestOf and spreadAward', () => {
+  it('compares item by item and gives full ties to the lower index', () => {
+    const scores = [
+      [1, 5],
+      [2, 0],
+      [2, 0],
+    ];
+    expect(bestOf(3, (i) => scores[i])).toBe(1);
+    expect(bestOf(1, () => [0])).toBe(0);
+  });
+
+  it('Most Paint Spread goes to nobody at 0', () => {
+    const m = createMatch(4, RULES);
+    expect(spreadAward(m).winner).toBe(-1);
+    recordSplat(m, 2);
+    expect(spreadAward(m)).toMatchObject({ winner: 2, value: 1, detail: 'splat placed' });
+  });
+});
+
+describe('Free-for-All match', () => {
+  const FFA_RULES: MatchRules = { scoreToWin: FFA.scoreToWin, duration: FFA.duration, feedSize: MATCH.feedSize, perPlace: true };
+  const ffa = buildFfaRoster(6, { level: 'rookie', playerHits: 3, botHits: 3 }, () => 0.5);
+
+  it('scores a paint-out for the shooter themselves, never a team, and feeds it', () => {
+    const m = createMatch(6, FFA_RULES);
+    // 0 and 2 are both "pink" in the roster, but nobody shares a side in Free-for-All.
+    expect(ffa[0].team).toBe(ffa[2].team);
+    expect(recordPaintOut(m, 0, 2, ffa, FFA_RULES)).toBe(false);
+    recordPaintOut(m, 3, 0, ffa, FFA_RULES);
+    recordPaintOut(m, 3, 5, ffa, FFA_RULES);
+    expect(m.points).toEqual([1, 0, 0, 2, 0, 0]);
+    expect(m.scores).toEqual({ pink: 0, teal: 0 });
+    expect(m.feed.map((f) => [f.by, f.victim])).toEqual([
+      [0, 2],
+      [3, 0],
+      [3, 5],
+    ]);
+  });
+
+  it('ends when someone reaches the target, with them alone in first place, and ignores anything after', () => {
+    const m = createMatch(6, FFA_RULES);
+    for (let i = 0; i < FFA.scoreToWin - 1; i++) expect(recordPaintOut(m, 4, i % 2 ? 1 : 2, ffa, FFA_RULES)).toBe(false);
+    recordPaintOut(m, 1, 4, ffa, FFA_RULES);
+    expect(recordPaintOut(m, 4, 3, ffa, FFA_RULES)).toBe(true);
+    expect(m).toMatchObject({ over: true, endReason: 'score' });
+    expect(recordPaintOut(m, 0, 4, ffa, FFA_RULES)).toBe(false);
+    expect(m.points[4]).toBe(FFA.scoreToWin);
+    expect(m.points[0]).toBe(0);
+  });
+
+  it('at the bell the highest points win; equal top points share first place', () => {
+    const m = createMatch(6, FFA_RULES);
+    recordPaintOut(m, 2, 0, ffa, FFA_RULES);
+    recordPaintOut(m, 5, 0, ffa, FFA_RULES);
+    recordPaintOut(m, 1, 0, ffa, FFA_RULES);
+    recordPaintOut(m, 5, 3, ffa, FFA_RULES);
+    recordPaintOut(m, 2, 3, ffa, FFA_RULES);
+    expect(tickMatch(m, FFA.duration)).toBe(true);
+    expect(m).toMatchObject({ over: true, endReason: 'time' });
+    const firsts = ffaRanking(m.points, m.stats).filter((r) => r.place === 1).map((r) => r.index).sort();
+    expect(firsts).toEqual([2, 5]);
+  });
+
+  it('without stats (the HUD on every device) ranks by points, then the lower index', () => {
+    expect(ffaRanking([2, 5, 2, 0], []).map((r) => [r.index, r.place])).toEqual([
+      [1, 1],
+      [0, 2],
+      [2, 2],
+      [3, 4],
+    ]);
+  });
+
+  it('ranks by points, then fewer times painted out, then splats landed, then the lower index; equal points share a place', () => {
+    const st = (timesOut: number, splatsLanded = 0) => ({ paintOuts: 0, timesOut, splatsPlaced: 0, splatsLanded });
+    const r = ffaRanking([3, 5, 3, 0, 3], [st(2), st(9), st(1), st(0), st(2, 4)]);
+    expect(r.map((x) => x.index)).toEqual([1, 2, 4, 0, 3]);
+    expect(r.map((x) => x.place)).toEqual([1, 2, 2, 2, 5]);
+    expect(ffaRanking([2, 2], [st(0), st(0)]).map((x) => [x.index, x.place])).toEqual([
+      [0, 1],
+      [1, 1],
+    ]);
+  });
+
+  it('awards Most Paint-Outs, Most Paint Spread and Best Dodger (fewest times painted out among those who scored)', () => {
+    const m = createMatch(6, FFA_RULES);
+    expect(ffaAwards(m).map((a) => [a.title, a.winner])).toEqual([
+      ['Most Paint-Outs', -1],
+      ['Most Paint Spread', -1],
+      ['Best Dodger', -1],
+    ]);
+    recordPaintOut(m, 1, 0, ffa, FFA_RULES);
+    recordPaintOut(m, 1, 2, ffa, FFA_RULES);
+    recordPaintOut(m, 2, 1, ffa, FFA_RULES);
+    recordPaintOut(m, 5, 1, ffa, FFA_RULES);
+    // 3 never scored and was never painted out: no Best Dodger for standing still.
+    recordSplat(m, 2);
+    recordSplat(m, 2);
+    const a = ffaAwards(m);
+    expect(a[0]).toMatchObject({ title: 'Most Paint-Outs', winner: 1, value: 2 });
+    expect(a[1]).toMatchObject({ title: 'Most Paint Spread', winner: 2, value: 2 });
+    // 5 scored and was never painted out (2 was once, 1 twice).
+    expect(a[2]).toMatchObject({ title: 'Best Dodger', winner: 5, value: 0, detail: 'times painted out' });
+    for (const x of a) expect(`${x.title} ${x.detail}`).not.toMatch(/kill|die|damage/i);
   });
 });

@@ -8,8 +8,9 @@ import { activeGear, type Inventory } from '../game/gear/inventory';
 import { useGameStore } from '../state/gameStore';
 import { applyInv, applyWorld, pickupToast } from './gearSync';
 import { net } from './link';
-import { ByteWriter, decodeSnapshot, encodePose, freshPose, type NetEvent, type Snapshot } from './protocol';
-import { applyEntity, feedFrom, type EntityChange } from './snapshot';
+import { playFlag } from '../game/paint/paintAudio';
+import { ByteWriter, decodeSnapshot, encodePose, freshPose, freshSnapshot, type NetEvent, type Snapshot } from './protocol';
+import { applyEntity, applyFlags, applyPoints, feedFrom, type EntityChange } from './snapshot';
 import { session } from './session';
 
 /** Own gear moments a guest already made itself (its own pump and dry clicks): the host's copy is not played again. */
@@ -18,14 +19,15 @@ const OWN_FX = new Set(['pump', 'empty']);
 /**
  * Step 3b, a guest's side of a round (inside the PaintSystem, in the physics world). The host decides; this puts
  * the host's word into the guest's mirror of the match: the snapshots (everyone's paint state, the clock and the
- * score; Puppets.tsx draws the others from them), and the events in order (splats, respawns, knocks, its own
- * inventory, the gear world, gear moments, ground paint). It sends this device's own pose 30 times a second.
+ * score, Capture the Flag's flags; Puppets.tsx draws the others from them), and the events in order (splats,
+ * respawns, knocks, its own inventory, the gear world, gear moments, ground paint, flag moments' sounds). It sends
+ * this device's own pose 30 times a second.
  */
 export function NetGuest({ match, runtime, paintGround }: { match: MatchRuntime; runtime: PaintRuntime; paintGround: (x: number, y: number, z: number, owner: number, radius: number) => void }) {
   const gear = runtime.gear!;
   const st = useMemo(
     () => ({
-      snap: { seq: 0, time: 0, timeLeft: 0, pink: 0, teal: 0, running: false, entities: [] } as Snapshot,
+      snap: freshSnapshot(),
       pose: freshPose(),
       writer: new ByteWriter(64),
       seq: 0,
@@ -74,6 +76,7 @@ export function NetGuest({ match, runtime, paintGround }: { match: MatchRuntime;
         match.match.scores.pink = ev.pink;
         match.match.scores.teal = ev.teal;
         match.match.feed = feedFrom(ev.feed, match.match.elapsed);
+        if (ev.pts) applyPoints(match.match.points, ev.pts);
         match.showScores();
         return;
       }
@@ -135,6 +138,10 @@ export function NetGuest({ match, runtime, paintGround }: { match: MatchRuntime;
       case 'paint':
         paintGround(ev.x, ev.y, ev.z, ev.o, ev.r);
         return;
+      case 'flag':
+        // A flag moment on the host (the flag state itself comes with the next snapshot).
+        playFlag(ev.e);
+        return;
       case 'skill':
         // Someone's stomp ring or bounce pad (this device draws its own already).
         if (ev.i !== me) match.showSkill(ev.s, ev.i, ev.x, ev.y, ev.z, ev.life);
@@ -173,6 +180,8 @@ export function NetGuest({ match, runtime, paintGround }: { match: MatchRuntime;
         match.match.scores.teal = s.teal;
         match.showScores();
       }
+      // Capture the Flag: where both flags are, who carries them, and the captures (drawn by FlagWorld, shown below).
+      if (match.flags && s.flags.length) applyFlags(match.flags, s.flags, match.match.scores, match.participants.length);
       const n = Math.min(s.entities.length, match.participants.length);
       for (let i = 0; i < n; i++) {
         const e = s.entities[i];
@@ -199,6 +208,9 @@ export function NetGuest({ match, runtime, paintGround }: { match: MatchRuntime;
       if (match.running) match.match.timeLeft = Math.max(0, match.match.timeLeft - dt);
     }
     match.syncHud();
+    // The flag chips and banner (written to the store only when they change) and the pointer (every step: this
+    // device's player moves itself).
+    if (match.flags) match.syncFlagHud();
     // The puppets move now, with this step's snapshots in.
     net.afterSnapshots?.();
   });

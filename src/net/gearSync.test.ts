@@ -4,7 +4,7 @@ import { GearRuntime, type GearHost } from '../game/gear/gearRuntime';
 import { freshInventory } from '../game/gear/inventory';
 import { placeMine } from '../game/gear/mines';
 import { getMap } from '../game/world/maps';
-import { applyInv, applyWorld, cosmeticSplatSize, invMessage, invSignature, pickupToast, stepMirror, worldMessage, worldSignature } from './gearSync';
+import { applyInv, applyWorld, cosmeticSplatSize, invMessage, invSignature, pickupToast, sideCode, sideFromCode, stepMirror, worldMessage, worldSignature } from './gearSync';
 
 const NO_HOST: GearHost = { spawn: () => {}, splat: () => {}, clear: () => true, paint: () => {}, push: () => {}, fx: () => {} };
 const teams = ['pink', 'pink', 'teal', 'teal'] as const;
@@ -110,5 +110,23 @@ describe('cosmetic splats', () => {
     expect(sizes.some((s) => s === 0)).toBe(true);
     expect(sizes.some((s) => s > 0)).toBe(true);
     expect(cosmeticSplatSize(SHOT_KIND.drip, 1, 0)).toBeGreaterThan(cosmeticSplatSize(SHOT_KIND.drip, 0, 0));
+  });
+});
+
+describe('gear sides on the wire', () => {
+  it('sends team sides as 0 / 1 and Free-for-All places as their index + 2, and reads them back', () => {
+    expect([sideCode('pink'), sideCode('teal'), sideCode('p0'), sideCode('p7')]).toEqual([0, 1, 2, 9]);
+    for (const s of ['pink', 'teal', 'p0', 'p3', 'p7']) expect(sideFromCode(sideCode(s))).toBe(s);
+    expect(sideFromCode(-1)).toBe('pink');
+    expect(sideFromCode(2.5)).toBe('pink');
+  });
+
+  it('a Free-for-All mine and shield reach the guest mirror with their owner\'s own side', () => {
+    const map = getMap('training');
+    const host = new GearRuntime(map.pickups ?? [], ['p0', 'p1', 'p2'], {} as GearHost);
+    host.mines.push(placeMine(3, 2, 'p2', 1, 0, 2));
+    const guest = new GearRuntime(map.pickups ?? [], ['p0', 'p1', 'p2'], {} as GearHost);
+    applyWorld(guest, worldMessage(host));
+    expect(guest.mines[0].team).toBe('p2');
   });
 });

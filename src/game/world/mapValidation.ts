@@ -5,8 +5,12 @@ import { isModelId, scatterVariants, worldAabb } from './mapGeometry';
 import { hasCollider, type EffectDef, type GameMap, type Vec3 } from './mapTypes';
 import { grassBudget } from './grassMath';
 import { scatterBudget } from './scatterMath';
+import { bouncePadProblems } from './bouncePadRules';
 import { pickupProblems } from './pickupPlacement';
+import { flagProblems } from './flagPlacement';
+import { ffaSpawnProblems } from './ffaSpawns';
 import { targetProblems } from './targetPlacement';
+import { moverProblems } from './movers';
 import { isTextureSet } from './textures';
 
 /**
@@ -219,6 +223,12 @@ export function validateMap(map: GameMap): string[] {
   validateLooks(map, err);
   for (const problem of targetProblems(map)) err(problem);
   for (const problem of pickupProblems(map)) err(problem);
+  // Capture the Flag: spots the map gives (derived ones are checked over every map in maps.test.ts).
+  if (map.flags) for (const problem of flagProblems(map, map.flags)) err(problem);
+  // Free-for-All: spawn spots the map gives (derived ones are checked over every map in maps.test.ts).
+  if (map.ffaSpawns) for (const problem of ffaSpawnProblems(map, map.ffaSpawns)) err(problem);
+  for (const problem of bouncePadProblems(map)) err(problem);
+  for (const problem of moverProblems(map)) err(problem);
   if ((map.targets?.length ?? 0) > MAP_LIMITS.maxTargets) err(`${map.targets!.length} targets exceeds ${MAP_LIMITS.maxTargets}`);
   const rim = map.theme.rimLight;
   if (rim && (!isColor(rim.color) || !inRange(rim.intensity, 0, 5))) err('rimLight needs a #rgb or #rrggbb colour and intensity 0..5');

@@ -64,10 +64,11 @@ npm run dev
 
 After a few seconds it prints a line like `Local: http://localhost:5173/`. Open that address in Chrome or
 Edge. Pick a mode: **Team Splat** (Pink against Teal with paint-bots; first team to 25 paint-outs, or the higher
-score after 5 minutes) or **Practice** (balloons and practice buddies on Mountain Pass and Training Ground). Pick a
+score after 5 minutes), **Capture the Flag** (see below), **Free-for-All** (everyone for themselves, see below) or **Practice** (balloons and practice buddies on Mountain
+Pass, Training Ground, Rainbow Park and Starlight Mall). The game remembers the mode you picked last. Pick a
 character: click the names to see each one turn round in the preview, with bars for size, speed, jump, how sturdy
 they are, how much paint they carry and how fast they fire, and their special skill. Then pick a
-map, and for Team Splat the team size, how tricky the paint-bots are, and how many splats paint you out
+map (Team Splat, Capture the Flag and Free-for-All work on every map; Practice only on the maps with balloons), and for Team Splat and Capture the Flag the team size (for Free-for-All how many players: 4, 6 or 8), how tricky the paint-bots are, and how many splats paint you out
 (2 "Dad mode", 3, or 4 "Kid mode"). Then click **Play**. The controls:
 
 - **W A S D**: move (forward, left, back, right)
@@ -80,7 +81,7 @@ map, and for Team Splat the team size, how tricky the paint-bots are, and how ma
 - **E**: use your character's skill (for example Whiskers' pounce or Big Bonk's ground stomp); the badge above the
   paint meter counts down until you can use it again
 - **V**: switch between first person (through the eyes) and third person (camera behind your character)
-- **Esc**: get your mouse back (in Team Splat this pauses the round: click **Resume** to carry on)
+- **Esc**: get your mouse back (in a round this pauses it: click **Resume** to carry on)
 
 Gear: everyone starts with the **Paint Popper**, which never runs out; every 8th ball is a sparkly **Lucky Glob** that
 splashes a little (watch the star charm grow when the next one is lucky). Glowing pads around the arena hold toy gear:
@@ -93,6 +94,45 @@ grab.
 - **F**: swap what you carry for the item you are standing on
 
 The gear card at the bottom of the screen shows what you have and how much paint or how many uses are left.
+
+**Capture the Flag** (Pink against Teal with paint-bots, no extra buttons: everything happens by walking into things):
+
+- Each team has a flag standing on a glowing pad at its base. A beam of light shows where it is.
+- **Grab** the other team's flag by walking into it. It goes on your back, and you walk a little slower.
+- **Capture** it by carrying it to your own pad while your own flag is at home. Your team gets a point. The first
+  team to 3 captures wins, or the team with more captures after 5 minutes ("It's a tie!" when it's level).
+- If your own flag has been taken, you can't capture: get it back first!
+- Painted out while carrying? You drop the flag where you were. Walk into **your own** dropped flag to send it home
+  straight away, or walk into the **other team's** dropped flag to pick it up again. A dropped flag nobody touches
+  goes home by itself after 20 seconds (the ring round it counts down).
+- Paint-outs don't score points in this mode, but they stop the flag carrier!
+- Under the clock it says which game it is. Under the score the flag badges show where each flag is: home, who has
+  it, or dropped (and how many seconds until it goes home). On a phone or tablet a badge shows up only while a flag
+  is away from home (the little flag in each score shows the rest). An arrow round the middle of the screen points
+  where to go next: the other team's flag, home when you carry it, or your own flag when it's lying dropped.
+- At the end there are prizes for the **Flag Hero** (most captures) and the **Best Defender** (most flags returned
+  and flag carriers stopped).
+
+You can play Capture the Flag on one computer, phone or tablet, or all together on home Wi-Fi (section 7: the
+host picks it in the lobby).
+
+**Free-for-All** (no teams: everyone is on their own, the paint-bots too):
+
+- Everyone gets their own paint colour (pink, teal, yellow, purple, orange, blue, lime or white). Your splats, your
+  name tag and your place on the scoreboard are all in your colour, so you can see who splatted whom.
+- Paint someone out to score **1 point**. The first to **10 points** wins, or whoever has the most after 5 minutes.
+  If two or more are level at the top it's a tie ("It's a tie between Ana and Pip!").
+- When you come back after being painted out, you start at the spot farthest from everyone else.
+- Your toys work against everyone else: mines pop on anyone but you, your shield stops everyone else's paint, and a
+  stomp knocks anyone near you.
+- At the top of the screen the left badge shows **you** (your place and points, like "2nd · 4 pts") and the right
+  badge shows who is in the lead (or who is right behind you when you are leading). On a computer a small list below
+  shows the top 3 and you.
+- At the end the podium shows 1st, 2nd and 3rd in their colours, then everyone else, with prizes for **Most
+  Paint-Outs**, **Most Paint Spread** and the **Best Dodger** (painted out the fewest times).
+
+Free-for-All works on one device (pick 4, 6 or 8 players: paint-bots fill the rest) and on home Wi-Fi (section 7:
+everyone gets their own place, and paint-bots fill up to the number of players the host picked, up to 8).
 
 **Leave the Command Prompt open while you play**: closing it stops the game. To stop it on purpose, click the
 Command Prompt and press **Ctrl + C**.
@@ -121,8 +161,8 @@ your own, open the game that runs on your PC:
 The touch controls come in three kinds: pick one under **Controls** on the start screen (or on the pause screen
 during a round). The phone remembers it.
 
-- **Tilt** (the default): tilt the phone to move, drag anywhere to look, and in Team Splat rounds paint shoots by
-  itself (auto-splat). Until tilting works (while the phone asks for permission, or before its first reading), your
+- **Tilt** (the default): tilt the phone to move, drag anywhere to look, and in every round with paint-bots (Team
+  Splat, Capture the Flag, Free-for-All; not Practice) paint shoots by itself (auto-splat). Until tilting works (while the phone asks for permission, or before its first reading), your
   left thumb moves you like in Thumbs. Its buttons: Splat!, Jump, the star (skill), Extra, Switch, View (camera behind
   / your eyes), Centre and II; there is no Crouch or Refill button (the tank refills by itself when it runs dry):
   pick Thumbs if you want those.
@@ -131,9 +171,9 @@ during a round). The phone remembers it.
 - **Thumbs**: the stick and drag-to-look described below, with auto-splat and a smaller Splat! button.
 - **Classic**: the stick and drag-to-look, no auto-splat (you press Splat! yourself).
 
-**Auto-splat** (On / Off, under Controls, for Tilt and Thumbs; **Team Splat rounds only**, so in Practice you press
-Splat! yourself): while the dot in the middle of the screen is on a player or paint-bot from the other team that you
-can see and reach, your blaster shoots by itself. It never shoots
+**Auto-splat** (On / Off, under Controls, for Tilt and Thumbs; **in every round, not in Practice**, where you press
+Splat! yourself): while the dot in the middle of the screen is on a player or paint-bot from the other team (in
+Free-for-All: anyone else) that you can see and reach, your blaster shoots by itself. It never shoots
 at your own team, at someone painted out or behind a shield, or at walls.
 
 The Thumbs and Classic controls:
@@ -169,7 +209,7 @@ Good to know:
 Phones and tablets use the **secure address** (it starts with `https://` and ends with `:4443`): it lets them move
 by tilting. The computer that hosts uses `http://localhost:4173/` as before.
 
-Everyone in the house in one Team Splat round: the PC hosts, and each phone, iPad or other computer joins with
+Everyone in the house in one round of Team Splat, Capture the Flag or Free-for-All: the PC hosts, and each phone, iPad or other computer joins with
 Safari (or Chrome / Edge). Paint-bots fill any empty places. Up to 8 people.
 
 **Once:** do sections 1 to 4 (install Node.js, get the code, open a Command Prompt in the game folder, `npm ci`).
@@ -223,8 +263,11 @@ Safari (or Chrome / Edge). Paint-bots fill any empty places. Up to 8 people.
    moves you). If the question didn't come up, tap **Tilt on** (bottom right) during the round. If you tap Don't
    Allow, the game uses Thumbs for this visit (your Controls choice stays Tilt); to be asked again, close Safari
    completely (swipe it away in the app switcher) and open the game again. Android phones don't ask.
-6. On the PC, choose the map, the team size and the paint-bots. Names go to Pink or Teal by themselves: tap a name
-   to move it to the other team (or **Balance teams**). Each person has their own "splats to paint you out": 2 (Dad
+6. On the PC, choose the game, **Team Splat**, **Capture the Flag** or **Free-for-All** (the PC remembers it for next
+   time; every phone shows which one it is while it waits), then the map, the team size (Free-for-All: how many
+   players, 4, 6 or 8) and the paint-bots. Names go to Pink or Teal by themselves: tap a name
+   to move it to the other team (or **Balance teams**). In Free-for-All there are no teams: the lobby lists everyone
+   with the colour they will play in. Each person has their own "splats to paint you out": 2 (Dad
    mode), 3, or 4 (Kid mode). Press **Play**.
 7. Everyone sees **Get ready!** and a 3-2-1 countdown, then the round starts on every screen at once. Click (or tap
    **Tap to get ready**) to take the controls.

@@ -3,7 +3,7 @@ import { NET, PHYSICS, type BotLevelId } from '../config/constants';
 import { isCharacterId, type CharacterId } from '../game/characters/characters';
 import { getMap } from '../game/world/maps';
 import { releaseCapture } from '../hooks/usePointerLock';
-import { useGameStore, type GameMode, type MatchResult } from '../state/gameStore';
+import { isMatchMode, useGameStore, type GameMode, type MatchResult } from '../state/gameStore';
 import { net } from './link';
 import {
   autoBalance,
@@ -24,6 +24,7 @@ import {
   type Lobby,
 } from './lobby';
 import type { GuardedPose } from './poseGuard';
+import { guestResult } from './snapshot';
 import { GuestRetry } from './guestRetry';
 import {
   decodeFire,
@@ -316,7 +317,7 @@ class Session {
     net.role = 'host';
     net.sendGuests = (b) => this.send(routed(0, b), b[0] === MSG.snapshot);
     const s = game();
-    this.lobby = createLobby({ name: s.playerName || 'Host', character: s.characterId }, { mapId: s.mapId, teamSize: s.teamSize, level: s.botLevel });
+    this.lobby = createLobby({ name: s.playerName || 'Host', character: s.characterId }, { mapId: s.mapId, teamSize: s.teamSize, ffaSize: s.ffaSize, level: s.botLevel, mode: s.matchMode });
     this.hostHidden = typeof document !== 'undefined' && document.hidden;
     game().setNet({ role: 'host', started: false, pausedBy: null, countdown: null, hostAway: false });
     this.keepMode();
@@ -345,7 +346,10 @@ class Session {
     const s = game();
     if (o.mapId) s.setMapId(this.lobby.options.mapId);
     s.setTeamSize(this.lobby.options.teamSize);
+    s.setFfaSize(this.lobby.options.ffaSize);
     if (o.level) s.setBotLevel(o.level as BotLevelId);
+    // The host's pick is remembered on this computer, like its start screen's.
+    if (o.mode) s.setMatchMode(this.lobby.options.mode);
     this.pushLobby();
   }
   moveTeam(id: number) {
@@ -381,7 +385,7 @@ class Session {
     const roster = startRound(lobby);
     // -1 when the host only runs the game: it watches (net/Spectator.tsx) and plays no place.
     const me = lobby.players.find((p) => p.host)!.slot;
-    const msg: StartMsg = { round: ++this.round, mapId: lobby.options.mapId, teamSize: lobby.options.teamSize, level: lobby.options.level, roster, started: false };
+    const msg: StartMsg = { round: ++this.round, mapId: lobby.options.mapId, teamSize: lobby.options.teamSize, level: lobby.options.level, roster, started: false, mode: lobby.options.mode };
     setUi({ watching: me < 0, watch: -1 });
     this.setupRound(msg, me);
     const map = getMap(msg.mapId);
@@ -474,9 +478,9 @@ class Session {
   }
 
   /** The round ended on the host: everyone sees the results. */
-  finished(result: MatchResult, stats: [number, number, number][]) {
+  finished(result: MatchResult, stats: [number, number, number][], flagStats?: [number, number, number][]) {
     if (net.role !== 'host') return;
-    const msg: OverMsg = { winner: result.winner, endReason: result.endReason, scores: result.scores, awards: result.awards, stats };
+    const msg: OverMsg = { winner: result.winner, endReason: result.endReason, scores: result.scores, awards: result.awards, stats, mode: result.mode ?? 'splat', ...(flagStats ? { flagStats } : {}), ...(result.ranking ? { ranking: result.ranking } : {}) };
     net.sendGuests(encodeJson(MSG.over, msg));
   }
 
@@ -619,7 +623,7 @@ class Session {
       if (d.connected) d.away = true;
     }
     if (fresh) {
-      const msg: StartMsg = { round: setup.round, mapId: setup.mapId, teamSize: setup.teamSize, level: setup.level as BotLevelId, roster: setup.roster.map((r, i) => (i === p.slot ? { ...r, client: id } : r)), started: true };
+      const msg: StartMsg = { round: setup.round, mapId: setup.mapId, teamSize: setup.teamSize, level: setup.level as BotLevelId, roster: setup.roster.map((r, i) => (i === p.slot ? { ...r, client: id } : r)), started: true, mode: setup.mode };
       setup.roster = msg.roster;
       this.loaded.delete(id);
       this.handBackOnLoad.add(id);
@@ -844,21 +848,22 @@ class Session {
   /** Both sides: this device is set up for round `m`, playing roster place `me`. */
   private setupRound(m: StartMsg, me: number) {
     net.resetRound();
-    net.setup = { round: m.round, mapId: m.mapId, teamSize: m.teamSize, level: m.level, roster: m.roster, me, started: m.started };
+    const mode = isMatchMode(m.mode) ? m.mode : 'splat';
+    net.setup = { round: m.round, mapId: m.mapId, teamSize: m.teamSize, level: m.level, roster: m.roster, me, started: m.started, mode };
     const s = game();
     s.setMapId(m.mapId);
     s.setTeamSize(m.teamSize);
     s.setBotLevel(m.level);
     if (s.mode !== 'team') s.setMode('team');
     game().setNet({ started: false, pausedBy: null, countdown: null });
-    game().startMatch();
+    // The round's mode is the host's, never this device's own start-screen pick (it shows on get-ready at once).
+    game().startMatch(mode);
   }
 
   private overAsGuest(m: OverMsg) {
     const setup = net.setup;
     if (!setup) return;
-    const [paintOuts, timesOut, splatsPlaced] = m.stats[setup.me] ?? [0, 0, 0];
-    game().endMatch({ winner: m.winner, endReason: m.endReason, scores: m.scores, awards: m.awards, mine: { paintOuts, timesOut, splatsPlaced } });
+    game().endMatch(guestResult(m, setup.me));
     releaseCapture({ quiet: true });
   }
 
@@ -1019,7 +1024,8 @@ class Session {
     releaseCapture({ quiet: true });
   }
 
-  /** Playing together is Team Splat: remembers the start screen's mode once, for `endGame` to put back. */
+  /** Playing together is a team round (its match mode is the host's lobby pick): remembers the start screen's mode
+   *  once, for `endGame` to put back. */
   private keepMode() {
     const s = game();
     if (this.modeBefore === null) this.modeBefore = s.mode;

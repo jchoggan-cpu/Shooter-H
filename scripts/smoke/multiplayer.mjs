@@ -10,7 +10,8 @@
  *
  * Options: --port 4173 (the host server's port)  --url <base> (use a server that is already running instead, e.g.
  *          http://localhost:5173 for `npm run dev`)  --map training  --level rookie  --shots <folder>  --scale 1
- *          --guest-quality low (the iPhone guest's ?quality)
+ *          --guest-quality low (the iPhone guest's ?quality)  --only flag (just the lobby, the Capture the Flag round
+ *          and "The host left")  --only ffa (just the lobby, the Free-for-All round and "The host left")
  *          --secure (Step 3c: the guests open the secure address https://localhost:<secure port> and play over wss;
  *          the host stays on http; --secure-port 4443). Guest B plays with ?controls=classic either way, so its
  *          checks are the Step 3b ones (auto-splat would fire at people on its own).
@@ -26,7 +27,19 @@
  * ("Waiting for the host's screen", nobody may resume) and back; results on all three; Play again from a guest.
  * Round 2 (host only: "Play on this computer too" off): guest B renamed "Jason" (the host's name) keeps it; the host
  * takes no place and watches; guest A closes its page and a paint-bot takes its place after the (shortened) away
- * timeout; A opens the page again and its device token puts it back in the same place. Closing the host shows "The
+ * timeout; A opens the page again and its device token puts it back in the same place; results, back to the lobby.
+ * Round 3, Capture the Flag (still host only, the paint-bots held still): the host picks the mode in the lobby, both guests see it there and on
+ * their get-ready card and HUD; guest A grabs the other team's flag (teleported onto it by the hooks; the host judges
+ * the grab from A's poses): the host and guest B see A carrying it on its back, A sees its banner and walks slower;
+ * A teleported home while carrying drops it on the host (no free capture), then, handed the flag on its own pad by
+ * the host's hook, captures (score 1 on all three); A grabs it again and is painted out (the host's hook): the
+ * flag drops and everyone sees it where the host dropped it; A grabs it again and its page goes away: the flag drops too; results
+ * show Capture the Flag on all three. Round 4, Free-for-All (the host plays again, the paint-bot held still): the host
+ * picks the mode and 4 players (no team columns), the guests see it; everyone has their own colour, the same on every
+ * device; paint-outs (the host's hooks) score for the painter and the points reach every device (leaderboard, the
+ * guest's own pill, feed); guest B pauses and every "Paused by" card shows the Free-for-All scores; guest A's
+ * connection drops and it comes back to its place with its point and colour;
+ * results rank everyone on all three. Closing the host shows "The
  * host left". It prints the bandwidth, the round trip and the host's shot checks (localhost only: no real Wi-Fi).
  */
 import { spawn } from 'node:child_process';
@@ -45,6 +58,8 @@ const level = args.level ?? 'rookie';
 const shots = args.shots ?? null;
 const scale = Number(args.scale ?? 1);
 const guestQuality = args['guest-quality'] ?? 'low';
+/** `--only flag`: the lobby and the Capture the Flag round only; `--only ffa`: the lobby and the Free-for-All round only. */
+const only = args.only ?? null;
 const secure = 'secure' in args;
 const securePort = Number(args['secure-port'] ?? 4443);
 const guestBase = secure ? `https://localhost:${securePort}` : base;
@@ -291,6 +306,8 @@ const aimAndFire = async (d, p, n) =>
     },
     [p, n],
   );
+/** Turns `d`'s camera to world point `p` without firing. */
+const lookAt = (d, p) => aimAndFire(d, p, 0);
 const clampSpot = (x, z) => {
   let cx = Math.max(-16, Math.min(16, x));
   const cz = Math.max(-16, Math.min(16, z));
@@ -312,6 +329,321 @@ const startRound = async (label, devs) => {
   for (const d of devs) await ev(d, () => window.__match.resume());
   for (const d of devs) check(await until(d, () => window.__match.state().running, null, 120000), `${d.label}: ${label} runs after the countdown`);
 };
+
+/** Capture the Flag: participant `index`'s team, and the other team's. */
+const teams = (state, index) => {
+  const own = state.roster[index].team;
+  return { own, enemy: own === 'pink' ? 'teal' : 'pink' };
+};
+const flagsOf = (d) => ev(d, () => window.__match.flags());
+
+/**
+ * Round 3: Capture the Flag on home Wi-Fi, the host only running the game (a spectator round in flag mode). Guest A
+ * grabs, captures, grabs again and is painted out; everyone follows it from the host's snapshots.
+ */
+async function flagRound() {
+  // Host only (round 2 left it so; with --only flag it is unticked here).
+  if ((await netOf(host)).lobby.players.find((p) => p.host)?.plays !== false) {
+    await host.page.locator('[data-net=host-plays]').click();
+    await until(host, () => window.__net.inspect().lobby.players.find((p) => p.host)?.plays === false, null, 20000);
+  }
+  // The host picks Capture the Flag; it is remembered on the host's computer and shows in the guests' lobbies.
+  await host.page.locator('[data-lobby-mode=flag]').click();
+  check(await until(host, () => window.__net.inspect().lobby.options.mode === 'flag' && localStorage.getItem('splat-squad:matchMode') === 'flag', null, 20000), 'the host picks Capture the Flag in the lobby (and it is remembered)');
+  for (const g of guests) check(await until(g, () => /Capture the Flag/.test(document.querySelector('[data-testid=guest-options] .lobby-mode')?.textContent ?? '') && !!document.querySelector('.overlay.lobby .flag-help'), null, 20000), `${g.label} sees Capture the Flag in its lobby`);
+  await shot(host, '20-flag-host-lobby');
+  await shot(guestB, '21-flag-guest-lobby-iphone');
+  // Remembers the game mode each guest's get-ready card showed (it is up for a moment only), or, on a page that
+  // still has the controls from the round before (no card, the HUD with the countdown over it), whether that HUD was
+  // flag mode. Installed only now (the pages stay loaded into the round): watching every DOM change from the start
+  // slowed rounds 1 and 2 enough at SwiftShader speeds to break the moving-bot hit check there.
+  for (const g of guests)
+    await ev(g, () => {
+      window.__sawModes = [];
+      window.__sawModesObs?.disconnect();
+      window.__sawModesObs = new MutationObserver(() => {
+        let t = document.querySelector('[data-net=ready] .round-mode')?.textContent ?? '';
+        if (!t && /\d/.test(document.querySelector('.countdown')?.textContent ?? '') && document.querySelector('.team-hud.flag-mode')) t = 'HUD: Capture the Flag';
+        if (t && !window.__sawModes.includes(t)) window.__sawModes.push(t);
+      });
+      window.__sawModesObs.observe(document, { subtree: true, childList: true, characterData: true });
+    });
+
+  await startRound('the Capture the Flag round', all);
+  await ev(host, () => window.__match.setTimeLeft(1500));
+  // The paint-bots stand still and hold their fire on the host (`__match.holdBots`): at SwiftShader speeds the checks
+  // below take minutes, long enough for bots to grab, capture and even win the round meanwhile.
+  await ev(host, () => window.__match.holdBots(true));
+  for (const d of all) {
+    const st = await stateOf(d);
+    check(st.matchMode === 'flag' && !!(await flagsOf(d)) && (await ev(d, () => !!document.querySelector('.team-hud.flag-mode'))), `${d.label}: the round is Capture the Flag (match, HUD)`);
+  }
+  for (const g of guests) {
+    const seen = await ev(g, () => { window.__sawModesObs?.disconnect(); return window.__sawModes; });
+    check(seen.some((t) => /Capture the Flag/.test(t)), `${g.label}'s get-ready card (or its HUD under the countdown) said Capture the Flag (${seen.join(' / ') || 'nothing seen'})`);
+  }
+  for (const d of all) check(await until(d, () => { const f = window.__match.flags(); return f.pink.status === 'home' && f.teal.status === 'home'; }, null, 20000), `${d.label}: both flags start at home`);
+  const s3 = await stateOf(host);
+  note(`roster: ${s3.roster.map((r) => `${r.index} ${r.name} ${r.team}`).join(' · ')}`);
+  check(s3.spectator === true, 'the host only runs the game (a spectator round in flag mode)');
+  const meA = (await netOf(guestA)).me;
+  const meB = (await netOf(guestB)).me;
+  const nameA = s3.roster[meA].name;
+  const { own, enemy } = teams(s3, meA);
+  const bTeam = s3.roster[meB].team;
+  note(`guest A (${nameA}) is ${own}, guest B is ${bTeam}`);
+  await shot(guestB, '22-flag-round-iphone');
+
+  /** Guest A walks (teleports) onto the other team's flag wherever it is, until the host says A carries it. */
+  const grab = async () => {
+    for (let k = 0; k < 6; k++) {
+      await until(host, ([i]) => window.__match.state().people[i].status === 'ready', [meA], 30000);
+      await until(guestA, () => window.__match.state().player.status === 'ready', null, 20000);
+      const f = (await flagsOf(host))[enemy];
+      await ev(guestA, ([x, y, z]) => window.__player.teleport(x, y + 0.1, z), f.at);
+      if (await until(host, ([t, i]) => { const x = window.__match.flags()[t]; return x.status === 'carried' && x.carrier === i; }, [enemy, meA], 20000)) return true;
+      await diag(guestA, meA);
+    }
+    return false;
+  };
+
+  // Guest A grabs the flag: the host judges it from A's poses; everyone sees A carrying it.
+  check(await grab(), `the host sees guest A grab the ${enemy} flag (judged from A's poses)`);
+  for (const d of [host, guestB]) {
+    const ok = await until(d, ([t, i]) => { const f = window.__match.flags(); return f[t].status === 'carried' && f[t].carrier === i && f.onBack[t]; }, [enemy, meA], 20000);
+    if (!check(ok, `${d.label} sees guest A carrying the flag on its back`)) note(JSON.stringify(await flagsOf(d)));
+  }
+  check(await until(guestB, ([n, t]) => window.__match.state().feed.some((l) => l === `${n} grab ${t}`), [nameA, enemy], 15000), `guest B's feed says ${nameA} grabbed the ${enemy} flag`);
+  {
+    const ok = await until(guestA, ([t]) => { const f = window.__match.flags(); return f.carrying === t && f.hud.carrying && Math.abs(f.speedScale - 0.9) < 1e-6 && !!document.querySelector('.flag-banner'); }, [enemy], 20000);
+    if (!check(ok, 'guest A sees itself as the carrier (banner, HUD, slower walk)')) note(JSON.stringify(await flagsOf(guestA)));
+  }
+  // Pictures: guest B close by, looking at A; the host's camera following A.
+  {
+    const a = (await stateOf(guestB)).people[meA].feet;
+    // 4 m from A towards the middle of the map (the bases are at its ends).
+    await ev(guestB, ([x, y, z]) => window.__player.teleport(x + 2, y + 0.1, z - Math.sign(z || 1) * 4), a);
+    await sleep(1500);
+    const now = (await stateOf(guestB)).people[meA].feet;
+    await lookAt(guestB, [now[0], now[1] + 1.0, now[2]]);
+    await sleep(1000);
+    await shot(guestB, '23-flag-guest-sees-carrier-iphone');
+    await shot(guestA, '24-flag-carrier-banner');
+    for (let k = 0; k < 8; k++) {
+      const who = await host.page.locator('.watch-who').textContent().catch(() => '');
+      if (who?.includes(nameA)) break;
+      await host.page.locator('[data-net=watching] button').nth(1).click().catch(() => {});
+      await sleep(400);
+    }
+    await sleep(1500);
+    await shot(host, '25-flag-host-watches-carrier');
+  }
+
+  // No free ride: A teleports home while carrying, and the host drops the flag where A was (A's poses jumped).
+  // Then the host's hook hands A the flag on its own pad (walking it across the map would take minutes in
+  // SwiftShader) and A captures: score 1 everywhere, the flag back on its pad.
+  {
+    let captured = false;
+    for (let k = 0; k < 4 && !captured; k++) {
+      const home = (await flagsOf(guestA))[own].home;
+      await ev(guestA, ([x, y, z]) => window.__player.teleport(x, y + 0.1, z), home);
+      const there = await until(host, ([i, h]) => { const p = window.__match.state().people[i].feet; return Math.hypot(p[0] - h[0], p[2] - h[2]) < 1.5; }, [meA, home], 20000);
+      if (k === 0) {
+        const f = (await flagsOf(host))[enemy];
+        const sc = (await stateOf(host)).scores[own];
+        check(there && f.status === 'dropped' && sc === 0, `guest A teleported home while carrying: the host drops the flag where A was, no capture (${f.status}, ${own} ${sc})`);
+      }
+      await ev(host, ([t, i]) => window.__match.giveFlag(t, i), [enemy, meA]);
+      captured = await until(host, ([t]) => window.__match.state().scores[t] >= 1, [own], 20000);
+    }
+    check(captured, `guest A captures the flag at its own base (host: ${JSON.stringify((await stateOf(host)).scores)})`);
+    for (const d of all) {
+      const ok = await until(d, ([t]) => window.__match.state().scores[t] === 1 && document.querySelector(`.scoreboard .score.${t} strong`)?.textContent === '1', [own], 20000);
+      if (!check(ok, `${d.label} shows ${own} 1 capture (score and HUD)`))
+        note(`${d.label}: ${await ev(d, ([t]) => JSON.stringify({ scores: window.__match.state().scores, hud: document.querySelector(`.scoreboard .score.${t} strong`)?.textContent }), [own])}`);
+    }
+    check(await until(guestB, ([n, t]) => window.__match.state().feed.some((l) => l === `${n} capture ${t}`) && window.__match.flags()[t].status === 'home', [nameA, enemy], 15000), `guest B's feed says ${nameA} captured, and the flag is home again`);
+    await shot(guestA, '26-flag-captured');
+  }
+
+  // A grabs it again and is painted out: the flag drops where A was, and everyone sees it lying there with its timer.
+  // Each device notes the first drop it sees from before the grab (it lasts only until someone touches it or its
+  // timer runs out), and the guests' must match the host's.
+  {
+    const fl = await flagsOf(guestA);
+    // Guest B waits off to one side of the middle: it never touches either flag.
+    const [bx, bz] = clampSpot((fl.pink.home[0] + fl.teal.home[0]) / 2 + 6, (fl.pink.home[2] + fl.teal.home[2]) / 2 + 6);
+    await ev(guestB, ([x, z]) => window.__player.teleport(x, 0.1, z), [bx, bz]);
+    for (const d of all)
+      await ev(d, ([t]) => {
+        window.__sawDrop = null;
+        clearInterval(window.__dropWatch);
+        window.__dropWatch = setInterval(() => {
+          const f = window.__match.flags();
+          if (!window.__sawDrop && f[t].status === 'dropped' && f[t].returnIn > 0 && f.hud[t].status === 'dropped' && !f.onBack[t]) window.__sawDrop = { at: f[t].at, returnIn: f[t].returnIn };
+        }, 40);
+      }, [enemy]);
+    check(await grab(), 'guest A grabs the flag again');
+    const otherSide = s3.roster.findIndex((r) => r.team !== own);
+    let out = false;
+    for (let k = 0; k < 40 && !out; k++) {
+      out = (await stateOf(host)).people[meA].status === 'out';
+      if (!out && (await ev(host, ([t, i]) => window.__match.flags()[t].carrier === i, [enemy, meA]))) await ev(host, ([v, b]) => window.__match.splat(v, b), [meA, otherSide]);
+      if (!out) await sleep(150);
+    }
+    check(out, 'guest A (the carrier) is painted out (the host\'s hook)');
+    const hostDrop = (await until(host, () => !!window.__sawDrop, null, 10000)) ? await ev(host, () => window.__sawDrop) : null;
+    check(!!hostDrop, `the ${enemy} flag drops on the host${hostDrop ? ` (at ${hostDrop.at.join(', ')})` : ''}`);
+    const spot = hostDrop?.at ?? (await flagsOf(host))[enemy].at;
+    // A picture of it lying there with its return ring, from about 5 m away (guest B never touches it).
+    await ev(guestB, ([x, y, z]) => window.__player.teleport(x + 2, y + 0.1, z - Math.sign(z || 1) * 4.5), spot);
+    await sleep(1200);
+    await lookAt(guestB, [spot[0], spot[1] + 0.3, spot[2]]);
+    await sleep(1000);
+    await shot(guestB, '27-flag-dropped-iphone');
+    await shot(guestA, '28-flag-dropped-carrier-out');
+    for (const d of guests) {
+      const ok = await until(d, () => !!window.__sawDrop, null, 20000);
+      const seen = await ev(d, () => window.__sawDrop);
+      const off = seen ? flat(seen.at, spot) : 99;
+      if (!check(ok && off < 0.1, `${d.label} sees the flag dropped where it fell, with its return timer (${off.toFixed(2)} m off, ${seen?.returnIn ?? '-'} s left)`)) note(JSON.stringify(await flagsOf(d)));
+    }
+    for (const d of all) await ev(d, () => clearInterval(window.__dropWatch));
+    const back = (await stateOf(host)).feed.filter((l) => / (return|home|grab) /.test(l));
+    note(`the host's flag feed now: ${back.join('; ')}`);
+  }
+
+  // A guest whose page goes away while carrying drops the flag too (the host's away check), and comes back.
+  {
+    if (check(await grab(), 'guest A grabs the flag once more')) {
+      await ev(guestA, () => window.__net.away(true));
+      const dropped = await until(host, ([t, i]) => { const f = window.__match.flags()[t]; return f.carrier !== i && f.status !== 'carried'; }, [enemy, meA], 20000);
+      const f = (await flagsOf(host))[enemy];
+      check(dropped && (await netOf(host)).drives.find((d) => d.index === meA)?.away === true, `guest A going away (page hidden) drops the flag on the host (now ${f.status})`);
+      check(await until(guestB, ([t, i]) => window.__match.flags()[t].carrier !== i, [enemy, meA], 20000), 'guest B no longer sees guest A carrying it');
+      await ev(guestA, () => window.__net.away(false));
+      check(await until(host, ([i]) => window.__net.inspect().drives.find((d) => d.index === i)?.away === false, [meA], 20000), 'guest A is back from away');
+    }
+  }
+
+  // Results: Capture the Flag on all three, with the flag awards and the guest's own flag numbers.
+  {
+    await ev(host, () => window.__match.setTimeLeft(1));
+    for (const d of all) {
+      const ok = await until(d, () => document.querySelector('.overlay.end .round-mode')?.textContent === 'Capture the Flag' && /Flag Hero/.test(document.querySelector('.overlay.end .awards')?.textContent ?? ''), null, 60000);
+      check(ok, `${d.label}: the results show Capture the Flag and its awards`);
+    }
+    check(await until(guestA, () => /1 capture/.test(document.querySelector('.overlay.end .flag-mine')?.textContent ?? ''), null, 10000), "guest A's results show its own capture");
+    await shot(guestA, '29-flag-results');
+    await shot(guestB, '30-flag-results-iphone');
+  }
+}
+
+/** Host-side: `by` paints `victim` out (hook splats, once the spawn shield is gone); true when the host says out. */
+const paintOutOnHost = async (victim, by) => {
+  await until(host, ([v]) => { const p = window.__match.state().people[v]; return p.status === 'ready' && p.shield <= 0; }, [victim], 60000);
+  return until(
+    host,
+    ([v, b]) => {
+      if (window.__match.state().people[v].status !== 'out') window.__match.splat(v, b);
+      return window.__match.state().people[v].status === 'out';
+    },
+    [victim, by],
+    20000,
+  );
+};
+
+/**
+ * Round 4, Free-for-All on home Wi-Fi, the host playing too: the host picks the mode (no team columns in the lobby),
+ * the guests see it; four places (three people, one paint-bot held still), every one with its own colour, the same on
+ * every device; paint-outs score for the painter and the points reach every device (leaderboard, the guest's own
+ * pill); a guest whose connection drops comes back to the same place with its points and colour; results rank
+ * everyone on all three.
+ */
+async function ffaRound() {
+  if ((await netOf(host)).lobby.players.find((p) => p.host)?.plays === false) {
+    await host.page.locator('[data-net=host-plays]').click();
+    await until(host, () => window.__net.inspect().lobby.players.find((p) => p.host)?.plays !== false, null, 20000);
+  }
+  await host.page.locator('[data-lobby-mode=ffa]').click();
+  await ev(host, () => window.__net.options({ ffaSize: 4 }));
+  check(await until(host, () => window.__net.inspect().lobby.options.mode === 'ffa' && window.__net.inspect().lobby.options.ffaSize === 4 && localStorage.getItem('splat-squad:matchMode') === 'ffa', null, 20000), 'the host picks Free-for-All for 4 players in the lobby (and it is remembered)');
+  check(await until(host, () => !!document.querySelector('[data-testid=lobby-ffa]') && !document.querySelector('.lobby-teams') && ![...document.querySelectorAll('.lobby-buttons button')].some((b) => /Balance/.test(b.textContent)), null, 10000), 'the host lobby lists everyone without team columns');
+  for (const g of guests) check(await until(g, () => /Free-for-All/.test(document.querySelector('[data-testid=guest-options] .lobby-mode')?.textContent ?? '') && !!document.querySelector('.overlay.lobby .ffa-help'), null, 20000), `${g.label} sees Free-for-All in its lobby`);
+  await shot(host, '40-ffa-host-lobby');
+  await shot(guestB, '41-ffa-guest-lobby-iphone');
+
+  await startRound('the Free-for-All round', all);
+  await ev(host, () => window.__match.setTimeLeft(1500));
+  await ev(host, () => window.__match.holdBots(true));
+  const s = await stateOf(host);
+  note(`roster: ${s.roster.map((r) => `${r.index} ${r.name}`).join(' · ')}`);
+  check(s.roster.length === 4 && s.people.filter((p) => p.human).length === 3 && s.spectator === false, 'four places: the host, two guests and one paint-bot');
+  const hostF = await ev(host, () => window.__match.ffa());
+  check(!!hostF && new Set(hostF.colors).size === 4, `everyone has their own colour (${hostF?.colors.join(' ')})`);
+  for (const d of all) {
+    const f = await ev(d, () => window.__match.ffa());
+    const st = await stateOf(d);
+    check(st.matchMode === 'ffa' && f && f.colors.join() === hostF.colors.join() && (await ev(d, () => !!document.querySelector('.team-hud.ffa-mode'))), `${d.label}: the round is Free-for-All with the same colours (HUD too)`);
+  }
+  const meH = (await netOf(host)).me;
+  const meA = (await netOf(guestA)).me;
+  const meB = (await netOf(guestB)).me;
+  const bot = s.people.findIndex((p) => !p.human);
+  await sleep(1500);
+  await shot(guestB, '42-ffa-round-iphone');
+  await shot(guestA, '43-ffa-round-guest');
+
+  // The host paints guest A out: one point for the host, seen everywhere.
+  check(await paintOutOnHost(meA, meH), 'the host paints guest A out');
+  for (const d of all) {
+    const ok = await until(d, ([h]) => window.__match.ffa().points[h] === 1 && window.__match.ffa().board.find((r) => r.index === h)?.place === 1, [meH], 20000);
+    check(ok, `${d.label} sees the host's point on its leaderboard`);
+  }
+  // Guest B paints out the paint-bot (judged by the host: here the host's hook lands it): guest B's own pill says so.
+  check(await paintOutOnHost(bot, meB), 'guest B paints the paint-bot out (on the host)');
+  check(await until(guestB, ([b]) => window.__match.ffa().points[b] === 1 && /1 pt/.test(document.querySelector('.ffa-pill.mine')?.textContent ?? ''), [meB], 20000), `guest B's own pill shows its point (${await ev(guestB, () => document.querySelector('.ffa-pill.mine')?.textContent ?? '')})`);
+  check(await until(guestA, ([h, b]) => window.__match.state().feed.filter((l) => / painted out /.test(l)).length >= 2 && window.__match.ffa().points[h] === 1 && window.__match.ffa().points[b] === 1, [meH, meB], 20000), "guest A's feed and points follow");
+  await shot(guestB, '44-ffa-scored-iphone');
+
+  // Guest A paints out guest B, then its connection drops: it comes back to the same place with its point and colour.
+  check(await paintOutOnHost(meB, meA), 'guest A paints guest B out');
+  check(await until(guestA, ([a]) => window.__match.ffa().points[a] === 1, [meA], 20000), 'guest A sees its own point');
+  const colorA = hostF.colors[meA];
+  const idA = (await netOf(guestA)).myId;
+  await ev(guestA, () => window.__net.drop());
+  check(await until(guestA, ([id]) => window.__net.inspect().status === 'open' && window.__net.inspect().myId !== id && window.__match?.state().phase === 'playing', [idA], 60000), 'guest A reconnects (a new relay id) after its connection drops');
+  check((await netOf(guestA)).me === meA, 'into the same place');
+  check(await until(guestA, ([a, c]) => window.__match.ffa().points[a] === 1 && window.__match.ffa().colors[a] === c, [meA, colorA], 20000), 'with its point and colour');
+
+  // Guest B pauses: every pause card shows the Free-for-All board (your place, the leader), never Pink against Teal.
+  await ev(guestB, () => window.__match.pause());
+  for (const d of [host, guestA]) {
+    const ok = await until(d, () => { const c = document.querySelector('[data-net=paused] [data-testid=ffa-pause]'); return !!c && !/Pink \d|Teal$/.test(document.querySelector('[data-net=paused] .pause-score')?.textContent ?? ''); }, null, 15000);
+    check(ok, `${d.label}: the "Paused by" card shows the Free-for-All scores (${await ev(d, () => document.querySelector('[data-net=paused] .pause-score')?.textContent ?? 'none')})`);
+  }
+  check(/You: 1st · 1 pt|You: \d\w\w · 1 pt/.test(await ev(guestA, () => document.querySelector('[data-net=paused] .pause-score')?.textContent ?? '')), "guest A's pause card shows its own place and point");
+  await shot(guestA, '44b-ffa-paused-guest');
+  await ev(guestA, () => {
+    window.__net.resume();
+    window.__match.resume();
+  });
+  for (const d of all) {
+    if (d !== guestA) await ev(d, () => window.__match.resume());
+    check(await until(d, () => window.__match.state().running === true, null, 15000), `${d.label}: the Free-for-All round carries on after Resume`);
+  }
+
+  // Results: everyone ranked on all three.
+  await ev(host, () => window.__match.setTimeLeft(1));
+  for (const d of all) {
+    const ok = await until(d, () => document.querySelector('.overlay.end .round-mode')?.textContent === 'Free-for-All' && !!document.querySelector('[data-testid=ffa-ranking]') && /Most Paint-Outs/.test(document.querySelector('.overlay.end .awards')?.textContent ?? ''), null, 60000);
+    check(ok, `${d.label}: the results rank everyone in Free-for-All, with its awards`);
+  }
+  check(await until(guestB, () => /\(you\)/.test(document.querySelector('[data-testid=ffa-ranking]')?.textContent ?? ''), null, 10000), "guest B's results mark its own place");
+  await shot(host, '45-ffa-results-host');
+  await shot(guestB, '46-ffa-results-iphone');
+  await ev(host, () => window.__match.holdBots(false));
+}
 
 try {
   // -------------------------------------------------------------------------------------------------------------
@@ -351,6 +683,7 @@ try {
   await shot(host, '01-host-lobby');
   await shot(guestB, '02-guest-lobby-iphone');
 
+  if (!only) {
   // -------------------------------------------------------------------------------------------------------------
   // Round 1
   // -------------------------------------------------------------------------------------------------------------
@@ -724,6 +1057,24 @@ try {
     const off = await hostSeesGuest(guestA, placeBefore, 1.5, 30000);
     if (!check(off < 1.5, `guest A carries on where the bot left it (${off.toFixed(2)} m)`)) await diag(guestA, placeBefore);
     await shot(guestA, '15-rejoined');
+    // Results, then back to the lobby for the Capture the Flag round.
+    await ev(host, () => window.__match.setTimeLeft(1));
+    for (const d of all) check(await until(d, () => !!document.querySelector('.overlay.end'), null, 60000), `${d.label}: round 2's results show`);
+    await guestB.page.locator('.end-buttons .play').tap();
+    for (const d of all)
+      if (!check(await until(d, () => !!document.querySelector('.overlay.lobby'), null, 90000), `${d.label}: back in the lobby after round 2`))
+        note(`${d.label} shows: ${await ev(d, () => JSON.stringify({ overlay: [...document.querySelectorAll('.overlay')].map((e) => e.className), phase: window.__match?.state?.().phase, net: window.__net.inspect().status, lobby: window.__net.inspect().lobby?.phase }))}`);
+  }
+  }
+
+  if (!only || only === 'flag') await flagRound();
+  if (!only || only === 'ffa') {
+    if (!only) {
+      // Back to the lobby from the flag round's results.
+      await guestB.page.locator('.end-buttons .play').tap();
+      for (const d of all) check(await until(d, () => !!document.querySelector('.overlay.lobby'), null, 90000), `${d.label}: back in the lobby for Free-for-All`);
+    }
+    await ffaRound();
   }
 
   // The host closes: guests see "The host left".
@@ -732,7 +1083,8 @@ try {
     for (const g of guests) check(await until(g, () => !!document.querySelector('[data-net=host-left]'), null, 30000), `${g.label} shows "The host left"`);
     await shot(guestB, '16-host-left-iphone');
     await guestB.page.locator('[data-net=host-left] .play').tap();
-    check(await until(guestB, () => !!document.querySelector('.overlay.start .together'), null, 10000), 'its button goes back to the start screen');
+    if (!check(await until(guestB, () => !!document.querySelector('.overlay.start .together'), null, 30000), 'its button goes back to the start screen'))
+      note(`guest B shows: ${await ev(guestB, () => JSON.stringify({ overlay: [...document.querySelectorAll('.overlay, .hud')].map((e) => e.className), state: window.__match?.state?.(), net: window.__net.inspect().status, left: window.__net.inspect().left }))}`);
   }
 } catch (e) {
   check(false, `the script ran to the end (${e.message.split('\n')[0]})`);

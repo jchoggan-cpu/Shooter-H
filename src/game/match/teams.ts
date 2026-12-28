@@ -1,4 +1,5 @@
-import { TEAM_COLORS, type BotLevelId } from '../../config/constants';
+import { FFA, TEAM_COLORS, type BotLevelId } from '../../config/constants';
+import type { MatchMode } from '../../state/gameStore';
 import type { CharacterId } from '../characters/characters';
 import type { GameMap, SpawnPoint, TeamId, Vec3 } from '../world/mapTypes';
 
@@ -73,10 +74,58 @@ export function buildRoster(
 }
 
 /**
- * Friendly fire is off: paint from a team-mate passes straight through. Only the other team's paint counts.
- * (Your own paint never hits you either: it starts inside your own body.)
+ * Free-for-All line-up: `size` players in all; the player is place 0, the rest are bots. Everyone is on their own
+ * (`sideOf`); the `team` field is only kept for code that needs one (alternating Pink / Teal, never compared).
  */
-export const paintCounts = (shooterTeam: TeamId, targetTeam: TeamId) => shooterTeam !== targetTeam;
+export function buildFfaRoster(
+  size: number,
+  opts: { level: BotLevelId; playerHits: number; botHits: number; playerName?: string },
+  rand: () => number = Math.random,
+): RosterEntry[] {
+  const names = pickBotNames(size - 1, rand);
+  const out: RosterEntry[] = [{ index: 0, name: opts.playerName ?? 'You', team: 'pink', isPlayer: true, hitsToOut: opts.playerHits, level: opts.level }];
+  for (let i = 1; i < size; i++) out.push({ index: i, name: names[i - 1], team: i % 2 ? 'teal' : 'pink', isPlayer: false, hitsToOut: opts.botHits, level: opts.level });
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Sides: the one place that decides who is against whom and whose paint is which colour. Every "is this the other
+// team?" question in the game (paint hits, balloon splashes, mines, one-sided shields, stomps, auto-splat, bots'
+// targets, name tags) asks `rivals` / `rivalSides`, and every paint colour comes from `paintColorOf`, so a new mode
+// is one change here.
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * Who someone plays for: their team ('pink' / 'teal') in a team mode, or in Free-for-All their own place
+ * ('p0', 'p1', ...), so nobody shares a side.
+ */
+export type Side = string;
+
+/** The side of roster entry `e` in `mode`. */
+export const sideOf = (mode: MatchMode, e: Pick<RosterEntry, 'index' | 'team'>): Side => (mode === 'ffa' ? `p${e.index}` : e.team);
+
+/** Whether two sides are against each other (paint counts, mines trigger, shields block, stomps knock). */
+export const rivalSides = (a: Side, b: Side): boolean => a !== b;
+
+/**
+ * Whether roster entries `a` and `b` are against each other in `mode` (never yourself): the same answer as
+ * `rivalSides(sideOf(mode, a), sideOf(mode, b))`, without making side strings (it runs in hot loops).
+ */
+export const rivals = (mode: MatchMode, a: Pick<RosterEntry, 'index' | 'team'>, b: Pick<RosterEntry, 'index' | 'team'>): boolean =>
+  a.index !== b.index && (mode === 'ffa' || a.team !== b.team);
+
+/** Free-for-All colour of place `index` (FFA.colors, the same on every device), and its name. */
+export const ffaColor = (index: number): string => FFA.colors[((index % FFA.colors.length) + FFA.colors.length) % FFA.colors.length];
+export const ffaColorName = (index: number): string => FFA.colorNames[((index % FFA.colorNames.length) + FFA.colorNames.length) % FFA.colorNames.length];
+
+/** The paint colour of roster entry `e` in `mode`: their team's, or in Free-for-All their own. */
+export const paintColorOf = (mode: MatchMode, e: Pick<RosterEntry, 'index' | 'team'>): string => (mode === 'ffa' ? ffaColor(e.index) : TEAM_COLORS[e.team]);
+
+/**
+ * Friendly fire is off: paint from your own side passes straight through; only a rival's paint counts. (Your own
+ * paint never hits you either: it starts inside your own body.)
+ */
+export const paintCounts = (shooterSide: Side, targetSide: Side) => rivalSides(shooterSide, targetSide);
 
 /** A team's spawn points: the ones marked for it, or, on a map without teams, the south half for Pink and the north for Teal. */
 export function teamSpawns(map: GameMap, team: TeamId): SpawnPoint[] {
@@ -91,17 +140,19 @@ export function baseCentre(spawns: SpawnPoint[]): Vec3 {
 }
 
 /**
- * Where to come back: the team spawn point farthest from everyone already standing around (so team-mates do not
- * pop out inside each other). `others` are the (x, z) of everyone in play; ties go to the earlier spawn.
+ * Where to come back: the spawn point farthest from everyone already standing around (so team-mates do not pop out
+ * inside each other). `others` are the (x, z) of everyone in play; anyone further than `enough` m is as good as
+ * nobody (6 m for team spawns, so the spawn order holds; Free-for-All passes Infinity: the spot farthest from
+ * everyone); ties go to the earlier spawn.
  */
-export function pickSpawn(spawns: SpawnPoint[], others: readonly { x: number; z: number }[]): SpawnPoint {
+export function pickSpawn(spawns: SpawnPoint[], others: readonly { x: number; z: number }[], enough = 6): SpawnPoint {
   let best = spawns[0];
   let bestD = -1;
   for (const sp of spawns) {
     let d = Infinity;
     for (const o of others) d = Math.min(d, Math.hypot(o.x - sp.position[0], o.z - sp.position[2]));
-    // Anyone further than 6 m away is as good as nobody: keep the spawn order then.
-    d = Math.min(d, 6);
+    // Anyone further than `enough` away is as good as nobody: keep the spawn order then.
+    d = Math.min(d, enough);
     if (d > bestD + 1e-9) {
       best = sp;
       bestD = d;

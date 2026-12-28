@@ -2,10 +2,11 @@ import { Suspense, useEffect, useMemo } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { ACESFilmicToneMapping, NoToneMapping } from 'three';
 import { Physics } from '@react-three/rapier';
-import { MATCH, PHYSICS } from '../config/constants';
+import { MATCH, MOVERS, PHYSICS } from '../config/constants';
 import { matchRunning, useGameStore } from '../state/gameStore';
 import { getMap } from './world/maps';
 import { MapEffects } from './world/MapEffects';
+import { BouncePads } from './world/BouncePads';
 import { MapDecorations } from './world/MapDecorations';
 import { MapEnvironment } from './world/MapEnvironment';
 import { MapRenderer } from './world/MapRenderer';
@@ -13,6 +14,9 @@ import { PerfStats } from './PerfStats';
 import { newPlayerEye, Player, SpawnView, type PlayerEye } from './player/Player';
 import { PaintSystem } from './paint/PaintSystem';
 import { MatchDirector } from './match/MatchDirector';
+import { FlagWorld } from './match/FlagWorld';
+import { MoverRuntime } from './world/moverRuntime';
+import { MoverCabins } from './world/MoverCabins';
 import { MatchRuntime, navGridFor } from './match/matchRuntime';
 import { exposeMatchTestHooks, exposeQualityTestHooks } from './player/testHooks';
 import { getCharacter, playerHitsToOut } from './characters/characters';
@@ -48,25 +52,32 @@ export function Game() {
   const quality = tierSettings(tier, lowFx);
   const adaptive = useGameStore((s) => s.qualityAuto) && !lowFx;
   const matchId = useGameStore((s) => s.matchId);
-  // Team Splat builds a fresh match (roster, bots, paint, player) for every round; its start screen shows the bare
+  // Every match mode builds a fresh match (roster, bots, paint, player) for every round; its start screen shows the bare
   // map. Practice is Step 1's yard of balloons and buddies.
   const teamScene = mode === 'team' && phase !== 'setup';
   const sceneKey = teamScene ? `match-${matchId}` : `${mode}-menu`;
   const match = useMemo(() => {
     if (!teamScene) return null;
-    const { teamSize, botLevel, handicap, characterId, quality: q, net: netState } = useGameStore.getState();
+    const { teamSize, ffaSize, botLevel, handicap, characterId, quality: q, net: netState, roundMode } = useGameStore.getState();
     const ragdollCap = tierSettings(q, useGameStore.getState().lowFx).ragdolls;
     // Step 3b: a home Wi-Fi round uses the host's line-up (the host's lobby), this device playing its own place.
     const setup = net.setup;
+    // Its mode is the host's lobby pick (in the round start), not this device's own start-screen one.
     if (netState.role !== 'solo' && setup && setup.mapId === map.id) {
       const roster = rosterEntries(setup.roster);
       const mine = roster[setup.me];
-      return new MatchRuntime(map, { teamSize: setup.teamSize, level: botLevel, playerHits: mine?.hitsToOut ?? MATCH.hitsToOut, ragdollCap, roster, me: setup.me, authority: netState.role === 'host' });
+      return new MatchRuntime(map, { teamSize: setup.teamSize, level: botLevel, playerHits: mine?.hitsToOut ?? MATCH.hitsToOut, ragdollCap, roster, me: setup.me, authority: netState.role === 'host', mode: setup.mode, round: setup.round });
     }
-    return new MatchRuntime(map, { teamSize, level: botLevel, playerHits: playerHitsToOut(getCharacter(characterId), handicap), ragdollCap });
+    return new MatchRuntime(map, { teamSize, ffaSize, level: botLevel, playerHits: playerHitsToOut(getCharacter(characterId), handicap), ragdollCap, mode: roundMode });
     // A new match only when the scene key (match id) or the map changes, not when options change mid-round.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, sceneKey]);
+  // Moving platforms (glass elevators) run on the match clock (the host's on a guest), or their own outside a match.
+  // A guest's match clock comes from the host once a frame; everywhere else it moves every physics step.
+  const movers = useMemo(
+    () => (map.movers?.length ? new MoverRuntime(map, match ? () => match.match.elapsed : undefined, useGameStore.getState().net.role === 'guest' ? MOVERS.clockHold : 0) : null),
+    [map, match],
+  );
   const spawn = match ? match.startSpawn(match.me) : map.spawnPoints[spawnIndex % map.spawnPoints.length];
   // The player's simulated eye, written each physics step; paintballs launch from it. Fresh per map, spawn and match.
   const characterId = useGameStore((s) => s.characterId);
@@ -102,18 +113,23 @@ export function Game() {
           {/* updatePriority -1: physics steps before every other useFrame, so the camera sees this frame's step. */}
           <Physics gravity={PHYSICS.gravity} timeStep={PHYSICS.timeStep} updatePriority={-1} debug={debugPhysics}>
             <MapRenderer map={map} />
+            {/* Before the player: each step the cabins move first, then the player rides them. */}
+            {movers && <MoverCabins map={map} runtime={movers} />}
             {/* Keyed by spawn and match so each builds a fresh player there (body, velocity, look). */}
             {/* Step 3b: a host that only runs the game has no player here, only a camera that watches. */}
-            {match?.spectator ? <Spectator match={match} /> : <Player key={`${sceneKey}-${spawn.id}-${characterId}`} spawn={spawn} eye={eye} match={match} map={map} />}
+            {match?.spectator ? <Spectator match={match} /> : <Player key={`${sceneKey}-${spawn.id}-${characterId}`} spawn={spawn} eye={eye} match={match} map={map} movers={movers} />}
             {/* The blaster, paintballs, splats, targets and bots: paintballs ray-cast this physics world. */}
-            <PaintSystem key={`${sceneKey}-${characterId}`} map={map} eye={eye} match={match} />
+            <PaintSystem key={`${sceneKey}-${characterId}`} map={map} eye={eye} match={match} movers={movers} />
             {match && <MatchDirector key={`${sceneKey}-director`} match={match} />}
+            {match?.flags && <FlagWorld key={`${sceneKey}-flags`} match={match} />}
           </Physics>
         </Suspense>
         {/* Decorations load their own models; they have no colliders, so they live outside the physics world. */}
         <Suspense fallback={null}>
           <MapDecorations map={map} density={quality.decorDensity} />
         </Suspense>
+        {/* Bounce pads: plain meshes with nothing to load, kept out of that Suspense so they never blink out. */}
+        {map.bouncePads?.length ? <BouncePads map={map} /> : null}
       </group>
       {/* Keyed by level: the composer's pass list is built once, so a different level builds a fresh chain. */}
       {quality.effects !== 'none' && <MapEffects key={`fx-${map.id}-${quality.effects}`} settings={map.theme.post} level={quality.effects} />}

@@ -15,6 +15,7 @@ import { isCharacterId } from '../characters/characters';
 import type { GearRuntime } from '../gear/gearRuntime';
 import { isPickupGear } from '../gear/gearDefs';
 import { dropItem } from '../gear/pickups';
+import { flagWinner } from '../match/flagState';
 
 /**
  * `?testhooks` (dev server only) exposes `window.__player`, `window.__paint` and `window.__match` so a headless browser, where
@@ -39,13 +40,15 @@ interface HookSources {
   camera: Camera;
   /** The character: id, skill timers, animation state, ragdoll, whether it is drawn. */
   character: () => unknown;
+  /** Moving platforms: each cabin's height and the latest step's carry of the player (null on maps without any). */
+  platforms?: () => unknown;
 }
 
 /**
  * `__player` (Step 2.5 additions): `character()` reads the character, its skill timers and animation / tumble state;
  * `pick(id)` picks another character (the player is rebuilt); `skill()` presses E; `thirdPerson(on)` sets the camera.
  */
-export function exposePlayerTestHooks({ sim, view, input, look, respawn, placeAt, camera, character }: HookSources): (() => void) | undefined {
+export function exposePlayerTestHooks({ sim, view, input, look, respawn, placeAt, camera, character, platforms }: HookSources): (() => void) | undefined {
   if (!enabled) return;
   const hooks = {
     state: () => {
@@ -64,6 +67,7 @@ export function exposePlayerTestHooks({ sim, view, input, look, respawn, placeAt
         /** Jump presses the physics step has taken (Step 3a: a touch Jump reached the player). */
         jumps: s.jumpSeen,
         takeoffs: s.takeoffs,
+        platforms: platforms?.() ?? null,
       };
     },
     /** Holds exactly these keys (the rest are released). */
@@ -195,9 +199,11 @@ export function exposeMatchTestHooks(match: MatchRuntime | null): (() => void) |
   if (!enabled) return;
   const store = useGameStore.getState;
   const hooks = {
-    start: (opts: { teamSize?: number; level?: 'rookie' | 'buddy' | 'tricky'; handicap?: number } = {}) => {
+    start: (opts: { teamSize?: number; ffaSize?: number; level?: 'rookie' | 'buddy' | 'tricky'; handicap?: number; matchMode?: 'splat' | 'flag' | 'ffa' } = {}) => {
       const s = store();
+      if (opts.matchMode) s.setMatchMode(opts.matchMode);
       if (opts.teamSize) s.setTeamSize(opts.teamSize);
+      if (opts.ffaSize) s.setFfaSize(opts.ffaSize);
       if (opts.level) s.setBotLevel(opts.level);
       if (opts.handicap) s.setHandicap(opts.handicap);
       store().startMatch();
@@ -219,6 +225,10 @@ export function exposeMatchTestHooks(match: MatchRuntime | null): (() => void) |
     protect: (on = true) => {
       match?.setTestProtection(on);
     },
+    /** Paint-bots stand still and hold their fire (on the device that runs them: one device, or the host). */
+    holdBots: (on = true) => {
+      match?.setTestBotsHeld(on);
+    },
     resume: () => store().setPointerLocked(true),
     state: () => {
       const s = store();
@@ -234,7 +244,8 @@ export function exposeMatchTestHooks(match: MatchRuntime | null): (() => void) |
         elapsed: m.elapsed,
         over: m.over,
         winner: m.winner,
-        feed: m.feed.map((f) => `${match.roster[f.by].name} painted out ${match.roster[f.victim].name}`),
+        feed: m.feed.map((f) => (f.kind ? `${match.roster[f.by]?.name ?? '-'} ${f.kind} ${f.flag}` : `${match.roster[f.by].name} painted out ${match.roster[f.victim].name}`)),
+        matchMode: match.mode,
         player: { feet: me.feet.toArray(), status: me.state.target.status, hits: me.state.target.hits, shield: me.state.shield, hitsToOut: me.rules.hitsToOut },
         roster: match.roster.map((r) => ({ index: r.index, name: r.name, team: r.team })),
         // Step 3b: this device's place and everyone as this device sees them.
@@ -265,6 +276,90 @@ export function exposeMatchTestHooks(match: MatchRuntime | null): (() => void) |
     },
     setTimeLeft: (seconds: number) => {
       if (match) match.match.timeLeft = seconds;
+    },
+    /**
+     * Capture the Flag: both flags (status, carrier, where, home, seconds to return), captures, everyone's flag
+     * numbers, the winner and what the HUD shows; null in Team Splat.
+     */
+    flags: () => {
+      const f = match?.flags;
+      if (!match || !f) return null;
+      const one = (t: 'pink' | 'teal') => {
+        const x = f.flags[t];
+        return { status: x.status, carrier: x.carrier, at: [x.x, x.y, x.z].map((v) => +v.toFixed(2)), home: [x.homeX, x.homeY, x.homeZ], returnIn: +x.returnIn.toFixed(2) };
+      };
+      return {
+        pink: one('pink'),
+        teal: one('teal'),
+        captures: { ...f.captures },
+        stats: f.stats.map((x) => ({ ...x })),
+        winner: flagWinner(f, match.flagRules),
+        carrying: match.carrying(match.me),
+        speedScale: match.carrierScale(match.me),
+        hud: store().flags,
+        // Per team: whether its carried flag hangs (shown) on the carrier's drawn body on this device.
+        onBack: Object.fromEntries(
+          (['pink', 'teal'] as const).map((t) => {
+            const x = f.flags[t];
+            const body = x.status === 'carried' ? match.participants[x.carrier]?.body : null;
+            return [t, !!body?.children.some((c) => c.userData.carriedFlag === t && c.visible)];
+          }),
+        ),
+      };
+    },
+    /**
+     * Capture the Flag: participant `index` carries `team`'s flag at once (as if they had walked into it). Test hooks
+     * only: it changes the state directly, without the flag event a real grab tells (no feed line, sound or net event;
+     * the next snapshot still carries the flag). Teleport first, then give: a carrier teleported drops the flag.
+     */
+    giveFlag: (team: 'pink' | 'teal', index: number) => {
+      const f = match?.flags?.flags[team];
+      const p = match?.participants[index];
+      if (!f || !p || p.entry.team === team) return false;
+      f.status = 'carried';
+      f.carrier = index;
+      f.returnIn = 0;
+      f.noGrab = -1;
+      f.x = p.feet.x;
+      f.y = p.feet.y;
+      f.z = p.feet.z;
+      match!.syncFlagHud();
+      return true;
+    },
+    /** Capture the Flag: puts `team`'s flag back on its pad at once (wherever it was). Like `giveFlag`, no flag event. */
+    sendHome: (team: 'pink' | 'teal') => {
+      const f = match?.flags?.flags[team];
+      if (!f) return;
+      f.status = 'home';
+      f.carrier = -1;
+      f.returnIn = 0;
+      f.noGrab = -1;
+      f.x = f.homeX;
+      f.y = f.homeY;
+      f.z = f.homeZ;
+      match!.syncFlagHud();
+    },
+    /** Capture the Flag: fast-forwards a dropped flag's return timer to `seconds` left. */
+    setReturnIn: (team: 'pink' | 'teal', seconds: number) => {
+      const f = match?.flags?.flags[team];
+      if (f && f.status === 'dropped') f.returnIn = seconds;
+    },
+    /**
+     * Free-for-All: everyone's points, paint colours and sides, who finished first, the spawn spots in use and what
+     * the leaderboard shows on this device; null in team modes.
+     */
+    ffa: () => {
+      if (!match || match.mode !== 'ffa') return null;
+      const s = store();
+      return {
+        points: [...match.match.points],
+        colors: [...match.colors],
+        sides: [...match.sides],
+        spawns: match.ffaSpawns.map((sp) => ({ id: sp.id, position: [...sp.position] })),
+        board: s.board.map((r) => ({ ...r })),
+        myIndex: s.myIndex,
+        rivals: match.participants.map((_, i) => match.rivals(match.me, i)),
+      };
     },
     /** (dirX, dirZ): the way the paint travels (default: from the shooter towards the victim). */
     splat: (victim: number, by: number, dirX?: number, dirZ?: number) => {

@@ -249,6 +249,99 @@ export const MATCH = {
   feedTime: 6,
 } as const;
 
+/**
+ * Capture the Flag (the `'flag'` game mode; rules in match/flagState.ts, flag spots in world/flagPlacement.ts). Each
+ * team's flag stands on a base pad at home; walk into the other team's flag to grab it, carry it to your own pad
+ * while your own flag is home to capture it. Paint-outs count in the stats but never score.
+ */
+export const CTF = {
+  /** First team to this many captures wins; otherwise the higher count when the clock runs out (equal: a tie). */
+  capturesToWin: 3,
+  /** Round length (s). */
+  duration: 300,
+  /** Walk within this distance (m, horizontally; and within `reachHeight` up or down) of a flag to grab or return it. */
+  grabRadius: 1.4,
+  /** A carrier within this distance (m) of their own flag's home spot captures (while their own flag is home). */
+  captureRadius: 2.2,
+  reachHeight: 1.8,
+  /** A dropped flag nobody touches goes home by itself after this long (s). */
+  returnTime: 20,
+  /** The carrier walks at this share of their speed, so defenders can catch them. */
+  carrierSpeedScale: 0.9,
+  /** A dropped flag lands on the nav grid: the nearest walkable node within this many cells of the carrier's feet
+   *  (horizontally further than `dropKeep` m away: the flag is moved onto that node); none at all, it goes home. */
+  dropRing: 30,
+  dropKeep: 1.2,
+  /** A carrier whose feet move further than this (m) in one physics step was put somewhere else without being
+   *  painted out (a fall out of the map, a stuck bot moved, a guest's frozen page catching up): the flag drops where
+   *  they last were. The fastest real move (a pounce or bounce pad, `NET.maxSpeed` 32 m/s) is about 0.5 m a step. */
+  jumpDrop: 3,
+  /** Map checks: flag spots at least this far apart (m) and this far from every spawn point and pickup spot. */
+  minApart: 24,
+  fromSpawn: 6,
+  fromPickup: 2,
+  /** A spawn point this far (m) or more above or below a flag spot is on another floor: `fromSpawn` does not apply
+   *  (Starlight Mall's flags stand on the floor above their team's spawns). */
+  otherFloor: 2.5,
+  /** A derived flag spot (no `map.flags`) starts from the centre of the team's spawns moved this far (m) towards the
+   *  other team's, so a grab isn't made among defenders just back with spawn shields (flagPlacement.ts). */
+  deriveInward: 6,
+  /** Drawn base pad radius (m) and the flag's pole height (m). */
+  padRadius: 1.25,
+  poleHeight: 2.3,
+  /** Bots in flag mode (botFlag.ts): defenders hold spots this far (m) from their flag towards the enemy; anyone
+   *  within `chaseRange` m of the enemy carrier chases it (defenders always); anyone within `returnRange` m of their
+   *  own dropped flag runs to return it (defenders always); goals that move further than `replan` m get a new path. */
+  defendDistance: 7,
+  chaseRange: 22,
+  returnRange: 30,
+  /** Slack (m) on `chaseRange` and `returnRange` for a bot already on that errand (no flipping at the edge). */
+  goalHysteresis: 3,
+  replan: 2.5,
+  /** Attackers first go through their lane point when the enemy flag is further than this (m), so they come by
+   *  different routes. */
+  laneFirst: 30,
+} as const;
+
+/**
+ * Free-for-All (the `'ffa'` game mode): no teams, everyone can splat everyone else, a paint-out scores 1 point for
+ * the shooter (matchState.ts). Spawn spots are `map.ffaSpawns` or derived from the nav grid (world/ffaSpawns.ts).
+ */
+export const FFA = {
+  /** First to this many points (paint-outs) wins; otherwise the highest score when the clock runs out (equal top
+   *  scores share first place). */
+  scoreToWin: 10,
+  /** Round length (s). */
+  duration: 300,
+  /** Players in all (the player plus bots) offered on the start screen; the most a home Wi-Fi round fills up to. */
+  sizes: [4, 6, 8] as readonly number[],
+  defaultSize: 6,
+  maxSize: 8,
+  /**
+   * Everyone's own paint colour by place index (`paintColorOf`, match/teams.ts), so every device agrees with no
+   * network data: bright, clearly different, told apart by lightness too (colour-blind aware), Pink and Teal first.
+   * No white or grey: the bots' shells are off-white, and pale splats vanish on light floors. The names show beside
+   * each person in the home Wi-Fi lobby (for anyone who can't tell two colours apart).
+   */
+  colors: ['#ff2d95', '#14e0c8', '#ffd21f', '#8b5cf6', '#ff7a1a', '#2f6bff', '#8ee000', '#d77bff'] as readonly string[],
+  colorNames: ['Pink', 'Teal', 'Yellow', 'Purple', 'Orange', 'Blue', 'Lime', 'Lilac'] as readonly string[],
+  /** Spawn spots: at least `minSpawns`, each `spawnApart` m (flat) from every other, `fromPickup` m from pickups and
+   *  `fromFlag` m from flag pads on the same floor (within `sameFloor` m up or down), and at least half of them
+   *  `fromBase` m from every team spawn (ffaSpawns.ts). Derived spots aim for `deriveCount`. */
+  minSpawns: 8,
+  spawnApart: 8,
+  fromPickup: 3,
+  fromFlag: 4,
+  fromBase: 10,
+  sameFloor: 2,
+  deriveCount: 12,
+  /** Bots never hang about this close to a spawn spot (m): roam points and goals are kept out of it. */
+  spawnKeepOut: 4,
+  /** Roam points spread over the map for bots (farthest-point sampled from the nav grid), and the lanes among them. */
+  roamPoints: 16,
+  lanes: 5,
+} as const;
+
 /** Paint-bots: body, movement and thinking. Per-level numbers are in BOT_LEVELS. */
 export const BOTS = {
   /** Capsule radius and total height (m) of a medium bot: a little slimmer and shorter than the player (a chunky
@@ -342,9 +435,14 @@ export const BRAIN = {
   strafeStopShare: 0.5,
   /** After a splat from out of view: aware all round, and turned towards it, for this long (s). */
   awareTime: 1.5,
+  /** Free-for-All: a bot waiting at a roam point watches where it last saw a rival, for this long (s); after that the
+   *  middle of the map (there is no enemy side to watch). */
+  ffaWatchMemory: 8,
   /** Goals count as reached within this distance (m); a chase ends within `chaseReach`. */
   arriveRadius: 2,
   chaseReach: 1.5,
+  /** Capture the Flag: a flag goal (grab, return, carry home) counts as reached only this close (m). */
+  flagArrive: 0.5,
   /** Seconds held at a guard spot (min + random) and at a push point on the enemy half. */
   guardHoldMin: 3,
   guardHoldRandom: 4,
@@ -477,6 +575,84 @@ export const NAV = {
   maxLayers: 4,
   /** A* gives up after expanding this many nodes. */
   maxExpansions: 30000,
+} as const;
+
+/**
+ * Map bounce pads (map.bouncePads, trampolines set into the ground): the pure rules are in world/bouncePadRules.ts.
+ * Launch heights stay low enough that the take-off speed, with a full sprint across, is under the host's pose limit
+ * (NET.maxSpeed).
+ */
+export const BOUNCE_PADS = {
+  /** Feet count as on a pad from this far below its top to `above` over it (m), like Bloop's pad. */
+  below: 0.1,
+  above: 0.35,
+  /** Allowed pad radius (m) and launch (peak height of the feet above the pad, m) in map data. */
+  minRadius: 0.6,
+  maxRadius: 3,
+  minLaunch: 1.5,
+  maxLaunch: 9,
+  /** The tallest body that bounces (m, Big Bonk is 2.0): the space over a pad up to launch + this is kept clear. */
+  bodyHeight: 2.1,
+  /** A pad's whole rim stays this far inside the playable area (m). */
+  edgeMargin: 0.5,
+  /** The ground under the pad's centre and at `rimSamples` points round its rim must be within this of its height (m). */
+  groundTolerance: 0.05,
+  rimSamples: 12,
+  /** Space kept between a pad's rim and spawns, pickups, flags, targets, other pads and elevator shafts (m). */
+  clearance: 1,
+} as const;
+
+/** Moving platforms (map.movers, glass elevators): riding rules, the clock, landing gates and the map checks' ranges. */
+export const MOVERS = {
+  /** Movers a map may have (each is a few kinematic bodies and draws). */
+  max: 4,
+  /** Feet within this of the floor's top count as standing on it (the controller keeps a 2 cm gap) (m). */
+  standBelow: 0.05,
+  standAbove: 0.12,
+  /** Rising faster than this (m/s) is a jump: the cabin does not hold the player down. */
+  jumpVy: 0.5,
+  /** Extra clearance when nudging someone out of the column's way, or out of a stopped cabin (m). */
+  nudgeGap: 0.03,
+  /** A landing's gate stays shut while the cabin floor is further than this from that landing (m). */
+  gateOpen: 0.3,
+  /** Clock: the runtime's own time is pulled this share of the way to the match clock each step... */
+  clockPull: 0.1,
+  /** ...snaps to it when further apart than this (s)... */
+  clockSnap: 0.5,
+  /** ...and stands still once the match clock has not moved for this long (paused) (s). */
+  clockHold: 0.15,
+  /** Map check ranges: footprint size each way (m), stop spacing (m), wait (s), speed (m/s), wall height (m). */
+  minSize: 1,
+  maxSize: 8,
+  minStopGap: 2.5,
+  minWait: 1,
+  maxWait: 30,
+  maxSpeed: 3,
+  minWallHeight: 0.5,
+  maxWallHeight: 4,
+  /** Spawns, pickups, targets and flags keep this far from a shaft (m). */
+  clearance: 0.6,
+  /** Default height of the drawn cabin walls (m). */
+  wallHeight: 2.6,
+  /**
+   * Depth (m) of the cabin floor's top slab, the part only the player's controller skips (MOVER_FLOOR_GROUPS in
+   * paintGroups.ts). Deeper than CHARACTER.snapToGround and stepHeight, so the controller never snaps or steps onto
+   * the solid column below it while the carry holds the feet on the floor (a unit test keeps it so).
+   */
+  floorSlab: 0.5,
+  /** Headroom checked above the top stop's floor (m): a tall character standing in the cabin, plus a jump's start. */
+  headroom: 2.2,
+  /** The shaft volume starts this far above the lowest stop, so the floor the cabin rests on is not "in" it (m). */
+  shaftFloorGap: 0.02,
+  /** Landing gate panels: how far outside the footprint they stand and how thick they are (m). */
+  gateOut: 0.08,
+  gateThick: 0.04,
+  /** Map check: decor reaching this far below the shaft's bottom counts as in it (a floor tile in the shaft) (m)... */
+  decorBelow: 0.05,
+  /** ...a stop needs walkable floor this far outside an open side (m)... */
+  landingProbe: 0.5,
+  /** ...level with the stop within this (m). */
+  landingLevel: 0.05,
 } as const;
 
 /** Step 2.5 character skills (E): effect strengths. Cooldowns and durations are in characters.ts (SKILLS). */
@@ -849,7 +1025,7 @@ export const NET = {
   /** WebSocket path on the same port as the game. */
   path: '/net',
   /** Bumped when messages change shape: an old page and a new host refuse each other politely. */
-  version: 1,
+  version: 3,
   /** Everyone in one game, the host included (two teams of four). */
   maxPlayers: 8,
   /** Longest name a player can pick (characters). */

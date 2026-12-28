@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useRapier, type RapierCollider, type RapierRigidBody } from '@react-three/rapier';
 import { Vector3, type Sprite } from 'three';
-import { ANIM, NET, PHYSICS, TEAM_COLORS } from '../config/constants';
+import { ANIM, NET, PHYSICS } from '../config/constants';
 import { BotBody } from '../game/bots/BotBody';
 import { botFace, botVariant, characterVariant, nameSeed, type BotVariant } from '../game/characters/botVariants';
 import { restInput, type CharacterRig, type RigInput } from '../game/characters/CharacterRig';
@@ -54,13 +54,20 @@ export function Puppets({ match, runtime }: { match: MatchRuntime; runtime: Pain
         .map((p) => {
           const def = p.entry.isPlayer ? getCharacter(p.entry.character) : null;
           const variant = def ? characterVariant(def) : botVariant(nameSeed(p.entry.name));
-          const rig = def ? makeCharacterRig(kit, def.id, p.entry.team) : makeBotRig(kit, variant, p.entry.team);
+          const rig = def ? makeCharacterRig(kit, def.id, match.paintColor(p.entry.index)) : makeBotRig(kit, variant, match.paintColor(p.entry.index));
           const at = p.feet.clone();
           return { index: p.entry.index, p, variant, rig, rigInput: { ...restInput(), feet: at.clone() }, body: null, collider: null, at, sample: freshSample(), wasOut: false, splatAt: -Infinity, tag: null };
         }),
     [match, kit],
   );
   useDeferredDispose(useMemo(() => ({ dispose: () => puppets.forEach((s) => s.rig.dispose()) }), [puppets]));
+  // Capture the Flag: a flag someone carries hangs on their drawn body (match/FlagWorld.tsx).
+  useEffect(() => {
+    for (const pp of puppets) pp.p.body = pp.rig.root;
+    return () => {
+      for (const pp of puppets) if (pp.p.body === pp.rig.root) pp.p.body = null;
+    };
+  }, [puppets]);
 
   useLayoutEffect(() => {
     const cleanups: (() => void)[] = [];
@@ -78,7 +85,7 @@ export function Puppets({ match, runtime }: { match: MatchRuntime; runtime: Pain
       pp.p.onSplat = (point, shooter, _r, dirX, dirZ) => {
         const len = Math.hypot(dirX, dirZ) || 1;
         pp.splatAt = match.match.elapsed;
-        pp.rig.hit(point, dirX / len, 0, dirZ / len, TEAM_COLORS[match.roster[shooter]?.team ?? 'pink'], pp.p.yaw);
+        pp.rig.hit(point, dirX / len, 0, dirZ / len, match.paintColor(shooter), pp.p.yaw);
       };
       pp.p.onKnock = (dx, dz) => pp.rig.stagger(dx, dz, pp.p.yaw);
       cleanups.push(() => {
@@ -183,7 +190,7 @@ export function Puppets({ match, runtime }: { match: MatchRuntime; runtime: Pain
       inp.detail = dist < ANIM.detailDistance ? 0 : dist < ANIM.halfRateDistance ? 1 : dist < ANIM.quarterRateDistance ? 2 : 3;
       inp.lookAt = null;
       inp.groundAt = groundAt;
-      pp.rig.holdGear(e?.held ?? 'splatShot', TEAM_COLORS[p.entry.team]);
+      pp.rig.holdGear(e?.held ?? 'splatShot', match.paintColor(p.entry.index));
       pp.rig.update(inp);
       if (pp.tag) {
         pp.tag.position.set(inp.feet.x, inp.feet.y + pp.variant.height + 0.35, inp.feet.z);
@@ -192,11 +199,10 @@ export function Puppets({ match, runtime }: { match: MatchRuntime; runtime: Pain
     }
   });
 
-  const myTeam = match.roster[match.me]?.team;
   return (
     <>
       {puppets.map((pp) => (
-        <BotBody key={pp.index} rig={pp.rig} team={pp.p.entry.team} name={pp.p.entry.name} friendly={pp.p.entry.team === myTeam} tagRef={(t) => void (pp.tag = t)} />
+        <BotBody key={pp.index} rig={pp.rig} color={match.paintColor(pp.index)} name={pp.p.entry.name} friendly={match.me >= 0 && !match.rivals(match.me, pp.index)} tagRef={(t) => void (pp.tag = t)} />
       ))}
     </>
   );

@@ -52,6 +52,10 @@ src/
       mapValidation.ts    structural and budget checks every map must pass (run by the unit tests)
       pickupPlacement.ts  checks map pickup spots: count, bounds, surface, solids, spawns, spacing, reachable, spread
                           over halves and lanes (pure, tested)
+      flagPlacement.ts    Capture the Flag spots: derived from the team spawns when a map gives none, where a dropped
+                          flag lands, and the map checks for flag spots (pure, tested)
+      ffaSpawns.ts        Free-for-All spots: given (map.ffaSpawns) or derived by farthest-point sampling on the nav
+                          grid, their checks, the start spots and the round's start seed (pure, tested)
       targetPlacement.ts  checks map targets: inside the map, clear of solids, spawns and each other, balloons at a
                           reachable height over a walkable surface, buddies standing on one (pure, tested)
       MapRenderer.tsx     instanced meshes and models + one fixed physics body for all static colliders
@@ -93,19 +97,29 @@ src/
       paintAudio.ts       WebAudio-synthesised pop, splat, balloon and painted-out sounds (no audio files)
       wobble.ts           painted-out spin / wobble / squish pose shared by buddies and bots (pure, tested)
     match/                Team Splat rules (Step 2, section 4)
-      teams.ts            teams, colours, silly bot names, roster, team spawns, spawn picking (pure, tested)
+      teams.ts            teams, colours, silly bot names, roster, team spawns, spawn picking, and the sides helper
+                          (sideOf / rivals / paintColorOf: who is against whom in every mode) (pure, tested)
+      ffaText.ts          Free-for-All words: places, "2nd · 4 pts", the pills, top 3 plus you, the winner line, the
+                          podium split, readable text on each colour (pure, tested)
       splatState.ts       a participant's splats, painted out, respawn and spawn shield (pure, tested)
       matchState.ts       scores, clock, feed, per-player stats, win / time-up, awards (pure, tested)
       matchRuntime.ts     one round: participants (player + bots), splat routing, respawns, HUD sync (glue)
       MatchDirector.tsx   steps the match each physics step while it is running
+      flagState.ts        Capture the Flag rules: grab, capture, return, drop, auto-return, win, awards (pure, tested)
+      flagModels.ts       procedural flags, base pads, beams and the return ring; FlagWorld.tsx draws them from the
+                          flag state (a carried flag hangs on the carrier's drawn body); flagPointer.ts: the HUD pointer
     bots/                 paint-bots (Step 2)
       navGrid.ts          multi-layer walkable grid built from the map data, flood fill from spawns (pure, tested)
       navPath.ts          A* on the grid with a reusable heap, string-pulling path smoothing (pure, tested)
-      botGoals.ts         per-team lane, attack and guard points from the bases and the grid (pure)
+      botGoals.ts         per-team lane, attack and guard points from the bases and the grid; Free-for-All roam
+                          points over the whole map (pure)
+      sightTurns.ts       which rivals in view get a bot's few sight rays first: the oldest answer (pure, tested)
       botBrain.ts         decisions: goals, sight cone, chase / engage / strafe / flank / refill, aim with lead (pure, tested)
       botMotion.ts        path following, strafing, acceleration, stuck detector (pure, tested)
       botGear.ts          gear choices: blaster by range, items worth walking to, balloons, mines, shields, mine
                           avoidance (pure, tested)
+      botFlag.ts          Capture the Flag roles (attack / defend) and goals: grab, carry home, return, stop the
+                          carrier, escort, defend (pure, tested)
       nameTag.ts          name-tag textures
       BotBody.tsx         one bot as drawn: its CharacterRig and name tag
       Bots.tsx            per-bot Rapier kinematic body + character controller, sight rays, path queue, firing,
@@ -637,6 +651,64 @@ adapting live to rotation, and light enough for a phone. Step 3b (home Wi-Fi mul
   triangles; low (487x1055) 230–270 ms, 209–223 calls; the same phone forced to high (780x1688) 1.05–1.14 s. The
   phone tier draws about 3x faster than high on the same screen. Bundle: +about 6 kB gzipped.
 
+### Splat Squad: Capture the Flag (game mode)
+A second match mode next to Team Splat (`MatchMode` 'splat' | 'flag' | 'ffa' in the store, the third being Free-for-All below; picked on the start screen and
+remembered; numbers in `CTF`). Each team's flag stands on a base pad at its home (`map.flags`, or derived: the centre
+of its team spawns moved about 6 m towards the other team, then the nearest nav node where a flag fits at least
+`CTF.fromSpawn` from every spawn, so grabs aren't made among defenders just back with spawn shields). Walking within `CTF.grabRadius` of the other team's flag picks it up; carrying it
+to your own pad while your own flag is home captures it (+1; 3 wins, else more captures after 5 minutes). A carrier
+painted out drops the flag on the nav grid (a carrier put somewhere else in one step, by a fall out of the map or a
+stuck bot's rescue, drops it where they were; whoever dropped it can't grab it back until out of reach); touched by its own team a dropped flag goes home, by the other team it is
+picked up again, untouched for 20 s it goes home by itself. Paint-outs count in the stats and feed but don't score.
+The carrier walks at 0.9 of their speed (Player and Bots). No new buttons: everything is walking into things.
+- `MatchRuntime` steps the pure rules (`flagState.ts`) every physics step from everyone's feet; captures count
+  straight into the match's scores object (one count), and `flagEventToMatch` (pure) adds feed lines and ends the
+  match on the winning capture; it writes the flag chips to the store when a shown value changes and the HUD pointer
+  (`flagPointer.ts`: your own dropped flag, home while carrying, else the other flag) every step; awards are Flag
+  Hero, Best Defender and Most Paint Spread.
+- Bots (`botFlag.ts`): one in three bots on a team defends; the rest attack (through their lane first, then to the
+  flag). Carrying, returning their own dropped flag and stopping the enemy carrier are urgent (walked while firing);
+  escorting and defending give way to fights. Holding goals and chasing the carrier stay out of the enemy base like
+  every other goal; the chase and return ranges have 3 m of slack once on that errand; a bot may walk to an item first
+  when its goal isn't urgent or the enemy flag is still far.
+- HUD: the mode's name under the clock, a flag in each score pill, flag chips under the score (on touch screens
+  only flags that are away, compact, with who has it), the carrier's banner, an arrow on an oval round the crosshair towards the goal. Short synthesised sounds for grab, capture,
+  return / home and drop (`playFlag`), on every device.
+- Home Wi-Fi: the host picks the mode in its lobby (`LobbyOptionsMsg.mode`, remembered on the host like its other
+  options); the round start carries it (`StartMsg.mode`, `net.setup.mode`) and the results carry it back with each
+  place's flag numbers (`OverMsg.mode`, `flagStats`). Only the host runs the flag rules: a guest's walking into a flag
+  is judged from its checked poses (the drive moves its place on the host), and an away guest or a paint-bot taking
+  a place drops a carried flag (`leftPlace`). Both flags ride in every snapshot (status, carrier, position to 1 cm,
+  return timer in tenths: 9 bytes a flag, about 360 B/s per guest at 20 snapshots a second; Team Splat adds one byte),
+  so a guest that reconnects is right again within one snapshot; flag moments also go as ordered `flag` events (the
+  sounds), and flag feed lines travel in the score event (`[id, by, -1, code]`). A guest's mirror puts the flags in
+  place (`applyFlags`), which drives its HUD, its own slower walk as a carrier (PoseGuard's speed cap is far above
+  either speed, so a carrier is never held back) and the drawn flags, on puppets' backs too.
+
+### Splat Squad: Free-for-All (game mode)
+The third match mode (`'ffa'`, numbers in `FFA`): no teams, everyone for themselves, on every map. A paint-out is a
+point for the painter (`modeRules('ffa')`: `perPlace`); first to 10, or the most points after 5 minutes; a shared top
+is a tie ("It's a tie between Ana and Pip!", "Nobody scored – it's a tie!"). One device: 4, 6 or 8 players with
+paint-bots; home Wi-Fi: every person a place (joining order, host first), bots fill to the host's count, max 8.
+- One helper answers "is this someone else?" everywhere (`match/teams.ts`): `sideOf(mode, entry)` is the team, or
+  `p<index>` in Free-for-All; `rivals` / `rivalSides` compare sides; `paintColorOf` gives the team colour or the
+  place's own (`FFA.colors`, 8 saturated colours, Pink and Teal first, none pale). Paint hits, splat rules, stomps,
+  auto-splat, bot sight, mines, shields, splashes and name tags all ask it; `GearRuntime` works on sides.
+- Spots (`world/ffaSpawns.ts`): `map.ffaSpawns`, or derived by farthest-point sampling on reachable nav nodes (12
+  aimed, clear of solids, pickups, flag pads, bounce pads and elevators, base-near nodes scored down). Place 0
+  starts on a seeded spot (`ffaStartSeed`: roster names and round, the same on every device), the others as far as
+  possible from those already given; respawns and rescues take the spot farthest from everyone in play.
+- Bots (`buildFfaGoals`): roam points spread over the map, away from the spawn spots; they hunt the nearest rival
+  they see, back off away from it to refill, and watch where they last saw one while waiting. Sight rays go to the
+  rival with the oldest answer first (`sightTurns.ts`), so no place is hunted more for its index (all modes).
+- HUD: your place and points and the leader in the pills (the next one when you lead), clock and "Free-for-All ·
+  first to 10", a top-3-plus-you row on desktop; the paint tank in your own colour. Results: a podium of up to three
+  places that scored, the rest below, awards Most Paint-Outs, Most Paint Spread and Best Dodger.
+- Home Wi-Fi: `LobbyOptionsMsg.ffaSize`; the lobby lists everyone in the colour (and colour name) they will play;
+  the score event carries every place's points (`pts`, `applyPoints`), a rejoin is sent the scores again, and
+  `OverMsg.ranking` carries the host's ranking. The HUD orders places by points then index on every device (guests
+  have no tie-break numbers). `NET.version` 3.
+
 ### Phase 3: Weapons and HUD (original plan, superseded by Splat Squad above)
 - Weapon view-model (boxes) parented to the camera; recoil kick and simple muzzle flash.
 - **Hitscan rifle:** on fire, Rapier `castRay` from the screen centre along the camera direction; first collider
@@ -764,7 +836,7 @@ looking and firing at once (three touches) too hard on an iPhone.
   tilt, auto-splat, the `tilt` layout; Tilt still starting (needs permission, asking, waiting for the first reading)
   = the `tilt` layout (with "Tilt on") plus the thumb stick, so nobody stands stuck; Thumbs = the Step 3a stick with a
   smaller Fire, auto-splat; Classic = Step 3a exactly, no auto-splat. A Tilt that can't work ('off') is drawn and
-  played as Thumbs. Auto-splat works in Team Splat rounds only (Practice targets are not candidates).
+  played as Thumbs. Auto-splat works in every match round (Team Splat, Capture the Flag, Free-for-All), not in Practice (its targets are not candidates); its sight ray ignores people, so it can fire at a rival standing behind someone else.
 - **Tilt maths** (`input/tiltMath.ts`, pure, `TILT` in constants). Each `deviceorientation` reading's beta / gamma
   becomes the direction of gravity in the device's axes (`Z(α)·X(β)·Y(γ)`, α drops out), turned into screen axes
   with `screen.orientation.angle` (or `window.orientation`). Using the vector, not the angles, avoids the gimbal

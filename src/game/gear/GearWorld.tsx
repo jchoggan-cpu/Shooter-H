@@ -291,7 +291,7 @@ export function GearWorld({ gear, runtime }: { gear: GearRuntime; runtime: Paint
   const drawMine = (v: (typeof mines)[number], mine: Mine, t: number) => {
     if (v.id !== mine.id) {
       v.id = mine.id;
-      v.mesh.geometry = worldGearGeometry('splatMine', TEAM_COLORS[mine.team]);
+      v.mesh.geometry = worldGearGeometry('splatMine', runtime.match?.paintColor(mine.owner) ?? TEAM_COLORS.pink);
     }
     v.mesh.visible = true;
     v.mesh.position.set(mine.x, mine.y + 0.02, mine.z);
@@ -308,7 +308,7 @@ export function GearWorld({ gear, runtime }: { gear: GearRuntime; runtime: Paint
   const drawShield = (v: (typeof shields)[number], s: Shield, duration: number, health: number, t: number) => {
     if (v.id !== s.id) {
       v.id = s.id;
-      v.mat.color.set(TEAM_COLORS[s.team]);
+      v.mat.color.set(runtime.match?.paintColor(s.owner) ?? TEAM_COLORS.pink);
     }
     const g = v.group;
     g.visible = true;

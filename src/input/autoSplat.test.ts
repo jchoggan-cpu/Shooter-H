@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { AUTO_SPLAT } from '../config/constants';
 import { blasterReach, GEAR_DEFS, MAIN_GEAR, blasterDef } from '../game/gear/gearDefs';
-import { autoReach, autoTrigger, freshAutoTrigger, pickAutoTarget, type AutoCandidate, type AutoTriggerInput } from './autoSplat';
+import { freshParticipant, isTargetable, type ParticipantState } from '../game/match/splatState';
+import { autoReach, autoTrigger, fillAutoCandidates, freshAutoTrigger, pickAutoTarget, type AutoCandidate, type AutoTriggerInput } from './autoSplat';
 
 const EYE = { x: 0, y: 1.6, z: 0 };
 const AHEAD = { x: 0, y: 0, z: -1 };
@@ -113,5 +114,70 @@ describe('auto-splat: the trigger', () => {
     expect(autoTrigger(s, { ...base, mode: 'charge', charge: 0.5, onTarget: false })).toBe(true);
     expect(run(Math.ceil(AUTO_SPLAT.lostGrace * 60) + 2, s, { mode: 'charge', charge: 0.6, onTarget: false })).toBe(false);
     expect(run(5, freshAutoTrigger(), { mode: 'charge', charge: 0, onTarget: false })).toBe(false);
+  });
+});
+
+describe('auto-splat in every match mode (who counts as a target)', () => {
+  // A Capture the Flag line-up on a guest's or the host's mirror: the player (pink 0) and, straight ahead in a row,
+  // a pink team-mate carrying the teal flag, a teal carrier of the pink flag, a painted-out teal, a spawn-shielded
+  // teal and a teal whose page went away.
+  const rules = { hitsToOut: 3, respawnTime: 3, shieldTime: 2 };
+  const person = (index: number, team: 'pink' | 'teal', z: number, change: (s: ParticipantState) => void = () => {}) => {
+    const state = freshParticipant(rules);
+    state.shield = 0;
+    change(state);
+    return { entry: { index, team }, state, feet: { x: 0, y: 0, z }, height: 1.6, look: { away: false } };
+  };
+  const people = [
+    person(0, 'pink', 0),
+    person(1, 'pink', -4),
+    person(2, 'teal', -8),
+    person(3, 'teal', -12, (s) => (s.target.status = 'out')),
+    person(4, 'teal', -16, (s) => (s.shield = 1.5)),
+    { ...person(5, 'teal', -20), look: { away: true } },
+  ];
+
+  it('marks only other-team people in play, not shielded and not away, as targets (flag carriers included)', () => {
+    const list = fillAutoCandidates(people, 0, 'splat', isTargetable, [], []);
+    expect(list.map((c) => [c.index, c.enemy && c.targetable])).toEqual([
+      [1, false],
+      [2, true],
+      [3, false],
+      [4, false],
+      [5, false],
+    ]);
+    expect(list[1].y).toBeCloseTo(1.6 * AUTO_SPLAT.aimHeight, 6);
+  });
+
+  it('picks the enemy carrier behind a team-mate carrier, and nobody once only team-mates and the untargetable are left', () => {
+    const list = fillAutoCandidates(people, 0, 'splat', isTargetable, [], []);
+    expect(pickAutoTarget({ x: 0, y: 1, z: 0 }, AHEAD, list, 30)?.index).toBe(2);
+    const without = fillAutoCandidates(
+      people.filter((p) => p.entry.index !== 2),
+      0,
+      'splat',
+      isTargetable,
+      [],
+      [],
+    );
+    expect(pickAutoTarget({ x: 0, y: 1, z: 0 }, AHEAD, without, 30)).toBeNull();
+  });
+
+  it('reuses its pooled objects step after step', () => {
+    const pool: AutoCandidate[] = [];
+    const list: AutoCandidate[] = [];
+    fillAutoCandidates(people, 0, 'splat', isTargetable, pool, list);
+    const first = [...list];
+    fillAutoCandidates(people, 3, 'flag', isTargetable, pool, list);
+    expect(pool.length).toBe(5);
+    expect(list[0]).toBe(first[0]);
+    // Seen from teal 3: pink 0 and 1 are the enemies now.
+    expect(list.filter((c) => c.enemy && c.targetable).map((c) => c.index)).toEqual([0, 1]);
+  });
+
+  it('in Free-for-All everyone else in play is a target, team field or not', () => {
+    const list = fillAutoCandidates(people, 0, 'ffa', isTargetable, [], []);
+    expect(list.filter((c) => c.enemy && c.targetable).map((c) => c.index)).toEqual([1, 2]);
+    expect(list.every((c) => c.enemy)).toBe(true);
   });
 });

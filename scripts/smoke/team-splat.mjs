@@ -881,17 +881,15 @@ async function settingsJourney() {
     await page.waitForTimeout(500);
     await g(() => window.__match.holdBots(true));
   };
-  /** Pink scores `n` paint-outs through the hooks. */
-  const score = async (n) => {
-    for (let k = 0; k < n; k++)
-      await page.waitForFunction(() => {
-        if (window.__match.state().phase === 'over') return true;
-        const p = window.__match.state().people.findIndex((x, i) => i >= 2 && x.status === 'ready' && x.shield <= 0);
-        if (p < 0) return false;
-        for (let i = 0; i < 3; i++) window.__match.splat(p, 0);
-        return true;
-      }, null, { timeout: 120000 * slow, polling: 200 });
-  };
+  /** Paints teal bots out through the hooks until Pink has `n` points (or the round is over). */
+  const scoreTo = (n) =>
+    page.waitForFunction((n) => {
+      const s = window.__match.state();
+      if (s.phase === 'over' || s.scores.pink >= n) return true;
+      const p = s.people.findIndex((x, i) => i >= 2 && x.status !== 'out' && x.shield <= 0);
+      if (p >= 0) window.__match.splat(p, 0);
+      return false;
+    }, n, { timeout: 200000 * slow, polling: 100 });
   await g(() => document.querySelector('[data-mode=splat]').click());
   await page.waitForTimeout(300);
   check((await text('[data-setting=time] output')) === '5 min' && (await text('[data-setting=score] output')) === '25', "Team Splat starts from 5 min and 25");
@@ -900,9 +898,10 @@ async function settingsJourney() {
   check((await text('[data-setting=time] output')) === '2 min' && (await text('[data-setting=score] output')) === '5', 'the steppers go down and stop at the end');
   await start();
   check(/first to 5/.test(await text('.scoreboard')) && (await state()).timeLeft < 120, `the HUD shows the target and clock (${await text('.scoreboard')})`);
-  await score(4);
-  check((await state()).phase === 'playing', 'the round goes on at 4');
-  await score(1);
+  await scoreTo(4);
+  const at4 = await state();
+  check(at4.phase === 'playing' && at4.scores.pink === 4, `the round goes on at ${at4.scores.pink}`);
+  await scoreTo(5);
   await page.waitForSelector('.overlay.end', { timeout: 60000 });
   check(/First to 5 paint-outs!/.test(await text('.overlay.end')) && /Pink team wins/.test(await text('.overlay.end')), 'the round ends at the chosen score');
   await shot('settings-01-score-end');
@@ -913,8 +912,9 @@ async function settingsJourney() {
   check((await text('[data-setting=score] output')) === 'No target' && /Most paint-outs after 2 min/.test(await text('.round-choices .hint')), `no target: ${await text('.round-choices .hint')}`);
   await start();
   check(/most wins/.test(await text('.scoreboard')) && (await g(() => window.__match.settings())).duration === 120, 'the HUD says the most wins');
-  await score(6);
-  check((await state()).phase === 'playing', 'no target: the round goes on past 5');
+  await scoreTo(6);
+  const at6 = await state();
+  check(at6.phase === 'playing' && at6.scores.pink === 6, `no target: the round goes on at ${at6.scores.pink}`);
   await g(() => window.__match.setTimeLeft(1));
   await page.waitForSelector('.overlay.end', { timeout: 60000 });
   check(/Time's up!/.test(await text('.overlay.end')), 'and ends when the time is up');

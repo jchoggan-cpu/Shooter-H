@@ -2624,6 +2624,20 @@ ul.flag-help {
   .touch-mode .hide-board {
     transform: translateX(-50%) scale(0.85);
   }
+  .touch-mode .hide-board .score {
+    flex-direction: column;
+    gap: 1px;
+    padding: 3px 12px;
+    border-radius: 16px;
+  }
+  .touch-mode .hide-board .score span {
+    display: block;
+    order: 2;
+    font-size: 0.7rem;
+  }
+  .touch-mode .hide-board .score strong {
+    font-size: 1.5rem;
+  }
   .role-banner {
     padding: 8px 16px;
   }

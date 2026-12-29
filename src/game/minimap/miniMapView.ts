@@ -38,12 +38,23 @@ export interface DotSpot {
   pinned: boolean;
 }
 
-/** Puts a dot inside a map reaching `half` px from the middle: team-mates past the edge wait at the rim, opponents don't show. */
-export function placeDot(x: number, y: number, half: number, rival: boolean, out: DotSpot): boolean {
-  const far = Math.max(Math.abs(x), Math.abs(y));
-  out.pinned = far > half;
+/**
+ * Puts a dot inside a map reaching `half` px from the middle, its corners rounded by `corner`: team-mates past the edge wait
+ * at the rim, opponents don't show.
+ */
+export function placeDot(x: number, y: number, half: number, rival: boolean, out: DotSpot, corner = 0): boolean {
+  const ax = Math.abs(x);
+  const ay = Math.abs(y);
+  let k = Math.min(1, half / Math.max(ax, ay, 1e-6));
+  const c = half - corner;
+  if (corner > 0 && ax * k > c && ay * k > c && Math.hypot(ax * k - c, ay * k - c) > corner) {
+    // Where the way out to it crosses the corner's arc (centre (c, c)).
+    const a = ax * ax + ay * ay;
+    const b = c * (ax + ay);
+    k = Math.min(k, (b + Math.sqrt(Math.max(0, b * b - a * (2 * c * c - corner * corner)))) / a);
+  }
+  out.pinned = k < 1;
   if (out.pinned && rival) return false;
-  const k = out.pinned ? half / far : 1;
   out.x = x * k;
   out.y = y * k;
   return true;

@@ -10,6 +10,8 @@ export interface MapDot {
   color: string;
   level: number;
   pinned: boolean;
+  /** Opponents in team modes: a diamond, so the two sides differ by more than colour. */
+  diamond: boolean;
 }
 /** Capture the Flag: a home pad. */
 export interface MapPad {
@@ -38,7 +40,7 @@ const DARK = 'rgba(20, 12, 40, 0.85)';
 export function drawMiniMap(c: CanvasRenderingContext2D, baked: Baked, f: MapFrame): void {
   const { size, dpr } = f;
   const mid = size / 2;
-  const k = size / 150;
+  const k = Math.max(size / 150, MINIMAP.minMark);
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.fillStyle = '#1b1430';
   c.fillRect(0, 0, size, size);
@@ -79,7 +81,14 @@ export function drawMiniMap(c: CanvasRenderingContext2D, baked: Baked, f: MapFra
     const y = mid + d.y;
     c.globalAlpha = d.level ? 0.75 : 1;
     c.beginPath();
-    c.arc(x, y, r, 0, Math.PI * 2);
+    if (d.diamond) {
+      const e = r * 1.22;
+      c.moveTo(x, y - e);
+      c.lineTo(x + e, y);
+      c.lineTo(x, y + e);
+      c.lineTo(x - e, y);
+      c.closePath();
+    } else c.arc(x, y, r, 0, Math.PI * 2);
     c.fillStyle = d.color;
     c.strokeStyle = DARK;
     c.lineWidth = 3.6 * k;

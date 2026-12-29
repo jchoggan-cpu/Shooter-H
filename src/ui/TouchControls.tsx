@@ -8,7 +8,8 @@ import { controlsFeatures } from '../input/controlsMode';
 import { askTiltPermission, recentreTilt, startTilt, tiltCalibrated, useTiltUi } from '../input/tiltInput';
 import { isTap, TapWatch } from '../input/tiltMath';
 import { tiltReadiness } from '../input/tiltStatus';
-import { miniMapSpot, touchLayout, MODE_BUTTONS, NO_INSETS, type Insets, type TouchButtonId } from '../input/touchLayout';
+import { miniMapShown } from './MiniMap';
+import { withMiniMap, touchLayout, MODE_BUTTONS, NO_INSETS, type Insets, type TouchButtonId } from '../input/touchLayout';
 import { TouchTracker, TRACKER_TUNING } from '../input/touchTracker';
 import { useGameStore } from '../state/gameStore';
 
@@ -142,7 +143,12 @@ export function TouchControls() {
   const features = controlsFeatures(controls, autoSplat, tiltReadiness(tiltStatus));
   const mode = features.layout;
   const [screen, setScreen] = useState<Screen>(() => measure(null));
-  const layout = useMemo(() => touchLayout(screen.w, screen.h, screen.insets, mode), [screen, mode]);
+  const mapOn = useGameStore(miniMapShown);
+  const { layout, spot } = useMemo(() => {
+    const plain = touchLayout(screen.w, screen.h, screen.insets, mode);
+    const withMap = withMiniMap(plain, screen.w, screen.h, screen.insets);
+    return mapOn ? withMap : { layout: plain, spot: withMap.spot };
+  }, [screen, mode, mapOn]);
   const screenRef = useRef(screen);
   screenRef.current = screen;
   const downRef = useRef(new Set<TouchButtonId>());
@@ -203,7 +209,6 @@ export function TouchControls() {
     if (!pause) return;
     const root = document.documentElement.style;
     root.setProperty('--touch-hud-top', `${Math.round(screen.y + pause.y + pause.size / 2 + 8)}px`);
-    const spot = miniMapSpot(screen.w, screen.h, screen.insets, layout);
     root.setProperty('--mini-size', `${spot.size}px`);
     root.setProperty('--mini-top', `${Math.round(screen.y + spot.top)}px`);
     root.setProperty('--mini-right', `${Math.round(spot.right)}px`);
@@ -212,7 +217,7 @@ export function TouchControls() {
     return () => {
       for (const v of ['--mini-tank-right', '--mini-tank-width', '--touch-hud-top', '--mini-size', '--mini-top', '--mini-right']) root.removeProperty(v);
     };
-  }, [layout, screen]);
+  }, [layout, spot, screen]);
 
   // The Crouch label mirrors the shared toggle, whoever changed it (a press here, or the release on blur or pause).
   useEffect(() => {

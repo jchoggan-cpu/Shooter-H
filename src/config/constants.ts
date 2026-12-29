@@ -1399,6 +1399,15 @@ export const MINIMAP = {
   dotFar: 3.4,
   dotRim: 3.4,
   triangle: 8.5,
-  /** Size on touch screens (px): share of the short side, and its limits; the smallest beside the buttons. */
-  touch: { share: 0.26, min: 84, max: 150, gap: 8 },
+  /** A dot's middle stays this far inside the edge (px at 150), with an arrow this far; and the map's rounded corners (px). */
+  rim: 6.5,
+  rimArrow: 13,
+  corner: 16,
+  /** On small maps dots and the triangle shrink no further than this (1 = a 150 px map): own-level dots stay 9 px wide. */
+  minMark: 0.82,
+  /**
+   * Touch screens (px): share of the short side (upright, sideways) and its limits; the strip for the level's name; the width
+   * of the cards on the left of an upright phone; half the scoreboard's width on a sideways one (above and below 780 px wide).
+   */
+  touch: { share: 0.32, lowShare: 0.4, min: 80, max: 160, gap: 6, caption: 14, cards: 244, board: { wide: 162, narrow: 118 } },
 } as const;

@@ -16,7 +16,7 @@ import { bakeLevel, type Baked } from './paint';
 import { miniMapScreen } from './miniMapScreen';
 
 /**
- * Keeps the mini-map on screen up to date (MINIMAP.rate times a second), straight on its canvas: no React, no second 3D
+ * Keeps the mini-map on screen up to date, straight on its canvas: no React, no second 3D
  * picture. Where everyone is comes from the match as this device has it (on a guest: the snapshots), so it costs no
  * network traffic. Each level is painted once.
  */
@@ -29,6 +29,8 @@ export function MiniMapFeed({ map, match, eye }: { map: GameMap; match: MatchRun
       level: -1,
       /** Everyone's level so far (levelAt's slack needs it). */
       levels: match ? match.participants.map(() => -1) : [],
+      /** Who shows, as last looked at. */
+      shows: match ? match.participants.map(() => false) : [],
       baked: new Map<number, Baked>(),
       bakedAt: 0,
       ticks: 0,
@@ -42,9 +44,11 @@ export function MiniMapFeed({ map, match, eye }: { map: GameMap; match: MatchRun
 
   useFrame((_, dt) => {
     mem.wait -= dt;
+    // Everyone's level and whether they show: MINIMAP.rate times a second. The picture itself: every frame (low quality: as often).
+    const look = mem.wait <= 0;
     const { canvas, label } = miniMapScreen;
-    if (!canvas || mem.wait > 0 || !eye.ready) return;
-    mem.wait = Math.max(0, mem.wait + 1 / MINIMAP.rate);
+    if (!canvas || !eye.ready || (!look && useGameStore.getState().quality === 'low')) return;
+    if (look) mem.wait = Math.max(0, mem.wait + 1 / MINIMAP.rate);
     const size = canvas.clientWidth;
     if (size < 10) return;
     const s = useGameStore.getState();
@@ -76,7 +80,8 @@ export function MiniMapFeed({ map, match, eye }: { map: GameMap; match: MatchRun
     f.color = match && match.me >= 0 ? match.paintColor(match.me) : s.myPaint;
     f.dotCount = 0;
     f.pads.length = 0;
-    const half = size / 2 - 5;
+    const mark = Math.max(size / 150, MINIMAP.minMark);
+    const teams = match?.mode !== 'ffa';
     if (match) {
       const see = mem.see;
       see.meBelow = isBelow(map, y);
@@ -88,19 +93,26 @@ export function MiniMapFeed({ map, match, eye }: { map: GameMap; match: MatchRun
           see.rival = match.rivals(match.me, i);
           if (see.rival !== (pass === 0)) continue;
           const p = match.participants[i];
-          see.gone = isOut(p.state) || p.look.away;
-          see.below = isBelow(map, p.feet.y);
-          see.pit = hiddenInPit(map.ballPits, p.feet.x, p.feet.y, p.feet.z, p.look.crouched || p.look.special === 'slide', eyeAt.x, eyeAt.y, eyeAt.z, match.sinceShot(i));
-          if (!showsDot(match.mode, options, see)) continue;
-          if (!placeDot(toMapX(p.feet.x, x, f.pxPerM), toMapY(p.feet.z, z, f.pxPerM), half, see.rival, mem.spot)) continue;
-          mem.levels[i] = levelAt(levels, levelHeight(map, p.feet.x, p.feet.y, p.feet.z), mem.levels[i]);
-          const d = (f.dots[f.dotCount++] ??= { index: 0, x: 0, y: 0, color: '', level: 0, pinned: false });
+          if (look) {
+            see.gone = isOut(p.state) || p.look.away;
+            see.below = isBelow(map, p.feet.y);
+            see.pit = hiddenInPit(map.ballPits, p.feet.x, p.feet.y, p.feet.z, p.look.crouched || p.look.special === 'slide', eyeAt.x, eyeAt.y, eyeAt.z, match.sinceShot(i));
+            mem.shows[i] = showsDot(match.mode, options, see);
+            if (mem.shows[i]) mem.levels[i] = levelAt(levels, levelHeight(map, p.feet.x, p.feet.y, p.feet.z), mem.levels[i]);
+          }
+          if (!mem.shows[i]) continue;
+          const level = Math.sign(mem.levels[i] - mem.level);
+          // Room for the whole dot, and for its arrow.
+          const half = size / 2 - (level ? MINIMAP.rimArrow : MINIMAP.rim) * mark;
+          if (!placeDot(toMapX(p.feet.x, x, f.pxPerM), toMapY(p.feet.z, z, f.pxPerM), half, see.rival, mem.spot, MINIMAP.corner)) continue;
+          const d = (f.dots[f.dotCount++] ??= { index: 0, x: 0, y: 0, color: '', level: 0, pinned: false, diamond: false });
           d.index = i;
           d.x = mem.spot.x;
           d.y = mem.spot.y;
           d.pinned = mem.spot.pinned;
           d.color = match.paintColor(i);
-          d.level = Math.sign(mem.levels[i] - mem.level);
+          d.level = level;
+          d.diamond = teams && see.rival;
         }
       if (match.flags && !see.meBelow)
         for (const team of TEAMS) {
@@ -115,7 +127,7 @@ export function MiniMapFeed({ map, match, eye }: { map: GameMap; match: MatchRun
     const text = levels[mem.level].label ?? '';
     if (label && label.textContent !== text) label.textContent = text;
     // The other levels in the first moments, one at a time, so changing floors in the thick of it costs nothing.
-    if (mem.baked.size < levels.length && ++mem.ticks % 8 === 0) {
+    if (look && mem.baked.size < levels.length && ++mem.ticks % 8 === 0) {
       const next = levels.findIndex((_, i) => !mem.baked.has(i));
       mem.baked.set(next, bakeLevel(map, next, want));
     }

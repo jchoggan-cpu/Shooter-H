@@ -4,7 +4,8 @@ import { isCharacterId, type CharacterId } from '../game/characters/characters';
 import { getMap } from '../game/world/maps';
 import { releaseCapture } from '../hooks/usePointerLock';
 import { loneSeeker } from '../game/match/hideState';
-import { cleanSettings, playedSettings, type RoundSettings } from '../game/match/roundSettings';
+import { cleanMiniMap } from '../game/minimap/miniMapOptions';
+import { cleanSettings, playedSettings } from '../game/match/roundSettings';
 import { isMatchMode, useGameStore, type GameMode, type MatchResult, whenSceneReady } from '../state/gameStore';
 import { net } from './link';
 import {
@@ -25,6 +26,7 @@ import {
   startRound,
   updateProfile,
   type Lobby,
+  type LobbyChange,
 } from './lobby';
 import type { GuardedPose } from './poseGuard';
 import { guestResult } from './snapshot';
@@ -49,7 +51,6 @@ import {
   type HeartbeatMsg,
   type JoinMsg,
   type LobbyMsg,
-  type LobbyOptionsMsg,
   type NetEvent,
   type NoticeMsg,
   type OverMsg,
@@ -455,7 +456,7 @@ class Session {
         if (p.host || !p.connected || p.slot < 0 || !guests.includes(p.id)) continue;
         const started = game().net.started;
         // A page that has the round already just carries on.
-        const again: StartMsg = { round: setup.round, mapId: setup.mapId, teamSize: setup.teamSize, level: setup.level as BotLevelId, roster: setup.roster, started, mode: setup.mode, settings: setup.settings };
+        const again: StartMsg = { round: setup.round, mapId: setup.mapId, teamSize: setup.teamSize, level: setup.level as BotLevelId, roster: setup.roster, started, mode: setup.mode, settings: setup.settings, miniMap: setup.miniMap };
         if (started && !this.loaded.has(p.id)) this.handBackOnLoad.add(p.id);
         this.sendTo(p.id, encodeJson(MSG.start, again));
         const left = game().net.countdown;
@@ -524,7 +525,7 @@ class Session {
     net.role = 'host';
     net.sendGuests = (b) => this.send(routed(0, b), b[0] === MSG.snapshot);
     const s = game();
-    this.lobby = createLobby({ name: s.playerName || 'Host', character: s.characterId }, { mapId: s.mapId, teamSize: s.teamSize, ffaSize: s.ffaSize, level: s.botLevel, mode: s.matchMode, settings: s.settings[s.matchMode] }, ui().online);
+    this.lobby = createLobby({ name: s.playerName || 'Host', character: s.characterId }, { mapId: s.mapId, teamSize: s.teamSize, ffaSize: s.ffaSize, level: s.botLevel, mode: s.matchMode, settings: s.settings[s.matchMode], miniMap: s.miniMap }, ui().online);
     this.hostHidden = typeof document !== 'undefined' && document.hidden;
     game().setNet({ role: 'host', started: false, pausedBy: null, countdown: null, hostAway: false });
     this.keepMode();
@@ -547,13 +548,14 @@ class Session {
   }
 
   /** Host lobby controls. */
-  setOptions(o: Partial<Omit<LobbyOptionsMsg, 'settings'>> & { settings?: Partial<RoundSettings> }) {
+  setOptions(o: LobbyChange) {
     if (!this.lobby || this.lobby.phase !== 'lobby') return;
     // Another mode comes with the length and target last picked for it here.
     if (isMatchMode(o.mode) && !o.settings) o = { ...o, settings: game().settings[o.mode] };
     setOptions(this.lobby, o);
     const s = game();
     if (o.settings) s.setSettings(this.lobby.options.mode, this.lobby.options.settings);
+    if (o.miniMap) s.setMiniMap(this.lobby.options.miniMap);
     if (o.mapId) s.setMapId(this.lobby.options.mapId);
     s.setTeamSize(this.lobby.options.teamSize);
     s.setFfaSize(this.lobby.options.ffaSize);
@@ -595,7 +597,7 @@ class Session {
     const roster = startRound(lobby);
     // -1 when the host only runs the game: it watches (net/Spectator.tsx) and plays no place.
     const me = lobby.players.find((p) => p.host)!.slot;
-    const msg: StartMsg = { round: ++this.round, mapId: lobby.options.mapId, teamSize: lobby.options.teamSize, level: lobby.options.level, roster, started: false, mode: lobby.options.mode, settings: playedSettings(lobby.options.mode, lobby.options.settings, roster.length, ui().online) };
+    const msg: StartMsg = { round: ++this.round, mapId: lobby.options.mapId, teamSize: lobby.options.teamSize, level: lobby.options.level, roster, started: false, mode: lobby.options.mode, settings: playedSettings(lobby.options.mode, lobby.options.settings, roster.length, ui().online), miniMap: lobby.options.miniMap };
     setUi({ watching: me < 0, watch: -1 });
     this.setupRound(msg, me);
     const map = getMap(msg.mapId);
@@ -852,7 +854,7 @@ class Session {
       if (d.connected) d.away = true;
     }
     if (fresh) {
-      const msg: StartMsg = { round: setup.round, mapId: setup.mapId, teamSize: setup.teamSize, level: setup.level as BotLevelId, roster: setup.roster.map((r, i) => (i === p.slot ? { ...r, client: id } : r)), started: true, mode: setup.mode, settings: setup.settings };
+      const msg: StartMsg = { round: setup.round, mapId: setup.mapId, teamSize: setup.teamSize, level: setup.level as BotLevelId, roster: setup.roster.map((r, i) => (i === p.slot ? { ...r, client: id } : r)), started: true, mode: setup.mode, settings: setup.settings, miniMap: setup.miniMap };
       setup.roster = msg.roster;
       this.loaded.delete(id);
       this.handBackOnLoad.add(id);
@@ -1006,6 +1008,7 @@ class Session {
           const m = decodeJson<LobbyMsg>(bytes);
           if (!isMatchMode(m.options.mode)) m.options.mode = 'splat';
           m.options.settings = cleanSettings(m.options.mode, m.options.settings);
+          m.options.miniMap = cleanMiniMap(m.options.miniMap);
           setUi({ lobby: m });
           if (m.phase === 'lobby' && net.setup) this.leaveRound();
           if (m.options.mapId !== game().mapId && game().phase === 'setup') game().setMapId(m.options.mapId);
@@ -1096,7 +1099,8 @@ class Session {
     net.resetRound();
     const mode = isMatchMode(m.mode) ? m.mode : 'splat';
     const settings = cleanSettings(mode, m.settings);
-    net.setup = { round: m.round, mapId: m.mapId, teamSize: m.teamSize, level: m.level, roster: m.roster, me, started: m.started, mode, settings };
+    const miniMap = cleanMiniMap(m.miniMap);
+    net.setup = { round: m.round, mapId: m.mapId, teamSize: m.teamSize, level: m.level, roster: m.roster, me, started: m.started, mode, settings, miniMap };
     const s = game();
     s.setMapId(m.mapId);
     s.setTeamSize(m.teamSize);
@@ -1104,7 +1108,7 @@ class Session {
     if (s.mode !== 'team') s.setMode('team');
     game().setNet({ started: false, pausedBy: null, countdown: null });
     // The round's mode is the host's, never this device's own start-screen pick (it shows on get-ready at once).
-    game().startMatch(mode, settings);
+    game().startMatch(mode, settings, miniMap);
   }
 
   private overAsGuest(m: OverMsg) {

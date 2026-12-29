@@ -6,8 +6,8 @@ import type { Vec3 } from '../mapTypes';
 
 /**
  * An escalator drawn over a plain ramp solid (map.detail.escalators): steps that travel, comb plates, glass-side trims
- * and moving handrails. Looks only: nobody is carried, the ramp underneath is what feet stand on, so the steps are cut
- * small enough to stay within a hand's breadth of it. The steps follow the map's shared clock.
+ * and moving handrails. The ramp underneath is what feet stand on, so the steps are cut small enough to stay within a
+ * hand's breadth of it; escalatorRide.ts carries people along with them. The steps follow the map's shared clock.
  */
 export interface EscalatorDef {
   id: string;

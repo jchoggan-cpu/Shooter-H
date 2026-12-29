@@ -122,7 +122,7 @@ never "kill", "damage", "die").
   first, and paint-bots fill to `ffaSize` (at most 8); the score event carries every place's points (`pts`, put into
   the guest's store by `applyPoints`), a rejoin is sent the scores at hand-back, and `OverMsg.ranking` carries the
   results. Every pause card (one device, and the home Wi-Fi ones) shows the same `PauseScore` (StartScreen.tsx).
-  `NET.version` is 5 (with `RELAY_VERSION`).
+  `NET.version` is 6 (with `RELAY_VERSION`).
 - **Round settings** (`match/roundSettings.ts`, pure, tested; choices in `ROUND_OPTIONS`, constants): per mode the length
   (`time`, s) and the score to win (`score`), 0 = no limit / no target, never both 0 (switching one off switches the other back
   on); Hide-and-Seek has `hide` (time to hide), `time` (to seek, always on) and `seekers`. Defaults are the old numbers. Picked
@@ -153,7 +153,6 @@ never "kill", "damage", "die").
   `swingerEvents` (its own file now) and `pitDoors.onOpen` (lids opened by anybody). No network traffic. All sounds: 129, 321 takes, about 146 s
   (the test's limit is 150 s).
 - A round on a map with detailed props starts its hiding countdown only when they stand (`matchRunning` / `localLoaded`, sceneGate.ts).
-- `NET.version` and `RELAY_VERSION` are 5.
 - Seekers: at most half the players (`seekersFor`); `playedSettings` is what a round really plays (lobby message, round start):
   online "No limit" becomes 30 min, and the online lobby offers 30 min instead.
 - The host holds covered guest seekers itself (`guestMoves`), and `reseatSeekers` gives them a new spawn epoch where they waited
@@ -183,6 +182,45 @@ never "kill", "damage", "die").
 - Blobs find the figure with `solidRay.ts` (no hair, no skinning of every vertex) instead of three's ray cast.
 - In the surface shader the `discard` between hairs comes after the last derivative; keep it there.
 - `CharacterRig.look` is the look as drawn: `repaint` (a found hider) swaps in the same look in another colour, hair and all (tested).
+- **Mini-map** (`src/game/minimap/`, HUD `ui/MiniMap.tsx`, numbers `MINIMAP`): north up, the player's triangle fixed in the middle and
+  turning. `bake.ts` (pure) turns a map's colliding solids, cut at a person's height, into flat shapes; `paint.ts` paints each level once
+  into a bitmap; `MiniMapFeed.tsx` (in the 3D scene) slides it and draws the dots straight on the HUD's canvas. No
+  React per frame, no second 3D picture, no network traffic (positions are in the snapshots already).
+- Levels are map data: `map.levels` (`from`, `floor`, `label`, `secret`; checked by `levelProblems` in `validateMap`), `miniMapArea` when the
+  play area is less than the square (Starlight Mall). Which level: what someone stands over (`levelHeight`), so jumps and trampolines change
+  nothing; 0.8 m slack going down. Upstairs shows the floor below dimmed. Dots on another level: small, faded, with an arrow.
+- The park's tunnels are `secret`: the ground's picture is the same with and without them (test), and nobody shows across the lawn either way.
+- Who shows: `showsDot` (never in Hide-and-Seek; painted out, away: no; an opponent crouched in a ball pit: no). Team-mates out of reach
+  wait at the rim, opponents don't. Capture the Flag: both home pads only.
+- Choice `MiniMapOptions` (`on`, `mates`, `foes`; default on / on / off): host lobby and start screen, remembered (`splat-squad:miniMap`),
+  `LobbyOptionsMsg.miniMap` and `StartMsg.miniMap`, cleaned by `cleanMiniMap`; the round's own copy is the store's `roundMiniMap`. A host
+  that only watches has no map. `NET.version` and `RELAY_VERSION` are 6.
+- Place: always the top right corner; `html.mini-map` moves the rest of the HUD. Touch: `withMiniMap` (touchLayout.ts, tested on 12
+  screens x 3 controls) gives its size and moves the Swap button beside Jump on phones held sideways, where the map needs its place; the
+  tank sits left of it there. Upright phones: gear card and flag chips on the left, without the blaster's name. The level's name has its
+  own strip under the map. No map while a seeker's eyes are covered (`miniMapShown`).
+- Team modes: team-mates are dots, opponents diamonds (more than colour). Marks never shrink under `minMark` (own-level dots about 9 px
+  wide). Who shows is worked out 20 times a second; the picture is drawn every frame (20 a second at low quality).
+- Test hook `__match.miniMap()`; smoke: `multiplayer.mjs --only map`; `--only hide` checks that nobody shows.
+- Escalators (`map.detail.escalators`) carry people: rules in `world/escalatorRide.ts` (pure), handed to the character controller
+  by `world/escalatorMove.ts` (Player, Bots, tests) BEFORE the person's own move, so walls, rails and people stop it. One speed,
+  `ESCALATOR.speed` (1 m/s along the floor, 1.19 up the slope), drives drawing (`BELT_SPEED`) and carrying; the time is
+  `MoverRuntime.advanced` (0 while the shared clock stands). `vel` never includes the carry: no leg movement, bob or footsteps while
+  standing (`Soundscape` takes off only what really moved them: `carriedBy`). A jump keeps the speed; past the last step riders roll on about 0.4 m.
+- Bots: `NavGrid.belt` (paths against the steps cost `againstCost`), a bot holding its place walks against the steps, no hiding spots
+  there, aim leads riders. Bots held by a test hook and guests that are away are not carried.
+- Mines, shields and Bloop's pad are refused on the steps ("Not on the escalator!", `world/noGear.ts`; `GearRuntime.noPlace` now returns
+  the reason or null). Dropped gear and flags, tumbling bodies: left as they are, they don't ride.
+- Someone standing at the end stops nobody: after `ESCALATOR.patience` (0.8 s) held up, a rider goes through people and rolls on until clear
+  (`ride.through`, `Crowd`); two people overlapping near the steps can walk apart. Riders held up stay grounded. Pushing into a rail counts only along it.
+- The carousel doesn't carry anyone.
+- `SoundEngine.watch` (every `SOUND.watchEvery` s, page showing) + `audio/soundHealth.ts`: audio clock standing still 1.2 s and 5 looks, 8 looks running
+  in the middle of an audible sound that hear nothing, or a number that isn't one -> `wrong`; it clears itself when clock or sound are back (not for a bad number), and the tap looks once more; else a new context at the next tap (at most 6; from the second with
+  `latencyHint: 'playback'`; the rendered sounds are kept). Paused by the browser: resumed by itself, on return to the page, on a device change,
+  and at every tap; 4 tap events over 3 s without starting -> a new one. No context before a real gesture (`userActivation`).
+- Six basic sounds are made on the main thread if the worker hasn't brought them 2 s after the first tap. `play` never throws.
+- **Test sound** beside Sound (start, pause, network pause cards): a beep straight to the speaker, then three shots through the bus, one line and a
+  code (it plays a second time, up to 5 s, before calling anything stuck; follows Low). "Sound is Off: tap to turn it on" beside Play and on the network get-ready card.
 - Map looks are data too: `theme.cover` / `particles` / `skyBody` / `fog.density`, `map.scatter`, `map.grass`,
   `map.effects` (fire, hologram, lightShaft, screen); all documented in `mapTypes.ts` and checked by
   `validateMap`, including budgets (fire lights count toward the 8 point lights). Check performance with `?stats`.
@@ -307,13 +345,13 @@ never "kill", "damage", "die").
   Ball pits sound like balls; any other place that isn't a solid: `addGroundZone`, which returns the undo.
 - Sound: Off / Low / Full on the start and pause screens (`SoundChoice`, `splat-squad:sound`).
 - Water Balloons: splash 2.6 → 3.7 m (+42 %). 3 a pickup would then break the balance test (3.53, limit 2.5). There are two
-  fair options with the same worth (2.355): **2 a pickup** (built) or **3 with a 6 s cooldown** instead of 0.8 s. The owner decides.
+  fair options with the same worth (2.355): **2 a pickup** (built; the owner's choice, 2026-12-29) or **3 with a 6 s cooldown** instead of 0.8 s.
   `splashLook` (gear/splash.ts) scales the drawn splats with the radius. docs/ARCHITECTURE.md lines updated.
 - Others' bounces are heard from their network-blended vertical speed (`bounceWatch.ts`, tested through the real
   `InterpBuffer` at 20 and 30 poses/s, 5 to 120 fps). Pads that launch lower than about 2.3 m are too close to a jump to be heard
   from others (all current ones throw 5 m or more).
 - New gear moment `minePlace` (was `throw`), sent to guests as the same one-off `fx` event. Host and guests must run the
-  same build (hence `NET.version` 5).
+  same build (hence the version).
 - Test hook `__sound` (added to `testHookScan.mjs`). Smoke, by hand: `scripts/smoke/sound.mjs`. Render and measure:
   `SOUND_OUT=<folder> npx vitest run --config scripts/sound/vitest.config.ts`, then `scripts/sound/measure.py <folder>`. The demo as heard: `scripts/sound/demo.mjs`.
 - Detailed props are map data too: `map.detail` (`MapDetailDef` in `mapTypes.ts`; Starlight Mall is the first user), drawn by
@@ -338,10 +376,10 @@ never "kill", "damage", "die").
     nearest groups first, so nothing freezes; until a model's finest version exists, paint and bots' sight pass through it (the first seconds after
     the map loads, normally behind the start screen). A tier step-down mid-round skips the finest version, no rebuild.
   - Everything mirrored by `halves()` in `mall.ts` turns with -yaw; kinds built along local +x (`FACES_X`: sofa, rampSkirt, slopeRail) with pi - yaw.
-  - At both ends the escalator from floor 1 runs up and the one between floors 2 and 3 down (looks only), the same for both teams.
+  - At both ends the escalator from floor 1 runs up and the one between floors 2 and 3 down, the same for both teams.
   - Mannequins wear neutral clothes on purpose: pink or teal ones looked like players.
   - Carousel (`carousel.ts`) and escalators (`escalator.ts`) run on `MoverRuntime.time` (the match clock; its own in practice; frozen on
-    pause), so all devices agree with no network traffic. Escalators are looks only: nobody is carried; the ramp collider is
+    pause), so all devices agree with no network traffic. Escalators carry people (below); the ramp collider is
     unchanged. The carousel is a closed ride behind a fence: same round collider as before (plus a shallow cone for its roof).
   - Moving paint surfaces: `paintSurfaces.register(mesh, ids, motion)`; splats on them ride along (`paint/movingDecals.ts`).
 - Paint and sight rays: big surfaces are cut into bunches of up to 64 triangles (`paint/rayParts.ts`, `splitForRays`; own triangle test, about 20x
@@ -730,7 +768,6 @@ never "kill", "damage", "die").
     about only (same clock as the elevators). A splat on one escalator step is cut to that step. Balloon splashes on an escalator are laid on the
     ramp under the steps, so they mostly hide.
   - Arcade goods, chairs' backs, curtains and newel ends have no collider of their own (all within 35 cm of one, curtains and pit balls by design).
-  - Walking against the steps costs nothing: looks only.
 - **Hide-and-Seek and round settings:**
   - `team-splat.mjs --mode hide` (two rounds), `--mode settings`; `multiplayer.mjs --only hide`.
   - Test hooks: `__match.hide()`, `__match.settings()`, `settings` in `__match.start`.
@@ -753,6 +790,38 @@ never "kill", "damage", "die").
     (`HIDE.mapEase`, which leaves the park alone).
   - A sound probe on Rainbow Park (built-in hooks): hiders' noises played with the right loudness and side, found, trapdoor, bell and every playground
     kind but the ship's wheel (the probe didn't bump it). Characters' own giveaway noises were only rendered and measured: the hiders were bots.
+- **Mini-map:** no real phone or GPU; online play (`online.mjs`, `hostResumed` resending the choice) not run; elevator and escalator rides not
+  watched on the map (unit tests only); ball-pit hiding and the trapdoor drop not watched in a browser. Long feed lines still pass under the
+  flag chips on sideways phones, and the bottom cards overlap at 800x450, both as before.
+- **Riding escalators, sound on phones:**
+  - Unit: `escalatorRide.test.ts`; `maps/escalatorWalk.test.ts` (real physics, smallest and biggest character, all four ends to ends standing, crouched, near both
+    rails, with and against, jump, paused clock, blocked exit); `engine.test.ts` (faults above).
+  - Browser (SwiftShader), local player on all four: 0.99-1.01 m/s, feet 0.09 m over the ramp line, grounded throughout, own speed 0, ends 0.42 m past the steps.
+  - Dev server, host + guest on this machine, guest riding one up and one down: no backward step on either page, host ends in the same place to 1 cm, 0 stale
+    poses; paused: moved 0.0000. Judged from positions, not watched as video.
+  - 4v4 Buddy on the mall to its end (19-25): stuck 0,0,0,0,0,1,0, no plan failures or rescues; all bots used the escalators.
+  - Not run: real phones, real online play, Capture the Flag / Hide-and-Seek on the escalators, footsteps by ear, the other smoke scripts.
+  - Scripts and pictures: /home/claude/run/ride/.
+  - `scripts/smoke/elevator.mjs`: 14 ok, 0 FAIL (before the review fixes; not re-run after them).
+  - After the review: an effect in braces, because Chrome's `scrollIntoView` now returns a promise and React took it for a clean-up (page died on Test sound;
+    reproduced in Chromium 159 with the old line). TypeScript doesn't see it (its DOM types say void): keep DOM calls in effects in braces. All 126 effects were
+    checked by type and for such calls: that was the only one.
+  - Test sound in Chromium 159, phone emulation: start screen, practice and round pause cards at 1x; start screen at 6x and 20x CPU throttle on the mall: always "on", no false alarm, no restart.
+  - Rounds on the mall: Pounce and Belly Slide up and down the steps, a flag carrier and a crouched hider riding end to end: fine (one device, bots held still).
+  - Crouch-walking diagonally into a rail against the steps takes up to 17 s end to end (uphill, half speed as on any ramp); nobody is trapped.
+  - Going through somebody at the end was tested in the physics engine only, not in a browser with two people.
+  - Why the owner's Surface Duo was silent (2026-12-29):
+    NOT FOUND for certain; nobody has tried a real Duo or any Android phone with this build.
+    - Shown to be able to silence the game by fault injection in Chromium, and to recover now: Sound saved as Off; audio clock standing still; a NaN in the
+      bus; context suspended in play; a worker that never answers (that was 8 s of silence, then slow, not for good).
+    - Best guess: Sound: Off tapped by accident. The choice is new since sound last worked there, is remembered, and the Off / Low / Full chips are 35 px high,
+      about 29 px under Touch controls' own "Off". Not proven.
+    - Other guesses: a stalled context after folding / app switching / Bluetooth. Web search found reports for iOS, none for Android Chrome or the Duo.
+    - Ruled out: NaN from a bad place or listener. WebAudio refuses such numbers with an exception, so it could never silence the bus, but it could throw
+      into a frame. Guarded now.
+    - Can't be detected by any page: media volume at zero, the browser's per-site sound permission set to blocked. Then the test says "Sound is on".
+    - Ask the owner: tap Test sound, say whether the beep and/or the shots are heard, and read out the small code.
+      Beep only: our bus. Neither, code fine: phone volume or site permission.
 - **Rendering not covered:** nothing proves the game renders, that maps look right or are fun to play, that the
   physics world runs, or that pointer lock works in a real browser.
   - Nor that any shader compiles and looks right: cover, sway, flames, holograms, grass, light shafts, screens,

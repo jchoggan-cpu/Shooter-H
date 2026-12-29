@@ -749,6 +749,30 @@ export const MOVERS = {
   landingLevel: 0.05,
 } as const;
 
+/** Escalators (map.detail.escalators): the steps as drawn and how they carry people (world/escalatorRide.ts). */
+export const ESCALATOR = {
+  /** Speed of the steps and handrails along the floor (m/s); at the mall's 33 degrees that is 1.19 m/s up the slope.
+   *  One number for drawing and carrying, so feet stay on the step they stand on. Crouch-walking (2.6) still beats it. */
+  speed: 1,
+  /** How fast someone who steps on takes up the steps' speed, and how fast they stop once off the end (m/s²): rolling on
+   *  for about 0.4 m, clear of the comb plate and of whoever comes next. */
+  grip: 12,
+  glide: 1.2,
+  /** Feet this far under and over the ramp line count as on the steps (m): a wide character's round foot hovers 0.13. */
+  below: 0.15,
+  above: 0.35,
+  /** The most time one physics step may carry somebody for (s): a corrected clock never throws anyone. */
+  maxCarry: 1 / 15,
+  /** A path against the steps counts as this much longer for the bots. */
+  againstCost: 1.45,
+  /** Held up by somebody standing in the way for this long (s), a rider goes through them, until clear of them again. */
+  patience: 0.8,
+  /** Round the ends (m): people already inside one another there may walk apart. */
+  mingle: 5,
+  /** Mines, shields and Bloop's pad stay this far from the ends of the steps (m). */
+  gearGap: 0.3,
+} as const;
+
 /** Step 2.5 character skills (E): effect strengths. Cooldowns and durations are in characters.ts (SKILLS). */
 export const SKILL_TUNING = {
   /** Pounce: forward and upward launch speed (m/s). */
@@ -1161,7 +1185,7 @@ export const NET = {
   /** WebSocket path on the same port as the game. */
   path: '/net',
   /** Bumped when messages change shape: an old page and a new host refuse each other politely. */
-  version: 5,
+  version: 6,
   /** Everyone in one game, the host included (two teams of four). */
   maxPlayers: 8,
   /** Longest name a player can pick (characters). */
@@ -1363,4 +1387,71 @@ export const SOUND = {
   /** Sounds being made at once in the background worker; without an answer for `workerPatience` s it is given up on. */
   workerJobs: 2,
   workerPatience: 8,
+  /** The few sounds a round can't do without are made on the spot if the worker hasn't brought them this long after the
+   *  first tap (s). */
+  basicsWithin: 2,
+  /** Looking after the output (engine.ts, `watch`), every `watchEvery` s while the page shows: a clock standing still
+   *  this long and for this many looks running, or this many looks running in the middle of a sound with nothing coming out,
+   *  means it is dead: a new one at the next tap, at most `rebuilds` times a visit. (Looks, not seconds: a slow page looks
+   *  seldom, and what it missed proves nothing.) */
+  watchEvery: 0.25,
+  stallTime: 1.2,
+  stallLooks: 5,
+  silentLooks: 8,
+  rebuilds: 6,
+  /** Taps without the audio starting before it is made afresh, and at least this long (s). */
+  deafTaps: 4,
+  deafTime: 3,
+  /** The Test sound button: seconds until the second sound, until the answer is shown, and until it gives up listening
+   *  (it plays once more half way there). */
+  testSecond: 0.55,
+  testAnswer: 1.3,
+  testGiveUp: 5,
+} as const;
+
+/** The mini-map in the corner (src/game/minimap/, src/ui/MiniMap.tsx). Heights in m above the level's floor. */
+export const MINIMAP = {
+  /** Metres from one side of the map to the other, and how often it is drawn (Hz). */
+  span: 52,
+  rate: 20,
+  /** Going down, a level lasts this far under its start (m), so ramps don't flicker. */
+  levelSlack: 0.8,
+  /** What counts as underfoot, up to this far above the feet (m). */
+  standSlack: 0.35,
+  labelMax: 10,
+  /** Floors this far under the level's own still belong to it (a stream bed, a ball pit). */
+  sunk: 1.3,
+  /** Up to `clutter` is floor or left out; up to `cover` is drawn thin; walls are cut between `clutter` and `head`. */
+  clutter: 0.5,
+  cover: 1.3,
+  head: 1.8,
+  /** Steeper ground than this (radians) is a wall, not a ramp; pieces smaller than this (m²) are left out. */
+  steepest: 0.9,
+  smallest: 0.12,
+  /** Round things under this (m²) are posts and trunks: a quiet dot. Slopes rising less than `rampRise` m are just ground. */
+  post: 1.2,
+  /** Flat decor at least this big (m²) is drawn as ground: paths, courts, tiles. */
+  carpet: 6,
+  rampRise: 1.3,
+  /** Higher steps are drawn lighter (per m). */
+  heightTint: 0.1,
+  /** Dark rim round the play area (m), and what dims the level below. */
+  margin: 3,
+  dim: 'rgba(27, 20, 48, 0.72)',
+  /** Dots (px at a 150 px map): on the player's level, on another one, and at the rim. */
+  dot: 5,
+  dotFar: 3.4,
+  dotRim: 3.4,
+  triangle: 8.5,
+  /** A dot's middle stays this far inside the edge (px at 150), with an arrow this far; and the map's rounded corners (px). */
+  rim: 6.5,
+  rimArrow: 13,
+  corner: 16,
+  /** On small maps dots and the triangle shrink no further than this (1 = a 150 px map): own-level dots stay 9 px wide. */
+  minMark: 0.82,
+  /**
+   * Touch screens (px): share of the short side (upright, sideways) and its limits; the strip for the level's name; the width
+   * of the cards on the left of an upright phone; half the scoreboard's width on a sideways one (above and below 780 px wide).
+   */
+  touch: { share: 0.32, lowShare: 0.4, min: 80, max: 160, gap: 6, caption: 14, cards: 244, board: { wide: 162, narrow: 118 } },
 } as const;

@@ -3,6 +3,7 @@ import { FFA, HIDE, MATCH, PAINT, type BotLevelId, type QualityTier } from '../c
 import { DEFAULT_CHARACTER, getCharacter, isCharacterId, playerHitsToOut, type CharacterId } from '../game/characters/characters';
 import type { MatchWinner } from '../game/match/matchState';
 import { changeSettings, cleanSettings, defaultSettings, playedSettings, settingsLimits, type RoundSettings } from '../game/match/roundSettings';
+import { cleanMiniMap, defaultMiniMap, type MiniMapOptions } from '../game/minimap/miniMapOptions';
 import { freshTurns, pickSeekers } from '../game/match/hideTurns';
 import type { TeamId } from '../game/world/mapTypes';
 import { DEFAULT_MAP_ID, getMap } from '../game/world/maps';
@@ -89,6 +90,17 @@ function initialSettings(): Record<MatchMode, RoundSettings> {
     // Storage blocked or garbled: the defaults.
   }
   return { splat: cleanSettings('splat', saved.splat), flag: cleanSettings('flag', saved.flag), ffa: cleanSettings('ffa', saved.ffa), hide: cleanSettings('hide', saved.hide) };
+}
+
+const MINI_MAP_KEY = 'splat-squad:miniMap';
+/** The mini-map choice, as last picked on this device. */
+function initialMiniMap(): MiniMapOptions {
+  try {
+    return cleanMiniMap(JSON.parse(globalThis.localStorage?.getItem(MINI_MAP_KEY) ?? 'null'));
+  } catch {
+    // Storage blocked or garbled: the default.
+    return defaultMiniMap();
+  }
 }
 
 /** Hide-and-Seek on one device: whose turn it is to seek, for as long as the page is open. */
@@ -315,6 +327,9 @@ export interface GameState {
   /** The round's length and target (the host's in a round together), and this device's own picks per mode. */
   roundSettings: RoundSettings;
   settings: Record<MatchMode, RoundSettings>;
+  /** The mini-map in the round being played (the host's choice in a round together), and this device's own pick. */
+  roundMiniMap: MiniMapOptions;
+  miniMap: MiniMapOptions;
   /** Hide-and-Seek: the places that start as seekers on one device, and what the HUD shows. */
   startSeekers: number[];
   hide: HideHud | null;
@@ -370,9 +385,11 @@ export interface GameState {
   setSkill: (skill: Partial<SkillHud>) => void;
   /** Starts a fresh Team Splat match with the chosen options. */
   /** Starts a team round; `mode`: a home Wi-Fi round's mode (the host's), else this device's `matchMode` on one device. */
-  startMatch: (mode?: MatchMode, settings?: RoundSettings) => void;
+  startMatch: (mode?: MatchMode, settings?: RoundSettings, miniMap?: MiniMapOptions) => void;
   /** Changes one mode's length or target (remembered on the device). */
   setSettings: (mode: MatchMode, change: Partial<RoundSettings>) => void;
+  /** Changes the mini-map choice (remembered on the device). */
+  setMiniMap: (change: Partial<MiniMapOptions>) => void;
   setHide: (hide: HideHud | null) => void;
   endMatch: (result: MatchResult) => void;
   backToMenu: () => void;
@@ -434,6 +451,8 @@ export const useGameStore = create<GameState>()((set) => ({
   roundMode: 'splat',
   roundSettings: defaultSettings('splat'),
   settings: initialSettings(),
+  roundMiniMap: defaultMiniMap(),
+  miniMap: initialMiniMap(),
   startSeekers: [],
   hide: null,
   characterId: startCharacter,
@@ -502,8 +521,18 @@ export const useGameStore = create<GameState>()((set) => ({
       }
       return { settings };
     }),
+  setMiniMap: (change) =>
+    set((s) => {
+      const miniMap = cleanMiniMap({ ...s.miniMap, ...change });
+      try {
+        globalThis.localStorage?.setItem(MINI_MAP_KEY, JSON.stringify(miniMap));
+      } catch {
+        // Not saved; it still holds for this visit.
+      }
+      return { miniMap };
+    }),
   setHide: (hide) => set({ hide }),
-  startMatch: (round, given) => {
+  startMatch: (round, given, miniMap) => {
     const now = useGameStore.getState();
     // Hide-and-Seek on one device: the next seekers (worked out once per round, never while rendering).
     const solo = now.net.role === 'solo' && (round ?? now.matchMode) === 'hide';
@@ -525,6 +554,7 @@ export const useGameStore = create<GameState>()((set) => ({
       board: [],
       roundMode: mode,
       roundSettings: settings,
+      roundMiniMap: cleanMiniMap(miniMap ?? (s.net.role === 'solo' ? s.miniMap : s.roundMiniMap)),
       startSeekers,
       hide: null,
       me: freshMe(playerHitsToOut(getCharacter(s.characterId), s.handicap)),

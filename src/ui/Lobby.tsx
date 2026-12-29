@@ -12,6 +12,8 @@ import { isTouchMode, modeRules, useGameStore, type MatchMode } from '../state/g
 import { CharacterPicker } from './CharacterPicker';
 import { Choice, HANDICAP_LABEL, ModeHelp, MODES } from './StartScreen';
 import { RoundChoices } from './RoundChoices';
+import { MiniMapChoices } from './MiniMap';
+import { miniMapLine } from '../game/minimap/miniMapOptions';
 import { settingsLine } from '../game/match/roundSettings';
 
 /**
@@ -240,6 +242,7 @@ function HostLobby() {
               ))}
             </div>
             <RoundChoices mode={o.mode} settings={o.settings} players={o.ffaSize} online={online} onChange={(settings) => session.setOptions({ settings })} />
+            <MiniMapChoices mode={o.mode} value={o.miniMap} onChange={(miniMap) => session.setOptions({ miniMap })} />
             <ModeHelp mode={o.mode} />
             <div className="map-picker" role="radiogroup" aria-label="Map">
               {MAPS.map((m) => (
@@ -404,6 +407,7 @@ function GuestLobby() {
           {BOT_LEVELS[lobby.options.level as BotLevelId]?.label ?? ''} paint-bots
         </p>
         <p className="round-line" data-testid="guest-settings">{settingsLine(lobby.options.mode, lobby.options.settings)}</p>
+        <p className="round-line" data-testid="guest-mini-map">{miniMapLine(lobby.options.mode, lobby.options.miniMap)}</p>
         <ModeHelp mode={lobby.options.mode} />
         <Teams players={lobby.players} myId={myId} host={false} round={lobby.phase === 'round'} solo={soloMode(lobby.options.mode)} />
         {!soloMode(lobby.options.mode) && <p className="hint">Tap your own name to switch team.</p>}

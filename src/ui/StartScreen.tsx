@@ -1,11 +1,12 @@
 import { GearLineup } from './GearLineup';
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { BOT_LEVELS, CTF, FFA, MATCH, type BotLevelId } from '../config/constants';
 import { boardPills, placeLine } from '../game/match/ffaText';
 import { formatClock } from '../game/match/matchState';
 import { MAPS } from '../game/world/maps';
 import { modeRules, useGameStore, type GameMode, type MatchMode } from '../state/gameStore';
 import { CharacterPicker } from './CharacterPicker';
+import { MiniMapChoices } from './MiniMap';
 import { EndRoundButton, HideHelp, RoundChoices, RoundLine } from './RoundChoices';
 import type { TouchPref } from '../input/touchMode';
 import { CONTROLS_LABEL, CONTROLS_MODES, type ControlsMode } from '../input/controlsMode';
@@ -14,6 +15,7 @@ import type { TiltFix } from '../input/tiltMath';
 import { tiltNote, tiltStart } from '../input/tiltStatus';
 import { session, useNetUi } from '../net/session';
 import { sounds } from '../game/audio/engine';
+import type { SoundReport } from '../game/audio/soundHealth';
 import { playSwitch } from '../game/audio/gameSounds';
 import { SOUND_LEVELS, type SoundLevel } from '../game/audio/mixing';
 
@@ -120,6 +122,7 @@ export function StartScreen({ onStart }: { onStart: () => void }) {
   const mode = useGameStore((s) => s.mode);
   const matchMode = useGameStore((s) => s.matchMode);
   const settings = useGameStore((s) => s.settings[s.matchMode]);
+  const miniMap = useGameStore((s) => s.miniMap);
   const teamSize = useGameStore((s) => s.teamSize);
   const ffaSize = useGameStore((s) => s.ffaSize);
   const botLevel = useGameStore((s) => s.botLevel);
@@ -174,6 +177,7 @@ export function StartScreen({ onStart }: { onStart: () => void }) {
           })}
         </div>
         {mode === 'team' && <RoundChoices mode={matchMode} settings={settings} players={ffaSize} onChange={(c) => store().setSettings(matchMode, c)} />}
+        <MiniMapChoices mode={matchMode} practice={mode === 'practice'} value={miniMap} onChange={(c) => store().setMiniMap(c)} />
         {showLineup && (
           <div className="lineup-stage">
             <Suspense fallback={null}>
@@ -236,6 +240,7 @@ export function StartScreen({ onStart }: { onStart: () => void }) {
         {touch ? <TouchHelp /> : <KeyboardHelp />}
       </div>
       <div className="start-footer">
+        <SoundOffNote />
         <button type="button" className="play" onClick={play}>
           Play on this device
         </button>
@@ -329,21 +334,68 @@ export function ControlsChoice() {
   );
 }
 
-/** How loud the game is (start screen and every pause card; remembered on the device). */
+function pickSound(l: SoundLevel) {
+  useGameStore.getState().setSound(l);
+  // At once (not after the next render), so the blaster cocking right after says how loud it is.
+  sounds.setLevel(l);
+  playSwitch('splatShot');
+}
+
+/** How loud the game is (start screen and every pause card; remembered on the device), and a button to try it out. */
 export function SoundChoice() {
   const sound = useGameStore((s) => s.sound);
+  const [report, setReport] = useState<SoundReport | 'listening' | null>(null);
+  const alive = useRef(true);
+  // On a short screen the answer would come up below the edge.
+  const line = useRef<HTMLParagraphElement>(null);
+  // (In braces: newer browsers' scrollIntoView returns a promise, which React would take for a clean-up function.)
+  useEffect(() => {
+    line.current?.scrollIntoView({ block: 'nearest' });
+  }, [report]);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const test = async () => {
+    if (report === 'listening') return;
+    setReport('listening');
+    const r = await sounds.test();
+    if (alive.current) setReport(r);
+  };
   return (
-    <Choice<SoundLevel>
-      label="Sound"
-      options={[...SOUND_LEVELS]}
-      value={sound}
-      onPick={(l) => {
-        useGameStore.getState().setSound(l);
-        // At once (not after the next render), so the blaster cocking right after says how loud it is.
-        sounds.setLevel(l);
-        playSwitch('splatShot');
-      }}
-    />
+    <div className="sound-choice">
+      <Choice<SoundLevel>
+        label="Sound"
+        options={[...SOUND_LEVELS]}
+        value={sound}
+        onPick={(l) => {
+          setReport(null);
+          pickSound(l);
+        }}
+      />
+      <button type="button" className="chip sound-test" onClick={() => void test()}>
+        Test sound
+      </button>
+      {report && (
+        <p className="sound-report" role="status" ref={line}>
+          {report === 'listening' ? 'Listen: a beep, then three paint shots…' : report.text}
+          <small>{report === 'listening' ? '\u00a0' : report.code}</small>
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Beside Play while the sound is Off (easily tapped by accident, and remembered): says so, and turns it on. */
+export function SoundOffNote() {
+  const off = useGameStore((s) => s.sound === 'off');
+  if (!off) return null;
+  return (
+    <button type="button" className="chip sound-off" onClick={() => pickSound('full')}>
+      Sound is Off: tap to turn it on
+    </button>
   );
 }
 

@@ -13,6 +13,7 @@ import type { MatchRuntime } from '../match/matchRuntime';
 import { isOut } from '../match/splatState';
 import type { PlayerEye } from '../player/Player';
 import { pitDoors } from '../world/ballPitRuntime';
+import { beltSpeedAt, carriedBy } from '../world/escalatorRide';
 import type { GameMap } from '../world/mapTypes';
 import { swingerEvents } from '../world/swingerEvents';
 import { excuseBounce, freshBounce, stepBounce, type BounceWatch } from './bounceWatch';
@@ -33,8 +34,11 @@ interface Heard {
   ground: SurfaceKind;
   /** In the air after a pounce: the landing is on four paws. */
   pounced: boolean;
+  /** How far an escalator has carried them (m along x): that is no walking. */
+  carried: number;
+  x: number;
 }
-const fresh = (): Heard => ({ feet: freshFeet(), held: null, special: 'none', bounce: freshBounce(), ground: 'concrete', pounced: false });
+const fresh = (): Heard => ({ feet: freshFeet(), held: null, special: 'none', bounce: freshBounce(), ground: 'concrete', pounced: false, carried: 0, x: 0 });
 
 /** Head height, roughly: where blasters and voices are. */
 const CHEST = 1.2;
@@ -74,7 +78,7 @@ export function Soundscape({ map, match, eye, gear }: { map: GameMap; match: Mat
   }, []);
 
   /** One person's frame. `at` null: this device's own player. */
-  const listen = (h: Heard, who: CastMember, x: number, y: number, z: number, vy: number, grounded: boolean, crouched: boolean, special: Special, held: GearId, out: boolean, at: Spot, dt: number) => {
+  const listen = (h: Heard, who: CastMember, x: number, y: number, z: number, vx: number, vy: number, grounded: boolean, crouched: boolean, special: Special, held: GearId, out: boolean, at: Spot, dt: number) => {
     // A blaster switched. (Losing it by being painted out is no switch.)
     if (held !== h.held) {
       if (h.held !== null && !out) playSwitch(held, at);
@@ -100,7 +104,13 @@ export function Soundscape({ map, match, eye, gear }: { map: GameMap; match: Mat
       if (pad) playBoing(at, pad.launch);
       else if (match?.skillShows.some((s) => s.kind === 'pad' && Math.hypot(x - s.x, z - s.z) < SKILL_TUNING.padRadius + 1.2)) playSmallBoing(at);
     }
-    const r = stepFeet(h.feet, x, z, vy, grounded, crouched, now === 'slide' || out, who.size, dt);
+    if (map.detail?.escalators?.length) {
+      const belt = beltSpeedAt(map, x, y, z) * dt;
+      // Only what really moved them, their own walking apart: somebody held up at the end, or away, is not carried.
+      if (belt && h.feet.known) h.carried += carriedBy(belt, x - h.x - vx * dt);
+      h.x = x;
+    }
+    const r = stepFeet(h.feet, x - h.carried, z, vy, grounded, crouched, now === 'slide' || out, who.size, dt);
     if (r.event === 'none' || out) return;
     if (r.event === 'jump') {
       if (now === 'none' && vy < SOUND.padTakeoff) playJump(who.size, at);
@@ -118,10 +128,13 @@ export function Soundscape({ map, match, eye, gear }: { map: GameMap; match: Mat
     const c = camera.position;
     const l = sounds.listener;
     st.fwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
-    l.x = c.x;
-    l.y = c.y;
-    l.z = c.z;
-    l.yaw = Math.atan2(-st.fwd.x, -st.fwd.z);
+    const yaw = Math.atan2(-st.fwd.x, -st.fwd.z);
+    if (Number.isFinite(c.x + c.y + c.z + yaw)) {
+      l.x = c.x;
+      l.y = c.y;
+      l.z = c.z;
+      l.yaw = yaw;
+    }
     sounds.tick();
     const s = useGameStore.getState();
     if (match ? !match.running : s.mode === 'team' && !matchRunning(s)) return;
@@ -131,7 +144,7 @@ export function Soundscape({ map, match, eye, gear }: { map: GameMap; match: Mat
     if (eye.ready && !match?.spectator) {
       const m = eye.motion;
       const f = eye.feet;
-      listen(st.heard[me], match?.cast[me] ?? st.solo, f.x, f.y, f.z, m.vy, m.grounded, m.crouched, m.special, activeGear(gear.people[me].inv), !!match && isOut(match.player.state), null, dt);
+      listen(st.heard[me], match?.cast[me] ?? st.solo, f.x, f.y, f.z, m.vx, m.vy, m.grounded, m.crouched, m.special, activeGear(gear.people[me].inv), !!match && isOut(match.player.state), null, dt);
     }
     if (!match) return;
     const guest = net.role === 'guest';
@@ -149,7 +162,7 @@ export function Soundscape({ map, match, eye, gear }: { map: GameMap; match: Mat
         h.feet.known = false;
         continue;
       }
-      listen(h, match.cast[i], p.feet.x, p.feet.y, p.feet.z, k.vy, k.grounded, k.crouched, k.special, held, isOut(p.state), st.at.set(p.feet.x, p.feet.y + CHEST * 0.3, p.feet.z), dt);
+      listen(h, match.cast[i], p.feet.x, p.feet.y, p.feet.z, p.vel.x, k.vy, k.grounded, k.crouched, k.special, held, isOut(p.state), st.at.set(p.feet.x, p.feet.y + CHEST * 0.3, p.feet.z), dt);
     }
   });
   return null;

@@ -32,6 +32,8 @@ import { fullTank, stepTank, type TankConfig, type TankState } from '../paint/ta
 import { clipToMovement } from '../player/movementMath';
 import type { SpawnPoint } from '../world/mapTypes';
 import type { MoverRuntime } from '../world/moverRuntime';
+import { carryAlong, crowdOf, type Crowd } from '../world/escalatorMove';
+import { beltSpeed, beltSpeedAt, endRide, freshRide, type Ride } from '../world/escalatorRide';
 import {
   createMemory,
   arriveRadiusFor,
@@ -76,6 +78,9 @@ interface BotSim {
   prevFeet: Vector3;
   vel: { x: number; z: number };
   vy: number;
+  /** The escalator carrying it along (world/escalatorRide.ts). */
+  ride: Ride;
+  crowd: Crowd;
   grounded: boolean;
   yaw: number;
   mem: BotMemory;
@@ -217,6 +222,8 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
             prevFeet: feet.clone(),
             vel: { x: 0, z: 0 },
             vy: 0,
+            ride: freshRide(),
+            crowd: crowdOf(world, match, p.entry.index, () => variant),
             grounded: false,
             yaw: sp.yaw,
             mem: createMemory(),
@@ -364,6 +371,7 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
   );
 
   const ray = useMemo(() => new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }), [rapier]);
+  const notPeople = useMemo(() => (c: RapierCollider) => !match.byCollider.has(c.handle), [match]);
   /** Sight rays look past every player and bot (they are what is being looked for), and through sensors. */
   const sightFilter = useMemo(() => (c: RapierCollider) => !match.byCollider.has(c.handle), [match]);
 
@@ -445,6 +453,7 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
     sim.feet.set(sp.position[0], sp.position[1] + PLAYER.spawnLift, sp.position[2]);
     sim.prevFeet.copy(sim.feet);
     sim.vel.x = sim.vel.z = sim.vy = 0;
+    endRide(sim.ride);
     sim.yaw = sp.yaw;
     sim.tank = fullTank(sim.tankCfg);
     sim.path.count = sim.path.next = 0;
@@ -635,6 +644,7 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
     sim.feet.set(g.x[n], g.y[n] + 0.05, g.z[n]);
     sim.prevFeet.copy(sim.feet);
     sim.vel.x = sim.vel.z = sim.vy = 0;
+    endRide(sim.ride);
     sim.path.count = sim.path.next = 0;
     sim.stuck.reset(sim.feet.x, sim.feet.z);
     sim.parts?.body.setNextKinematicTranslation(sim.feet);
@@ -706,7 +716,8 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
       e.x = o.feet.x;
       e.y = o.feet.y;
       e.z = o.feet.z;
-      e.vx = o.vel.x;
+      // (On an escalator they move even while standing still.)
+      e.vx = o.vel.x + beltSpeedAt(match.map, o.feet.x, o.feet.y, o.feet.z);
       e.vz = o.vel.z;
       e.h = o.height;
       e.targetable = targetable;
@@ -931,6 +942,7 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
       }
     }
     if (!driven || !drive) return false;
+    endRide(sim.ride);
     const parts = sim.parts!;
     const s = sim.sample;
     // (Hide-and-Seek: a seeker with their eyes covered stays put, whatever their page sends.)
@@ -1053,6 +1065,10 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
         if (d.hasAim && (d.strafe !== 0 || d.backOff)) {
           strafeDirection(sim.feet.x, sim.feet.z, d.aimX, d.aimZ, d.strafe, d.backOff, sim.wish);
           speed *= BOTS.strafeSpeed;
+        } else if (movers && sim.ride.on) {
+          // Keeping its place on an escalator: it walks against the steps, instead of being carried off and coming back.
+          sim.wish.x = -Math.sign(beltSpeed(movers.escalators[sim.ride.last]));
+          speed = Math.min(speed, Math.abs(sim.ride.vx));
         }
       } else {
         const m = sim.mem;
@@ -1091,14 +1107,23 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
             if (desired.y < 0) desired.y = 0;
             sim.vy = 0;
           }
+          endRide(sim.ride);
+        } else {
+          const m = carryAlong(sim.ride, movers.escalators, parts.controller, parts.collider, sim.feet, sim.variant.radius + capsuleHalfHeight(sim.variant.height, sim.variant.radius), sim.vy, sim.grounded, movers.advanced, rapier.QueryFilterFlags.EXCLUDE_SENSORS, MOVE_QUERY_GROUPS, sim.crowd);
+          if (sim.ride.rail && Math.sign(desired.z) === sim.ride.rail) desired.z = 0;
+          if (m) {
+            sim.feet.x += m.x;
+            sim.feet.y += m.y;
+            sim.feet.z += m.z;
+          }
         }
       }
       // While carried, skip the cabin's floor slab like the player does: its collider still sits at the step's start
       // height while the controller runs, so a descending bot's carried feet would start inside it and stick fast.
       parts.controller.computeColliderMovement(
-        parts.collider, desired, rapier.QueryFilterFlags.EXCLUDE_SENSORS, ride?.riding ? PLAYER_MOVE_GROUPS : MOVE_QUERY_GROUPS);
+        parts.collider, desired, rapier.QueryFilterFlags.EXCLUDE_SENSORS, ride?.riding ? PLAYER_MOVE_GROUPS : MOVE_QUERY_GROUPS, sim.ride.through ? notPeople : undefined);
       const moved = parts.controller.computedMovement();
-      sim.grounded = !!ride?.riding || parts.controller.computedGrounded();
+      sim.grounded = !!ride?.riding || parts.controller.computedGrounded() || (sim.grounded && sim.ride.on && sim.vy <= 0);
       // Like the player: running into a wall drops the into-wall speed, but climbing a step or ramp keeps it.
       const clipped = clipToMovement(sim.vel, desired, moved, dt);
       sim.vel.x = clipped.x;

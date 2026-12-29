@@ -31,7 +31,7 @@ import { rivalSides } from '../match/teams';
 import type { GameMap } from '../world/mapTypes';
 import type { PlayerEye } from '../player/Player';
 import { exposeGearTestHooks, exposePaintTestHooks } from '../player/testHooks';
-import { GearRuntime, NOT_IN_LIFT, type GearHost } from '../gear/gearRuntime';
+import { GearRuntime, type GearHost } from '../gear/gearRuntime';
 import { GearWorld } from '../gear/GearWorld';
 import { SHOT_GEAR, SHOT_KIND, type ShotKind } from '../gear/gearDefs';
 import { activeGear } from '../gear/inventory';
@@ -74,7 +74,7 @@ import { splashLook, splashRing } from '../gear/splash';
 import { SkillShows } from '../../net/SkillShows';
 import type { ActMsg, FireMsg } from '../../net/protocol';
 import type { MoverRuntime } from '../world/moverRuntime';
-import { overMover } from '../world/movers';
+import { noGearAt } from '../world/noGear';
 
 /** Capture the Flag: shown to a carrier who has been underground or up in a nest for a while (flagHideout.ts). */
 const FLAG_SLIPPING = 'Out you go! The flag slips away in 5 s';
@@ -169,8 +169,8 @@ export function PaintSystem({ map, eye, match = null, movers = null }: { map: Ga
     r.tank = fullTank(hiding ? hideTank(character) : tankConfig(character));
     r.gear = new GearRuntime(hiding ? [] : (map.pickups ?? []), match ? match.sides : ['pink'], NO_HOST);
     r.gear.local = match?.me ?? 0;
-    // No mines or shields over an elevator: the cabin would leave them floating in the shaft.
-    if (map.movers?.length) r.gear.noPlace = (x, z, margin) => overMover(map, x, z, margin);
+    // No mines or shields where the floor moves away under them: over an elevator, on an escalator.
+    if (map.movers?.length || map.detail?.escalators?.length) r.gear.noPlace = (x, y, z, margin) => noGearAt(map, x, y, z, margin);
     return r;
   }, [map, match, character]);
   const gear = runtime.gear!;
@@ -1220,7 +1220,7 @@ export function PaintSystem({ map, eye, match = null, movers = null }: { map: Ga
     if (!guest) gear.step(dt);
     if (eye.refusals !== refusalsSeen.current) {
       refusalsSeen.current = eye.refusals;
-      if (!spectator) gear.note(NOT_IN_LIFT);
+      if (!spectator) gear.note(eye.refusedFor);
     }
     if (match?.hideoutWarning(dt)) gear.note(FLAG_SLIPPING);
     if (!spectator && gear.hudSerial !== hudSeen.current) {

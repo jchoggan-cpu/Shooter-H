@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { TOUCH } from '../config/constants';
-import { boxesOverlap, boxOf, buttonInside, buttonsOverlap, MODE_BUTTONS, touchLayout, type Insets } from './touchLayout';
+import { MINIMAP, TOUCH } from '../config/constants';
+import { boxesOverlap, boxOf, buttonInside, buttonsOverlap, isLowScreen, MODE_BUTTONS, touchLayout, withMiniMap, type Insets } from './touchLayout';
 
 /** Phones and tablets in both orientations, with the iPhone's notch and home bar where they fall. */
 const SCREENS: { name: string; w: number; h: number; insets: Insets }[] = [
@@ -107,4 +107,38 @@ describe('touchLayout', () => {
     expect(boxesOverlap({ left: 0, top: 0, right: 10, bottom: 10 }, { left: 10, top: 0, right: 20, bottom: 10 })).toBe(false);
     expect(boxesOverlap({ left: 0, top: 0, right: 10, bottom: 10 }, { left: 9, top: 9, right: 20, bottom: 20 })).toBe(true);
   });
+});
+
+describe('withMiniMap', () => {
+  const MORE = [
+    ...SCREENS,
+    { name: 'iPhone 13 portrait in Safari', w: 390, h: 664, insets: { top: 0, right: 0, bottom: 0, left: 0 } },
+    { name: 'iPhone 13 landscape in Safari', w: 750, h: 342, insets: { top: 0, right: 47, bottom: 21, left: 47 } },
+    { name: 'Surface Duo portrait', w: 540, h: 720, insets: { top: 0, right: 0, bottom: 0, left: 0 } },
+    { name: 'Surface Duo spanned', w: 1114, h: 720, insets: { top: 0, right: 0, bottom: 0, left: 0 } },
+    { name: 'small phone landscape', w: 568, h: 320, insets: { top: 0, right: 0, bottom: 0, left: 0 } },
+  ];
+  for (const s of MORE)
+    for (const mode of ['tilt', 'thumbs', 'classic'] as const)
+      it(`${s.name}, ${mode}: in the top right corner, clear of every button, all of them still apart`, () => {
+        const plain = touchLayout(s.w, s.h, s.insets, mode);
+        const { layout: l, spot: m } = withMiniMap(plain, s.w, s.h, s.insets);
+        const box = { left: s.w - m.right - m.size, right: s.w - m.right, top: m.top, bottom: m.top + m.size + MINIMAP.touch.caption };
+        // The corner itself: only the paint tank's strip over it on screens held upright, nothing at all sideways.
+        expect(m.right).toBe(s.insets.right + 10);
+        expect(m.top - s.insets.top).toBeLessThanOrEqual(isLowScreen(s.w, s.h) ? 8 : 46);
+        expect(m.size).toBeGreaterThanOrEqual(MINIMAP.touch.min);
+        expect(m.size).toBeLessThanOrEqual(MINIMAP.touch.max);
+        for (const b of l.buttons) {
+          expect(boxesOverlap(box, boxOf(b)), b.id).toBe(false);
+          expect(buttonInside(b, s.w, s.h, s.insets), b.id).toBe(true);
+          for (const o of l.buttons) if (o !== b) expect(buttonsOverlap(b, o, 4), `${b.id} / ${o.id}`).toBe(false);
+          // Only Swap ever moves.
+          if (b.id !== 'swap') expect(plain.buttons).toContain(b);
+        }
+        const swap = l.buttons.find((b) => b.id === 'swap')!;
+        expect(swap.x - swap.size / 2).toBeGreaterThan(s.w / 2 + 20);
+        // The tank beside it (sideways) stays right of the middle.
+        if (isLowScreen(s.w, s.h)) expect(s.w - m.tankRight - m.tankWidth).toBeGreaterThan(s.w / 2 + 90);
+      });
 });

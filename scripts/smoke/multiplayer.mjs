@@ -13,6 +13,7 @@
  *          --guest-quality low (the iPhone guest's ?quality)  --only flag (just the lobby, the Capture the Flag round
  *          and "The host left")  --only ffa (just the lobby, the Free-for-All round and "The host left")
  *          --only hide (just the lobby, the Hide-and-Seek round with chosen times, and "The host left")
+ *          --only map (just the lobby, a short round for the mini-map, and "The host left"; also part of --only hide)
  *          --secure (Step 3c: the guests open the secure address https://localhost:<secure port> and play over wss;
  *          the host stays on http; --secure-port 4443). Guest B plays with ?controls=classic either way, so its
  *          checks are the Step 3b ones (auto-splat would fire at people on its own).
@@ -651,6 +652,62 @@ async function ffaRound() {
 }
 
 /** Round 5, Hide-and-Seek on home Wi-Fi, with chosen times: the host seeks first. */
+/** What a device's mini-map shows: whom, the choice in force, and how far its dots are from where that device has people (m). */
+const miniMapOf = (d) =>
+  ev(d, () => {
+    const m = window.__match.miniMap();
+    const s = window.__match.state();
+    const off = m.dots.filter((q) => !q.pinned).map((q) => Math.hypot(q.x / m.pxPerM + m.x - s.people[q.index].feet[0], q.y / m.pxPerM + m.z - s.people[q.index].feet[2]));
+    return { ...m, who: m.dots.map((q) => q.index).sort((a, b) => a - b), off: Math.max(0, ...off), me: s.me, teams: s.roster.map((r) => r.team) };
+  });
+/** `--only map`: the host's mini-map choice reaches everyone, is the same for all, and survives a reopened page. */
+async function mapRound() {
+  const pick = (key, i) => host.page.locator(`[data-mini=${key}] button`).nth(i).click();
+  const words = (d, re) => until(d, ([r]) => new RegExp(r).test(document.querySelector('[data-testid=guest-mini-map]')?.textContent ?? ''), [re.source], 20000);
+  // Each guest's own saved pick is the opposite: it must not count.
+  for (const g of guests) await ev(g, () => localStorage.setItem('splat-squad:miniMap', JSON.stringify({ on: false, mates: false, foes: false })));
+  for (const g of guests) check(await words(g, /your team shows/), `${g.label}: the lobby says the map shows your team (the default)`);
+  await pick('on', 1);
+  for (const g of guests) check(await words(g, /Mini-map off/), `${g.label}: then that it is off`);
+  await pick('on', 0);
+  await pick('foes', 0);
+  for (const g of guests) check(await words(g, /both teams show/), `${g.label}: then that both teams show`);
+  await shot(host, '60-map-host-lobby');
+  await shot(guestB, '61-map-guest-lobby-iphone');
+  await startRound('the mini-map round', all);
+  await ev(host, () => window.__match.holdBots(true));
+  await sleep(3000);
+  for (const d of all) {
+    check(await until(d, () => window.__match.miniMap().shown && window.__match.miniMap().round.foes, null, 30000), `${d.label} has a mini-map with the host's choice`);
+    const m = await miniMapOf(d);
+    const near = m.teams.map((_, i) => i).filter((i) => i !== m.me && m.who.includes(i));
+    check(near.length > 0 && m.off < 1, `${d.label}: dots for ${near.join()} within ${m.off.toFixed(2)} m of where it has them`);
+    check(m.color === (m.teams[m.me] === 'pink' ? '#ff2d95' : '#14e0c8') && m.dots.every((q) => q.color === (m.teams[q.index] === 'pink' ? '#ff2d95' : '#14e0c8')), `${d.label}: everyone in their team's colour`);
+  }
+  await shot(host, '62-map-host');
+  await shot(guestB, '63-map-guest-iphone');
+  // Opponents near the host's own player: its map shows them; with the choice off (the next round) it must not.
+  await guestA.page.close();
+  await guestA.open('&join');
+  await until(guestA, () => !!document.querySelector('.overlay.lobby input'));
+  await guestA.page.locator('.overlay.lobby .play').click();
+  check(await until(guestA, () => window.__match?.state?.().phase === 'playing', null, 180000), 'guest A opens the page again');
+  await ev(guestA, () => window.__match.resume());
+  check(await until(guestA, () => { const m = window.__match.miniMap(); return m.shown && m.round.on && m.round.foes; }, null, 60000), "and still has the host's choice");
+  await host.page.locator('[data-testid=end-round]').count();
+  await ev(host, () => window.__match.setTimeLeft(1));
+  for (const d of all) await until(d, () => !!document.querySelector('.overlay.end'), null, 60000);
+  await guestB.page.locator('.end-buttons .play').tap();
+  await until(host, () => !!document.querySelector('.overlay.lobby [data-mini=foes]'), null, 90000);
+  await pick('foes', 1);
+  await startRound('the second mini-map round', all);
+  await sleep(3000);
+  for (const d of all) {
+    const m = await miniMapOf(d);
+    check(m.shown && m.who.every((i) => m.teams[i] === m.teams[m.me]), `${d.label}: opponents off: only its own team (${m.who.join() || 'nobody in reach'})`);
+  }
+}
+
 async function hideRound() {
   const hideOf = (d) => ev(d, () => window.__match.hide());
   await host.page.locator('[data-lobby-mode=hide]').click();
@@ -667,12 +724,14 @@ async function hideRound() {
   await guestB.page.locator('[data-testid=guest-settings]').scrollIntoViewIfNeeded();
   await shot(guestB, '51-hide-guest-lobby-iphone');
 
+  await ev(host, () => window.__net.options({ miniMap: { on: true, mates: true, foes: true } }));
   await startRound('the Hide-and-Seek round', all);
   const meH = (await netOf(host)).me;
   const meA = (await netOf(guestA)).me;
   const h0 = await hideOf(host);
   check(h0.phase === 'hide' && h0.starters.join() === String(meH) && h0.timeLeft <= 45, `the host seeks first, everyone else hides (${h0.timeLeft} s left)`);
   check(await until(host, () => !!document.querySelector('[data-testid=seeker-cover]'), null, 20000), "the seeker's screen is covered");
+  check(await ev(host, () => !document.querySelector('.mini-map-card')), 'and has no mini-map over it');
   for (const g of guests) check(await until(g, () => document.querySelector('[data-role=hider]') && !document.querySelector('[data-testid=seeker-cover]') && !document.querySelector('.crosshair'), null, 20000), `${g.label} hides: no cover, no crosshair`);
   check((await ev(guestB, () => !document.querySelector('[data-touch=fire]') && !!document.querySelector('[data-touch=jump]'))), 'the iPhone hider has no Splat! button');
   await shot(host, '52-hide-cover');
@@ -683,6 +742,8 @@ async function hideRound() {
   await ev(host, () => window.__match.setTimeLeft(2));
   for (const d of all) check(await until(d, () => window.__match.hide().phase === 'seek' && !document.querySelector('[data-testid=seeker-cover]'), null, 60000), `${d.label}: the seeking begins`);
   await ev(host, () => window.__match.setTimeLeft(290));
+
+  for (const d of all) check(await until(d, () => window.__match.miniMap().shown && window.__match.miniMap().dots.length === 0, null, 30000), `${d.label}: a mini-map with nobody on it, though everything was picked`);
 
   // The host finds guest A.
   check(await paintOutOnHost(meA, meH), 'the host finds guest A');
@@ -1193,6 +1254,7 @@ try {
     }
     await ffaRound();
   }
+  if (only === 'map') await mapRound();
   if (!only || only === 'hide') {
     if (!only) {
       await guestB.page.locator('.end-buttons .play').tap();

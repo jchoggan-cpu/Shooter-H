@@ -3,6 +3,7 @@ import { useGameStore } from '../state/gameStore';
 import { getMap } from '../game/world/maps';
 import { sceneReady } from '../game/world/sceneGate';
 import { EndScreen } from './EndScreen';
+import { MiniMap } from './MiniMap';
 import { Crosshair, GearCard, SkillBadge, TankMeter } from './HudParts';
 import { PauseScreen, ReadyScreen, StartScreen } from './StartScreen';
 import { SeekerCover } from './HideHud';
@@ -86,6 +87,7 @@ function PracticeHud() {
   const popped = useGameStore((s) => s.balloonsPopped);
   return (
     <div className="hud">
+      <MiniMap />
       <Crosshair />
       <div className="hud-card balloons">
         <span className="balloon-icon" aria-hidden />

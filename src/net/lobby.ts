@@ -6,6 +6,7 @@ import { isMatchMode } from '../state/gameStore';
 import { freshTurns, pickSeekers, type TurnBook } from '../game/match/hideTurns';
 import { hideTeam } from '../game/match/teams';
 import { changeSettings, cleanSettings, defaultSettings, playedSettings, type RoundSettings } from '../game/match/roundSettings';
+import { cleanMiniMap, type MiniMapOptions } from '../game/minimap/miniMapOptions';
 import type { LobbyMsg, LobbyOptionsMsg, LobbyPlayerMsg, RosterMsg } from './protocol';
 
 /**
@@ -94,11 +95,11 @@ export function fitFfaSize(lobby: Lobby, wanted: number = lobby.options.ffaSize)
   return FFA.sizes.find((n) => n >= need) ?? Math.min(FFA.maxSize, Math.max(need, ...FFA.sizes));
 }
 
-export function createLobby(host: { name: string; character: CharacterId }, options: Omit<LobbyOptionsMsg, 'ffaSize' | 'settings'> & { ffaSize?: number; settings?: RoundSettings }, online = false): Lobby {
+export function createLobby(host: { name: string; character: CharacterId }, options: Omit<LobbyOptionsMsg, 'ffaSize' | 'settings' | 'miniMap'> & { ffaSize?: number; settings?: RoundSettings; miniMap?: MiniMapOptions }, online = false): Lobby {
   const mode = isMatchMode(options.mode) ? options.mode : 'splat';
   const lobby: Lobby = {
     phase: 'lobby',
-    options: { ...options, mode, settings: cleanSettings(mode, options.settings), ffaSize: FFA.sizes.includes(options.ffaSize ?? -1) ? options.ffaSize! : FFA.defaultSize },
+    options: { ...options, mode, settings: cleanSettings(mode, options.settings), miniMap: cleanMiniMap(options.miniMap), ffaSize: FFA.sizes.includes(options.ffaSize ?? -1) ? options.ffaSize! : FFA.defaultSize },
     players: [],
     online,
     turns: freshTurns(),
@@ -248,11 +249,14 @@ export function setHandicap(lobby: Lobby, id: number, handicap: number): void {
   if (p && MATCH.handicaps.includes(handicap)) p.handicap = handicap;
 }
 
+/** What the host changes at once: any of the options, or a part of the settings or the mini-map choice. */
+export type LobbyChange = Partial<Omit<LobbyOptionsMsg, 'settings' | 'miniMap'>> & { settings?: Partial<RoundSettings>; miniMap?: Partial<MiniMapOptions> };
+
 /**
  * Map, team size and Free-for-All player count (never smaller than the people need), bot level and game mode (an
  * unknown mode is ignored), and that mode's length and target (a new mode without any starts from its defaults).
  */
-export function setOptions(lobby: Lobby, o: Partial<Omit<LobbyOptionsMsg, 'settings'>> & { settings?: Partial<RoundSettings> }): void {
+export function setOptions(lobby: Lobby, o: LobbyChange): void {
   if (lobby.phase !== 'lobby') return;
   if (o.mapId) lobby.options.mapId = o.mapId;
   if (o.level) lobby.options.level = o.level;
@@ -261,6 +265,7 @@ export function setOptions(lobby: Lobby, o: Partial<Omit<LobbyOptionsMsg, 'setti
     lobby.options.settings = defaultSettings(o.mode);
   }
   if (o.settings) lobby.options.settings = changeSettings(lobby.options.mode, lobby.options.settings, o.settings);
+  if (o.miniMap) lobby.options.miniMap = cleanMiniMap({ ...lobby.options.miniMap, ...o.miniMap });
   if (o.teamSize !== undefined) lobby.options.teamSize = fitTeamSize(lobby, MATCH.teamSizes.includes(o.teamSize) ? o.teamSize : lobby.options.teamSize);
   if (o.ffaSize !== undefined) lobby.options.ffaSize = fitFfaSize(lobby, FFA.sizes.includes(o.ffaSize) ? o.ffaSize : lobby.options.ffaSize);
 }

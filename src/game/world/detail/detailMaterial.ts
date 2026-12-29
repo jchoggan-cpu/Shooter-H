@@ -1,4 +1,5 @@
 import { MeshStandardMaterial, type Texture } from 'three';
+import { ESCALATOR } from '../../../config/constants';
 import { ATLAS_SIZE, FRAME_W } from './atlas';
 import { FX } from './geoKit';
 
@@ -108,5 +109,5 @@ export function detailMaterial(map: Texture, { glass = false, grime = 0.4, verte
   return m;
 }
 
-/** Horizontal speed of the escalators' steps and handrails (m/s); real ones do about 0.5 along the slope. */
-export const BELT_SPEED = 0.42;
+/** Horizontal speed of the escalators' steps and handrails (m/s): what is drawn is what carries people. */
+export const BELT_SPEED = ESCALATOR.speed;

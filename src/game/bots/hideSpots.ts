@@ -99,7 +99,8 @@ export class HideSpotFinder {
     const g = this.grid;
     const end = Math.min(g.count, this.next + count);
     for (; this.next < end; this.next++) {
-      if (!g.reachable[this.next]) continue;
+      // (Nor on an escalator: it would carry them off.)
+      if (!g.reachable[this.next] || g.belt?.[this.next]) continue;
       this.scores[this.next] = spotScore(g, this.next);
       this.nodes.push(this.next);
     }

@@ -191,7 +191,7 @@ describe('teams and options', () => {
     expect(l.players[1].handicap).toBe(4);
     for (let i = 2; i <= 5; i++) joinLobby(l, i, `P${i}`, 'pip');
     setOptions(l, { teamSize: 2, mapId: 'yard', level: 'tricky' });
-    expect(l.options).toEqual({ mapId: 'yard', teamSize: 3, level: 'tricky', mode: 'splat', ffaSize: FFA.defaultSize, settings: defaultSettings('splat') });
+    expect(l.options).toEqual({ mapId: 'yard', teamSize: 3, level: 'tricky', mode: 'splat', ffaSize: FFA.defaultSize, settings: defaultSettings('splat'), miniMap: { on: true, mates: true, foes: false } });
   });
   it('the game mode: Team Splat by default, Capture the Flag when the host picks it, sent to everyone, only in the lobby', () => {
     const l = fresh();
@@ -389,5 +389,21 @@ describe('round settings and Hide-and-Seek', () => {
     joinLobby(l, 5, 'P', 'pip', 'token-sunny');
     expect(seekersOf()).toEqual([1]);
     expect(JSON.stringify(lobbyMessage(l))).not.toContain('token');
+  });
+});
+
+describe('the mini-map choice', () => {
+  it('starts as given or on its default, changes one part at a time, goes out with the lobby and survives a round', () => {
+    const l = fresh();
+    expect(l.options.miniMap).toEqual({ on: true, mates: true, foes: false });
+    setOptions(l, { miniMap: { foes: true } });
+    setOptions(l, { miniMap: { mates: false }, mode: 'flag' });
+    expect(lobbyMessage(l).options.miniMap).toEqual({ on: true, mates: false, foes: true });
+    startRound(l);
+    setOptions(l, { miniMap: { on: false } });
+    backToLobby(l);
+    expect(l.options.miniMap).toEqual({ on: true, mates: false, foes: true });
+    setOptions(l, { miniMap: { on: 'no' as never } });
+    expect(l.options.miniMap.on).toBe(true);
   });
 });

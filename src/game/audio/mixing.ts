@@ -33,6 +33,13 @@ export function placeSound(out: Placed, l: Listener, x: number, y: number, z: nu
   const dy = y - l.y;
   const dz = z - l.z;
   const d = Math.hypot(dx, dy, dz);
+  if (!Number.isFinite(d + l.yaw)) {
+    // A place that isn't one (a camera or a body in between two scenes): heard, just from nowhere in particular.
+    out.gain = def.gain;
+    out.pan = 0;
+    out.lowpass = Infinity;
+    return out;
+  }
   out.gain = def.gain * falloff(d, def.near, def.far);
   const flat = Math.hypot(dx, dz);
   if (flat < 0.05) {

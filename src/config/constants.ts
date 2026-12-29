@@ -749,6 +749,26 @@ export const MOVERS = {
   landingLevel: 0.05,
 } as const;
 
+/** Escalators (map.detail.escalators): the steps as drawn and how they carry people (world/escalatorRide.ts). */
+export const ESCALATOR = {
+  /** Speed of the steps and handrails along the floor (m/s); at the mall's 33 degrees that is 1.19 m/s up the slope.
+   *  One number for drawing and carrying, so feet stay on the step they stand on. Crouch-walking (2.6) still beats it. */
+  speed: 1,
+  /** How fast someone who steps on takes up the steps' speed, and how fast they stop once off the end (m/s²): rolling on
+   *  for about 0.4 m, clear of the comb plate and of whoever comes next. */
+  grip: 12,
+  glide: 1.2,
+  /** Feet this far under and over the ramp line count as on the steps (m): a wide character's round foot hovers 0.13. */
+  below: 0.15,
+  above: 0.35,
+  /** The most time one physics step may carry somebody for (s): a corrected clock never throws anyone. */
+  maxCarry: 1 / 15,
+  /** A path against the steps counts as this much longer for the bots. */
+  againstCost: 1.45,
+  /** Mines, shields and Bloop's pad stay this far from the ends of the steps (m). */
+  gearGap: 0.3,
+} as const;
+
 /** Step 2.5 character skills (E): effect strengths. Cooldowns and durations are in characters.ts (SKILLS). */
 export const SKILL_TUNING = {
   /** Pounce: forward and upward launch speed (m/s). */
@@ -1363,4 +1383,21 @@ export const SOUND = {
   /** Sounds being made at once in the background worker; without an answer for `workerPatience` s it is given up on. */
   workerJobs: 2,
   workerPatience: 8,
+  /** The few sounds a round can't do without are made on the spot if the worker hasn't brought them this long after the
+   *  first tap (s). */
+  basicsWithin: 2,
+  /** Looking after the output (engine.ts, `watch`), every `watchEvery` s while the page shows: a clock standing still
+   *  this long, or this many sounds over this long with nothing coming out, means it is dead: a new one at the next tap,
+   *  at most `rebuilds` times a visit. */
+  watchEvery: 0.25,
+  stallTime: 1.2,
+  silentSounds: 8,
+  silentTime: 4,
+  rebuilds: 6,
+  /** Taps without the audio starting before it is made afresh, and at least this long (s). */
+  deafTaps: 4,
+  deafTime: 3,
+  /** The Test sound button: seconds until the second sound, and until the answer is shown. */
+  testSecond: 0.55,
+  testAnswer: 1.3,
 } as const;

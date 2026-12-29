@@ -6,7 +6,7 @@ import { modeRules, useGameStore } from '../state/gameStore';
 import { ModeHelp, PauseScore } from './StartScreen';
 import { EndRoundButton, RoundLine } from './RoundChoices';
 import { TeamHud } from './TeamHud';
-import { ControlsChoice, SoundChoice } from './StartScreen';
+import { ControlsChoice, SoundChoice, SoundOffNote } from './StartScreen';
 
 /**
  * Step 3b, the cards of a home Wi-Fi round: the synced get-ready countdown, "Paused by Sunny" (anyone can resume),
@@ -106,6 +106,7 @@ export function NetPlaying({ onStart, hud }: { onStart: () => void; hud: ReactEl
         <button type="button" className="play" onClick={onStart}>
           {touch ? 'Tap to get ready' : 'Click to get ready'}
         </button>
+        <SoundOffNote />
         <button type="button" className="secondary" onClick={() => session.leave()}>
           {leaveLabel}
         </button>

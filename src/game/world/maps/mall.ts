@@ -1133,7 +1133,7 @@ const ESCALATOR_LEGS = [
 ] as const;
 /**
  * Their drawn steps, rails and cladding, the same for both teams: at each end the lane from floor 1 runs up and the one
- * between floors 2 and 3 runs down (for looks: nobody is carried).
+ * between floors 2 and 3 runs down. They carry whoever stands on them (world/escalatorRide.ts).
  */
 const escalators: EscalatorDef[] = ESCALATOR_LEGS.flatMap((l) =>
   ([1, -1] as const).map((m): EscalatorDef => ({

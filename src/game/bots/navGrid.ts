@@ -4,6 +4,7 @@ import { collisionShape, halfExtents, worldAabb } from '../world/mapGeometry';
 import { hasCollider, type GameMap, type Vec3 } from '../world/mapTypes';
 import { surfaceHeightAt } from '../world/surface';
 import { moverShaft } from '../world/movers';
+import { beltSpeedAt } from '../world/escalatorRide';
 
 /**
  * The paint-bots' navigation grid (pure: map data in, typed arrays out; no three.js scene or Rapier).
@@ -35,6 +36,8 @@ export interface NavGrid {
   cellOf: Int32Array;
   /** Neighbour node per direction (DIRS order), or -1. */
   adj: Int32Array;
+  /** Escalators: which way along x the steps under a node run (1, -1; 0: solid ground); null on maps without any. */
+  belt: Int8Array | null;
   /** 1 for nodes that can be walked to from a spawn point. */
   reachable: Uint8Array;
   count: number;
@@ -234,6 +237,7 @@ export function buildNavGrid(map: GameMap, seeds: readonly Vec3[] = map.spawnPoi
     z: Float32Array.from(zs),
     cellOf: Int32Array.from(cellOfList),
     adj: new Int32Array(count * 8).fill(-1),
+    belt: map.detail?.escalators?.length ? Int8Array.from(xs, (x, i) => Math.sign(beltSpeedAt(map, x, ys[i], zs[i]))) : null,
     reachable: new Uint8Array(count),
     count,
     reachableCount: 0,

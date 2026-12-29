@@ -13,6 +13,7 @@ import type { MatchRuntime } from '../match/matchRuntime';
 import { isOut } from '../match/splatState';
 import type { PlayerEye } from '../player/Player';
 import { pitDoors } from '../world/ballPitRuntime';
+import { beltSpeedAt } from '../world/escalatorRide';
 import type { GameMap } from '../world/mapTypes';
 import { swingerEvents } from '../world/swingerEvents';
 import { excuseBounce, freshBounce, stepBounce, type BounceWatch } from './bounceWatch';
@@ -33,8 +34,10 @@ interface Heard {
   ground: SurfaceKind;
   /** In the air after a pounce: the landing is on four paws. */
   pounced: boolean;
+  /** How far an escalator has carried them (m along x): that is no walking. */
+  carried: number;
 }
-const fresh = (): Heard => ({ feet: freshFeet(), held: null, special: 'none', bounce: freshBounce(), ground: 'concrete', pounced: false });
+const fresh = (): Heard => ({ feet: freshFeet(), held: null, special: 'none', bounce: freshBounce(), ground: 'concrete', pounced: false, carried: 0 });
 
 /** Head height, roughly: where blasters and voices are. */
 const CHEST = 1.2;
@@ -100,7 +103,8 @@ export function Soundscape({ map, match, eye, gear }: { map: GameMap; match: Mat
       if (pad) playBoing(at, pad.launch);
       else if (match?.skillShows.some((s) => s.kind === 'pad' && Math.hypot(x - s.x, z - s.z) < SKILL_TUNING.padRadius + 1.2)) playSmallBoing(at);
     }
-    const r = stepFeet(h.feet, x, z, vy, grounded, crouched, now === 'slide' || out, who.size, dt);
+    if (map.detail?.escalators?.length) h.carried += beltSpeedAt(map, x, y, z) * dt;
+    const r = stepFeet(h.feet, x - h.carried, z, vy, grounded, crouched, now === 'slide' || out, who.size, dt);
     if (r.event === 'none' || out) return;
     if (r.event === 'jump') {
       if (now === 'none' && vy < SOUND.padTakeoff) playJump(who.size, at);
@@ -118,10 +122,13 @@ export function Soundscape({ map, match, eye, gear }: { map: GameMap; match: Mat
     const c = camera.position;
     const l = sounds.listener;
     st.fwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
-    l.x = c.x;
-    l.y = c.y;
-    l.z = c.z;
-    l.yaw = Math.atan2(-st.fwd.x, -st.fwd.z);
+    const yaw = Math.atan2(-st.fwd.x, -st.fwd.z);
+    if (Number.isFinite(c.x + c.y + c.z + yaw)) {
+      l.x = c.x;
+      l.y = c.y;
+      l.z = c.z;
+      l.yaw = yaw;
+    }
     sounds.tick();
     const s = useGameStore.getState();
     if (match ? !match.running : s.mode === 'team' && !matchRunning(s)) return;

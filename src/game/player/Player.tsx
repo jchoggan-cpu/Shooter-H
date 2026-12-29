@@ -23,7 +23,9 @@ import { CAPSULE_GROUPS, MOVE_QUERY_GROUPS, PLAYER_MOVE_GROUPS } from '../paint/
 import { paintSurfaces } from '../paint/paintSurfaces';
 import type { GameMap, SpawnPoint } from '../world/mapTypes';
 import type { MoverRuntime } from '../world/moverRuntime';
-import { overMover } from '../world/movers';
+import { noGearAt } from '../world/noGear';
+import { carryAlong } from '../world/escalatorMove';
+import { endRide, freshRide } from '../world/escalatorRide';
 import { surfaceHeightAt } from '../world/surface';
 import { padBounce } from '../world/bouncePadRules';
 import { freshClimb, stepClimb } from '../world/climb';
@@ -117,11 +119,13 @@ export interface PlayerEye {
   charge: number;
   /** How the body moves after the latest step, for its sounds (audio/Soundscape.tsx), in Practice too. */
   motion: { vy: number; grounded: boolean; crouched: boolean; special: Special };
-  /** Skill presses refused because Bloop's pad would go down over an elevator (the paint system shows a toast). */
+  /** Skill presses refused because Bloop's pad would go down over an elevator or on an escalator, and why the latest was
+   *  (the paint system shows it as a toast). */
   refusals: number;
+  refusedFor: string;
 }
 
-export const newPlayerEye = (): PlayerEye => ({ position: new Vector3(), ready: false, fireBoost: 1, rig: null, shots: 0, collider: -1, feet: new Vector3(), moveScale: 1, charge: 0, motion: { vy: 0, grounded: true, crouched: false, special: 'none' }, refusals: 0 });
+export const newPlayerEye = (): PlayerEye => ({ position: new Vector3(), ready: false, fireBoost: 1, rig: null, shots: 0, collider: -1, feet: new Vector3(), moveScale: 1, charge: 0, motion: { vy: 0, grounded: true, crouched: false, special: 'none' }, refusals: 0, refusedFor: '' });
 
 /** Between the physics step (-1) and default frame callbacks (0): sky, grass and scatter culling read this frame's camera. */
 const CAMERA_PRIORITY = -0.5;
@@ -172,6 +176,8 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
   // Climbing nets and ladders, and the ball pits' secret trapdoors (world/climb.ts, world/ballPit.ts).
   const climb = useRef(freshClimb());
   const trap = useRef(freshTrap());
+  // The escalator under the feet, carrying them along (world/escalatorRide.ts).
+  const steps = useRef(freshRide());
   const kit = useCharacterKit();
   // In a match, this device's place in it (0 on one device; Step 3b: the roster place in a home Wi-Fi game).
   const me = match?.me ?? 0;
@@ -277,6 +283,7 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
     s.wasOut = false;
     s.special = 'none';
     s.slideT = 0;
+    endRide(steps.current);
     if (match) {
       match.player.knock.pending = false;
       match.player.stunUntil = -Infinity;
@@ -493,11 +500,14 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
       }
       s.special = 'none';
     }
-    // Bloop's pad is never put down over an elevator (it would float in the shaft once the cabin moves on).
+    // Bloop's pad is never put down where the floor moves away under it: over an elevator, on an escalator.
     if (skillPressed) {
-      const padRefused = def.skill === 'bouncePad' && !!map?.movers && overMover(map, s.feet.x, s.feet.z, SKILL_TUNING.padRadius);
-      if (padRefused) {
-        if (eye) eye.refusals++;
+      const refusedFor = def.skill === 'bouncePad' && map ? noGearAt(map, s.feet.x, s.feet.y, s.feet.z, SKILL_TUNING.padRadius) : null;
+      if (refusedFor) {
+        if (eye) {
+          eye.refusals++;
+          eye.refusedFor = refusedFor;
+        }
       } else if (useSkill(sk, skillDef)) startSkill(s, p);
     }
     if (eye) eye.fireBoost = fireRateBoost(sk, def.skill === 'overclock');
@@ -615,6 +625,18 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
         if (riding && desired.y < 0) desired.y = 0;
         const half = s.crouched ? CROUCH_HALF : STAND_HALF;
         p.collider.setTranslation({ x: s.feet.x + carryX, y: s.feet.y + carryY + dims.radius + half, z: s.feet.z + carryZ });
+      }
+      // An escalator's steps carry them too, stopped by whatever is in the way; the walk below starts from there. It is no
+      // part of `vel`: someone just standing on it stands still, for the animation, the bob and the footsteps.
+      if (c || out || held || climbing) endRide(steps.current);
+      else {
+        const half = s.crouched ? CROUCH_HALF : STAND_HALF;
+        const m = carryAlong(steps.current, movers.escalators, p.controller, p.collider, s.feet, dims.radius + half, s.vertical.vy, s.grounded, movers.advanced, rapier.QueryFilterFlags.EXCLUDE_SENSORS, PLAYER_MOVE_GROUPS);
+        if (m) {
+          carryX = m.x;
+          carryY = m.y;
+          carryZ = m.z;
+        }
       }
     }
 
@@ -834,7 +856,7 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
         placeAt,
         camera,
         character: () => ({ id: def.id, skill: def.skill, ...skill.current, anim: rig.inspect(), ragdoll: !!ragdoll.current, visible: rig.root.visible }),
-        platforms: () => (movers ? { movers: movers.inspect(), carry: movers.lastCarry } : null),
+        platforms: () => (movers ? { movers: movers.inspect(), carry: movers.lastCarry, steps: { ...steps.current }, time: movers.time } : null),
       });
   });
   useEffect(() => {

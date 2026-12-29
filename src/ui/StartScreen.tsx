@@ -343,6 +343,9 @@ export function SoundChoice() {
   const sound = useGameStore((s) => s.sound);
   const [report, setReport] = useState<SoundReport | 'listening' | null>(null);
   const alive = useRef(true);
+  // On a short screen the answer would come up below the edge.
+  const line = useRef<HTMLParagraphElement>(null);
+  useEffect(() => line.current?.scrollIntoView({ block: 'nearest' }), [report]);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -370,7 +373,7 @@ export function SoundChoice() {
         Test sound
       </button>
       {report && (
-        <p className="sound-report" role="status">
+        <p className="sound-report" role="status" ref={line}>
           {report === 'listening' ? 'Listen: a beep, then three paint shots…' : report.text}
           <small>{report === 'listening' ? '\u00a0' : report.code}</small>
         </p>
@@ -380,7 +383,7 @@ export function SoundChoice() {
 }
 
 /** Beside Play while the sound is Off (easily tapped by accident, and remembered): says so, and turns it on. */
-function SoundOffNote() {
+export function SoundOffNote() {
   const off = useGameStore((s) => s.sound === 'off');
   if (!off) return null;
   return (

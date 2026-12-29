@@ -36,12 +36,15 @@ export interface TrapState {
 }
 export const freshTrap = (): TrapState => ({ charge: 0, open: 0, pullX: 0, pullZ: 0 });
 
+/** Feet this far under the lid (m) are through it: that opening is over. */
+const DROPPED = 1;
+
 /**
  * One step of a trapdoor for one player: it opens after `crouchTime` s crouched on it, or `standTime` s standing still
  * (Tilt and Thumbs have no Crouch button). Returns whether the player passes through its lid this step: while it is
  * open, or from below (climbing back up), always.
  */
-export function stepTrapdoor(s: TrapState, pit: BallPitDef, x: number, y: number, z: number, radius: number, grounded: boolean, crouched: boolean, speed: number, dt: number): boolean {
+export function stepTrapdoor(s: TrapState, pit: BallPitDef, x: number, y: number, z: number, radius: number, grounded: boolean, crouched: boolean, speed: number, dt: number, climbing = false): boolean {
   const door = pit.trapdoor;
   if (!door) return false;
   s.pullX = s.pullZ = 0;
@@ -53,7 +56,8 @@ export function stepTrapdoor(s: TrapState, pit: BallPitDef, x: number, y: number
     s.open = BALL_PIT.openTime;
   }
   if (s.open > 0) {
-    if (y > pit.floor - 2 && y < pit.floor + 0.6 && inRect(door.rect, x, z, 0.2)) {
+    if (climbing || y < pit.floor - DROPPED) s.open = 0; // they are through (or on their way up): no more drawing in
+    else if (y < pit.floor + 0.6 && inRect(door.rect, x, z, 0.2)) {
       // It waits for them, and keeps them off the edge all the way through: every opening ends in a drop.
       const dx = (door.rect[0] + door.rect[2]) / 2 - x;
       const dz = (door.rect[1] + door.rect[3]) / 2 - z;

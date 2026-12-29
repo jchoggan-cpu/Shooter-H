@@ -83,7 +83,7 @@ class Walker {
     let lid = -1;
     map.ballPits!.forEach((p, k) => {
       if (f.x < p.rect[0] || f.x > p.rect[2] || f.z < p.rect[1] || f.z > p.rect[3]) return;
-      if (stepTrapdoor(this.trap, p, f.x, f.y, f.z, this.radius, this.grounded, this.crouched, Math.hypot(this.vel.x, this.vel.z), dt)) lid = lids[k];
+      if (stepTrapdoor(this.trap, p, f.x, f.y, f.z, this.radius, this.grounded, this.crouched, Math.hypot(this.vel.x, this.vel.z), dt, c.on >= 0 || c.moved)) lid = lids[k];
       if (this.trap.pullX || this.trap.pullZ) this.vel = { x: this.trap.pullX, z: this.trap.pullZ };
     });
     const desired = { x: this.vel.x * dt, y: this.vertical.vy * dt, z: this.vel.z * dt };
@@ -153,6 +153,32 @@ describe.each(sizes)('the trapdoor and $name', ({ r, h }) => {
         }
     }
     expect(opened).toBeGreaterThan(80); // a fair part of the 242 spots
+  });
+});
+
+describe.each(sizes)('down and straight back up: $name', ({ r, h }) => {
+  it.each([[0, 1], [1, 1], [0, -1], [1, -1]])('drops in, then climbs out at the first try holding forward (pit %s, from side %s)', (k, side) => {
+    const p = map.ballPits![k];
+    const [x0, z0, x1, z1] = p.trapdoor!.rect;
+    const w = new Walker(r, h, (x0 + x1) / 2 + side * 0.5, p.floor, (z0 + z1) / 2);
+    w.crouched = true;
+    expect(w.push(0, 0, () => w.feet.y < p.floor - 0.4, 3), w.where()).toBe(true);
+    w.crouched = false;
+    // Forward held from here on, never let go: down to the floor at most once, up the ladder, out on to the pit's floor.
+    let falls = 0;
+    let rising = false;
+    const out = w.push(1, 0, () => {
+      if (w.vertical.vy > 1) rising = true;
+      else if (rising && w.feet.y < p.floor - 0.6 && w.vertical.vy < -1) {
+        falls++;
+        rising = false;
+      }
+      return w.grounded && w.feet.y > p.floor - 0.1 && w.feet.x > x1;
+    }, 6);
+    const where = w.where();
+    w.free();
+    expect(out, where).toBe(true);
+    expect(falls).toBe(0);
   });
 });
 

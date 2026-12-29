@@ -250,8 +250,8 @@ describe('ball pits', () => {
 
 describe('seeker bots on a small map', () => {
   it('take longer to notice anyone and follow fewer noises; a big map changes little', () => {
-    const small = hideLevelOn('buddy', 40);
-    const big = hideLevelOn('buddy', 110);
+    const small = hideLevelOn('buddy', { id: 'x', size: 40 });
+    const big = hideLevelOn('buddy', { id: 'x', size: 110 });
     expect(small.notice).toBeGreaterThan(big.notice * 3);
     expect(small.follow).toBeLessThan(big.follow / 2);
     expect(big.follow).toBe(HIDE.bots.buddy.follow);

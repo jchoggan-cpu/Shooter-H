@@ -16,11 +16,12 @@ import { chooseSpot, type HideSpot } from './hideSpots';
  */
 export type HideBotLevel = { readonly [K in keyof (typeof HIDE.bots)[BotLevelId]]: number };
 
-/** Bot level `id` on a map `size` m across: a small map would be far too easy to search otherwise. */
-export function hideLevelOn(id: BotLevelId, size: number): HideBotLevel {
+/** Bot level `id` on this map: a small one would be far too easy to search otherwise. */
+export function hideLevelOn(id: BotLevelId, map: { id: string; size: number }): HideBotLevel {
   const l = HIDE.bots[id];
-  const k = (HIDE.botsSize / size) ** HIDE.smallMap;
-  return { ...l, notice: l.notice * k, follow: l.follow / Math.max(1, k) };
+  const k = (HIDE.botsSize / map.size) ** HIDE.smallMap;
+  const ease = HIDE.mapEase[map.id] ?? 1;
+  return { ...l, notice: (l.notice * k) / ease, follow: (l.follow / Math.max(1, k)) * Math.min(1, ease) };
 }
 
 interface Point {

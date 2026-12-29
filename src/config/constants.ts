@@ -427,6 +427,8 @@ export const HIDE = {
    *  notice (by the ratio to the power of `smallMap`) and follow fewer noises. */
   botsSize: 100,
   smallMap: 1.3,
+  /** Maps whose rounds came out one-sided all the same (offline model): how much more easily than elsewhere seeker bots notice there. */
+  mapEase: { mall: 0.75, training: 1.15 } as Record<string, number>,
   bots: {
     rookie: { view: 14, notice: 1.1, hear: 28, follow: 0.6, hearError: 7, lookTime: 3, spotShare: 1, react: 1.4, slip: 0.02 },
     buddy: { view: 17, notice: 1.08, hear: 28, follow: 0.6, hearError: 6, lookTime: 2.6, spotShare: 0.6, react: 0.8, slip: 0.08 },

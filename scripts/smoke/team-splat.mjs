@@ -870,6 +870,29 @@ async function hideJourney() {
   end = await text('.overlay.end');
   check(/The seekers win!/.test(end) && /Everyone was found!/.test(end), 'everyone found: the seekers win');
   await shot('hide-12-seekers-win');
+
+  if (map === 'park') {
+    // Down in a tunnel: heard and ringed through the ground, warned, and in the end given away.
+    await begin({ hide: 15, time: 120, seekers: 1 });
+    await begin({ hide: 15, time: 120, seekers: 1 });
+    check((await hide()).hud.role === 'hider', "the player hides in the tunnels' round");
+    await g(() => {
+      window.__match.holdBots(true);
+      window.__match.protect(true);
+      window.__player.teleport(33, -4.1, 0);
+      window.__match.setTimeLeft(1);
+    });
+    await seekPhase();
+    const down = await page.waitForFunction(() => window.__match.hide().below[0] > 8 && window.__match.hide().pings > 0, null, { timeout: 120000 * slow, polling: 100 }).then(() => true, () => false);
+    check(down && (await g(() => window.__player.state())).feet[1] < -3, `a hider in the tunnels rings through the ground early on (${(await hide()).below[0]} s down there)`);
+    await shot('hide-13-tunnel');
+    const jump = (s) => g((s) => window.__match.setTimeLeft(window.__match.state().timeLeft - s), s);
+    await jump(24);
+    check(await page.waitForFunction(() => /They can hear you/.test(document.querySelector('.role-banner')?.textContent ?? ''), null, { timeout: 60000 }).then(() => true, () => false), 'they are told to come up');
+    await shot('hide-14-heard');
+    await jump(20);
+    check(await page.waitForFunction(() => window.__match.hide().hud.role === 'seeker', null, { timeout: 60000 }).then(() => true, () => false), 'and given away in the end: a seeker now');
+  }
 }
 
 /** The round's length and target (--mode settings). */
@@ -935,6 +958,18 @@ async function settingsJourney() {
   await start();
   const clock = await text('.scoreboard .clock strong');
   check(clock === '∞' && (await g(() => window.__match.state().timeLeft)) === Infinity, `no limit shows as ${clock}`);
+  // A round without a limit still ends when whoever runs it says so.
+  await scoreTo(2);
+  await g(() => window.__match.pause());
+  await page.waitForSelector('[data-testid=end-round]', { timeout: 60000 });
+  check(/First to 25 paint-outs wins · no time limit/.test(await text('.overlay.pause .round-line')), `the pause card says what the round is played to (${await text('.overlay.pause .round-line')})`);
+  await shot('settings-03-pause');
+  await g(() => document.querySelector('[data-testid=end-round]').click());
+  await page.waitForTimeout(300);
+  check(!!(await page.$('.overlay.pause')) && /again/.test(await text('[data-testid=end-round]')), 'End round asks once more');
+  await g(() => document.querySelector('[data-testid=end-round]').click());
+  await page.waitForSelector('.overlay.end', { timeout: 60000 });
+  check(/Pink team wins/.test(await text('.overlay.end')) && /Round ended early/.test(await text('.overlay.end')), 'End round shows the results: the leaders win');
   await page.reload({ waitUntil: 'load' });
   await page.waitForSelector('[data-setting=time]', { timeout: 60000 });
   check((await text('[data-setting=time] output')) === 'No limit', 'the picks are remembered after a reload');

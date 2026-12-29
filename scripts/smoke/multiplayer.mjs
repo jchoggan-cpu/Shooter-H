@@ -42,9 +42,9 @@
  * connection drops and it comes back to its place with its point and colour;
  * results rank everyone on all three. Round 5, Hide-and-Seek: the host picks the mode and its times, the guests see them
  * in the lobby and on the get-ready card; the host seeks first (its screen covered, held on the host), the guests hide
- * (no paint: the host refuses it too); phase, roles and counts are the same everywhere; guest A is found and seeks (its
+ * (no paint, and the host refuses a fire message sent past the page's own rules); phase, roles and counts are the same everywhere; guest A is found and seeks (its
  * paint now counts), keeps that role after a dropped connection and after opening the page again; the results show who
- * stayed hidden on all three. Closing the host shows "The
+ * stayed hidden on all three; in a second round a covered guest seeker is held by the host, and the host ends it from its pause card. Closing the host shows "The
  * host left". It prints the bandwidth, the round trip and the host's shot checks (localhost only: no real Wi-Fi).
  */
 import { spawn } from 'node:child_process';
@@ -700,6 +700,15 @@ async function hideRound() {
   await sleep(3000);
   check((await shotsOk()) === ok1 && (await ev(guestB, () => window.__paint.state().shotsFired)) === 0, 'guest B, still hiding, has none');
 
+  // The page above holds its fire by itself; a fire message sent anyway is refused by the host.
+  const role0 = (await netOf(host)).fire.role;
+  await ev(guestB, () => {
+    const [x, y, z] = window.__player.state().feet; const p = { x, y, z };
+    window.__net.rawFire([p.x, p.y + 1.2, p.z], [0, 0, -1]);
+  });
+  check(await until(host, ([n]) => window.__net.inspect().fire.role > n, [role0], 30000), "a raw fire message from guest B (hiding) reaches the host and is refused");
+  check((await shotsOk()) === ok1, 'and no paint of it flies there');
+
   // A dropped connection, then a closed page: the same place and the same role.
   const idA = (await netOf(guestA)).myId;
   await ev(guestA, () => window.__net.drop());
@@ -727,6 +736,31 @@ async function hideRound() {
   await startRound('the second Hide-and-Seek round', all);
   const h2 = await hideOf(host);
   check(!h2.starters.includes(meH) && h2.starters.length === 1, `somebody else seeks this time (${h2.starters.join()})`);
+
+  // A guest seeks: whatever its page says while its eyes are covered, the host keeps it where it waits.
+  const who = h2.starters[0] === (await netOf(guestA)).me ? guestA : h2.starters[0] === (await netOf(guestB)).me ? guestB : null;
+  if (check(!!who, 'a guest is the seeker')) {
+    const i = h2.starters[0];
+    const onHost = () => ev(host, ([k]) => { const b = window.__match.bots().find((x) => x.index === k); return b.feet; }, [i]);
+    const flat = (p) => (Array.isArray(p) ? { x: p[0], z: p[2] } : p);
+    const from = flat(await onHost());
+    await ev(who, () => { const [x, y, z] = window.__player.state().feet; window.__player.teleport(x + 4, y + 0.2, z - 4); });
+    await sleep(4000);
+    const held = flat(await onHost());
+    check(Math.hypot(held.x - from.x, held.z - from.z) < 0.1, `the host keeps the covered ${who.label} where it waits`);
+    await ev(host, () => window.__match.setTimeLeft(1));
+    check(await until(who, ([x, z]) => { const f = window.__player.state().feet; return window.__match.hide().phase === 'seek' && Math.hypot(f[0] - x, f[2] - z) < 1; }, [from.x, from.z], 60000), `${who.label} starts seeking from there`);
+  }
+
+  // The host ends the round from a pause card: results for everyone.
+  await ev(guestB, () => window.__net.pause());
+  check(await until(guestB, () => /to hide · 5 min to seek/.test(document.querySelector('[data-net=paused] .round-line')?.textContent ?? '') && !document.querySelector('[data-testid=end-round]'), null, 30000), "guest B's pause card shows the round's settings and no End round");
+  check(await until(host, () => !!document.querySelector('[data-net=paused] [data-testid=end-round]'), null, 30000), "the host's has End round");
+  await shot(host, '57-hide-pause-host');
+  await shot(guestB, '58-hide-pause-iphone');
+  await host.page.locator('[data-testid=end-round]').click();
+  await host.page.locator('[data-testid=end-round]').click();
+  for (const d of all) check(await until(d, () => /The host ended the round/.test(document.querySelector('.overlay.end .end-reason')?.textContent ?? ''), null, 60000), `${d.label}: the results, "The host ended the round"`);
 }
 
 try {

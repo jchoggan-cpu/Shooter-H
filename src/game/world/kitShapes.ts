@@ -509,6 +509,7 @@ const BUILDERS: Record<string, (n: number[]) => BufferGeometry> = {
   /** The low tier's crown. */
   crownLow: ([v = 0]) => crownBlobs(v, 1).scale(1.12, 1.1, 1.12).translate(0, 4.2, 0),
   treeShadow: ([v = 0]) => treeShadow(v),
+  trunkLow: () => new ShapeBuilder().cyl(0.4, 0.19, 4, '#ffffff', [0, 1.95, 0], undefined, 7, true).bar([0, 2.3, 0], [1.1, 3.6, 0.3], 0.12, '#efe6d8', 0.06, 4).bar([0, 2.6, 0], [-0.9, 3.8, -0.5], 0.12, '#efe6d8', 0.06, 4).build(),
   trunk: ([v = 0]) => trunk(v),
   farTree: ([v = 0]) => farTree(v),
   bush: () => bush(),

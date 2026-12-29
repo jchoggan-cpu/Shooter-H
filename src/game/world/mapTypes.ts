@@ -520,7 +520,7 @@ export interface KitPieceDef {
   tint?: string;
   castShadow?: boolean;
   paint?: boolean;
-  /** A lighter shape drawn instead on the low quality tier (paint still meets `kind`). */
+  /** A lighter shape drawn instead on the low quality tier, or 'none' (paint still meets `kind`). */
   low?: string;
   /** Never seen, only casts a shadow (a coarse stand-in for a detailed shape that casts none). */
   shadowOnly?: boolean;

@@ -9,7 +9,9 @@ import { tierSettings } from '../../input/quality';
 import { useGameStore } from '../../state/gameStore';
 
 /** Shapes repeated at least this often stay instanced; rarer ones are baked together per material, to save draw calls. */
-const INSTANCE_FROM = 8;
+const INSTANCE_FROM = 40;
+/** On the low tier only the big shapes cast shadows. */
+const BIG = /^(hull|sail|nest|stump|gable|treeShadow)/;
 /** Below the ground (map.underground) things are drawn only for a camera lower than this (m): nothing shows them above. */
 export const UNDER_EYE = 0.6;
 
@@ -61,16 +63,17 @@ const shadowOnly = new MeshBasicMaterial({ colorWrite: false, depthWrite: false 
 /** Which pieces are drawn together. */
 export function kitBatches(map: GameMap, low = false): Batch[] {
   const count = new Map<string, number>();
-  const drawn = (p: KitPieceDef) => (low && p.low) || p.kind;
-  const own = (p: KitPieceDef) => `${drawn(p)}|${p.material}`;
+  const own = (p: KitPieceDef) => `${p.kind}|${p.material}`;
   for (const p of map.kit ?? []) count.set(own(p), (count.get(own(p)) ?? 0) + 1);
   const below = map.underground?.below ?? -Infinity;
   const out = new Map<string, Batch>();
-  for (const p of map.kit ?? []) {
+  for (const piece of map.kit ?? []) {
+    if (low && piece.low === 'none') continue;
+    const p = low && piece.low ? { ...piece, kind: piece.low } : piece;
     // (Roof fittings hang from just above `below`.)
     const under = p.position[1] <= below + 0.7;
-    const kind = count.get(own(p))! >= INSTANCE_FROM && !under ? drawn(p) : null;
-    const shadow = p.castShadow !== false;
+    const kind = count.get(own(p))! >= INSTANCE_FROM && !under ? p.kind : null;
+    const shadow = p.castShadow !== false && (!low || BIG.test(p.kind));
     const key = `${kind ?? 'baked'}|${p.material}|${shadow}|${under}|${!!p.shadowOnly}`;
     const b = out.get(key);
     if (b) b.pieces.push(p);
@@ -80,7 +83,7 @@ export function kitBatches(map: GameMap, low = false): Batch[] {
 }
 
 /**
- * The map's procedural shapes (map.kit, kitShapes.ts). Common ones (trees) are instanced, the rest baked into one mesh
+ * The map's procedural shapes (map.kit, kitShapes.ts). Very common ones are instanced, the rest baked into one mesh
  * per material. Vertex colours and each piece's tint multiply the material's colour. Paint lands on them as drawn.
  */
 export function KitPieces({ map, materials }: { map: GameMap; materials: Record<string, MeshStandardMaterial> }) {

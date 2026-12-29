@@ -99,10 +99,10 @@ const tree = (id: string, x: number, z: number, s: number): Solid => ({ ...cylin
 /** Three greens, so neighbouring trees differ. */
 const LEAVES = ['#8fc24f', '#b3c95a', '#6fae55'];
 const treeLooks = (x: number, z: number, s: number, k: number): KitPieceDef[] => [
-  { kind: `trunk:${k % 2}`, material: 'trunk', position: [x, 0, z], scale: s, yaw: k * 1.9, castShadow: false },
+  { kind: `trunk:${k % 2}`, material: 'trunk', position: [x, 0, z], scale: s, yaw: k * 1.9, castShadow: false, low: 'trunkLow' },
   { kind: `crown:${k % 3}`, material: 'leaf', position: [x, 0, z], scale: s, yaw: k * 2.4, tint: LEAVES[(k * 2 + 1) % 3], castShadow: false, low: `crownLow:${k % 3}` },
   // The whole tree's shadow comes from one coarse shape.
-  { kind: `treeShadow:${k % 3}`, material: 'trunk', position: [x, 0, z], scale: s, yaw: k * 2.4, shadowOnly: true, paint: false },
+  { kind: 'treeShadow:0', material: 'trunk', position: [x, 0, z], scale: s, yaw: k * 2.4, shadowOnly: true, paint: false },
 ];
 
 /** A rainbow arch over a path, in the x-y plane at depth z: six bands of box segments. */
@@ -285,8 +285,8 @@ function shipLooks(): KitPieceDef[] {
   for (const sz of [1, -1]) {
     const yaw = sz > 0 ? 0 : Math.PI;
     for (const m of MASTS) out.push({ kind: `net:${NET_W}:${m.nest}`, material: 'rope', position: [m.x, DECK, sz * NET_Z], paint: false });
-    for (const x of [-11.6, -9.9, -5.2, -3.2, 3.2, 5.4, 8.4, 10.6]) out.push({ kind: 'porthole', material: 'toy', position: [x, 1.2, sz * (BEAM + 0.16)], yaw, castShadow: false });
-    for (const x of [-12, -10.3]) out.push({ kind: 'porthole', material: 'toy', position: [x, 3.6, sz * (BEAM + 0.16)], yaw, castShadow: false });
+    for (const x of [-11.6, -9.9, -5.2, -3.2, 3.2, 5.4, 8.4, 10.6]) out.push({ kind: 'porthole', low: 'none', material: 'toy', position: [x, 1.2, sz * (BEAM + 0.16)], yaw, castShadow: false });
+    for (const x of [-12, -10.3]) out.push({ kind: 'porthole', low: 'none', material: 'toy', position: [x, 3.6, sz * (BEAM + 0.16)], yaw, castShadow: false });
     out.push({ kind: 'anchor', material: 'iron', position: [12.0, 0.75, sz * (BEAM + 0.24)], yaw });
     for (const x of HORNS) out.push({ kind: 'horn', material: 'toy', castShadow: false, position: [x, DECK + 0.5, sz * 3.05], yaw });
     for (const x of [STERN + 0.12]) {
@@ -837,7 +837,7 @@ function treeLine(): KitPieceDef[] {
     const t = ((i + r() * 0.5) / 46) * Math.PI * 2;
     // Along the square fence, not a circle: 5 to 26 m outside it.
     const k = (HALF + 6 + (i % 2) * 9 + r() * 9) / Math.max(Math.abs(Math.cos(t)), Math.abs(Math.sin(t)));
-    out.push({ kind: `farTree:${i % 3}`, material: 'farLeaf', position: [Math.cos(t) * k, -0.05, Math.sin(t) * k], scale: 1.25 + r() * 0.75, yaw: r() * 6, tint: LEAVES[i % 3], castShadow: false, paint: false });
+    out.push({ kind: `farTree:${i % 3}`, material: 'farLeaf', position: [Math.cos(t) * k, -0.05, Math.sin(t) * k], scale: 1.25 + r() * 0.75, yaw: r() * 6, tint: LEAVES[i % 3], castShadow: false, paint: false, ...(i % 2 ? { low: 'none' } : {}) });
   }
   return out;
 }

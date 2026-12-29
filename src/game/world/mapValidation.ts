@@ -236,7 +236,7 @@ export function validateMap(map: GameMap): string[] {
   for (const problem of moverProblems(map)) err(problem);
   for (const problem of [...climbProblems(map), ...ballPitProblems(map), ...swingerProblems(map), ...undergroundProblems(map)]) err(problem);
   (map.kit ?? []).forEach((p, i) => {
-    if (!isKitKind(p.kind)) err(`kit[${i}] has unknown shape "${p.kind}"`);
+    if (!isKitKind(p.kind) || (p.low && p.low !== 'none' && !isKitKind(p.low))) err(`kit[${i}] has unknown shape "${p.kind}"`);
     if (!map.materials[p.material]) err(`kit[${i}] uses unknown material "${p.material}"`);
     if (![...p.position, p.yaw ?? 0, ...[p.scale ?? 1].flat()].every(Number.isFinite)) err(`kit[${i}] has a non-finite number`);
   });

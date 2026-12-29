@@ -565,7 +565,7 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
       for (let k = 0; k < map.ballPits.length; k++) {
         const pit = map.ballPits[k];
         if (!pit.trapdoor || s.feet.x < pit.rect[0] || s.feet.x > pit.rect[2] || s.feet.z < pit.rect[1] || s.feet.z > pit.rect[3]) continue;
-        const passes = stepTrapdoor(trap.current, pit, s.feet.x, s.feet.y, s.feet.z, dims.radius, s.grounded && !out, s.crouched, Math.hypot(s.vel.x, s.vel.z), dt);
+        const passes = stepTrapdoor(trap.current, pit, s.feet.x, s.feet.y, s.feet.z, dims.radius, s.grounded && !out, s.crouched, Math.hypot(s.vel.x, s.vel.z), dt, climbing || climb.current.moved);
         pitDoors.at = k;
         pitDoors.charge = trap.current.charge;
         pitDoors.open = trap.current.open;

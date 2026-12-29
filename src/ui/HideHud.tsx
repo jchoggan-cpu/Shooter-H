@@ -44,6 +44,14 @@ export function RoleBanner() {
     const t = setTimeout(() => setShown(false), HIDE.bannerTime * 1000);
     return () => clearTimeout(t);
   }, [phase, role, out]);
+  const heard = useGameStore((s) => s.hide?.heard);
+  if (heard && !out)
+    return (
+      <div className="role-banner hider" role="status" key="heard">
+        <strong>They can hear you!</strong>
+        <span>Come up out of the tunnel, or it gives you away</span>
+      </div>
+    );
   if (!shown || out || !phase || !role || role === 'watcher') return null;
   const [title, text] = WORDS[phase][role];
   if (!title) return null;

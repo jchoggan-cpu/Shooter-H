@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HIDE } from '../../config/constants';
-import { createHide, hiddenFor, hiddenLeft, hideAwards, isHeld, markFound, maySplat, mirrorHide, noiseTime, seekerMask, stepCloseCalls, stepHide, stepNoises, type HideState } from './hideState';
+import { createHide, hiddenFor, hiddenLeft, hideAwards, isHeld, markFound, maySplat, mirrorHide, giveAway, pingsFrom, seekerMask, stepCloseCalls, stepHide, stepNoises, type HideState } from './hideState';
 
 const RULES = { hideTime: 30, seekTime: 180 };
 const clock = () => ({ timeLeft: RULES.hideTime, elapsed: 0 });
@@ -10,6 +10,9 @@ const seeking = (n = 4, seekers = [0]): { s: HideState; m: { timeLeft: number; e
   stepHide(s, m, 30);
   return { s, m };
 };
+
+/** Nobody is down in a tunnel. */
+const up = () => false;
 
 describe('hide-and-seek rules', () => {
   it('holds the seekers while everyone hides, then lets them loose', () => {
@@ -61,20 +64,32 @@ describe('hide-and-seek rules', () => {
     expect(JSON.stringify([s, m])).toBe(before);
   });
 
-  it('makes a noise for each hider every 20 to 26 s, the same on every device, never for a found one', () => {
-    for (let i = 0; i < 8; i++)
-      for (let k = 0; k < 8; k++) {
-        const gap = noiseTime(i, k + 1) - noiseTime(i, k);
-        expect(gap).toBeGreaterThanOrEqual(HIDE.noiseEvery - 2 * HIDE.noiseJitter);
-        expect(gap).toBeLessThanOrEqual(HIDE.noiseEvery + 2 * HIDE.noiseJitter);
+  it('makes a noise for each hider, more and more often, the same on every device, never for a found one', () => {
+    for (let i = 1; i < 8; i++) {
+      const { s, m } = seeking(8);
+      const at: number[] = [];
+      for (let t = 0; t < 179; t += 0.1) {
+        stepHide(s, m, 0.1);
+        stepNoises(s, up, (k, ping) => {
+          if (k !== i) return;
+          at.push(s.sought);
+          expect(ping).toBe(s.sought >= pingsFrom(180));
+        });
       }
+      const gaps = at.slice(1).map((t, k) => t - at[k]);
+      expect(gaps[0]).toBeGreaterThan(gaps[gaps.length - 1] + 3);
+      expect(Math.max(...gaps)).toBeLessThanOrEqual(HIDE.noiseEvery + HIDE.noiseJitter + 0.2);
+      expect(Math.min(...gaps)).toBeGreaterThanOrEqual(HIDE.noiseLate - HIDE.noiseJitter - 0.2);
+    }
+    expect(pingsFrom(180)).toBe(120);
+    expect(pingsFrom(60)).toBe(30);
     const run = (dt: number) => {
       const { s, m } = seeking();
       const heard: string[] = [];
       for (let t = 0; t < 179; t += dt) {
         stepHide(s, m, dt);
         if (t > 60) markFound(s, 2, 0);
-        stepNoises(s, (i, ping) => heard.push(`${i}${ping ? '!' : ''}`));
+        stepNoises(s, up, (i, ping) => heard.push(`${i}${ping ? '!' : ''}`));
       }
       return heard;
     };
@@ -88,11 +103,40 @@ describe('hide-and-seek rules', () => {
     expect(run(0.25)).toEqual(fine);
   });
 
+  it('hears someone down in the tunnels often, and lets the tunnels give them away in the end', () => {
+    const { s, m } = seeking(3);
+    let deep = true;
+    let rings = 0;
+    const run = (secs: number) => {
+      let given = 0;
+      for (let t = 0; t < secs; t += 0.05) {
+        stepHide(s, m, 0.05);
+        given |= stepNoises(s, (i) => deep && i === 1, (i, ping) => (rings += i === 1 && ping ? 1 : 0));
+      }
+      return given;
+    };
+    // A quick way through: nothing special.
+    expect(run(HIDE.belowEvery - 1)).toBe(0);
+    expect(rings).toBe(0);
+    expect(run(HIDE.belowTime - HIDE.belowEvery)).toBe(0);
+    expect(rings).toBeGreaterThanOrEqual(5);
+    // Up for a moment does not start it over; for a while does.
+    deep = false;
+    run(HIDE.belowGrace + 0.2);
+    deep = true;
+    expect(run(HIDE.belowTime - 1)).toBe(0);
+    expect(run(1.5)).toBe(1 << 1);
+    expect(giveAway(s, 1)).toBe(true);
+    expect(giveAway(s, 1)).toBe(false);
+    expect([s.seeker[1], s.finds]).toEqual([true, [0, 0, 0]]);
+    expect(s.foundAt[1]).toBeGreaterThan(80);
+  });
+
   it('makes up for a page that stood still with one noise', () => {
     const { s, m } = seeking(2);
     stepHide(s, m, 100);
     const heard: number[] = [];
-    stepNoises(s, (i) => heard.push(i));
+    stepNoises(s, up, (i) => heard.push(i));
     expect(heard).toEqual([1]);
   });
 
@@ -121,7 +165,7 @@ describe('hide-and-seek rules', () => {
     expect(g.seeker).toEqual(s.seeker);
     expect(g.sought).toBeCloseTo(70);
     const heard: number[] = [];
-    stepNoises(g, (i) => heard.push(i));
+    stepNoises(g, up, (i) => heard.push(i));
     expect(heard).toEqual([]);
     expect(mirrorHide(g, 'seek', seekerMask(s), m.timeLeft - 0.05)).toBe(false);
     // The clock on the wire is rounded: time sought never goes back.

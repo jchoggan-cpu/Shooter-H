@@ -13,6 +13,9 @@ import { findSecureUrl, readTiltEnv, setTiltFix, tiltChosen, useTiltUi } from '.
 import type { TiltFix } from '../input/tiltMath';
 import { tiltNote, tiltStart } from '../input/tiltStatus';
 import { session, useNetUi } from '../net/session';
+import { sounds } from '../game/audio/engine';
+import { playSwitch } from '../game/audio/gameSounds';
+import { SOUND_LEVELS, type SoundLevel } from '../game/audio/mixing';
 
 const CharacterLineup = lazy(() => import('./CharacterPreview').then((m) => ({ default: m.CharacterLineup })));
 /** `?lineup` shows the whole roster side by side on the start screen (screenshots, comparing sizes);
@@ -225,6 +228,7 @@ export function StartScreen({ onStart }: { onStart: () => void }) {
           value={touchPref}
           onPick={(p) => store().setTouchPref(p)}
         />
+        <SoundChoice />
         {mode === 'team' && matchMode === 'flag' && <FlagHelp />}
         {mode === 'team' && matchMode === 'ffa' && <FfaHelp />}
         {mode === 'team' && matchMode === 'hide' && <HideHelp />}
@@ -325,6 +329,24 @@ export function ControlsChoice() {
   );
 }
 
+/** How loud the game is (start screen and every pause card; remembered on the device). */
+export function SoundChoice() {
+  const sound = useGameStore((s) => s.sound);
+  return (
+    <Choice<SoundLevel>
+      label="Sound"
+      options={[...SOUND_LEVELS]}
+      value={sound}
+      onPick={(l) => {
+        useGameStore.getState().setSound(l);
+        // At once (not after the next render), so the blaster cocking right after says how loud it is.
+        sounds.setLevel(l);
+        playSwitch('splatShot');
+      }}
+    />
+  );
+}
+
 /** Step 3a: the touch controls explained in a few friendly lines (phones and tablets); Step 3c per Controls choice. */
 function TouchHelp() {
   const controls = useGameStore((s) => s.controls);
@@ -402,6 +424,7 @@ export function PauseScreen({ onResume }: { onResume: () => void }) {
       <button type="button" className="secondary" onClick={() => useGameStore.getState().backToMenu()}>
         Back to menu
       </button>
+      <SoundChoice />
       {touch && <ControlsChoice />}
       {refused && <p className="warn">The browser didn't capture the mouse. Wait a second and click again.</p>}
     </div>

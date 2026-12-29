@@ -3,7 +3,6 @@ import { Vector3, type Camera, type DirectionalLight, type Scene, type WebGLRend
 import type { LookAngles } from '../../hooks/lookMath';
 import type { MoveInput } from '../../hooks/useMoveInput';
 import { useGameStore, type MatchMode } from '../../state/gameStore';
-import { noiseTime } from '../match/hideState';
 import type { RoundSettings } from '../match/roundSettings';
 import { localControls } from '../../input/inputState';
 import { PHYSICS, type QualityTier } from '../../config/constants';
@@ -381,7 +380,8 @@ export function exposeMatchTestHooks(match: MatchRuntime | null): (() => void) |
         finds: [...h.finds],
         closeCalls: [...h.closeCalls],
         noises: [...h.noise],
-        nextNoise: h.noise.map((k, i) => +noiseTime(i, k).toFixed(1)),
+        nextNoise: h.nextNoise.map((t) => +t.toFixed(1)),
+        below: h.below.map((t) => +t.toFixed(1)),
         pings: match.pings.length,
         mayFire: match.participants.map((_, i) => match.mayFire(i)),
         held: match.participants.map((_, i) => match.held(i)),
@@ -439,5 +439,14 @@ export function exposeQualityTestHooks(scene: Scene, gl: WebGLRenderer): (() => 
   (window as unknown as { __quality?: typeof hooks }).__quality = hooks;
   return () => {
     delete (window as unknown as { __quality?: typeof hooks }).__quality;
+  };
+}
+
+/** `__park`: `swingers()` lists the playground's moving things with their angles and speeds. */
+export function exposeParkTestHooks(hooks: { swingers: () => unknown }): (() => void) | undefined {
+  if (!enabled) return;
+  (window as unknown as { __park?: typeof hooks }).__park = hooks;
+  return () => {
+    delete (window as unknown as { __park?: typeof hooks }).__park;
   };
 }

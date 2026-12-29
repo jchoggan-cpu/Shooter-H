@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HIDE } from '../../config/constants';
+import { BOTS, HIDE } from '../../config/constants';
 import { getMap, MAPS } from '../world/maps';
 import { boundary, boxAt, groundSlab } from '../world/mapBuilders';
 import type { GameMap, Solid } from '../world/mapTypes';
@@ -9,6 +9,8 @@ import { freshFlagGoal } from './botFlag';
 import { buildFfaGoals } from './botGoals';
 import { buildNavGrid, nearestNode } from './navGrid';
 import { NavSearch } from './navPath';
+import { pitBeside, pitLooks } from './hideBots';
+import { hiddenInPit } from '../world/ballPit';
 import { chooseSpot, HideSpotFinder, spotScore, type HideSpot } from './hideSpots';
 import { freshHider, freshSeeker, hearNoise, lookingAway, noticeTime, noticing, SearchBoard, searchGoal, thinkHider, type HiderInput } from './hideBots';
 
@@ -222,5 +224,26 @@ describe('hider bots', () => {
     m.goalSerial++;
     thinkHider(h, m, input({ time: 3 }), goals, HIDE.bots.tricky, () => 0.99);
     expect(m.goalKind).toBe('hide');
+  });
+});
+
+describe('ball pits', () => {
+  const pits = MAPS.find((m) => m.id === 'park')!.ballPits!;
+  it('seeker bots know where to stand to see whoever ducked down anywhere in a pit', () => {
+    const looks = pitLooks(pits);
+    expect(looks).toHaveLength(pits.length * 4);
+    for (const { rect: [x0, z0, x1, z1], floor } of pits)
+      for (let x = x0 + 0.4; x <= x1 - 0.4; x += 0.8)
+        for (let z = z0 + 0.4; z <= z1 - 0.4; z += 0.8) {
+          const near = looks.some((a) => !hiddenInPit(pits, x, floor, z, true, a.x, floor + BOTS.eyeHeight, a.z));
+          expect(near, `${x} ${z}`).toBe(true);
+        }
+  });
+  it('they glance into one they walk by, and only then', () => {
+    const [x0, z0] = pits[0].rect;
+    expect(pitBeside(pits, { x: x0 - 1, y: 0, z: z0 + 3 })).toBe(0);
+    expect(pitBeside(pits, { x: x0 + 1, y: pits[0].floor, z: z0 + 3 })).toBe(0);
+    expect(pitBeside(pits, { x: x0 - 5, y: 0, z: z0 + 3 })).toBe(-1);
+    expect(pitBeside(undefined, { x: 0, y: 0, z: 0 })).toBe(-1);
   });
 });

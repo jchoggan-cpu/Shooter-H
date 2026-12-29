@@ -1,4 +1,5 @@
 import { HIDE, type BotLevelId } from '../../config/constants';
+import type { BallPitDef } from '../world/mapTypes';
 import { nextGoal, setGoal, yawToward, wrapAngle, type BotMemory } from './botBrain';
 import type { FlagGoal } from './botFlag';
 import type { TeamGoals } from './botGoals';
@@ -134,6 +135,22 @@ export function searchGoal(m: SeekerMind, board: SearchBoard, who: number, from:
   out.hold = true;
   out.detour = false;
   return out;
+}
+
+/**
+ * Where to stand in a ball pit to look through its balls (someone ducked down in there only shows from
+ * `BALL_PIT.seeWithin` m): the middles of its quarters.
+ */
+export function pitLooks(pits: readonly BallPitDef[] | undefined): Point[] {
+  return (pits ?? []).flatMap(({ rect: [x0, z0, x1, z1], floor }) =>
+    [0.25, 0.75].flatMap((i) => [0.25, 0.75].map((k) => ({ x: x0 + (x1 - x0) * i, y: floor, z: z0 + (z1 - z0) * k }))),
+  );
+}
+
+/** The pit whose balls somebody walking by at `p` glances into (index), or -1: right beside it or in it. */
+export function pitBeside(pits: readonly BallPitDef[] | undefined, p: Point): number {
+  if (!pits) return -1;
+  return pits.findIndex(({ rect: [x0, z0, x1, z1], floor, surface }) => p.y < surface + 1 && p.y > floor - 0.5 && Math.hypot(Math.max(x0 - p.x, 0, p.x - x1), Math.max(z0 - p.z, 0, p.z - z1)) < HIDE.pitGlance);
 }
 
 /** The way (yaw) a seeker faces while looking round at a place: once all the way round. */

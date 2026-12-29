@@ -32,15 +32,21 @@ export interface HideState {
   /** Close calls (a seeker came near and left again), and whether one is near now. */
   closeCalls: number[];
   near: boolean[];
-  /** Seconds into the seeking (never goes back), and each hider's next noise. */
+  /** Seconds into the seeking (never goes back), and up to when the noises have been worked out. */
   sought: number;
+  heardTo: number;
+  /** Per place: noises made so far, and when the next one is due (`sought` seconds). */
   noise: number[];
+  nextNoise: number[];
+  /** Per place: seconds down in the tunnels (in one go), and seconds out of them since. */
+  below: number[];
+  above: number[];
 }
 
 export function createHide(places: number, seekers: readonly number[], rules: HideRules): HideState {
   const list = <T>(v: T) => Array.from({ length: places }, () => v);
   const seeker = Array.from({ length: places }, (_, i) => seekers.includes(i));
-  return { phase: 'hide', rules, seeker, starter: [...seeker], foundAt: list(-1), finds: list(0), closeCalls: list(0), near: list(false), sought: 0, noise: list(0) };
+  return { phase: 'hide', rules, seeker, starter: [...seeker], foundAt: list(-1), finds: list(0), closeCalls: list(0), near: list(false), sought: 0, heardTo: 0, noise: list(0), nextNoise: seeker.map((_, i) => firstNoise(i)), below: list(0), above: list(0) };
 }
 
 export const hiddenLeft = (s: HideState): number => s.seeker.reduce((n, x) => n + (x ? 0 : 1), 0);
@@ -92,21 +98,59 @@ export function stepCloseCalls(s: HideState, people: readonly { x: number; y: nu
   }
 }
 
-/** When (s into the seeking) place `i` makes its `k`-th noise: the same on every device. */
-export function noiseTime(i: number, k: number): number {
-  const h = Math.imul((i + 1) * 73856093, (k + 1) * 19349663) >>> 0;
-  return HIDE.noiseFirst + ((i * 7) % HIDE.noiseEvery) + k * HIDE.noiseEvery + ((h % 1000) / 999 - 0.5) * 2 * HIDE.noiseJitter;
+/** Someone gives themselves away (too long down in the tunnels): found, by nobody. */
+export function giveAway(s: HideState, i: number): boolean {
+  if (s.seeker[i] !== false || s.phase !== 'seek') return false;
+  s.seeker[i] = true;
+  s.foundAt[i] = s.sought;
+  return true;
 }
 
-/** Tells each hidden place's noise when it is due (`ping`: near the end, seekers see where it came from too). */
-export function stepNoises(s: HideState, emit: (place: number, ping: boolean) => void): void {
-  if (s.phase !== 'seek') return;
+/** When (s into the seeking) place `i` makes its first noise, and how long after one at `t` its next (`k`-th) comes: more
+ *  often as the time runs down. The same on every device. */
+export const firstNoise = (i: number): number => HIDE.noiseFirst + ((i * 7) % HIDE.noiseEvery);
+export function noiseGap(i: number, k: number, t: number, seekTime: number): number {
+  const h = Math.imul((i + 1) * 73856093, (k + 1) * 19349663) >>> 0;
+  const late = Math.min(1, t / seekTime);
+  return HIDE.noiseEvery + (HIDE.noiseLate - HIDE.noiseEvery) * late + ((h % 1000) / 999 - 0.5) * 2 * HIDE.noiseJitter;
+}
+/** From when on (s into the seeking) noises also show the seekers where they came from. */
+export const pingsFrom = (seekTime: number): number => seekTime - Math.max(HIDE.pingLast, seekTime * HIDE.pingShare);
+
+const passNoises = (s: HideState, i: number): void => {
+  while (s.sought >= s.nextNoise[i]) s.nextNoise[i] += noiseGap(i, ++s.noise[i], s.nextNoise[i], s.rules.seekTime);
+};
+
+/**
+ * Tells each hidden place's noise when it is due (`ping`: seekers see where it came from too). `isBelow`: whether
+ * somebody is down in the map's tunnels, where noises carry through the ground: one every `belowEvery` s, always with
+ * a ping. Returns the bits of those who have been down there for `belowTime` s (the match's referee gives them away).
+ */
+export function stepNoises(s: HideState, isBelow: (place: number) => boolean, emit: (place: number, ping: boolean) => void): number {
+  if (s.phase !== 'seek') return 0;
+  const dt = s.sought - s.heardTo;
+  s.heardTo = s.sought;
+  let given = 0;
   for (let i = 0; i < s.seeker.length; i++) {
-    if (s.sought < noiseTime(i, s.noise[i])) continue;
+    let noise = s.sought >= s.nextNoise[i];
+    let ping = s.sought >= pingsFrom(s.rules.seekTime);
     // A page that stood still for a while makes up for it with one noise, not all of them.
-    while (s.sought >= noiseTime(i, s.noise[i])) s.noise[i]++;
-    if (!s.seeker[i]) emit(i, s.rules.seekTime - s.sought <= HIDE.pingLast);
+    if (noise) passNoises(s, i);
+    if (s.seeker[i]) continue;
+    if (isBelow(i)) {
+      const was = s.below[i];
+      s.below[i] += dt;
+      s.above[i] = 0;
+      ping = true;
+      if (Math.floor(was / HIDE.belowEvery) !== Math.floor(s.below[i] / HIDE.belowEvery)) noise = true;
+      if (s.below[i] >= HIDE.belowTime) given |= 1 << i;
+    } else if (s.below[i] > 0) {
+      s.above[i] += dt;
+      if (s.above[i] >= HIDE.belowGrace) s.below[i] = 0;
+    }
+    if (noise) emit(i, ping);
   }
+  return given;
 }
 
 /** The seekers as one bit per place, for the snapshots. */
@@ -118,7 +162,10 @@ export function mirrorHide(s: HideState, phase: HidePhase, mask: number, timeLef
   s.phase = phase;
   if (phase === 'seek') s.sought = Math.max(s.sought, s.rules.seekTime - timeLeft);
   // A page that joins in the middle: the noises made before it came are not its to play.
-  if (changed && s.sought > 1) for (let i = 0; i < s.noise.length; i++) while (s.sought >= noiseTime(i, s.noise[i])) s.noise[i]++;
+  if (changed && s.sought > 1) {
+    s.heardTo = s.sought;
+    for (let i = 0; i < s.noise.length; i++) passNoises(s, i);
+  }
   for (let i = 0; i < s.seeker.length; i++) {
     const on = (mask & (1 << i)) !== 0;
     if (s.seeker[i] === on) continue;

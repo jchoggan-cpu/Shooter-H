@@ -1,20 +1,25 @@
-import { playGearFx, playPaintedOut } from '../paint/paintAudio';
+import type { CastMember } from '../audio/cast';
+import { playHideSound, type Spot } from '../audio/gameSounds';
 
 /**
- * Hide-and-Seek's sounds in one place. PLACEHOLDERS for the sound work: they borrow existing toy sounds.
+ * Hide-and-Seek's sounds in one place. PLACEHOLDERS for the sound work (recipes: audio/hideSoundDefs.ts).
+ * `at` is where it happens; null is this device's own player.
  */
 
-/** A hider's small giveaway noise (a giggle, a rustle). `place`: whose, so each could have their own; `distance` in m. */
-export function playHideNoise(_place: number, distance: number): void {
-  playGearFx('lucky', distance);
+/**
+ * A hider's small giveaway noise (a giggle, a rustle): `who` hides at `at`, so each character can have its own. Someone
+ * down in a tunnel is heard through the ground: `at` is then up at ground level.
+ */
+export function playHideNoise(who: Pick<CastMember, 'speaker' | 'pitch'>, at: Spot): void {
+  playHideSound('hide.noise', at, who.pitch);
 }
 
-/** Someone was found, `distance` m away (0: this device's player). */
-export function playFound(distance: number): void {
-  playPaintedOut(distance);
+/** `who` was just found at `at` (their own "painted out" reaction plays as well). */
+export function playFound(_who: Pick<CastMember, 'speaker' | 'pitch'>, at: Spot): void {
+  playHideSound('hide.found', at);
 }
 
-/** The seeking begins. */
+/** The seeking begins (everyone hears it). */
 export function playSeekStart(): void {
-  playGearFx('appear', 0);
+  playHideSound('hide.seek', null);
 }

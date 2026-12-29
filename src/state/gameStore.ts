@@ -7,6 +7,7 @@ import { freshTurns, pickSeekers } from '../game/match/hideTurns';
 import type { TeamId } from '../game/world/mapTypes';
 import { DEFAULT_MAP_ID, getMap } from '../game/world/maps';
 import { pickQuality } from '../input/quality';
+import { loadSoundLevel, saveSoundLevel, type SoundLevel } from '../game/audio/mixing';
 import { loadAutoSplat, loadControls, saveAutoSplat, saveControls, urlControls, type ControlsMode } from '../input/controlsMode';
 import { detectTouchMode, loadTouchPref, readDeviceHints, saveTouchPref, urlTouchPref, type TouchPref } from '../input/touchMode';
 
@@ -203,6 +204,8 @@ export interface HideHud {
   /** Bumped when anyone's role changes, so names and colours are drawn again; and who seeks, one bit per place. */
   serial: number;
   mask: number;
+  /** This hider has been down in the tunnels so long that they had better come up (hideState.ts). */
+  heard: boolean;
 }
 
 /** One flag as the Capture the Flag HUD shows it: at home, carried (by whom), or dropped (whole seconds left). */
@@ -343,6 +346,8 @@ export interface GameState {
   /** Step 3c: the touch Controls choice (Tilt / Thumbs / Classic) and the Auto-splat choice, both remembered. */
   controls: ControlsMode;
   autoSplat: boolean;
+  /** How loud the game is (remembered on the device). */
+  sound: SoundLevel;
   /** Step 3b: the name shown to other players in a home Wi-Fi game (remembered on the device). */
   playerName: string;
   net: NetState;
@@ -391,6 +396,7 @@ export interface GameState {
   /** Step 3c: the Controls choice (saved unless `save` is false) and the Auto-splat choice (saved). */
   setControls: (mode: ControlsMode, save?: boolean) => void;
   setAutoSplat: (on: boolean) => void;
+  setSound: (level: SoundLevel) => void;
   setPlayerName: (name: string) => void;
   setNet: (net: Partial<NetState>) => void;
 }
@@ -443,6 +449,7 @@ export const useGameStore = create<GameState>()((set) => ({
   touchPref: initialTouchPref,
   controls: urlControlsMode ?? loadControls(),
   autoSplat: loadAutoSplat(),
+  sound: loadSoundLevel(),
   playerName: initialName(),
   net: { role: 'solo', started: false, pausedBy: null, countdown: null, hostAway: false },
   setPointerLocked: (pointerLocked) => set(pointerLocked ? { pointerLocked, lockRefused: false, matchLocked: true } : { pointerLocked }),
@@ -552,6 +559,10 @@ export const useGameStore = create<GameState>()((set) => ({
   setAutoSplat: (autoSplat) => {
     saveAutoSplat(autoSplat);
     set({ autoSplat });
+  },
+  setSound: (sound) => {
+    saveSoundLevel(sound);
+    set({ sound });
   },
   setPlayerName: (playerName) => {
     try {

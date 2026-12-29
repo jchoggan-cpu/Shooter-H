@@ -180,6 +180,8 @@ export function buildNavGrid(map: GameMap, seeds: readonly Vec3[] = map.spawnPoi
   const minX = -half;
   const minZ = -half;
   const obstacles = new ObstacleIndex(map);
+  /** Bots never plan through tunnels under the ground (map.underground). */
+  const lowest = map.underground?.below ?? -Infinity;
   const columnClear = (x: number, z: number, h: number) => !obstacles.blocked(x - r, h + stepClear, z - r, x + r, h + headroom, z + r);
   /** The floor at height h carries on under all four corners of the footprint (no ledge right next to the centre). */
   const footprintSolid = (x: number, z: number, h: number) => {
@@ -207,7 +209,7 @@ export function buildNavGrid(map: GameMap, seeds: readonly Vec3[] = map.spawnPoi
       let ceiling = Infinity;
       for (let k = 0; k < maxLayers; k++) {
         const h = surfaceHeightAt(map, x, z, ceiling);
-        if (h === undefined) break;
+        if (h === undefined || h < lowest) break;
         if (columnClear(x, z, h) && footprintSolid(x, z, h)) layers.push(h);
         ceiling = h - headroom;
       }

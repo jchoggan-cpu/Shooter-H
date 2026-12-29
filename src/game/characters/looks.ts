@@ -635,6 +635,35 @@ export function buildLook(kit: CharacterKit, spec: LookSpec, blaster?: { paint: 
   };
   spec.build(ctx);
 
+  // Padding inside the hips, knees and wrists, in the body's own colours: the mannequin is made of separate shells that
+  // open up where they are puffed out or bent, and one could see right through.
+  const pad = (bone: BoneKey, region: Region, from: Region[], tall: number, k: number, toward?: BoneKey) => {
+    const [a, b0] = [ctx.bone(bone), ctx.bone(toward ?? bone)];
+    const at: V3 = [a[0] + (b0[0] - a[0]) * 0.8, a[1] + (b0[1] - a[1]) * 0.8, a[2] + (b0[2] - a[2]) * 0.8];
+    const side = bone === 'hips' ? 0 : Math.sign(at[0]);
+    const reach = (x: number, y: number, z: number) => {
+      const s = skinSurface.outermost(at, [x, y, z], from, side);
+      return s ? Math.hypot(s.p[0] - at[0], s.p[1] - at[1], s.p[2] - at[2]) : 0;
+    };
+    // Across the arm (which lies along x in the rest pose), or round the leg and the hips.
+    const arm = !!toward;
+    const [f, b] = [reach(0, 0, 1), reach(0, 0, -1)];
+    const w = arm ? Math.min(reach(0, 1, 0), reach(0, -1, 0)) : Math.min(reach(1, 0, 0) || 9, reach(-1, 0, 0) || 9);
+    if (!f || !b || !w || w > 1) return;
+    const d = (f + b) / 2;
+    const s = new Shapes();
+    s.as(spec.surfaces?.[region] ?? 'plastic', 0);
+    s.sphere(1, spec.palette[region], { at: [at[0], at[1], at[2] + (f - b) / 2], scale: arm ? [w * k * tall, w * k, d * k] : [w * k, Math.min(w, d) * k * tall, d * k] }, [16, 10]);
+    const g = s.build();
+    if (g) addStatic(BONES[bone], g, 'toy');
+  };
+  pad('hips', 'thigh', ['belly', 'thigh'], 0.85, 0.97);
+  for (const e of ['L', 'R'] as const) {
+    pad(`thigh${e}`, 'thigh', ['thigh', 'belly'], 1, 0.95);
+    pad(`shin${e}`, 'shin', ['shin', 'thigh'], 0.9, 0.91);
+    pad(`forearm${e}`, 'forearm', ['forearm'], 1.5, 0.94, `hand${e}`);
+  }
+
   // The blaster sits in the right hand as the aim pose holds it: barrel along +z (forward), level, gripped inside
   // the mitten. Merged into the body, skinned to the hand.
   const aim = posedRest(kit, look0, 'Aim');

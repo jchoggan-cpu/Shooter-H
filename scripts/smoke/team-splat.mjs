@@ -771,7 +771,9 @@ async function hideJourney() {
     }
     await g(() => window.__match.freeze(false));
   }
-  // Eight shots, then a slow refill.
+  // Eight shots, then a slow refill (at the sky: a hider may be right in front of the player now).
+  await g(() => window.__player.look(0, 1.4));
+  await page.waitForTimeout(800);
   await g(() => window.__paint.fire(12));
   await page.waitForFunction(() => window.__paint.state().refilling || window.__paint.state().shotsFired >= 9, null, { timeout: 120000 * slow });
   const tank = await g(() => window.__paint.state());

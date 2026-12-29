@@ -123,14 +123,14 @@ export function escalatorKit(d: EscalatorDef, level: DetailLevel): Kit {
     k.look({ c: '#ffffff', r: 0.45, m: 0.5, uv: tile('comb') }).at(x, y + 0.012, 0, () => k.flat(d.width, 0.6), 0, turn);
     k.look({ c: STEEL, m: 0.8, r: 0.35 }).box(0.03, 0.02, d.width, x + (x < 0 ? -0.3 : 0.3), y + 0.006, 0, 0);
   }
-  // Newel ends: a rounded steel plate inside each loop of handrail, with a lamp that says which way it runs.
+  // Newel ends: a round steel plate on a foot inside each loop of handrail, with a lamp that says which way it runs.
   const good = d.travel === 'up';
   for (const s of [-1, 1])
     for (const [x, y, end, ok] of [[0.02, 0.7, -1, good], [R - 0.02, H + 0.7, 1, !good]] as const) {
       const z = s * (w + 0.07);
-      const half = end < 0 ? arc(x, y, 0.27, PI * 1.5, PI * 0.5, 8) : arc(x, y, 0.27, PI * 0.5, -PI * 0.5, 8);
-      k.look({ c: '#7a7e83', m: 0.65, r: 0.38 }).extrude(end < 0 ? [...half].reverse() : [...half].reverse(), z - 0.03, z + 0.03, true, [x + end * 0.1, y]);
-      k.look({ c: ok ? '#4ae07a' : '#e0483a', e: 3.4 }).ball(0.035, 0.035, 0.012, x + end * 0.12, y, z - s * 0.034, 8, 4);
+      k.look({ c: '#7a7e83', m: 0.65, r: 0.38 }).extrude(arc(x, y, 0.27, 0, PI * 2, level === 0 ? 10 : 18).slice(0, -1), z - 0.03, z + 0.03, true);
+      k.block(0.3, 0.5, 0.08, x, y - 0.7, z, 0.02);
+      k.look({ c: ok ? '#4ae07a' : '#e0483a', e: 3.4 }).ball(0.035, 0.035, 0.012, x + end * 0.1, y, z - s * 0.034, 8, 4);
     }
   return k;
 }

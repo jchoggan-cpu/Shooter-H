@@ -136,7 +136,7 @@ const put = (kind: string, group: string, x: number, y: number, z: number, yaw =
 const hidden = (s: Solid): Solid => ({ ...s, invisible: true });
 
 /** The teal store's own colours for the pink store's props. */
-const TEAL_PROPS: Record<string, string> = { '#7d3a58': '#2a6a68', '#e8508c': '#22b8b0', '#ff8ab8': '#8af0e8', '#5a1f3a': '#0f4a48', '#8a3034': '#2a6470', '#8a4a66': '#33706e' };
+const TEAL_PROPS: Record<string, string> = { '#7d3a58': '#2a6a68', '#e8508c': '#22b8b0', '#ff8ab8': '#8af0e8', '#5a1f3a': '#0f4a48', '#8a3034': '#2a6470', '#8a4a66': '#33706e', '#6a3548': '#2a5654' };
 /** Props whose front is local +x are turned, not reflected, to face the other way. */
 const FACES_X = new Set(['sofa']);
 /** Builds the pink half's solids and props, and their mirror images for the teal half. */
@@ -898,6 +898,7 @@ function interior(slot: ShopSlot): Solid[] {
       const { glow, icon, sign } = slot.shop;
       const n = SHOPS.f3South.findIndex((s) => s.name === slot.name);
       counter('counter', 0, D - 1.6, 8.6, { color: ['#7a3a22', '#7a2a2a', '#33603a'][n] });
+      prop('wallDress', 0, D + 0.15, { size: [slot.width, top - 0.02, 0], color: '#4f3c30', color2: '#8a6a44' });
       prop('stallArch', 0, D - 1.6, { size: [8.3, 0, 0], color: glow[0] });
       prop('giantFood', 0, D - 1.6, { variant: n }, 3.36);
       prop('menuBoard', 0, onWall(0.1), { size: [4.2, 1.6, 0], text: icon }, 2.3);
@@ -1071,6 +1072,8 @@ function storeHalf(): Solid[] {
   for (const [f, y] of FLOORS.entries()) {
     const top = f === 2 ? ROOF_Y : y + 5 - SLAB_T;
     for (const z of [-5, 5]) put('banner', `store${f}`, -39.45, y + 2.9, z * 0.62, -Math.PI / 2, { size: [1.5, 2.2, 0], variant: 0, text: 'ad0' });
+    // The back wall, clear of the ramps in the north corner.
+    put('wallDress', `store${f}`, -BX, y, (STORE_RAMP_LOW_Z + 0.3 + BZ) / 2, -Math.PI / 2, { size: [BZ - STORE_RAMP_LOW_Z - 0.4, top - y - 0.02, 0], color: '#6a3548', color2: '#b08a5a' });
     for (const z of [-10, 0, 10, 18]) put('downlight', `store${f}`, -32.3, top, z, 0, { variant: z === 10 && f === 1 ? 1 : 0 });
   }
   out.push(...furn);

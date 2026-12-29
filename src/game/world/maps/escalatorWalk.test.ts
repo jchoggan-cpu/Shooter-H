@@ -8,7 +8,7 @@ import { HideSpotFinder } from '../../bots/hideSpots';
 import { CHARACTERS } from '../../characters/characters';
 import { capsuleHalfHeight, clipToMovement, REST_VERTICAL, stepHorizontal, stepVertical } from '../../player/movementMath';
 import { treadOver, type EscalatorDef } from '../detail/escalator';
-import { carryAlong } from '../escalatorMove';
+import { carryAlong, crowdOf, type Crowd } from '../escalatorMove';
 import { beltSpeed, beltUnder, freshRide } from '../escalatorRide';
 import { collisionShape } from '../mapGeometry';
 import { hasCollider } from '../mapTypes';
@@ -45,9 +45,10 @@ class Rider {
   private readonly body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
   private readonly collider: RAPIER.Collider;
   private readonly centre: number;
-  constructor(readonly r: number, h: number, x: number, y: number, z: number) {
+  private readonly crowd: Crowd;
+  constructor(readonly r: number, readonly height: number, x: number, y: number, z: number) {
     this.feet = { x, y: y + 0.05, z };
-    const half = capsuleHalfHeight(h, r);
+    const half = capsuleHalfHeight(height, r);
     this.centre = r + half;
     this.collider = world.createCollider(RAPIER.ColliderDesc.capsule(half, r), this.body);
     this.controller.enableAutostep(CHARACTER.stepHeight, CHARACTER.stepMinWidth, false);
@@ -55,19 +56,25 @@ class Rider {
     this.controller.setMaxSlopeClimbAngle(CHARACTER.maxClimbAngle);
     this.controller.setMinSlopeSlideAngle(CHARACTER.minSlideAngle);
     riders.push(this);
+    const at = riders.length - 1;
+    this.crowd = {
+      isPerson: (c) => riders.some((o) => o.collider.handle === c.handle),
+      touches: (px, py, pz, gap) => crowdOf(world as never, { participants: riders.map((o) => ({ feet: o.feet, height: o.height, collider: o.collider.handle })), byCollider: new Map() }, at, () => ({ radius: r, height })).touches(px, py, pz, gap),
+    };
   }
-  step(wx = 0, jump = false, clock = dt, speed: number = MOVE.walkSpeed) {
+  step(wx = 0, jump = false, clock = dt, speed: number = MOVE.walkSpeed, wz = 0) {
     const f = this.feet;
     this.time += dt;
-    this.vel = stepHorizontal(this.vel, { x: wx, z: 0 }, speed, this.grounded, dt);
+    this.vel = stepHorizontal(this.vel, { x: wx, z: wz }, speed, this.grounded, dt);
     this.vertical = stepVertical(this.vertical, { grounded: this.grounded, jumpPressed: jump, hitCeiling: this.hitCeiling }, dt);
     const flags = RAPIER.QueryFilterFlags.EXCLUDE_SENSORS;
     this.collider.setTranslation({ x: f.x, y: f.y + this.centre, z: f.z });
-    const c = carryAlong(this.ride, all, this.controller, this.collider as never, f, this.centre, this.vertical.vy, this.grounded, clock, flags);
+    const c = carryAlong(this.ride, all, this.controller, this.collider as never, f, this.centre, this.vertical.vy, this.grounded, clock, flags, undefined, this.crowd);
     const desired = { x: this.vel.x * dt, y: this.vertical.vy * dt, z: this.vel.z * dt };
-    this.controller.computeColliderMovement(this.collider, desired, flags);
+    if (this.ride.rail && Math.sign(desired.z) === this.ride.rail) desired.z = 0;
+    this.controller.computeColliderMovement(this.collider, desired, flags, undefined, this.ride.through ? (o) => !this.crowd.isPerson(o as never) : undefined);
     const m = this.controller.computedMovement();
-    this.grounded = this.controller.computedGrounded();
+    this.grounded = this.controller.computedGrounded() || (this.grounded && this.ride.on && this.vertical.vy <= 0);
     this.hitCeiling = desired.y > 0 && m.y < desired.y - 1e-4;
     this.vel = clipToMovement(this.vel, desired, m, dt);
     f.x += m.x + (c?.x ?? 0);
@@ -173,19 +180,70 @@ describe.each(people)('riding as $name', ({ r, h }) => {
     expect(w.feet.x).toBeCloseTo(x, 1);
   });
 
-  it('waits behind someone standing in the way at the end, unharmed, and can walk back out', () => {
-    const d = all[0];
-    const block = put(d, d.run + 0.1, r, h);
-    block.step();
-    block.settle();
-    const w = put(d, d.run - 2.5, r, h);
-    for (let k = 0; k < 60 * 6; k++) w.step();
-    const gap = Math.hypot(w.feet.x - block.feet.x, w.feet.y - block.feet.y);
-    expect(gap).toBeGreaterThan(2 * r - 0.05);
-    expect(gap).toBeLessThan(2 * r + 0.3);
-    expect(w.feet.y).toBeGreaterThan(line(d, along(d, w.feet.x)) - 0.05);
-    for (let k = 0; k < 60; k++) w.step(-d.dir);
-    expect(along(d, w.feet.x)).toBeLessThan(d.run - 3);
+  it.each(all.map((d) => [d.id, d] as const))('%s: someone standing at the end stops nobody for long, and all can walk off', (_, d) => {
+    const up = d.travel === 'up';
+    const out = up ? 1 : -1;
+    const at = (q: number) => (up ? d.run + q : -q);
+    const block = put(d, at(0.1), r, h);
+    const queue = [2, 3.4, 4.8].map((q) => put(d, at(-q), r, h));
+    const past = (w: Rider) => (along(d, w.feet.x) - at(0)) * out;
+    for (let k = 0; k < 60 * 14; k++) {
+      for (const w of [block, ...queue]) {
+        const { x, y } = w.feet;
+        w.step();
+        w.settle();
+        if (k > 30) expect(w.grounded, `step ${k} ${[block, ...queue].map((o) => `${past(o).toFixed(2)} ${o.feet.y.toFixed(2)} ${o.grounded} ${o.ride.through} ${o.vertical.vy.toFixed(2)}`).join(' | ')}`).toBe(true); // no falling pose
+        expect(Math.hypot(w.feet.x - x, w.feet.y - y)).toBeLessThan(0.15);
+      }
+    }
+    expect(past(block)).toBeCloseTo(0.1, 0);
+    for (const w of queue) expect(past(w)).toBeGreaterThan(2 * r); // clear of whoever stands there
+    // Then everyone walks away sideways (the atrium's railing is straight ahead).
+    for (const w of [...queue].sort((a, b) => past(b) - past(a))) {
+      const from = w.feet.z;
+      for (let k = 0; k < 40; k++) w.step(0, false, dt, MOVE.walkSpeed, Math.sign(d.position[2])), w.settle();
+      expect(Math.abs(w.feet.z - from), JSON.stringify([w.feet, w.ride, riders.map((o) => o.feet)])).toBeGreaterThan(1.5);
+    }
+  });
+
+  it('gets out along either rail, crouched too, against the steps and without a jolt', () => {
+    const slow: string[] = [];
+    for (const d of all)
+      for (const way of [1, -1])
+        for (const side of [0.5, -0.5])
+          for (const v of [MOVE.crouchSpeed, MOVE.walkSpeed, MOVE.sprintSpeed]) {
+            const w = put(d, way > 0 ? -0.8 : d.run + 0.8, r, h);
+            const n = Math.hypot(1, side);
+            let k = 0;
+            let jolt = 0;
+            for (; k < 60 * 20 && (way > 0 ? along(d, w.feet.x) < d.run + 0.8 : along(d, w.feet.x) > -0.8); k++) {
+              const y = w.feet.y;
+              w.step((way * d.dir) / n, false, dt, v, side / n);
+              if (k > 10) jolt = Math.max(jolt, Math.abs(w.feet.y - y));
+            }
+            if (k > 60 * 17 || jolt > 0.2) slow.push(`${d.id} way ${way} side ${side} at ${v}: ${(k / 60).toFixed(1)} s, jolt ${jolt.toFixed(2)}, reached ${along(d, w.feet.x).toFixed(1)}`);
+            w.free();
+            riders.pop();
+          }
+    expect(slow).toEqual([]);
+  });
+
+  it('is thrown up and along them by a Pounce or slides on them, and lands riding', () => {
+    for (const d of all)
+      for (const way of [1, -1]) {
+        const w = put(d, 3.8, r, h);
+        for (let k = 0; k < 30; k++) w.step();
+        w.vel = { x: way * d.dir * 11, z: 0 };
+        w.vertical = { vy: 6, coyote: 0, buffer: 0 };
+        for (let k = 0; k < 60 * 12; k++) {
+          w.step();
+          expect(w.feet.y).toBeGreaterThan(-0.05); // (a pounce may well clear the railing)
+        }
+        expect(w.grounded).toBe(true);
+        expect(w.ride.vx).toBe(0); // at rest beyond an end
+        w.free();
+        riders.pop();
+      }
   });
 });
 

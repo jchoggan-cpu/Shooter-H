@@ -126,7 +126,8 @@ export class SoundEngine {
   /** Listens at the very end, for `watch`. */
   private meter: AnalyserNode | null = null;
   private readonly ear = freshEars();
-  private readonly samples = new Float32Array(8192);
+  /** (The longest there is, about 0.7 s: a slow page misses less.) */
+  private readonly samples = new Float32Array(32768);
   private voices: number = SOUND.voices;
   private rebuilds = 0;
   /** Taps since the audio last ran, and when the first of them was (performance time, s). */
@@ -181,7 +182,9 @@ export class SoundEngine {
     if (this.ctx!.state === 'running') this.deaf = 0;
     else if (this.deaf++ === 0) this.deafSince = t;
     const never = this.deaf > SOUND.deafTaps && t - this.deafSince > SOUND.deafTime;
-    if ((this.ear.dead || never || (this.ctx!.state as string) === 'closed') && this.rebuilds < SOUND.rebuilds) {
+    // Look once more first: an alarm that is over must not cut sound that works.
+    if (this.ear.wrong) this.watch();
+    if ((this.ear.wrong || never || (this.ctx!.state as string) === 'closed') && this.rebuilds < SOUND.rebuilds) {
       this.rebuilds++;
       this.deaf = 0;
       this.open();
@@ -241,7 +244,15 @@ export class SoundEngine {
     }
     if (ctx.state !== 'running') this.wake();
     this.meter.getFloatTimeDomainData(this.samples);
-    hear(this.ear, performance.now() / 1000, ctx.state === 'running', ctx.currentTime, this.samples);
+    hear(this.ear, performance.now() / 1000, ctx.state === 'running', ctx.currentTime, this.samples, this.sounding(ctx.currentTime, this.samples.length / ctx.sampleRate));
+  }
+
+  /** Whether a clearly audible sound was playing well inside the last `window` s of audio. */
+  private sounding(now: number, window: number): boolean {
+    if (this.level === 'off') return false;
+    const from = now - window + 0.05;
+    const to = now - 0.1;
+    return this.slots.some((s) => s.active && s.gain > 0.1 && s.started < to && s.started + (s.source?.buffer?.duration ?? 0) / 2 > from);
   }
 
   private failed(e: unknown): void {
@@ -268,13 +279,14 @@ export class SoundEngine {
       try {
         if (ctx.state !== 'running') await Promise.race([ctx.resume().catch(() => undefined), new Promise((r) => setTimeout(r, 400))]);
         const t = ctx.currentTime + 0.03;
+        const loud = (0.4 * levelGain(this.level)) / levelGain('full');
         for (const [k, hz] of [660, 880].entries()) {
           const tone = ctx.createOscillator();
           const env = ctx.createGain();
           tone.frequency.value = hz;
           env.gain.setValueAtTime(0, t + k * 0.16);
-          env.gain.linearRampToValueAtTime(0.4, t + k * 0.16 + 0.015);
-          env.gain.setValueAtTime(0.4, t + k * 0.16 + 0.12);
+          env.gain.linearRampToValueAtTime(loud, t + k * 0.16 + 0.015);
+          env.gain.setValueAtTime(loud, t + k * 0.16 + 0.12);
           env.gain.linearRampToValueAtTime(0, t + k * 0.16 + 0.16);
           tone.connect(env);
           env.connect(ctx.destination);
@@ -289,9 +301,26 @@ export class SoundEngine {
     const from = ctx?.currentTime ?? 0;
     this.ear.testPeak = 0;
     // (Three quick ones: easy to tell from the beep.)
-    for (let k = 0; k < 3; k++) this.play('shot.starter', { delay: SOUND.testSecond + k * 0.16 });
-    await new Promise((r) => setTimeout(r, SOUND.testAnswer * 1000));
-    return this.report((this.ctx?.currentTime ?? 0) - from > 0.2);
+    const shots = (after: number) => {
+      for (let k = 0; k < 3; k++) this.play('shot.starter', { delay: after + k * 0.16 });
+    };
+    shots(SOUND.testSecond);
+    const began = performance.now() / 1000;
+    const moving = () => !!this.ctx && this.ctx === ctx && this.ctx.currentTime - from > 0.2;
+    let again = false;
+    // Its own looks, often, and a second go before calling anything stuck: a busy page misses the first.
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 100));
+      this.watch();
+      const t = performance.now() / 1000 - began;
+      if (t < SOUND.testAnswer) continue;
+      if (this.level === 'off' || ctx?.state !== 'running' || this.ear.wrong === 'broken' || t >= SOUND.testGiveUp || (moving() && this.ear.testPeak >= 0.001)) break;
+      if (!again && t >= SOUND.testGiveUp / 2) {
+        again = true;
+        shots(0);
+      }
+    }
+    return this.report(moving());
   }
   private report(moving: boolean): SoundReport {
     let ready = 0;
@@ -311,7 +340,7 @@ export class SoundEngine {
       lastError: this.lastError,
     });
     // Stuck: the next tap makes a new output.
-    if (r.dead) this.ear.dead = true;
+    if (r.dead && !this.ear.wrong) this.ear.wrong = moving ? 'silent' : 'stalled';
     return r;
   }
 
@@ -511,7 +540,6 @@ export class SoundEngine {
       if (slot.serial === serial) this.free(slot);
     };
     source.start(at);
-    if (p.gain > 0.1) this.ear.played++;
     this.note(id, p.gain, p.pan, own, 'played');
   }
 
@@ -631,7 +659,8 @@ export class SoundEngine {
       renderMs: Math.round(this.renderMs),
       level: this.level,
       rebuilds: this.rebuilds,
-      dead: this.ear.dead,
+      dead: !!this.ear.wrong,
+      wrong: this.ear.wrong,
       peak: this.ear.peak,
       errors: this.errors,
       lastError: this.lastError,

@@ -20,10 +20,16 @@ export interface Ride {
   /** This step's carry (m). */
   dx: number;
   dy: number;
+  /** How long somebody or something has held it up on the steps (s), and whether it goes through people for now. */
+  held: number;
+  through: boolean;
+  /** Against the rail on this side (world z, 1 or -1; 0: neither). */
+  rail: number;
 }
-export const freshRide = (): Ride => ({ vx: 0, last: -1, on: false, dx: 0, dy: 0 });
+export const freshRide = (): Ride => ({ vx: 0, last: -1, on: false, dx: 0, dy: 0, held: 0, through: false, rail: 0 });
 export function endRide(r: Ride): void {
-  r.vx = r.dx = r.dy = 0;
+  r.vx = r.dx = r.dy = r.held = r.rail = 0;
+  r.through = false;
   r.last = -1;
   r.on = false;
 }
@@ -50,6 +56,19 @@ export function beltSpeedAt(map: Pick<GameMap, 'detail'>, x: number, y: number, 
   const defs = map.detail?.escalators;
   const i = beltUnder(defs, x, y, z);
   return i < 0 ? 0 : beltSpeed(defs![i]);
+}
+
+/** How much of a move `unwalked` (m along x, their own walking taken off) the steps can have made, moving `belt` m. */
+export const carriedBy = (belt: number, unwalked: number): number => (belt > 0 ? Math.min(belt, Math.max(0, unwalked)) : Math.max(belt, Math.min(0, unwalked)));
+
+/** Whether feet at (x, y, z) are on an escalator or within `ESCALATOR.mingle` m of either end. */
+export function nearBelt(defs: readonly EscalatorDef[], x: number, y: number, z: number): boolean {
+  for (const d of defs) {
+    const s = along(d, x);
+    if (s < -ESCALATOR.mingle || s > d.run + ESCALATOR.mingle || Math.abs(z - d.position[2]) > d.width) continue;
+    if (Math.abs(y - d.position[1] - (Math.min(d.run, Math.max(0, s)) * d.rise) / d.run) < 1) return true;
+  }
+  return false;
 }
 
 const toward = (v: number, to: number, by: number) => (Math.abs(to - v) <= by ? to : v + Math.sign(to - v) * by);
@@ -80,7 +99,7 @@ export function stepRide(r: Ride, defs: readonly EscalatorDef[], x: number, y: n
       const s = r.last < 0 ? 0 : along(defs[r.last], x);
       const v = r.last < 0 ? 0 : r.vx * defs[r.last].dir;
       if ((s < 0 && v > 0) || (r.last >= 0 && s > defs[r.last].run && v < 0)) r.vx = 0;
-      else r.vx = toward(r.vx, 0, ESCALATOR.glide * t);
+      else if (!r.through) r.vx = toward(r.vx, 0, ESCALATOR.glide * t);
     }
     r.dx = r.vx * t;
   }

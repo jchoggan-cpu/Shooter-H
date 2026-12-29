@@ -24,7 +24,7 @@ import { paintSurfaces } from '../paint/paintSurfaces';
 import type { GameMap, SpawnPoint } from '../world/mapTypes';
 import type { MoverRuntime } from '../world/moverRuntime';
 import { noGearAt } from '../world/noGear';
-import { carryAlong } from '../world/escalatorMove';
+import { carryAlong, crowdOf } from '../world/escalatorMove';
 import { endRide, freshRide } from '../world/escalatorRide';
 import { surfaceHeightAt } from '../world/surface';
 import { padBounce } from '../world/bouncePadRules';
@@ -118,14 +118,14 @@ export interface PlayerEye {
   moveScale: number;
   charge: number;
   /** How the body moves after the latest step, for its sounds (audio/Soundscape.tsx), in Practice too. */
-  motion: { vy: number; grounded: boolean; crouched: boolean; special: Special };
+  motion: { vx: number; vy: number; grounded: boolean; crouched: boolean; special: Special };
   /** Skill presses refused because Bloop's pad would go down over an elevator or on an escalator, and why the latest was
    *  (the paint system shows it as a toast). */
   refusals: number;
   refusedFor: string;
 }
 
-export const newPlayerEye = (): PlayerEye => ({ position: new Vector3(), ready: false, fireBoost: 1, rig: null, shots: 0, collider: -1, feet: new Vector3(), moveScale: 1, charge: 0, motion: { vy: 0, grounded: true, crouched: false, special: 'none' }, refusals: 0, refusedFor: '' });
+export const newPlayerEye = (): PlayerEye => ({ position: new Vector3(), ready: false, fireBoost: 1, rig: null, shots: 0, collider: -1, feet: new Vector3(), moveScale: 1, charge: 0, motion: { vx: 0, vy: 0, grounded: true, crouched: false, special: 'none' }, refusals: 0, refusedFor: '' });
 
 /** Between the physics step (-1) and default frame callbacks (0): sky, grass and scatter culling read this frame's camera. */
 const CAMERA_PRIORITY = -0.5;
@@ -178,6 +178,8 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
   const trap = useRef(freshTrap());
   // The escalator under the feet, carrying them along (world/escalatorRide.ts).
   const steps = useRef(freshRide());
+  const crowd = useMemo(() => (match ? crowdOf(world, match, match.me, () => ({ radius: dims.radius, height: 2 * (dims.radius + (sim.current.crouched ? dims.crouchHalf : dims.standHalf)) })) : null), [match, world, dims]);
+  const notPeople = useMemo(() => (c: RapierCollider) => !crowd?.isPerson(c), [crowd]);
   const kit = useCharacterKit();
   // In a match, this device's place in it (0 on one device; Step 3b: the roster place in a home Wi-Fi game).
   const me = match?.me ?? 0;
@@ -631,7 +633,9 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
       if (c || out || held || climbing) endRide(steps.current);
       else {
         const half = s.crouched ? CROUCH_HALF : STAND_HALF;
-        const m = carryAlong(steps.current, movers.escalators, p.controller, p.collider, s.feet, dims.radius + half, s.vertical.vy, s.grounded, movers.advanced, rapier.QueryFilterFlags.EXCLUDE_SENSORS, PLAYER_MOVE_GROUPS);
+        const m = carryAlong(steps.current, movers.escalators, p.controller, p.collider, s.feet, dims.radius + half, s.vertical.vy, s.grounded, movers.advanced, rapier.QueryFilterFlags.EXCLUDE_SENSORS, PLAYER_MOVE_GROUPS, crowd);
+        // Pushing along a rail: only the walk along it counts (scraping past it is slow going against the steps).
+        if (steps.current.rail && Math.sign(desired.z) === steps.current.rail) desired.z = 0;
         if (m) {
           carryX = m.x;
           carryY = m.y;
@@ -640,14 +644,15 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
       }
     }
 
-    p.controller.computeColliderMovement(p.collider, desired, rapier.QueryFilterFlags.EXCLUDE_SENSORS, PLAYER_MOVE_GROUPS, door >= 0 ? (c) => c.handle !== door : undefined);
+    p.controller.computeColliderMovement(p.collider, desired, rapier.QueryFilterFlags.EXCLUDE_SENSORS, PLAYER_MOVE_GROUPS, door >= 0 ? (c) => c.handle !== door : steps.current.through ? notPeople : undefined);
     const moved = p.controller.computedMovement();
     // Hide-and-Seek: a hider brushing past must not shove a waiting seeker along either.
     if (held) moved.x = moved.z = 0;
     const wasGrounded = s.grounded;
     // On a net the body counts as standing (it doesn't flail as if falling); a ladder's foot lets go by itself.
     const onFloor = p.controller.computedGrounded();
-    s.grounded = riding || onFloor;
+    // (Held up on an escalator, pressed against somebody, still counts as standing.)
+    s.grounded = riding || onFloor || (wasGrounded && steps.current.on && s.vertical.vy <= 0);
     s.hitCeiling = desired.y > 0 && moved.y < desired.y - 1e-4;
     s.vel = clipToMovement(s.vel, desired, moved, dt);
     if (s.grounded && !wasGrounded && s.vertical.vy < 0) s.landingSpeed = -s.vertical.vy;
@@ -692,6 +697,7 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
     if (eye) {
       eye.position.set(s.feet.x, s.feet.y + view.current.eye, s.feet.z);
       eye.feet.copy(s.feet);
+      eye.motion.vx = s.vel.x;
       eye.motion.vy = s.vertical.vy;
       eye.motion.grounded = s.grounded;
       eye.motion.crouched = s.crouched;

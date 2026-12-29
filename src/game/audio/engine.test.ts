@@ -168,6 +168,30 @@ describe('a phone that loses its sound', () => {
     expect(e.inspect()).toMatchObject({ ready: true, waiting: 0, errors: 0 });
   });
 
+  it('does not cut sound that works after an alarm that is over', async () => {
+    const e = await start();
+    world.out = 0;
+    for (let k = 0; k < 20; k++) {
+      shoot(e);
+      await secs(0.25);
+    }
+    expect(e.inspect().wrong).toBe('silent');
+    world.out = 0.4; // heard again, just as the tap comes
+    e.unlock();
+    expect(contexts).toHaveLength(1);
+    expect(e.inspect().dead).toBe(false);
+  });
+  it('tests again before calling a busy page stuck', async () => {
+    const e = await start();
+    world.out = 0;
+    const r = e.test();
+    await secs(SOUND.testGiveUp / 2 + 0.5); // nothing caught the first time
+    world.out = 0.3;
+    await secs(1);
+    expect(await r).toMatchObject({ ok: true, dead: false });
+    expect(e.log.filter((l) => l.id === 'shot.starter')).toHaveLength(6);
+  });
+
   it('opens a new output at the next tap when the clock stands still, and keeps its sounds', async () => {
     const e = await start();
     await secs(5);
@@ -178,8 +202,8 @@ describe('a phone that loses its sound', () => {
     await secs(SOUND.stallTime + 0.6);
     expect(e.inspect().dead).toBe(true);
     expect(contexts).toHaveLength(1); // not before a tap
-    world.moves = true;
     e.unlock();
+    world.moves = true;
     expect(contexts).toHaveLength(2);
     expect(contexts[0].state).toBe('closed');
     expect(e.inspect()).toMatchObject({ dead: false, rebuilds: 1, ready: true });
@@ -194,11 +218,12 @@ describe('a phone that loses its sound', () => {
       await secs(6);
       if (!out && !Number.isNaN(out)) {
         expect(e.inspect().dead).toBe(false); // silence with nothing playing is fine
-        for (let k = 0; k < SOUND.silentSounds; k++) shoot(e);
-        await secs(1);
+        for (let k = 0; k < 20; k++) {
+          shoot(e);
+          await secs(0.25);
+        }
       }
       expect(e.inspect().dead, `${out}`).toBe(true);
-      world.out = 0.5;
       e.unlock();
       expect(contexts).toHaveLength(2);
     }
@@ -283,14 +308,15 @@ describe('a phone that loses its sound', () => {
     const e = await start();
     const tested = async () => {
       const r = e.test();
-      await secs(3);
+      await secs(SOUND.testGiveUp + 1);
       return r;
     };
     expect(await tested()).toMatchObject({ ok: true, text: expect.stringMatching(/media volume/), code: expect.stringMatching(/^running · 48000 Hz · \d+\/\d+ worker · clock ok · peak 0\.50$/) });
     world.out = 0;
     expect(await tested()).toMatchObject({ ok: false, dead: true, text: expect.stringMatching(/tap Test sound again/) });
+    const mended = tested(); // the tap comes while it is still silent
     world.out = 0.5;
-    expect((await tested()).code).toMatch(/restarts 1/); // the next tap mended it
+    expect((await mended).code).toMatch(/restarts 1/); // the next tap mended it
     world.moves = false;
     expect(await tested()).toMatchObject({ dead: true, code: expect.stringMatching(/clock stopped/) });
     world.moves = true;

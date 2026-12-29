@@ -5,26 +5,31 @@ import { SOUND } from '../../config/constants';
  * nothing at its end; the engine feeds this a few times a second while the page shows, and makes a new output when told.
  */
 export interface Ears {
-  /** The audio clock and when it last moved (performance time, s). */
+  /** The audio clock, when it last moved (performance time, s), and looks since. */
   clock: number;
   movedAt: number;
-  /** Clearly audible sounds started since something was last heard at the end (or `since`). */
-  played: number;
-  since: number;
-  /** The loudest sample lately, and during a sound test. */
+  stood: number;
+  /** Looks running in the middle of a clearly audible sound that heard nothing at all. */
+  silent: number;
+  /** The loudest sample at the latest look, and during a sound test. */
   peak: number;
   testPeak: number;
-  dead: boolean;
+  /** What is wrong, if anything: 'broken' (a number that isn't one, for good), the clock or the sound gone (until they are
+   *  back). The next tap makes a new output. */
+  wrong: '' | 'broken' | 'stalled' | 'silent';
 }
-export const freshEars = (): Ears => ({ clock: -1, movedAt: -1, played: 0, since: -1, peak: 0, testPeak: 0, dead: false });
-/** The page was hidden: what it saw before says nothing now. */
+export const freshEars = (): Ears => ({ clock: -1, movedAt: -1, stood: 0, silent: 0, peak: 0, testPeak: 0, wrong: '' });
+/** The page was hidden or the audio paused: what was seen before says nothing now. */
 export function ears(e: Ears): void {
-  e.clock = e.movedAt = e.since = -1;
-  e.played = 0;
+  e.clock = e.movedAt = -1;
+  e.stood = e.silent = 0;
 }
 
-/** One look: the time, whether the context says it runs, its clock, and the samples now going out. */
-export function hear(e: Ears, now: number, running: boolean, clock: number, samples: Float32Array): void {
+/**
+ * One look: the time, whether the context says it runs, its clock, the samples that went out lately, and whether a
+ * clearly audible sound was playing in the middle of them (so that hearing nothing means something).
+ */
+export function hear(e: Ears, now: number, running: boolean, clock: number, samples: Float32Array, expected: boolean): void {
   let peak = 0;
   let sum = 0;
   for (let i = 0; i < samples.length; i++) {
@@ -34,20 +39,24 @@ export function hear(e: Ears, now: number, running: boolean, clock: number, samp
   }
   // One bad number stays in the filters for ever.
   if (!Number.isFinite(sum)) {
-    e.dead = true;
+    e.wrong = 'broken';
     peak = 0;
   }
-  e.peak = Math.max(peak, e.peak * 0.9);
+  e.peak = peak;
   e.testPeak = Math.max(peak, e.testPeak);
   if (!running) return ears(e);
   if (clock !== e.clock || e.movedAt < 0) {
     e.clock = clock;
     e.movedAt = now;
-  } else if (now - e.movedAt >= SOUND.stallTime) e.dead = true;
-  if (peak > 1e-5 || e.since < 0) {
-    e.since = now;
-    e.played = 0;
-  } else if (e.played >= SOUND.silentSounds && now - e.since >= SOUND.silentTime) e.dead = true;
+    e.stood = 0;
+    if (e.wrong === 'stalled') e.wrong = '';
+  } else if (++e.stood >= SOUND.stallLooks && now - e.movedAt >= SOUND.stallTime && e.wrong !== 'broken') e.wrong = 'stalled';
+  // (Two looks within one tick of the clock are fine; after that the samples are old ones.)
+  if (e.stood > 1) return;
+  if (peak > 1e-5) {
+    e.silent = 0;
+    if (e.wrong === 'silent') e.wrong = '';
+  } else if (expected && ++e.silent >= SOUND.silentLooks && !e.wrong) e.wrong = 'silent';
 }
 
 export interface SoundFacts {

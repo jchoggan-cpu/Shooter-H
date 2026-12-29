@@ -765,6 +765,10 @@ export const ESCALATOR = {
   maxCarry: 1 / 15,
   /** A path against the steps counts as this much longer for the bots. */
   againstCost: 1.45,
+  /** Held up by somebody standing in the way for this long (s), a rider goes through them, until clear of them again. */
+  patience: 0.8,
+  /** Round the ends (m): people already inside one another there may walk apart. */
+  mingle: 5,
   /** Mines, shields and Bloop's pad stay this far from the ends of the steps (m). */
   gearGap: 0.3,
 } as const;
@@ -1387,17 +1391,20 @@ export const SOUND = {
    *  first tap (s). */
   basicsWithin: 2,
   /** Looking after the output (engine.ts, `watch`), every `watchEvery` s while the page shows: a clock standing still
-   *  this long, or this many sounds over this long with nothing coming out, means it is dead: a new one at the next tap,
-   *  at most `rebuilds` times a visit. */
+   *  this long and for this many looks running, or this many looks running in the middle of a sound with nothing coming out,
+   *  means it is dead: a new one at the next tap, at most `rebuilds` times a visit. (Looks, not seconds: a slow page looks
+   *  seldom, and what it missed proves nothing.) */
   watchEvery: 0.25,
   stallTime: 1.2,
-  silentSounds: 8,
-  silentTime: 4,
+  stallLooks: 5,
+  silentLooks: 8,
   rebuilds: 6,
   /** Taps without the audio starting before it is made afresh, and at least this long (s). */
   deafTaps: 4,
   deafTime: 3,
-  /** The Test sound button: seconds until the second sound, and until the answer is shown. */
+  /** The Test sound button: seconds until the second sound, until the answer is shown, and until it gives up listening
+   *  (it plays once more half way there). */
   testSecond: 0.55,
   testAnswer: 1.3,
+  testGiveUp: 5,
 } as const;

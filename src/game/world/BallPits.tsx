@@ -153,6 +153,7 @@ export function BallPits({ map, match, eye, density = 1 }: { map: GameMap; match
         const [a0, b0, a1, b1] = door.rect;
         const lidMaterial = makeMaterial(map.materials[door.material], true);
         const slab = new Mesh(lidGeometry, lidMaterial);
+        slab.castShadow = true;
         slab.scale.set(a1 - a0 - 0.02, 0.1, b1 - b0 - 0.02);
         lid = new Group();
         lid.add(slab);

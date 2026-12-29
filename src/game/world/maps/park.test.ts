@@ -6,6 +6,7 @@ import { nearestNode } from '../../bots/navGrid';
 import { flagDropSpot } from '../flagPlacement';
 import { surfaceHeightAt } from '../surface';
 import { insideRects } from '../tunnels';
+import { edgeDistance } from '../grassMath';
 import { throughTrapdoor } from '../ballPit';
 import { worldAabb } from '../mapGeometry';
 import { hasCollider } from '../mapTypes';
@@ -77,6 +78,21 @@ describe('Rainbow Park', () => {
         expect(hit, `${s.id} in the way of ${c.id}`).toBe(false);
       }
     }
+  });
+
+  it('grows no thicker grass along the joins of the lawn slabs', () => {
+    const near = edgeDistance(map, 0.5);
+    const slabs = map.solids.filter((s) => s.id.startsWith('lawn')).map(worldAabb);
+    const open = map.solids.filter((s) => hasCollider(s) && !s.id.startsWith('lawn') && s.id !== 'cave-floor').map(worldAabb);
+    let joins = 0;
+    for (const b of slabs)
+      for (let x = -40; x < 40; x += 1.7) {
+        const z = b.max[2];
+        if (x < b.min[0] || x > b.max[0] || open.some((o) => o.max[1] > -0.05 && o.min[0] < x + 0.6 && o.max[0] > x - 0.6 && o.min[2] < z + 0.6 && o.max[2] > z - 0.6)) continue;
+        joins++;
+        expect(near(x, 0, z), `${x}, ${z}`).toBe(Infinity);
+      }
+    expect(joins).toBeGreaterThan(20);
   });
 
   it('fits the budgets and the network position range', () => {

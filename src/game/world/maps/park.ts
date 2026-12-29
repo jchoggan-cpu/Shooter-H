@@ -1005,8 +1005,8 @@ export const parkMap: GameMap = {
     pitProp: { color: '#c79a68', texture: { set: 'weathered_planks', tile: 1.1 }, lamps: true },
     root: { color: '#7a5a40', wear: { color: '#4a3426', amount: 0.5, scale: 0.3 }, lamps: true },
     stem: { color: '#e8e0cf', wear: { color: '#a89a80', amount: 0.4, scale: 0.2 }, lamps: true },
-    glowCap: { color: '#4fd8bc', emissive: '#2fd0ac', emissiveIntensity: 0.32, roughness: 0.5, wear: { color: '#d8fff0', amount: 0.8, scale: 0.16 }, lamps: true },
-    crystal: { color: '#c8d6ff', emissive: '#4a5cd8', emissiveIntensity: 0.22, roughness: 0.15, wear: { color: '#6f80ff', amount: 0.6, scale: 0.35 }, lamps: true },
+    glowCap: { color: '#4fd8bc', emissive: '#2fd0ac', emissiveIntensity: 0.32, roughness: 0.5, wear: { color: '#d8fff0', amount: 0.8, scale: 0.16 } },
+    crystal: { color: '#c8d6ff', emissive: '#4a5cd8', emissiveIntensity: 0.22, roughness: 0.15, wear: { color: '#6f80ff', amount: 0.6, scale: 0.35 } },
     lampGlow: { color: '#ffd9a0', emissive: '#ffb04a', emissiveIntensity: 2.2 },
     iron: { color: '#5c6068', roughness: 0.55, metalness: 0.4, wear: { color: '#6b4a38', amount: 0.6, scale: 0.4 } },
     // The ball pits.

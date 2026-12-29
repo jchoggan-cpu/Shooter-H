@@ -24,7 +24,7 @@ function crownBlobs(variant: number, detail: number): BufferGeometry {
   if (detail > 1) {
     blobs.push([0.1, 1.45 * tall, 0, 1.15]);
     // Smaller tufts standing out of the big ones, so the outline is leafy rather than round.
-    for (let i = 0; i < 11; i++) {
+    for (let i = 0; i < 8; i++) {
       const [x, y, z, s] = blobs[1 + (i % (n + 1))];
       const t = Math.atan2(z, x) + (r() - 0.5) * 2;
       const up = r() * 1.3 - 0.3;
@@ -211,7 +211,7 @@ const RAINBOW = ['#e04444', '#e68a2e', '#ecd04a', '#52b252', '#3a93dc', '#9150e0
 export function sailGeometry(tack: [number, number], clew: [number, number], peak: [number, number], throat: [number, number], belly = 0.35): BufferGeometry {
   const nu = 14;
   const stripes = RAINBOW.length;
-  const nv = 4;
+  const nv = 2;
   const pos: number[] = [];
   const col: number[] = [];
   const idx: number[] = [];

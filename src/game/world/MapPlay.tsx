@@ -8,7 +8,7 @@ import { damp } from '../player/movementMath';
 import { BallPits } from './BallPits';
 import { Clouds } from './Clouds';
 import type { GameMap } from './mapTypes';
-import { Swingers } from './Swingers';
+import { Swingers } from './SwingerWorld';
 
 /** The parts of a map that move or answer to people and paint: playground things, ball pits, clouds, tunnel light. */
 export function MapPlay({ map, match, eye, density, onPaint }: { map: GameMap; match: MatchRuntime | null; eye: PlayerEye; density: number; onPaint?: (x: number, y: number, z: number, color: string) => void }) {

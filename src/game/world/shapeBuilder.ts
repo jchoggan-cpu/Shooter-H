@@ -38,10 +38,10 @@ export class ShapeBuilder {
     return this.add(new ConeGeometry(r, h, sides), color, at, rot);
   }
   /** A ball or egg; small ones get fewer triangles. */
-  ball(r: number | Vec3, color: string, at: Vec3, rot?: Vec3, seg = Math.max(...[r].flat()) < 0.09 ? 6 : Math.max(...[r].flat()) < 0.25 ? 9 : 12) {
+  ball(r: number | Vec3, color: string, at: Vec3, rot?: Vec3, seg = Math.max(...[r].flat()) < 0.09 ? 5 : Math.max(...[r].flat()) < 0.25 ? 8 : 11) {
     return this.add(new SphereGeometry(1, seg, Math.max(4, Math.round(seg * 0.65))), color, at, rot, r);
   }
-  ring(r: number, tube: number, color: string, at: Vec3, rot?: Vec3, arc = Math.PI * 2, seg = 20, sides = 7) {
+  ring(r: number, tube: number, color: string, at: Vec3, rot?: Vec3, arc = Math.PI * 2, seg = 18, sides = 5) {
     return this.add(new TorusGeometry(r, tube, sides, seg, arc), color, at, rot);
   }
   /** A straight round bar from a to b, tapering from r0 to r1. */

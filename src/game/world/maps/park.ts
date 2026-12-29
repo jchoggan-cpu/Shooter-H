@@ -822,8 +822,8 @@ function backdrop(): Solid[] {
 function treeLine(): KitPieceDef[] {
   const r = seededRandom(77);
   const out: KitPieceDef[] = [];
-  for (let i = 0; i < 52; i++) {
-    const t = ((i + r() * 0.5) / 52) * Math.PI * 2;
+  for (let i = 0; i < 46; i++) {
+    const t = ((i + r() * 0.5) / 46) * Math.PI * 2;
     // Along the square fence, not a circle: 5 to 26 m outside it.
     const k = (HALF + 6 + (i % 2) * 9 + r() * 9) / Math.max(Math.abs(Math.cos(t)), Math.abs(Math.sin(t)));
     out.push({ kind: `farTree:${i % 3}`, material: 'farLeaf', position: [Math.cos(t) * k, -0.05, Math.sin(t) * k], scale: 1.25 + r() * 0.75, yaw: r() * 6, tint: LEAVES[i % 3], castShadow: false, paint: false });

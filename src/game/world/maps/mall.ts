@@ -581,7 +581,7 @@ function interior(slot: ShopSlot): Solid[] {
   const D = slot.depth;
   const top = slot.y === FLOORS[2] ? ROOF_Y - FLOORS[2] : 5 - SLAB_T;
   const out: Solid[] = [];
-  /** Props face the shop's door; `turn` turns them from that. Their local +x is the shop's -u when it lies north. */
+  /** Props face the shop's door; `turn` turns them from that. In a shop north of its front -π/2 faces -u, π/2 faces +u. */
   const facing = slot.dir > 0 ? 0 : Math.PI;
   const prop = (kind: string, u: number, v: number, o: Partial<PropDef> = {}, base = 0, turn = 0) => {
     const [x, z] = at(u, v);
@@ -627,7 +627,7 @@ function interior(slot: ShopSlot): Solid[] {
       solidCyl('cage', 7.5, 2.5, 0.56, 2.1);
       prop('cage', 7.5, 2.5);
       counter('till', -7.5, 6.5, 2.4, { color: '#4a5a4a' });
-      shelf('feed', 8.6, 7.4, 2.6, 1.9, 0.5, 'jars', 'wall', Math.PI / 2);
+      shelf('feed', 9.5, 7.2, 2.6, 1.9, 0.5, 'jars', 'wall', -Math.PI / 2);
       break;
     case 'icecream':
       floor('floor', { color: '#6a3a48', color2: '#b0a490' });
@@ -818,9 +818,9 @@ function interior(slot: ShopSlot): Solid[] {
       for (const [i, u] of [4.6, 5.9].entries()) cabinet(`pin${i}`, 'pinball', u, 2.9, [0.76, 1.85, 1.4], { color: ['#45206a', '#7a2a20'][i] });
       cabinet('whack', 'whack', -2.4, 2.8, [1.1, 1.9, 1.0]);
       cabinet('claw0', 'claw', 8, 6.5, [1.4, 2.1, 1.4]);
-      cabinet('claw1', 'claw', 8.9, 3.2, [1.4, 2.1, 1.4], { color: '#1f6a74' }, Math.PI / 2);
+      cabinet('claw1', 'claw', 8.9, 3.2, [1.4, 2.1, 1.4], { color: '#1f6a74' }, -Math.PI / 2);
       cabinet('puck', 'puck', 3.6, 5.9, [1.3, 0.85, 2.4], {}, Math.PI / 2);
-      for (const [i, v] of [7.9, 8.98].entries()) cabinet(`hoops${i}`, 'hoops', -8.72, v, [1.0, 2.4, 2.2], { color: ['#b8501c', '#2f5a8a'][i] }, -Math.PI / 2);
+      for (const [i, v] of [7.9, 8.98].entries()) cabinet(`hoops${i}`, 'hoops', -8.72, v, [1.0, 2.4, 2.2], { color: ['#b8501c', '#2f5a8a'][i] }, Math.PI / 2);
       cabinet('changer', 'changer', -0.4, D - 0.1, [0.6, 1.5, 0.4]);
       // A dance machine: a lit stage and its tall screen.
       solidBox('dance', -6, 2.6, [2.2, 0.25, 1.8]);

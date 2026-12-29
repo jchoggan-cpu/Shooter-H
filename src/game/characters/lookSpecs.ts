@@ -507,7 +507,7 @@ export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {
       const s3 = c.bone('spine3');
       c.head(H, R);
       // How much further out than authored the chest is where the panel sits.
-      const zp = front(c, 0, s3[1] - 0.12).p[2] - s3[2] - 0.24;
+      const zp = front(c, 0, s3[1] - 0.07).p[2] - s3[2] - 0.24;
       // Brass helmet collar with rivets, a chest panel with dials, the air tanks and a hose.
       c.part(
         'spine3',
@@ -522,12 +522,13 @@ export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {
           s.torus(R * 1.015, 0.012, '#c98f1e', { at: H, rot: [0, 0, -0.56] }, PI + 1.12, [6, 36]);
           s.torus(R * 1.015, 0.012, '#c98f1e', { at: H, rot: [0, PI / 2, -0.56] }, PI / 2 + 0.56, [6, 22]);
           s.torus(R * 0.86, 0.018, '#e0a526', { at: add(H, 0, -R * 0.53, 0), rot: [PI / 2, 0, 0] }, PI * 2, [6, 36]);
-          s.box(0.24, 0.16, 0.12, 0.03, '#e0a526', { at: add(s3, 0, -0.12, 0.215 + zp) });
-          for (const ex of SIDES) for (const ey of SIDES) s.sphere(0.01, '#fff0b3', { at: add(s3, ex * 0.1, -0.12 + ey * 0.06, 0.276 + zp) }, [7, 5]);
-          s.torus(0.042, 0.009, '#fff0b3', { at: add(s3, -0.055, -0.11, 0.29 + zp) }, PI * 2, [6, 18]);
+          s.box(0.24, 0.16, 0.12, 0.03, '#e0a526', { at: add(s3, 0, -0.07, 0.215 + zp) });
+          for (const ex of SIDES) for (const ey of SIDES) s.sphere(0.01, '#fff0b3', { at: add(s3, ex * 0.1, -0.07 + ey * 0.06, 0.276 + zp) }, [7, 5]);
+          s.torus(0.042, 0.009, '#fff0b3', { at: add(s3, -0.055, -0.06, 0.29 + zp) }, PI * 2, [6, 18]);
           // A little valve wheel.
-          s.torus(0.03, 0.008, '#e84855', { at: add(s3, 0.06, -0.12, 0.3 + zp) }, PI * 2, [6, 16]);
-          for (const k of [0, 1]) s.box(0.055, 0.009, 0.008, 0.003, '#e84855', { at: add(s3, 0.06, -0.12, 0.3 + zp), rot: [0, 0, (k * PI) / 2] });
+          s.torus(0.03, 0.008, '#e84855', { at: add(s3, 0.06, -0.07, 0.3 + zp) }, PI * 2, [6, 16]);
+          s.cylinder(0.011, 0.011, 0.04, '#e0a526', { at: add(s3, 0.06, -0.07, 0.285 + zp), rot: [PI / 2, 0, 0] }, 8);
+          for (const k of [0, 1]) s.box(0.055, 0.009, 0.008, 0.003, '#e84855', { at: add(s3, 0.06, -0.07, 0.3 + zp), rot: [0, 0, (k * PI) / 2] });
         },
         'shiny',
       );
@@ -541,9 +542,9 @@ export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {
         }
         // A hose from each tank's valve up into the back of the collar.
         for (const side of SIDES) s.tube([add(s3, side * 0.1, 0.11, -0.26), add(s3, side * 0.105, 0.17, -0.3), [side * 0.085, n[1] - 0.02, n[2] - 0.32], [side * 0.05, n[1] + 0.01, n[2] - 0.25]], 0.022, '#22314f');
-        s.as('plastic').cylinder(0.038, 0.038, 0.03, '#ffffff', { at: add(s3, -0.055, -0.11, 0.279 + zp), rot: [PI / 2, 0, 0] });
-        s.box(0.006, 0.03, 0.004, 0.002, '#e84855', { at: add(s3, -0.05, -0.102, 0.296 + zp), rot: [0, 0, -0.5] });
-        for (let k = 0; k < 5; k++) s.box(0.004, 0.009, 0.004, 0.001, '#22314f', { at: add(s3, -0.055 + Math.sin(k * 0.6 - 1.2) * 0.028, -0.11 + Math.cos(k * 0.6 - 1.2) * 0.028, 0.296 + zp), rot: [0, 0, -(k * 0.6 - 1.2)] });
+        s.as('plastic').cylinder(0.038, 0.038, 0.03, '#ffffff', { at: add(s3, -0.055, -0.06, 0.279 + zp), rot: [PI / 2, 0, 0] });
+        s.box(0.006, 0.03, 0.004, 0.002, '#e84855', { at: add(s3, -0.05, -0.052, 0.296 + zp), rot: [0, 0, -0.5] });
+        for (let k = 0; k < 5; k++) s.box(0.004, 0.009, 0.004, 0.001, '#22314f', { at: add(s3, -0.055 + Math.sin(k * 0.6 - 1.2) * 0.028, -0.06 + Math.cos(k * 0.6 - 1.2) * 0.028, 0.296 + zp), rot: [0, 0, -(k * 0.6 - 1.2)] });
       });
       const beltY = c.bone('hips')[1] + 0.085;
       for (const side of SIDES) c.worn((s) => s.as('leather').strap(overShoulder(c, side * 0.14, beltY), 0.06, 0.016, '#22314f'));
@@ -578,7 +579,7 @@ export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {
         const arm = bone.startsWith('upper');
         const side = bone.endsWith('L') ? 1 : -1;
         const loop = arm ? ring(c, add(p, side * 0.1, 0, 0), ['upperArm', 'torso'], [0, 1, 0], [0, 0, 1], 18, side) : ring(c, add(p, 0, -0.14, 0), ['thigh'], undefined, undefined, 24, side);
-        c.worn((s) => s.as('rubber').strap(loop, 0.05, 0.018, '#ff7b29', true), { limb: side });
+        c.worn((s) => s.as('rubber').strap(loop, 0.052, 0.02, '#ff7b29', true), { limb: side });
       }
       kneeBands(c, 'rubber', '#22314f', 0.075, 0.024);
       // Orange diving gloves with cuffs, heavy navy boots with brass toes.
@@ -652,9 +653,9 @@ export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {
         s.box(0.08, 0.2, 0.03, 0.02, '#ff4d6d', { at: add(s3, 0.07, -0.08, -0.28) });
       });
       c.part('spine3', (s) => s.sphere(0.06, '#7df9ff', { at: add(s3, 0, -0.08, 0.215), scale: [1, 1, 0.55] }), 'glow');
-      const beltY = hp[1] + 0.085;
+      const beltY = hp[1] + 0.045;
       c.worn((s) => s.as('rubber').strap(waist(c, beltY), 0.075, 0.024, '#141833', true));
-      for (const t of [-0.5, 0, 0.5]) c.worn((s) => s.sphere(0.024, t === 0 ? '#ffbe0b' : '#ff4d6d', { at: off(hip(c, t, beltY), 0.022) }), { rigid: true, material: 'glow' });
+      for (const t of [-0.3, 0, 0.3]) c.worn((s) => s.sphere(0.024, t === 0 ? '#ffbe0b' : '#ff4d6d', { at: off(hip(c, t, beltY), 0.022) }), { rigid: true, material: 'glow' });
       for (const bone of ['shinL', 'shinR'] as const) {
         const k = c.bone(bone);
         c.part(bone, (s) => {
@@ -832,7 +833,9 @@ export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {
       const hp = c.bone('hips');
       c.part('hips', (s) => {
         s.as('feather');
-        for (const k of [-1, 0, 1]) s.cone(0.07, 0.2 - Math.abs(k) * 0.03, '#272c45', { at: add(hp, k * 0.07, -0.05, -0.25), rot: [-2.2, 0, k * 0.35], scale: [1.2, 1, 0.45] }, 9);
+        // Plumage inside the hips, so the white tummy never shows through where a leg swings away from the body.
+        s.sphere(0.2, '#272c45', { at: add(hp, 0, 0.02, -0.02), scale: [1.25, 1.1, 0.8] });
+        for (const k of [-1, 0, 1]) s.cone(0.07, 0.2 - Math.abs(k) * 0.03, '#272c45', { at: add(hp, k * 0.07, -0.04, -0.2), rot: [-2.2, 0, k * 0.35], scale: [1.2, 1, 0.45] }, 9);
       });
       for (const side of SIDES) {
         const bone = side > 0 ? 'footL' : 'footR';

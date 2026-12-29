@@ -5,7 +5,8 @@ import { matchRunning, modeRules, useGameStore, type AwardLine, type BoardRow, t
 import { buildFfaGoals, buildTeamGoals, type TeamGoals } from '../bots/botGoals';
 import { yawToward, wrapAngle } from '../bots/botBrain';
 import { buildNavGrid, type NavGrid } from '../bots/navGrid';
-import { playFlag, playPaintedOut } from '../paint/paintAudio';
+import { castMember, type CastMember } from '../audio/cast';
+import { playFlag, playReaction } from '../audio/gameSounds';
 import { RagdollBudget } from '../characters/ragdollState';
 import type { GameMap, SpawnPoint } from '../world/mapTypes';
 import type { Special } from '../characters/CharacterRig';
@@ -159,6 +160,8 @@ export class MatchRuntime {
   /** Each place's side (`sideOf`: their team, or in Free-for-All their own) and paint colour (`paintColorOf`). */
   readonly sides: Side[];
   readonly colors: string[];
+  /** Everyone's voice and size, for their sounds (audio/cast.ts). */
+  readonly cast: CastMember[];
   readonly nav: NavGrid;
   readonly navMs: number;
   readonly goals: Record<TeamId, TeamGoals>;
@@ -216,6 +219,7 @@ export class MatchRuntime {
     this.authority = opts.authority ?? true;
     const line = { level: opts.level, playerHits: opts.playerHits, botHits: MATCH.hitsToOut };
     this.roster = opts.roster ?? (this.mode === 'ffa' ? buildFfaRoster(opts.ffaSize ?? FFA.defaultSize, line, rand) : buildRoster(opts.teamSize, line, rand));
+    this.cast = this.roster.map((e) => castMember(e.isPlayer && !e.character ? { ...e, character: useGameStore.getState().characterId } : e));
     this.sides = this.roster.map((e) => sideOf(this.mode, e));
     this.colors = this.roster.map((e) => paintColorOf(this.mode, e));
     this.spawns = { pink: teamSpawns(map, 'pink'), teal: teamSpawns(map, 'teal') };
@@ -446,6 +450,7 @@ export class MatchRuntime {
     v.hitZ = point.z - dirZ * 10;
     v.hitTime = this.match.elapsed;
     v.onSplat?.(point, shooter, r.result, dirX, dirZ);
+    this.react(victim, r.result, point);
     this.netHooks?.hit(victim, shooter, point, dirX, dirZ, r.result);
     const store = useGameStore.getState();
     if (shooter === this.me) store.addHit();
@@ -460,7 +465,6 @@ export class MatchRuntime {
       // Capture the Flag: a carrier painted out drops the flag at their feet (before the score line).
       this.dropCarried(victim, shooter);
       const won = recordPaintOut(this.match, shooter, victim, this.roster, this.rules);
-      playPaintedOut(victim === this.me ? 0 : v.feet.distanceTo(this.player.feet));
       this.showScores();
       this.netHooks?.score();
       if (victim === this.me) store.setMe({ out: { by: s.entry.name, byTeam: s.entry.team, byColor: this.paintColor(shooter), respawnIn: MATCH.respawnTime } });
@@ -492,6 +496,7 @@ export class MatchRuntime {
     v.hitZ = point.z - dirZ * 10;
     v.hitTime = this.match.elapsed;
     v.onSplat?.(point, shooter, result, dirX, dirZ);
+    this.react(victim, result, point);
     const store = useGameStore.getState();
     if (shooter === this.me) store.addHit();
     if (victim === this.me) {
@@ -500,10 +505,14 @@ export class MatchRuntime {
       store.setMe({ splats: t.hits });
     }
     if (result === 'out') {
-      playPaintedOut(victim === this.me ? 0 : v.feet.distanceTo(this.player.feet));
       if (victim === this.me) store.setMe({ out: { by: s.entry.name, byTeam: s.entry.team, byColor: this.paintColor(shooter), respawnIn: MATCH.respawnTime } });
       if (shooter === this.me) store.setMe({ paintOuts: this.match.stats[this.me].paintOuts });
     }
+  }
+
+  /** Whoever was hit makes a noise about it (every device hears it from there). */
+  private react(victim: number, result: 'splat' | 'out', at: Vector3): void {
+    playReaction(victim, this.cast[victim], result === 'out' ? 'out' : 'hit', victim === this.me ? null : at);
   }
 
   /** Writes the score and the splat feed to the store (the host's own match, or a guest's from the host's events). */

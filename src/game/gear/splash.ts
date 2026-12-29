@@ -60,6 +60,23 @@ export function splashVictims(
   return n;
 }
 
+/** The splash size (m) the splat counts in constants (`GEAR.splashSplats`, `splashSplatSize`) are for: a mine's. */
+const SPLASH_REFERENCE = 2.6;
+export interface SplashLook {
+  /** Splats on the ground, their size (times a normal splat), droplets thrown up, and how fast (times normal). */
+  splats: number;
+  size: number;
+  droplets: number;
+  speed: number;
+}
+/** How a splash of `radius` m is drawn, so its paint covers the ground it reaches: bigger ones get more, bigger splats. */
+export function splashLook(radius: number, splats: number, size: number, droplets: number): SplashLook {
+  const k = radius / SPLASH_REFERENCE;
+  return { splats: Math.max(1, Math.round(splats * k * k)), size: size * Math.sqrt(k), droplets: Math.round(droplets * k * k), speed: 1.8 * k };
+}
+/** Where splat `i` of `n` goes: the share of the splash's radius from its middle (0 for the first), in a ring near and a ring far. */
+export const splashRing = (i: number, n: number, r: number): number => (i === 0 ? 0 : i % 2 && n > 6 ? 0.3 + r * 0.15 : 0.45 + r * 0.25 + (n > 6 ? 0.05 : -0.07));
+
 /**
  * Pellets of each Bloop Pump blast that hit each person, so a blast counts one splat for its first pellet on someone
  * and a second one for its `closeHits`-th (a point-blank blast), and never more. A small ring of recent blasts is

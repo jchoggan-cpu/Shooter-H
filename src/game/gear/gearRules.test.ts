@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { GEAR } from '../../config/constants';
-import { mineDef, shieldDef, type PickupGearId } from './gearDefs';
+import { balloonDef, extraDef, mineDef, shieldDef, type PickupGearId } from './gearDefs';
 import { activeGear, dropAll, freshInventory, fullAmount, offerFor, quickSwitch, select, spendExtra, spendMain, takeItem, toggle } from './inventory';
 import { canPlaceMine, defuseMine, inTriggerRange, mineBlink, placeMine, stepMine, type Mine } from './mines';
 import { canGrab, createItems, dropItem, holdItem, itemCounts, pickFreeSpot, stepItems, useUpItem, type ItemEvent, type PickupSpotLike } from './pickups';
 import { hitShield, openShield, shieldBlocks, shieldStops, stepShield } from './shields';
-import { BlastTally, distanceToBody, drySoak, soakHit, splashVictims, type SplashPerson } from './splash';
+import { BlastTally, distanceToBody, drySoak, soakHit, splashLook, splashRing, splashVictims, type SplashPerson } from './splash';
 
 const DT = 1 / 60;
 const person = (index: number, team: 'pink' | 'teal', x: number, z: number, out = false): SplashPerson => ({ index, team, x, y: 0, z, height: 1.8, radius: 0.4, out });
@@ -222,8 +222,7 @@ describe('inventory', () => {
     expect(activeGear(inv)).toBe('splatShot');
     takeItem(inv, offer('waterBalloons', 9), false);
     expect(activeGear(inv)).toBe('splatShot'); // an extra never changes the blaster in hand
-    expect(spendExtra(inv)).toBe(-1);
-    expect(spendExtra(inv)).toBe(-1);
+    for (let left = extraDef('waterBalloons').count; left > 1; left--) expect(spendExtra(inv)).toBe(-1);
     expect(spendExtra(inv)).toBe(9);
     expect(inv.extra).toBeNull();
   });
@@ -336,5 +335,21 @@ describe('arena items (pickup, drop, respawn)', () => {
     const spot = items[4].spot;
     holdItem(items[4], 0);
     expect(pickFreeSpot(spots, items, [], 6, rand)).toBe(spot);
+  });
+});
+
+describe('how a splash is drawn', () => {
+  it('covers the ground it reaches: a mine as before, the bigger balloon with more and bigger splats inside its radius', () => {
+    const mine = splashLook(2.6, 5, 1.6, 18);
+    expect(mine).toMatchObject({ splats: 5, droplets: 18 });
+    expect(mine.size).toBeCloseTo(1.6, 9);
+    const balloon = splashLook(balloonDef().splash, 5, 1.6, 18);
+    expect(balloon.splats).toBeGreaterThanOrEqual(9);
+    expect(balloon.size).toBeGreaterThan(mine.size);
+    for (const n of [5, balloon.splats]) for (let i = 0; i < n; i++) for (const r of [0, 0.999]) expect(splashRing(i, n, r)).toBeLessThanOrEqual(0.76);
+  });
+  it('the balloon reaches 35 to 50 % further than it used to (2.6 m)', () => {
+    expect(balloonDef().splash / 2.6).toBeGreaterThanOrEqual(1.35);
+    expect(balloonDef().splash / 2.6).toBeLessThanOrEqual(1.5);
   });
 });

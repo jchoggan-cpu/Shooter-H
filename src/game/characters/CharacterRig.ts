@@ -157,6 +157,18 @@ function rotateWorld(bone: Object3D, axis: Vector3, angle: number): void {
   bone.quaternion.premultiply(tmpQ2);
 }
 
+/** The same turn, written the other way (a quaternion and its negative are one turn). */
+const negate = (q: Quaternion) => q.set(-q.x, -q.y, -q.z, -q.w);
+
+/** `a` towards `b` by `t`, round the way their signs say: three's own slerp takes the shorter way anew each time. */
+export function slerpAsIs(a: Quaternion, b: Quaternion, t: number): Quaternion {
+  const angle = Math.acos(Math.max(-1, Math.min(1, a.dot(b))));
+  const sin = Math.sin(angle);
+  const ka = sin < 1e-3 ? 1 - t : Math.sin((1 - t) * angle) / sin;
+  const kb = sin < 1e-3 ? t : Math.sin(t * angle) / sin;
+  return a.set(a.x * ka + b.x * kb, a.y * ka + b.y * kb, a.z * ka + b.z * kb, a.w * ka + b.w * kb).normalize();
+}
+
 /** Recomputes one bone's world matrix from its parent's (cheaper than updating the whole subtree). */
 function refresh(bone: Object3D): void {
   bone.updateMatrix();
@@ -183,6 +195,8 @@ export class CharacterRig {
   readonly muzzle = new Object3D();
   readonly tumble: Tumble = idleTumble();
   /** Ragdoll pose: local rotation per ragdoll bone and the hips' local position (written by ragdoll.ts). */
+  /** Getting up: each bone's animated turn last frame, so the blend keeps going round the same way. */
+  private getUpWay = new Map<string, Quaternion>();
   readonly ragdollPose = new Map<string, Quaternion>();
   readonly ragdollHips = new Vector3();
   /** Visual offset of the whole body during a get-up after a tumble (the ragdoll may have rolled away). */
@@ -922,11 +936,18 @@ export class CharacterRig {
 
     // Ragdoll pose and its blend back to the animation.
     const rw = this.tumble.physics || this.tumble.phase === 'getUp' ? tumblePoseWeight(this.tumble) : 0;
+    if (rw === 0 || this.tumble.physics) this.getUpWay.clear();
     if (this.tumble.physics && this.ragdollSource) this.applyWorldPose(this.ragdollSource);
     else if (rw > 0 && this.ragdollPose.size) {
       for (const [name, q] of this.ragdollPose) {
         const bone = this.mesh.skeleton.getBoneByName(name);
-        if (bone) bone.quaternion.slerp(q, rw);
+        if (!bone) continue;
+        // Two poses about half a turn apart: the way round is picked once, or it flips over from one frame to the next.
+        const way = this.getUpWay.get(name);
+        if (bone.quaternion.dot(way ?? q) < 0) negate(bone.quaternion);
+        if (way) way.copy(bone.quaternion);
+        else this.getUpWay.set(name, bone.quaternion.clone());
+        slerpAsIs(bone.quaternion, q, rw);
       }
       b.hips.position.lerp(this.ragdollHips, rw);
     }

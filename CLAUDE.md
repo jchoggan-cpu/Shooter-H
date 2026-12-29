@@ -542,6 +542,8 @@ never "kill", "damage", "die").
   - `CharacterRig.test.ts`: the real rig at 60 steps a second through what once spun or snapped (frozen clock, steady aim,
     sideways / backwards walking, setting off, turning across the half-turn seam, looking at something circling behind),
     teleport, long pause. 10 of its 11 cases fail on the code before the fix.
+  - `getUp.test.ts`: every character tumbling three ways in the real physics engine and getting up without a head or body snapping round
+    (`getUpWay` / `slerpAsIs` keep each bone turning the same way; three's slerp picks the shorter way afresh each frame).
   - `CharacterRig.test.ts` also: every bone still over 300 frozen updates, hair shed on a live step to low and far away, the blob ray
     against three's.
   - `costume.test.ts`: nothing hovers; straps lie on the body at rest, idle, walking and sprinting (every character, three bots).

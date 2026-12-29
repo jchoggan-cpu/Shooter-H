@@ -35,6 +35,8 @@ export function edgeDistance(map: GameMap, width: number) {
   for (const s of map.solids) {
     if (!hasCollider(s) || s.role === 'boundary') continue;
     const b = worldAabb(s);
+    // Lawn cut into slabs round tunnel holes (map.underground): the joins between slabs are no edges.
+    if (map.underground && s.role === 'ground' && !s.rotation && Math.abs(b.max[1]) < 1e-6) continue;
     for (let ix = Math.floor((b.min[0] - width) / CELL); ix <= Math.floor((b.max[0] + width) / CELL); ix++)
       for (let iz = Math.floor((b.min[2] - width) / CELL); iz <= Math.floor((b.max[2] + width) / CELL); iz++) {
         const k = `${ix},${iz}`;

@@ -18,6 +18,8 @@ import { BallCollider, ConeCollider, CuboidCollider, CylinderCollider, RigidBody
 import { PAINT_BLOCK_GROUPS, PAINT_PASS_GROUPS } from '../paint/paintGroups';
 import { paintSurfaces } from '../paint/paintSurfaces';
 import { collisionShape, modelCollisionBox, parseModelRef } from './mapGeometry';
+import { KitPieces } from './KitPieces';
+import { lampLit } from './lamps';
 import { coverFor, coveredCopy, holdTextures, makeMaterial, type CoverParams } from './materials';
 import { castsShadow, hasCollider, isVisible, type CoverDef, type GameMap, type ModelSolid, type PrimitiveSolid, type Solid } from './mapTypes';
 import { ModelErrorBoundary, modelParts, modelRoot, useModel } from './models';
@@ -199,7 +201,7 @@ function DynamicModel({ s, materialFor }: { s: ModelSolid; materialFor: Material
 export function MapRenderer({ map }: { map: GameMap }) {
   const cover = map.theme.cover;
   const materials = useMemo(
-    () => Object.fromEntries(Object.entries(map.materials).map(([k, def]) => [k, makeMaterial(def, false, coverFor(cover, def.cover))])),
+    () => Object.fromEntries(Object.entries(map.materials).map(([k, def]) => [k, lampLit(makeMaterial(def, false, coverFor(cover, def.cover)), def, map)])),
     [map, cover],
   );
   // Dynamic solids get their own copies whose textures move with them (see makeMaterial).
@@ -287,6 +289,7 @@ export function MapRenderer({ map }: { map: GameMap }) {
           paintIds={paintIds}
         />
       ))}
+      {map.kit?.length ? <KitPieces map={map} materials={materials} /> : null}
       {modelGroups.map(([key, solids]) => (
         <ModelErrorBoundary key={key} model={solids[0].model}>
           <ModelInstances model={solids[0].model} solids={solids} shadow={castsShadow(solids[0])} materialFor={materialFors.get(solids[0].model)!} />

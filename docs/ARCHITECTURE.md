@@ -464,7 +464,7 @@ so none dominates.
   Sprayer** (a 24/s stream of slow droplets, 7 m reach; each soaks 50% of a splat, the soak dries off, and pushes a
   little), **Long Drip** (hold to charge 1 s: faster, straighter, the view zooms to 50°; a full charge that travelled
   8 m counts two splats, and past 8 m splashes anyone within 0.6 m of where it lands, not through walls or their own
-  team's shield; slow and only 7 drips), **Water Balloons** (3 throws, lobbed, splash 2.6 m), **Sneaky Splat Mine**
+  team's shield; slow and only 7 drips), **Water Balloons** (2 throws, lobbed, splash 3.7 m), **Sneaky Splat Mine**
   (2, arms in 1 s, blinks, pops 0.15 s after someone of the other team comes within 2 m; other-team paint pops it
   harmlessly), **Pop-up Paint Shield** (one 6 s rainbow umbrella in front of you that stops the other team's paint,
   from either side, while your own team paints straight through, until 10 hits of paint wear it down). Area paint

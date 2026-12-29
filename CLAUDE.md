@@ -122,7 +122,7 @@ never "kill", "damage", "die").
   first, and paint-bots fill to `ffaSize` (at most 8); the score event carries every place's points (`pts`, put into
   the guest's store by `applyPoints`), a rejoin is sent the scores at hand-back, and `OverMsg.ranking` carries the
   results. Every pause card (one device, and the home Wi-Fi ones) shows the same `PauseScore` (StartScreen.tsx).
-  `NET.version` is 3 (with `RELAY_VERSION`).
+  `NET.version` is 4 (with `RELAY_VERSION`).
 - Map looks are data too: `theme.cover` / `particles` / `skyBody` / `fog.density`, `map.scatter`, `map.grass`,
   `map.effects` (fire, hologram, lightShaft, screen); all documented in `mapTypes.ts` and checked by
   `validateMap`, including budgets (fire lights count toward the 8 point lights). Check performance with `?stats`.
@@ -204,6 +204,89 @@ never "kill", "damage", "die").
   step and written to `localControls.fire.autoHeld` (read with `triggerDown`), so tank, fire rate, spin-up, the Long Drip charge and a
   guest's host checks are unchanged; touch only, never bots or the mouse. The relay URL scheme follows the page
   (`relayUrl`: wss from https).
+- Procedural shapes are map data: `map.kit` (`KitPieceDef`: `kind` such as `crown:1` or `net:1.4:7.4`, a map material, tint)
+  built in `world/kitShapes.ts` / `shapeBuilder.ts` (geometry with vertex colours, cached), drawn by `KitPieces.tsx`:
+  shapes used 8 times or more are instanced, the rest baked into one mesh per material; paint is tested against each
+  piece's own shape. A kit piece never has a collider: add an `invisible: true` solid. Pieces below `map.underground.below`
+  are drawn only for a camera lower than 0.6 m.
+- Climbing (`map.climbs`, `world/climb.ts`, `CLIMB`): pushing at a net or ladder climbs, pulling back goes down, letting go
+  holds on, Jump lets go; no button, so stick, tilt and keys all work. A net is grabbed by a push within about 35 degrees of straight at it, kept up 0.08 s; Jump is ignored for 0.3 s after. Local player only (guests move themselves; far under
+  the pose limit); bots don't climb. A flag carrier climbs at `carrierScale`.
+- Ball pits (`map.ballPits`, `world/ballPit.ts`, `BALL_PIT`): walk speed x0.62, jump height x0.5, for the player and bots.
+  Crouched with the feet 1 m or more under the balls and the viewer over 4 m away, bots and auto-splat don't see you
+  (paint still hits), unless you fired in the last 2 s (`MatchRuntime.sinceShot`; a guest learns of others' shots from the host's paint). The balls are drawn only (no colliders), pushed on each device.
+- Trapdoors: open after 0.45 s crouched or 1.1 s standing still on them (Tilt / Thumbs have no Crouch), only for that
+  player (an open lid draws them to its middle, so every opening ends in a drop): the lid collider (`BallPits.tsx`, handle in `ballPitRuntime.ts`) is skipped by that player's controller while
+  open, and always from below. Everyone else's bodies and all paint find it shut. The hint is the golden ball.
+- Tunnels are real geometry: the lawn is slabs round holes (`tunnels.ts` `slabsAround`), a deep floor at -4.2 m, walls from
+  `tunnelWalls`. Nobody is teleported. `map.underground.below` keeps the bots' nav grid out; a bot down there for
+  `UNDERGROUND.botRescue` s is put on the nearest path. Materials with `lamps: true` are lit by `underground.lamps` in their
+  own shader (no point lights); the sky light dims for a camera below ground (`MapPlay.tsx`).
+- A flag may be carried through the tunnels; painted out down there it lands by the nearest way out, from a nest on
+  the deck below, from a ball pit beside it (`flagDropSpot`). Bots never go to the tunnels or nests, so a carrier who stays there 15 s
+  drops it (`match/flagHideout.ts`, run by the referee; `map.flagLimits` names the nests; 3 s outside starts over). Each device works out its
+  own player's warning toast 5 s before: no network traffic.
+- Playground things (`map.swingers`, `world/swingers.ts`, `SWINGERS`) are looks only, on each device, no network traffic:
+  pushed by paint (`paintSweep.ts`, fed by PaintSystem's hit test; never changes a hit) and by people. They stop no paint and
+  push nobody; phases differ between devices by design.
+- Rainbow Park: `?testhooks` adds `window.__park.swingers()`.
+- Sounds live in `src/game/audio/`, all procedural (no files). `dsp.ts` is pure sample maths (`Mix`: noise, tones, struck
+  resonances, drops, bubbles, a formant voice, saturation, early echoes); recipes are tables in `weaponSounds.ts`,
+  `splatSounds.ts`, `voiceSounds.ts`, `skillSounds.ts`, `stepSounds.ts`, `eventSounds.ts`, joined in `catalog.ts`
+  (113 sounds, 291 takes, 125 s, about 16 MB of samples, about 1 s of work in Node). `renderTake` levels every take to the
+  same perceived loudness, so `gain` in the tables is the whole mix. `engine.ts` has them made in a Web Worker (`renderWorker.ts`) after the
+  first tap, common ones first (`RENDER_ORDER`), or a take at a time between frames where a worker can't start; nothing is
+  made while the sound is Off. It plays them (distance, low-pass, pan, voice limit with priorities, never the same take twice running) through
+  a low shelf, compressor, limiter and a soft ceiling (0.98). Loops (`sustain`) stop when the page hides, the scene unmounts or
+  the sound goes Off. Numbers: `SOUND` in constants.
+- Game code calls `gameSounds.ts` with where it happened (`null`: the player's own). `paint/paintAudio.ts` only re-exports it.
+- `Soundscape.tsx` (mounted in PaintSystem) works out feet, landings, others' bounces, blaster switches and skills on every
+  device from state it already has (on guests: snapshots). No new regular network traffic.
+- What is underfoot or hit by paint: `surfaceKinds.ts` (theme cover, then the material's NAME, then its texture) and
+  `ground.ts`, from map data, no ray casts. A new material only needs a telling name (sand, rubber, carpet, tile, water...).
+  Ball pits sound like balls; any other place that isn't a solid: `addGroundZone`, which returns the undo.
+- Sound: Off / Low / Full on the start and pause screens (`SoundChoice`, `splat-squad:sound`).
+- Water Balloons: splash 2.6 → 3.7 m (+42 %). 3 a pickup would then break the balance test (3.53, limit 2.5). There are two
+  fair options with the same worth (2.355): **2 a pickup** (built) or **3 with a 6 s cooldown** instead of 0.8 s. The owner decides.
+  `splashLook` (gear/splash.ts) scales the drawn splats with the radius. docs/ARCHITECTURE.md lines updated.
+- Others' bounces are heard from their network-blended vertical speed (`bounceWatch.ts`, tested through the real
+  `InterpBuffer` at 20 and 30 poses/s, 5 to 120 fps). Pads that launch lower than about 2.3 m are too close to a jump to be heard
+  from others (all current ones throw 5 m or more).
+- New gear moment `minePlace` (was `throw`), sent to guests as the same one-off `fx` event. Host and guests must run the
+  same build (hence `NET.version` 4).
+- Test hook `__sound` (added to `testHookScan.mjs`). Smoke, by hand: `scripts/smoke/sound.mjs`. Render and measure:
+  `SOUND_OUT=<folder> npx vitest run --config scripts/sound/vitest.config.ts`, then `scripts/sound/measure.py <folder>`. The demo as heard: `scripts/sound/demo.mjs`.
+- Detailed props are map data too: `map.detail` (`MapDetailDef` in `mapTypes.ts`; Starlight Mall is the first user), drawn by
+  `world/detail/MapDetail.tsx`, mounted in `Game.tsx` after `MoverCabins`. **Drawn only**: whatever blocks people is an
+  ordinary solid under the prop, usually `invisible: true` (collider only; paint and bots' sight then meet the drawn prop).
+  Move the solid and its prop together: `detail.test.ts` fails when a prop sticks more than 35 cm out of the colliders.
+  - A prop is `{ kind, position, yaw, group, size?, color?, text?, variant?, style? }`, its front facing -z. Kinds are in
+    `arcadeProps.ts`, `shopProps.ts`, `buildProps.ts` (signs, shop fronts, railings), built with the small modelling kit
+    `geoKit.ts` (bevelled boxes, turned shapes, tubes, extrusions, sheets) and `blobs.ts` (animals, plush, mannequins:
+    signed distance field -> surface nets). No downloads; colour, roughness, metalness, glow and picture tile are stored per
+    vertex, so everything shares ONE material (`detailMaterial.ts`, with grime) and each `group` is one draw call.
+  - Pictures (invented games, films, menus, marquees) are painted on one canvas sheet (`atlas.ts` layout, `atlasPaint.ts`);
+    arcade screens are four-frame strips flipped in the shader (no uploads per frame).
+  - Neon lettering is bent from pen strokes (`strokeFont.ts`): capitals plus the small letters listed there; every sign text
+    must pass `canWrite` (tested). Shop names live in `SHOPS` in `mall.ts`, the two stores' in `STORE_NAMES`.
+  - Versions by distance: `DETAIL.tiers[tier].steps` in constants, nearest first (level 2 high, 1 medium, 0 low, -1 a bare shell; medium: 1
+    to 5.5 m, 0 to 17 m, -1 to 34 m; low: 0 to 11 m, -1 to 28 m); `closeUp` shortens the first step for kiosks and the carousel (not on
+    high). `Kit.fine()` parts (shelf goods, small trims) exist only in the nearest version; `Kit.afar()` draws their stand-in picture (a painted
+    row of the same goods, `row-<theme>` tiles) in all others; `Kit.part()` is left off shells, `Kit.by(shell, low, medium, high)` picks a
+    number, and shells drop pieces too small to see by themselves. `detail.cull` (`seen.ts`) hides groups behind floors and shop fronts.
+  - Built bit by bit (`detailBuild.ts`, a generator run a few ms per frame by `MapDetail.tsx`: `DETAIL.buildMs`), plainest version first,
+    nearest groups first, so nothing freezes; until a model's finest version exists, paint and bots' sight pass through it (the first seconds after
+    the map loads, normally behind the start screen). A tier step-down mid-round skips the finest version, no rebuild.
+  - Everything mirrored by `halves()` in `mall.ts` turns with -yaw; kinds built along local +x (`FACES_X`: sofa, rampSkirt, slopeRail) with pi - yaw.
+  - At both ends the escalator from floor 1 runs up and the one between floors 2 and 3 down (looks only), the same for both teams.
+  - Mannequins wear neutral clothes on purpose: pink or teal ones looked like players.
+  - Carousel (`carousel.ts`) and escalators (`escalator.ts`) run on `MoverRuntime.time` (the match clock; its own in practice; frozen on
+    pause), so all devices agree with no network traffic. Escalators are looks only: nobody is carried; the ramp collider is
+    unchanged. The carousel is a closed ride behind a fence: same round collider as before (plus a shallow cone for its roof).
+  - Moving paint surfaces: `paintSurfaces.register(mesh, ids, motion)`; splats on them ride along (`paint/movingDecals.ts`).
+- Paint and sight rays: big surfaces are cut into bunches of up to 64 triangles (`paint/rayParts.ts`, `splitForRays`; own triangle test, about 20x
+  faster than before in Node) and a splat is cut only from the triangles near it (`nearTriangles`).
+- `MaterialDef.tiles` (`TilesDef`): a polished tiled floor in world space on upward faces only (`materials.ts`).
 - Builds target Safari 15 (`build.target` in `vite.config.ts`) so older iPhones and iPads can parse the code (three.js's
   class static blocks need Safari 16.4); the game needs iOS 15.4 or newer at run time (`Object.hasOwn`). `index.html`
   has a plain-JavaScript boot card ("Loading Splat Squad…") that shows start-up errors and the browser on screen
@@ -484,6 +567,79 @@ never "kill", "damage", "die").
     (shots are judged at most `NET.online.maxRewind` back), more than two people in an online room, a phone as host going
     to the messages app to send the invite (reasoned about only), the share sheet, the rate limit, running out of the free
     plan, a slow guest (Cloudflare gives no send-queue size, so snapshots are never skipped for it as they are at home).
+- **Sound (engine and game sounds):**
+  - Nobody has listened: sounds were only measured (peak, loudness, attack, spectrum, length) and looked at as spectrograms.
+    Whether they are pleasant, recognisable or well balanced is unproven. Starter shot: attack under 1 ms, centroid about 3 kHz,
+    about 40 % of the energy at 80-250 Hz, about 0.16 s to 1 % of peak.
+  - Unit tests: recipes (clean, levelled, lengths, weight), surface mapping on all six maps, feet, distance / pan / voice
+    limit, the sound choice. Not covered by them: the audio graph and `Soundscape.tsx`.
+  - `scripts/smoke/sound.mjs` last run: every check ok (Practice and 4v4 on Rainbow Park, all blasters and skills, Off
+    silent, a hidden page letting go of the hose, no console errors). `scripts/smoke/sound-guest.mjs` (host + one guest
+    through the dev relay, Rainbow Park; the host also hears the guest on a trampoline): every check ok. An earlier guest run failed its footstep check because the
+    script stood the host inside an obstacle.
+  - Levels through the bus (offline render in Chromium): one starter shot peaks at 0.78 (was 0.53) and is 5 dB louder; 20 balloon
+    bursts at one instant peak at 0.97. The worker was run from the built game on the home host, and Cloudflare's local
+    runtime serves its file as JavaScript; it is one plain script with no imports.
+  - A really hidden tab is imitated (headless pages can't hide).
+  - Not tested: iPhone / Safari 15 (unlocking, silent switch, the worker), online play, a guest hearing another guest's skill or bounce,
+    mines or shields, flag sounds in a round, how two balloons per pickup plays, the older smoke scripts.
+- **Rainbow Park rebuild (tunnels, ball pits, climbing, moving playground):**
+  - Unit: climb, ballPit, swingers, tunnels, kitShapes, park (validity, mirror symmetry, trunks under every crown, no nav node
+    underground, closed roofs, ways up clear of spawns and flags). `parkWalk.test.ts` walks the map in the real physics engine
+    with Player's own movement functions as the smallest, a middle and the biggest character: both masts from both sides
+    and down, all four tunnel routes, back up the trapdoors, in and out of the pits.
+  - Headless Chromium (`?quality=low`, as Whiskers): the same journeys through the real Player; walking 5.9 m/s on the lawn and 3.7 in
+    the pit, jumps 1.44 and 0.70 m; a 121 s 4v4 Buddy round with the player standing in the main nest: bots splatted them (painted
+    out once), stuck counts 0, 0, 0, 1, 0, 0, 0, no plan failures or rescues.
+  - Not covered: online or home Wi-Fi with these features (guest climbing, a guest in a tunnel as the host draws it: reasoned
+    about only: ordinary moves under the pose limit), touch and tilt climbing or the stand-still trapdoor on a phone, a bot
+    really ending up in a tunnel, a flag carried through one, real GPU frame rates, how fun or fair any of it is.
+  - A climber looks as if standing still on the net to others (no climbing animation). The merry-go-round doesn't carry anyone.
+    Fast paint and people pass through swings by design.
+  - The seesaw's invisible collider is a level box; the drawn plank tips up to 0.17 rad, so feet on an end may float ~0.3 m.
+  - After the review: seesaws tip from either end; every mover answers one ball and one bump (test); painted windbreaks along each
+    pavilion's front hide all spawns from both nests (rays in `parkWalk.test.ts`); spawns moved back 1.5 m and face the ways out.
+  - Tiers: movers cast shadows on high only; tree shadows come from one coarse shape (`shadowOnly`); `low` on a kit piece names a lighter
+    shape or 'none'; clouds use 22 / 13 / 8 puffs.
+  - `?stats` (800x450, SwiftShader; four spots), old map -> now
+  - medium: calls 265 / 241 / 253 / 246 -> 342 / 305 / 316 / 314 (+25 to 29 %); triangles 477 / 497 / 473 / 520k -> 593 / 598 / 581 / 671k (+20 to 29 %).
+  - low: calls 260 / 224 / 237 / 227 -> 309 / 270 / 283 / 277; triangles 463 / 476 / 452 / 484k -> 495 / 497 / 477 / 544k (+4 to 12 %).
+  Checked in Chromium: a flag carrier left in the tunnel is warned at 10 s and drops the flag beside the stump at 15 s; bots in a 63 s
+  Capture the Flag round: stuck 0, plan failures 0, rescues 0 (held still for the first 17 s).
+  - Seen in a browser afterwards by a reviewer: the trapdoor draw, seesaws, the low tier, a real host and guest in the
+    tunnels and on the nets, the 15 s flag rule on both.
+- **Starlight Mall props:**
+  - `rayParts.test.ts`: bunches keep every triangle, hit what three's ray cast hits, splats cut the same. `detail.test.ts` also: every hidden collider has
+    something drawn over it, about as tall, on both halves (it fails with the ramps turned the old way); the build in small steps (Node, medium).
+  - `detail.test.ts`: sheet tiles don't overlap, shapes face outwards, props known / inside / writable, triangles per tier from nine
+    viewpoints, props against colliders, step height against the ramp (within -9 / +12 cm), carousel clearances, culling.
+    `movingDecals.test.ts`. `mall.test.ts`: the shop-name check now reads the sign props (the letter blocks are gone); new: no unused
+    materials, no hidden collider without a prop.
+  - Nothing automatic proves `MapDetail.tsx`, the detail and tile shaders, `atlasPaint.ts` (its lettering uses the device's own fonts, so
+    marquees and menus differ a little between devices) or the paint glue; looks were judged by eye in SwiftShader screenshots at all three tiers.
+  - Real GPUs and phones are untested. Building the props in Node: about 1.0-1.3 s of work at medium in steps of 1-2 ms (longest 17-43 ms), 40-45 MB at the
+    most including the 31 MB that stay; high 2.5 s, longest step about 80 ms (desktop only). In a browser the spreading over frames was only seen to work in
+    SwiftShader; how long a real phone takes to show the finest version is not measured (this file's 24 / 7 ms a frame).
+  - `?stats` (960x540, SwiftShader, practice scene; the old mall -> now), triangles:
+    - medium: long atrium view 214k -> 238k, beside the carousel 200k -> 251k (+25 %; right at its fence 291k, no old number), escalator foot 226k -> 281k
+      (+24 %), arcade 193k -> 205k. Draw calls 333 / 328 / 352 / 232 -> 226 / 232 / 241 / 127.
+    - low: atrium 212k -> 204k, carousel 204k -> 217k (+6 %), escalator foot 226k -> 238k (+5 %), arcade 193k -> 168k.
+    - high: atrium 214k -> 339k, carousel 212k -> 340k, arcade 200k -> 242k (taken soon after loading, the finest versions may not all have been in).
+  - Paint and sight rays in Node (756 entries): 0.03-0.07 ms on average, 0.05-0.21 ms at the 99th percentile (before 0.4-1.7 / 0.8-6.3); a splat's cut at most 1 ms.
+  - Smoke: elevator 14 ok, 0 FAIL. Capture the Flag on mall (`--mode flag --seconds 20`): 35 ok, 0 FAIL; stuck 1, 0, 1, 2, 8, 0, 1 (the 8 not
+    explained; a full 300 s flag round watched after it: 1, 0, 0, 1, 3, 0, 1, by the escalators and store doors, no rescues).
+    Team Splat on mall was run twice and never reached its results screen: our 500 s limit cut it both times. Other fails: first run the water
+    balloon (passed in the second, and in a probe on open floor), second run "a splat makes a bot flinch" (passed in the first) and "dropped gear goes
+    back to a pickup spot" (known flaky). A separate probe watched a 4v4 Buddy round to its end (19-25): all floors, stuck 0 for all, no plan failures or
+    rescues, longest sight step 37 ms once, 7747 nav nodes.
+  - A water balloon that bursts more than 1.2 m above the floor (on a tall prop or wall) leaves only droplets, no splats (`paintGround`; older than this work).
+  - Bots: one 4v4 Buddy round watched to its end at `?quality=low` (202 s of game time): all 7 bots reached all three floors, stuck 0,0,1,0,0,0,1, no plan
+    failures or rescues, 7745 nav nodes, clean console. (First version of the new mall.) The multiplayer smoke was not run.
+  - Paint: 33 of 33 test shots left a splat (carousel, steps, shelf, tank, arcade cabinet). A guest's view of the moving parts, and splats on them, is reasoned
+    about only (same clock as the elevators). A splat on one escalator step is cut to that step. Balloon splashes on an escalator are laid on the
+    ramp under the steps, so they mostly hide.
+  - Arcade goods, chairs' backs, curtains and newel ends have no collider of their own (all within 35 cm of one, curtains and pit balls by design).
+  - Walking against the steps costs nothing: looks only.
 - **Rendering not covered:** nothing proves the game renders, that maps look right or are fun to play, that the
   physics world runs, or that pointer lock works in a real browser.
   - Nor that any shader compiles and looks right: cover, sway, flames, holograms, grass, light shafts, screens,

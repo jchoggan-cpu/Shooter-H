@@ -150,8 +150,25 @@ describe('Starlight Mall furniture', () => {
   });
 
   it('names each shop from the SHOPS table: a rename changes its ids and its sign', () => {
-    expect(mallMap.solids.some((s) => s.id === 'f2North-toy-store-sign')).toBe(true);
-    // "Toy Store" has 8 letters: 8 glowing letter blocks on its sign.
-    expect(mallMap.solids.filter((s) => s.id.startsWith('f2North-toy-store-sign-l')).length).toBe(8);
+    const signs = mallMap.detail!.props.filter((p) => p.kind === 'sign').map((p) => p.text!);
+    // 18 shops, and each store's name on every floor.
+    expect(new Set(signs).size).toBe(20);
+    for (const name of new Set(signs)) {
+      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      if (name !== 'Pinkwhistle' && name !== 'Tealbottom') expect(mallMap.solids.some((s) => s.id.includes(slug)), name).toBe(true);
+    }
+  });
+
+  it('has no material left over that nothing uses', () => {
+    const used = new Set([...mallMap.solids.flatMap((s) => (s.shape === 'model' ? [] : [s.material])), ...mallMap.movers!.flatMap((m) => Object.values(m.materials))]);
+    expect(Object.keys(mallMap.materials).filter((m) => !used.has(m))).toEqual([]);
+  });
+
+  it('draws nothing for a hidden collider without a prop near it', () => {
+    const at = mallMap.detail!.props.map((p) => p.position);
+    const ring = mallMap.detail!.carousels![0].position;
+    const lonely = mallMap.solids.filter((s) => s.invisible && s.role !== 'ground' && !/esc-|carousel/.test(s.id) && !at.some((p) => Math.hypot(p[0] - s.position[0], p[2] - s.position[2]) < (/store-r\d-under/.test(s.id) ? 8 : 2) && Math.abs(p[1] - s.position[1]) < 3.5));
+    expect(lonely.map((s) => s.id)).toEqual([]);
+    expect(mallMap.solids.find((s) => s.id === 'carousel')!.position[0]).toBe(ring[0]);
   });
 });

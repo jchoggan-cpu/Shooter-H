@@ -12,7 +12,7 @@ import { lanAddresses } from './lanAddress.mjs';
 import { RelayRoom, skipForBacklog } from './room.mjs';
 
 /** Must match NET.version in src/config/constants.ts (the pages refuse a relay of another version). */
-export const RELAY_VERSION = 3;
+export const RELAY_VERSION = 4;
 
 /**
  * @param {import('node:http').Server | import('node:http').Server[]} servers one server, or several sharing ONE room

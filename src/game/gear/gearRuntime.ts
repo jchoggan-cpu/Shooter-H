@@ -79,7 +79,7 @@ export interface GearHost {
   fx(kind: GearFx, x: number, y: number, z: number, owner: number): void;
 }
 
-export type GearFx = 'pickup' | 'drop' | 'appear' | 'mineArmed' | 'mineTriggered' | 'minePop' | 'mineFizzle' | 'shieldOpen' | 'shieldHit' | 'shieldPop' | 'splash' | 'lucky' | 'throw' | 'pump' | 'empty';
+export type GearFx = 'pickup' | 'drop' | 'appear' | 'mineArmed' | 'mineTriggered' | 'minePop' | 'mineFizzle' | 'shieldOpen' | 'shieldHit' | 'shieldPop' | 'splash' | 'lucky' | 'throw' | 'minePlace' | 'pump' | 'empty';
 
 /** What the HUD shows about the player's gear. */
 export interface GearHud {
@@ -488,7 +488,7 @@ export class GearRuntime {
     else if (def.kind === 'mine') {
       this.mines.push(placeMine(this.nextId++, i, b.team, b.x, b.y, b.z));
       this.worldSerial++;
-      this.host.fx('throw', b.x, b.y, b.z, i);
+      this.host.fx('minePlace', b.x, b.y, b.z, i);
     } else {
       this.shields.push(openShield(this.nextId++, i, b.team, b.x, b.y, b.z, yaw, def));
       this.worldSerial++;

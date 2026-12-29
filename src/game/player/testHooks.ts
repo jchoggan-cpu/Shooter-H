@@ -409,3 +409,12 @@ export function exposeQualityTestHooks(scene: Scene, gl: WebGLRenderer): (() => 
     delete (window as unknown as { __quality?: typeof hooks }).__quality;
   };
 }
+
+/** `__park`: `swingers()` lists the playground's moving things with their angles and speeds. */
+export function exposeParkTestHooks(hooks: { swingers: () => unknown }): (() => void) | undefined {
+  if (!enabled) return;
+  (window as unknown as { __park?: typeof hooks }).__park = hooks;
+  return () => {
+    delete (window as unknown as { __park?: typeof hooks }).__park;
+  };
+}

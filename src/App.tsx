@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Game } from './game/Game';
-import { unlockPaintAudio } from './game/paint/paintAudio';
+import { sounds } from './game/audio/engine';
+import { unlockPaintAudio } from './game/audio/gameSounds';
 import { releaseCapture, releaseWasQuiet, usePointerLock } from './hooks/usePointerLock';
 import { session, useNetUi } from './net/session';
 import { switchedMode } from './input/touchMode';
@@ -19,12 +20,16 @@ export function App() {
   // Browsers only allow sound after the player interacts with the page: start the audio on a click, tap or key
   // (each one tries again until it runs; iOS can also suspend it when the app goes to the background).
   useEffect(() => {
-    const unlock = () => unlockPaintAudio();
+    const unlock = () => unlockPaintAudio(isTouchMode());
     for (const g of GESTURES) window.addEventListener(g, unlock, { capture: true, passive: true });
     return () => {
       for (const g of GESTURES) window.removeEventListener(g, unlock, { capture: true });
     };
   }, []);
+
+  // The Sound choice (start and pause screens).
+  const sound = useGameStore((s) => s.sound);
+  useEffect(() => sounds.setLevel(sound), [sound]);
 
   // Step 3a: a class for the touch layout (it follows the mode as it switches).
   useEffect(() => {

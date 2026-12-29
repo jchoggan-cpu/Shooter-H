@@ -1,3 +1,8 @@
+import type { CarouselDef } from './detail/carousel';
+import type { EscalatorDef } from './detail/escalator';
+import type { PropDef } from './detail/propTypes';
+import type { CullDef } from './detail/seen';
+
 /**
  * Maps are plain data: a list of primitive solids plus a theme. Keeping them as data means a new
  * map never needs new rendering code, and every map can be checked by the same unit tests
@@ -86,11 +91,28 @@ export interface MaterialDef {
   };
   /** Uneven colour, stains and grain drawn in the shader, so a big plain surface doesn't read as flat plastic. */
   wear?: WearDef;
+  /** Square tiles with dark joints drawn over the surface's upward faces only (a floor slab's underside stays plain). */
+  tiles?: TilesDef;
   /**
    * Opt out of the theme's surface cover (`false`, e.g. glowing windows, interiors) or override its
    * amount for this material (0..1; see CoverDef.amount, e.g. 0.05 to dust its tops only patchily).
    */
   cover?: false | number;
+  /** Lit by the map's underground lamps (map.underground.lamps); needs `texture` or `wear`. */
+  lamps?: boolean;
+}
+
+/** A tiled floor in world space (materials.ts): each tile a little different in tone, tilt and shine; no textures. */
+export interface TilesDef {
+  /** Edge of a tile in metres. */
+  size: number;
+  /** Colour mixed over the surface's own (amount 0..1), so its stains stay visible. */
+  color: string;
+  amount: number;
+  /** Colour of the joints. */
+  joint: string;
+  /** Roughness of a clean tile, 0..1 (low = polished). */
+  roughness: number;
 }
 
 /** Procedural wear in world space (materials.ts): no textures, no extra solids, the same on every device. */
@@ -503,6 +525,98 @@ export interface MoverDef {
   materials: { floor: string; glass: string; frame: string; trim?: string; column?: string };
 }
 
+/**
+ * One copy of a procedural shape from kitShapes.ts (a tree's crown, a ship's hull): drawn instanced per kind and
+ * material, never a collider (add an invisible primitive for that). Paint lands on it as drawn unless `paint: false`.
+ */
+export interface KitPieceDef {
+  kind: string;
+  /** Map material; the shape's own vertex shading multiplies its colour. */
+  material: string;
+  position: Vec3;
+  yaw?: number;
+  scale?: number | Vec3;
+  /** Multiplies the material's colour, e.g. a greener tree. */
+  tint?: string;
+  castShadow?: boolean;
+  paint?: boolean;
+  /** A lighter shape drawn instead on the low quality tier, or 'none' (paint still meets `kind`). */
+  low?: string;
+  /** Never seen, only casts a shadow (a coarse stand-in for a detailed shape that casts none). */
+  shadowOnly?: boolean;
+}
+
+/**
+ * A net or ladder players climb (map.climbs; rules in climb.ts): an upright face `width` wide with its foot's centre
+ * at `position`, `height` tall. Pushing `into` (a unit direction along x or z) from in front of it climbs; over the
+ * top you step on to whatever is behind it. Drawn by the map's own solids or kit pieces. Bots don't climb.
+ */
+export interface ClimbDef {
+  id: string;
+  position: Vec3;
+  into: [number, number];
+  width: number;
+  height: number;
+}
+
+/**
+ * A pit full of balls (map.ballPits; ballPit.ts): players and bots in it wade slowly and jump lower, and crouching hides
+ * you. The hole, floor and rim are ordinary solids. `trapdoor` is a square in its floor (a hole in the floor solids)
+ * that opens for whoever crouches or stands still on it, and always lets people through from below.
+ */
+export interface BallPitDef {
+  id: string;
+  rect: Rect;
+  /** Heights of the floor and of the balls' surface (m). */
+  floor: number;
+  surface: number;
+  trapdoor?: { rect: Rect; material: string };
+}
+
+export type SwingerKind = 'swing' | 'tyre' | 'seesaw' | 'merry' | 'wheel' | 'rider' | 'bell' | 'rope' | 'pinwheel' | 'spinner';
+
+/**
+ * A playground thing that moves when painted or bumped (map.swingers; physics in swingers.ts, shapes in
+ * swingerShapes.ts). Drawing only, worked out on each device: it never blocks or pushes anyone and stops no paint.
+ */
+export interface SwingerDef {
+  id: string;
+  kind: SwingerKind;
+  /** The pivot: the beam a swing hangs from, a wheel's hub, a seesaw's or rider's foot joint. */
+  position: Vec3;
+  yaw?: number;
+  /** Uniform size, default 1. */
+  scale?: number;
+  /** Hanging length from the pivot (swing, tyre, rope), default per kind. */
+  length?: number;
+  /** Shape variant (riders: 0 snail, 1 whale; other kinds: colours). */
+  variant?: number;
+}
+
+/** Soft clouds drifting round the sky (map.clouds, Clouds.tsx): purely looks, no shadows. */
+export interface CloudsDef {
+  count: number;
+  /** Heights and distances from the middle, [min, max] (m). */
+  height: [number, number];
+  distance: [number, number];
+  /** Metres across, [min, max]. */
+  size: [number, number];
+  /** How fast the sky turns (m/s at the mean distance). */
+  drift: number;
+  color: string;
+  shade: string;
+  seed?: number;
+}
+
+/** A lantern or glowing mushroom underground: lights only materials marked `lamps` (cheap: no real point light). */
+export interface LampDef {
+  position: Vec3;
+  color: string;
+  /** How far its light reaches (m) and its brightness, default 1. */
+  reach: number;
+  power?: number;
+}
+
 export interface GameMap {
   id: string;
   name: string;
@@ -543,6 +657,36 @@ export interface GameMap {
   bouncePads?: BouncePadDef[];
   /** Moving platforms (glass elevators), see MoverDef. */
   movers?: MoverDef[];
+  /** Procedural shapes drawn instanced (trees, a ship's hull), see KitPieceDef. */
+  kit?: KitPieceDef[];
+  /** Nets and ladders players climb, see ClimbDef. */
+  climbs?: ClimbDef[];
+  /** Pits full of balls to wade through and hide in, see BallPitDef. */
+  ballPits?: BallPitDef[];
+  /** Playground things that move when painted or bumped, see SwingerDef. */
+  swingers?: SwingerDef[];
+  clouds?: CloudsDef;
+  /** Capture the Flag: spots (feet higher than `above` inside `rect`) where a carrier may not keep a flag for long (flagHideout.ts). */
+  flagLimits?: { rect: Rect; above: number }[];
+  /**
+   * Tunnels under the ground: walkable surfaces below `below` (m) are left out of the bots' nav grid, light dims for a
+   * camera down there, and a bot that falls in is put back up. `rects` are the open tunnel floors (x / z).
+   */
+  underground?: { below: number; floor: number; rects: Rect[]; lamps?: LampDef[] };
+  /**
+   * Detailed procedural props, drawn only (world/detail/): furniture, goods, signs, machines, escalator steps, a turning
+   * carousel. What blocks people under a prop is an ordinary solid, usually `invisible: true` (collider only: paint and
+   * bots' sight then meet the drawn prop instead).
+   */
+  detail?: MapDetailDef;
+}
+
+export interface MapDetailDef {
+  props: PropDef[];
+  escalators?: EscalatorDef[];
+  carousels?: CarouselDef[];
+  /** What hides groups from the camera, so they are not drawn at all. */
+  cull?: CullDef;
 }
 
 export const hasCollider = (s: Solid) => s.role === 'boundary' || (s.collider ?? s.role !== 'decor');

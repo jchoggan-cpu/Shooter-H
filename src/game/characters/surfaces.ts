@@ -199,7 +199,7 @@ sSheen = 0.0;
     vec2 uv = w.x > w.z && w.x > w.y ? p.zy : w.y > w.z ? p.xz : p.xy;
     float weave = kind == 12 ? sin( ( uv.x + uv.y ) * 900.0 ) : sin( uv.x * 1100.0 ) * sin( uv.y * 1100.0 );
     float crease = detailAt( p * 0.9 + 0.71, w ).b;
-    col *= mix( 0.8, 1.12, blotch ) * mix( 0.86, 1.08, crease ) * ( 1.0 + weave * 0.13 * fine );
+    col *= mix( 0.72, 1.14, blotch ) * mix( 0.8, 1.12, crease ) * ( 1.0 + weave * 0.13 * fine );
     if ( kind == 12 ) col = mix( col, col * 0.6 + vec3( 0.2, 0.24, 0.3 ), smoothstep( 0.52, 0.8, blotch * 0.7 + d.a * 0.3 ) * 0.6 );
     sHeight = weave * 0.0005 * fine + crease * 0.012 + d.a * 0.0008;
     sRough = 0.93;
@@ -217,11 +217,11 @@ sSheen = 0.0;
   } else if ( kind == 7 ) {
     // Wet rubber: dark creases, glossy wet patches, drops.
     float wet = smoothstep( 0.45, 0.62, blotch );
-    float drop = smoothstep( 0.74, 0.84, d.a ) * mid;
+    float drop = smoothstep( 0.6, 0.85, d.a ) * mid;
     float ring = lineAt( ( fract( p.y / 0.13 + 0.25 ) - 0.5 ) * 0.13, 0.004, px ) * ( 1.0 - w.y );
     col *= mix( 1.08, 0.66, wet ) * mix( 0.9, 1.06, big.r ) * ( 1.0 - ring * 0.5 );
-    sHeight = drop * 0.0009 + big.b * 0.008 - ring * 0.0016;
-    sRough = mix( 0.52, 0.12, max( wet, drop ) );
+    sHeight = big.b * 0.008 - ring * 0.0016;
+    sRough = mix( 0.5, 0.16, max( wet, drop * 0.7 ) );
   } else if ( kind == 8 ) {
     // Leather: pebbled, lighter where it is rubbed.
     float rub = smoothstep( 12.0, 40.0, bend ) * mid;

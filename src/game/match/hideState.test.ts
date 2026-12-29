@@ -57,6 +57,15 @@ describe('hide-and-seek rules', () => {
     expect(hiddenLeft(b.s)).toBe(1);
   });
 
+  it('a guest: a snapshot older than a find does not make them a hider again', () => {
+    const { s } = seeking(4, [1]);
+    expect(markFound(s, 0, 1)).toBe(true); // told by the hit event...
+    expect(mirrorHide(s, 'seek', 0b0010, 100)).toBe(false); // ...before this older snapshot is read
+    expect(s.seeker).toEqual([true, true, false, false]);
+    expect(mirrorHide(s, 'seek', 0b0011, 99)).toBe(false);
+    expect(mirrorHide(s, 'seek', 0b0111, 98)).toBe(true);
+  });
+
   it('stands still at dt 0 (paused)', () => {
     const { s, m } = seeking();
     const before = JSON.stringify([s, m]);

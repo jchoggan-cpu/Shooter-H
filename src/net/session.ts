@@ -461,6 +461,9 @@ class Session {
         const left = game().net.countdown;
         if (!started && left) this.sendTo(p.id, encodeJson(MSG.countdown, { s: left } satisfies CountdownMsg));
         this.sendOver(p.id);
+        // A spawn sent into the dying connection is lost too, and with it the epoch their poses must carry (they would stand
+        // frozen on this page): a new one, where they are now.
+        if (started && this.loaded.has(p.id) && !p.away) this.handBack(p.slot, p.id);
       }
     if (this.lobby?.phase === 'round') net.sendGuests(encodeJson(MSG.pause, { by: game().net.pausedBy, wait: this.hostHidden } satisfies PauseMsg));
   }

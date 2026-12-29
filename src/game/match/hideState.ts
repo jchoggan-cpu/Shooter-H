@@ -166,6 +166,8 @@ export const seekerMask = (s: HideState): number => s.seeker.reduce((m, x, i) =>
 /** Guest: the host's word on the phase, the roles and the clock. Returns whether a role or the phase changed. */
 export function mirrorHide(s: HideState, phase: HidePhase, mask: number, timeLeft: number): boolean {
   let changed = s.phase !== phase;
+  // While seeking, roles only ever go one way: a snapshot from just before a find must not undo it (a second "found!").
+  const oneWay = s.phase === 'seek' && phase === 'seek';
   s.phase = phase;
   if (phase === 'seek') s.sought = Math.max(s.sought, s.rules.seekTime - timeLeft);
   // A page that joins in the middle: the noises made before it came are not its to play.
@@ -175,7 +177,7 @@ export function mirrorHide(s: HideState, phase: HidePhase, mask: number, timeLef
   }
   for (let i = 0; i < s.seeker.length; i++) {
     const on = (mask & (1 << i)) !== 0;
-    if (s.seeker[i] === on) continue;
+    if (s.seeker[i] === on || (oneWay && !on)) continue;
     s.seeker[i] = on;
     changed = true;
   }

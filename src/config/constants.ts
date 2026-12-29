@@ -1145,7 +1145,7 @@ export const BALL_PIT = {
 /** The underground (map.underground): how the light dims for a camera down there, and the bots' way out. */
 export const UNDERGROUND = {
   /** Share of the sky and photo light left below, and how quickly eyes adjust (1/s). */
-  light: 0.5,
+  light: 0.8,
   adjust: 5,
   /** A paint-bot that ends up below ground (they never plan to) is put back on the nearest path after this long (s). */
   botRescue: 4,

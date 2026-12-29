@@ -128,17 +128,62 @@ export function reachableFrom(nav: NavGrid, seeds: readonly Vec3[]): Uint8Array 
   return seen;
 }
 
+/** The nearest reachable node `ok` accepts within `reach` m sideways, heights counting `yWeight` times; -1 if none. */
+function nodeNear(nav: NavGrid, x: number, y: number, z: number, reach: number, yWeight: number, ok: (n: number) => boolean): number {
+  let best = -1;
+  let bestD = Infinity;
+  for (let n = 0; n < nav.count; n++) {
+    if (!nav.reachable[n]) continue;
+    const dx = nav.x[n] - x;
+    const dz = nav.z[n] - z;
+    if (Math.max(Math.abs(dx), Math.abs(dz)) > reach) continue;
+    const dy = (nav.y[n] - y) * yWeight;
+    const d = dx * dx + dz * dz + dy * dy;
+    if (d < bestD && ok(n)) {
+      bestD = d;
+      best = n;
+    }
+  }
+  return best;
+}
+
+/** Where the tunnels come up on to open ground (map.underground): just beyond the top of each ladder out. */
+export const tunnelExits = (map: GameMap): Vec3[] =>
+  map.underground
+    ? (map.climbs ?? [])
+        .filter((c) => c.position[1] < map.underground!.below && c.position[1] + c.height > -0.1)
+        .map((c) => [c.position[0] + c.into[0], c.position[1] + c.height, c.position[2] + c.into[1]] as Vec3)
+    : [];
+
+/** Sideways this far off (m), a floor straight below is a better home for a flag than one at the same height. */
+const DROP_FAR = 3;
+
 /**
  * Where a dropped flag lands when its carrier is painted out at (x, y, z): on the nearest walkable nav node, moved
  * onto it (so a flag never hangs in the air, sits in a pit or lands outside the map). The flag keeps the carrier's x
  * and z, at that node's floor height, only when the node is within `CTF.dropKeep` and (given the `map`) the ground
  * under the carrier's feet is that same floor: a carrier on a crate's edge or beside a drop has the node's own x / z,
- * never a spot inside the crate or over the edge. With no node within `CTF.dropRing` cells, null: the flag goes home.
+ * never a spot inside the crate or over the edge. Up somewhere bots can't walk (a crow's nest) it falls to the floor
+ * below; from a tunnel it comes up by the nearest way out; from a ball pit it lies beside it. With no node within
+ * `CTF.dropRing` cells, null: the flag goes home.
  */
 export function flagDropSpot(nav: NavGrid, x: number, y: number, z: number, map?: GameMap): Vec3 | null {
   if (![x, y, z].every(Number.isFinite)) return null;
-  const n = nearestNode(nav, x, y, z, CTF.dropRing);
+  const reach = CTF.dropRing * nav.cell;
+  const dry = (n: number) => !map?.ballPits?.some(({ rect }) => nav.x[n] > rect[0] - 0.6 && nav.x[n] < rect[2] + 0.6 && nav.z[n] > rect[1] - 0.6 && nav.z[n] < rect[3] + 0.6);
+  if (map?.underground && y < map.underground.below) {
+    let out: Vec3 | null = null;
+    for (const e of tunnelExits(map)) if (!out || Math.hypot(e[0] - x, e[2] - z) < Math.hypot(out[0] - x, out[2] - z)) out = e;
+    const n = out ? nodeNear(nav, out[0], out[1], out[2], reach, 4, dry) : -1;
+    if (n >= 0) return [nav.x[n], nav.y[n], nav.z[n]];
+  }
+  let n = nodeNear(nav, x, y, z, reach, 4, dry);
   if (n < 0) return null;
+  if (Math.hypot(nav.x[n] - x, nav.z[n] - z) > DROP_FAR) {
+    // Nothing near at this height: straight down instead (the small weight picks the upper of two floors).
+    const below = nodeNear(nav, x, y, z, reach, 0.1, (k) => nav.y[k] < y + 0.5 && dry(k));
+    if (below >= 0) n = below;
+  }
   const nx = nav.x[n];
   const ny = nav.y[n];
   const nz = nav.z[n];

@@ -12,7 +12,7 @@ import { extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** Words only the test hooks put in the built code. */
-export const HOOK_MARKS = ['__player', '__paint', '__match', '__gear', '__quality', '__net', 'testhooks'];
+export const HOOK_MARKS = ['__player', '__paint', '__match', '__gear', '__quality', '__net', '__park', 'testhooks'];
 
 /** The hook words in one built file's text (none: an empty list). */
 export function testHookMarks(text) {

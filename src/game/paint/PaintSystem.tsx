@@ -37,6 +37,10 @@ import { SHOT_GEAR, SHOT_KIND, type ShotKind } from '../gear/gearDefs';
 import { activeGear } from '../gear/inventory';
 import { shieldStops } from '../gear/shields';
 import { surfaceHeightAt } from '../world/surface';
+import { hiddenInPit } from '../world/ballPit';
+import { MapPlay } from '../world/MapPlay';
+import { paintSweep } from '../world/paintSweep';
+import { tierSettings } from '../../input/quality';
 import { ProjectilePool, spreadDirection, type SegmentHit, type Vec3Like } from './ballistics';
 import { Bots } from '../bots/Bots';
 import { Blaster } from './Blaster';
@@ -66,6 +70,8 @@ import type { ActMsg, FireMsg } from '../../net/protocol';
 import type { MoverRuntime } from '../world/moverRuntime';
 import { overMover } from '../world/movers';
 
+/** Capture the Flag: shown to a carrier who has been underground or up in a nest for a while (flagHideout.ts). */
+const FLAG_SLIPPING = 'Out you go! The flag slips away in 5 s';
 const ZERO = new Matrix4().makeScale(0, 0, 0);
 const Z_AXIS = new Vector3(0, 0, 1);
 /** A loose prop, an elevator cabin or a landing gate: paint bursts into droplets there but leaves no splat (it would not
@@ -505,6 +511,8 @@ export function PaintSystem({ map, eye, match = null, movers = null }: { map: Ga
     const hit = world.castRayAndGetNormal(ray, length, true, undefined, PAINT_RAY_GROUPS, undefined, undefined, paintFilter);
     rewinding.current = false;
     const surface = paintSurfaces.raycast(from, dir, hit ? hit.timeOfImpact : length);
+    // Looks that answer to paint flying by (swings, balls in a pit); they never change what it hits.
+    if (paintSweep.listeners.size) for (const seen of paintSweep.listeners) seen(from, dir, surface ? surface.distance : hit ? hit.timeOfImpact : length, colorOf(shooter.current));
     if (rewind > 0) {
       // A guest's shot: people where that guest saw them, if nearer than whatever else it meets.
       const k = rewoundPerson(from, dir, surface ? surface.distance : hit ? hit.timeOfImpact : length, shooter.current, rewind);
@@ -1041,7 +1049,10 @@ export function PaintSystem({ map, eye, match = null, movers = null }: { map: Ga
         r.dir.z = (c.z - camera.position.z) / len;
         const clear = len - c.radius;
         const hit = world.castRay(r, clear, true, rapier.QueryFilterFlags.EXCLUDE_SENSORS, PAINT_RAY_GROUPS, undefined, undefined, peopleFilter);
-        onTarget = (!hit || hit.timeOfImpact >= clear - 0.05) && !paintSurfaces.blocked(r.origin, r.dir, clear);
+        const q = match.participants[c.index];
+        // Someone crouched down in a ball pit is hidden from a distance, like for the bots.
+        const hidden = hiddenInPit(map.ballPits, q.feet.x, q.feet.y, q.feet.z, q.look.crouched || q.look.special === 'slide', camera.position.x, camera.position.y, camera.position.z, match.sinceShot(c.index));
+        onTarget = !hidden && (!hit || hit.timeOfImpact >= clear - 0.05) && !paintSurfaces.blocked(r.origin, r.dir, clear);
       }
     }
     const ready = usingMain ? (mine.inv.main?.paint ?? 0) > 0 : runtime.tank.shots > 0 && runtime.tank.reloading === 0;
@@ -1156,6 +1167,7 @@ export function PaintSystem({ map, eye, match = null, movers = null }: { map: Ga
       for (const sh of net.shotsIn) {
         net.shotPool.push(sh);
         if (sh.fromGuest && sh.owner === me) continue; // drawn when fired here
+        match?.sawShot(sh.owner);
         tmp.vel.x = sh.vx;
         tmp.vel.y = sh.vy;
         tmp.vel.z = sh.vz;
@@ -1183,6 +1195,7 @@ export function PaintSystem({ map, eye, match = null, movers = null }: { map: Ga
       refusalsSeen.current = eye.refusals;
       if (!spectator) gear.note(NOT_IN_LIFT);
     }
+    if (match?.hideoutWarning(dt)) gear.note(FLAG_SLIPPING);
     if (!spectator && gear.hudSerial !== hudSeen.current) {
       hudSeen.current = gear.hudSerial;
       const h = gear.playerHud();
@@ -1295,8 +1308,18 @@ export function PaintSystem({ map, eye, match = null, movers = null }: { map: Ga
     if (__SPLAT_TESTHOOKS__) return exposeGearTestHooks(gear, input);
   }, [gear, input]);
 
+  /** A few droplets where paint nudged a playground thing. */
+  const onNudge = useMemo(
+    () => (x: number, y: number, z: number, color: string) => {
+      runtime.burst(tmp.hp.set(x, y, z), tmp.hn.set(0, 1, 0), color, 4);
+    },
+    [runtime, tmp],
+  );
+  const decorDensity = useGameStore((s) => tierSettings(s.quality, s.lowFx).decorDensity);
+
   return (
     <>
+      <MapPlay map={map} match={match} eye={eye} density={decorDensity} onPaint={onNudge} />
       <primitive object={ballMesh} />
       <primitive object={splatMesh} />
       <primitive object={decals.group} />

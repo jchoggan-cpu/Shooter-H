@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useRapier } from '@react-three/rapier';
-import { CanvasTexture, Color, DynamicDrawUsage, Group, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, OctahedronGeometry, PlaneGeometry, RepeatWrapping, SphereGeometry, SRGBColorSpace } from 'three';
+import { CanvasTexture, Color, DynamicDrawUsage, Group, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, RepeatWrapping, SphereGeometry, SRGBColorSpace } from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { BALL_PIT } from '../../config/constants';
 import type { MatchRuntime } from '../match/matchRuntime';
@@ -22,9 +22,9 @@ const DEEP = 420;
 /** Beyond this from a pit's middle its balls are drawn with fewer triangles (m). */
 const FAR = 17;
 
-/** Round balls that stay cheap: 80 triangles near, 32 far away, smooth normals. */
+/** Round balls that stay cheap: 80 triangles near, 20 far away, smooth normals. */
 function ballGeometry(radius: number, far = false) {
-  const g = far ? new OctahedronGeometry(radius * 1.06, 1) : new IcosahedronGeometry(radius, 1);
+  const g = new IcosahedronGeometry(far ? radius * 1.12 : radius, far ? 0 : 1);
   g.deleteAttribute('uv');
   g.deleteAttribute('normal');
   const m = mergeVertices(g);
@@ -89,8 +89,10 @@ export function BallPits({ map, match, eye, density = 1 }: { map: GameMap; match
   const camera = useThree((s) => s.camera);
   const kit = useMemo(() => {
     const defs = map.ballPits ?? [];
-    const radius = BALL_PIT.ballRadius * (density < 0.5 ? 1.25 : 1);
-    const spacing = BALL_PIT.spacing * (density < 0.5 ? 1.25 : 1);
+    // Bigger, fewer balls on the lower quality tiers.
+    const grow = density < 0.5 ? 1.25 : density < 0.9 ? 1.1 : 1;
+    const radius = BALL_PIT.ballRadius * grow;
+    const spacing = BALL_PIT.spacing * grow;
     const geometry = ballGeometry(radius);
     const farGeometry = ballGeometry(radius, true);
     const material = new MeshStandardMaterial({ color: '#ffffff', roughness: 0.32 });

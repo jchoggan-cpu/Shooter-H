@@ -37,8 +37,9 @@ export class ShapeBuilder {
   cone(r: number, h: number, color: string, at: Vec3, rot?: Vec3, sides = 12) {
     return this.add(new ConeGeometry(r, h, sides), color, at, rot);
   }
-  ball(r: number | Vec3, color: string, at: Vec3, rot?: Vec3, seg = 12) {
-    return this.add(new SphereGeometry(1, seg, Math.max(6, Math.round(seg * 0.7))), color, at, rot, r);
+  /** A ball or egg; small ones get fewer triangles. */
+  ball(r: number | Vec3, color: string, at: Vec3, rot?: Vec3, seg = Math.max(...[r].flat()) < 0.09 ? 6 : Math.max(...[r].flat()) < 0.25 ? 9 : 12) {
+    return this.add(new SphereGeometry(1, seg, Math.max(4, Math.round(seg * 0.65))), color, at, rot, r);
   }
   ring(r: number, tube: number, color: string, at: Vec3, rot?: Vec3, arc = Math.PI * 2, seg = 20, sides = 7) {
     return this.add(new TorusGeometry(r, tube, sides, seg, arc), color, at, rot);
@@ -104,4 +105,28 @@ export function shadeCluster(g: BufferGeometry, centre: Vec3, low: string, high:
   }
   g.setAttribute('color', new BufferAttribute(colors, 3));
   return g;
+}
+
+/**
+ * Lumpy balls ([x, y, z, radius]) as one shell: triangles buried well inside another ball are left out, so a crown costs
+ * little more than what can be seen of it.
+ */
+export function cluster(blobs: readonly (readonly [number, number, number, number])[], detail: number, rough: number, seed: number, squash = 0.88): BufferGeometry {
+  const parts = blobs.map(([x, y, z, s], k) => {
+    const g = lump(s < 0.75 ? Math.min(1, detail) : detail, rough, k * 3.1 + seed).scale(s, s * squash, s).translate(x, y, z);
+    const p = g.getAttribute('position');
+    // Depth inside the nearest other ball, 1 at its rim: the lumps reach a little in and out of it.
+    const buried = (i: number) => blobs.some(([bx, by, bz, bs], j) => j !== k && Math.hypot(p.getX(i) - bx, (p.getY(i) - by) / squash, p.getZ(i) - bz) < bs * (1 - rough * 1.2));
+    const index = g.getIndex()!;
+    const keep: number[] = [];
+    for (let t = 0; t < index.count; t += 3) {
+      const [a, b, c] = [index.getX(t), index.getX(t + 1), index.getX(t + 2)];
+      if (!(buried(a) && buried(b) && buried(c))) keep.push(a, b, c);
+    }
+    g.setIndex(keep);
+    return g;
+  });
+  const out = mergeGeometries(parts)!;
+  parts.forEach((g) => g.dispose());
+  return out;
 }

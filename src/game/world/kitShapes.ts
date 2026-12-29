@@ -2,7 +2,7 @@ import { BufferAttribute, BufferGeometry, Color, CylinderGeometry, Vector3 } fro
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { seededRandom } from './mapBuilders';
 import type { Vec3 } from './mapTypes';
-import { lump, lumps, ShapeBuilder, shadeCluster } from './shapeBuilder';
+import { cluster, lump, lumps, ShapeBuilder, shadeCluster } from './shapeBuilder';
 
 /**
  * Procedural shapes for map.kit: `kitGeometry('crown:0')` and so on (a kind, then numbers after colons). Each is one
@@ -21,11 +21,18 @@ function crownBlobs(variant: number, detail: number): BufferGeometry {
     const d = (1.2 + r() * 0.35) * wide;
     blobs.push([Math.cos(t) * d, (-0.35 + r() * 0.9) * tall, Math.sin(t) * d, (detail > 1 ? 1.12 : 0.95) + r() * 0.35]);
   }
-  if (detail > 1) blobs.push([0.1, 1.45 * tall, 0, 1.15]);
+  if (detail > 1) {
+    blobs.push([0.1, 1.45 * tall, 0, 1.15]);
+    // Smaller tufts standing out of the big ones, so the outline is leafy rather than round.
+    for (let i = 0; i < 11; i++) {
+      const [x, y, z, s] = blobs[1 + (i % (n + 1))];
+      const t = Math.atan2(z, x) + (r() - 0.5) * 2;
+      const up = r() * 1.3 - 0.3;
+      blobs.push([x + Math.cos(t) * Math.cos(up) * s * 0.85, y + Math.sin(up) * s * 0.8, z + Math.sin(t) * Math.cos(up) * s * 0.85, 0.42 + r() * 0.22]);
+    }
+  }
   else blobs.push([0, 1.3 * tall, 0, 1.1]);
-  const g = mergeGeometries(
-    blobs.map(([x, y, z, s], i) => lump(detail, 0.17, i * 3.1 + variant).scale(s, s * 0.88, s).translate(x, y, z)),
-  )!;
+  const g = cluster(blobs, detail, 0.17, variant);
   return shadeCluster(g, [0, 0, 0], '#4c5a3c', '#ffffff', 0.45);
 }
 
@@ -66,7 +73,7 @@ function farTree(variant: number): BufferGeometry {
 /** A bush: low leafy lumps. */
 function bush(): BufferGeometry {
   const spots: [number, number, number, number][] = [[0, 0.5, 0, 0.75], [0.6, 0.35, 0.2, 0.55], [-0.55, 0.38, -0.15, 0.58], [0.1, 0.35, -0.5, 0.5], [-0.1, 0.32, 0.5, 0.5]];
-  return shadeCluster(mergeGeometries(spots.map(([x, y, z, s], i) => lump(1, 0.2, i * 2.3).scale(s, s * 0.9, s).translate(x, y, z)))!, [0, 0.2, 0], '#4c5a3c', '#ffffff', 0.4);
+  return shadeCluster(cluster(spots, 1, 0.2, 0, 0.9), [0, 0.2, 0], '#4c5a3c', '#ffffff', 0.4);
 }
 
 /**

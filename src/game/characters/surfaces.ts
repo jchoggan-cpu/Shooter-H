@@ -159,7 +159,7 @@ sSheen = 0.0;
       col = mix( col, col * vec3( 0.72, 0.36, 0.2 ), smoothstep( 0.1, 0.55, band ) * 0.85 );
     }
     float strand = mix( 0.5, h.r, 0.35 + 0.65 * mid );
-    col *= mix( 0.62, 1.16, strand ) * mix( 0.82, 1.12, blotch );
+    col *= mix( 0.68, 1.24, strand ) * mix( 0.86, 1.14, blotch );
     col = mix( col, col * col * 1.15, ( 1.0 - blotch ) * 0.35 );
     // Dark at the roots, light at the tips.
     col *= mix( 0.7, 1.22, vLayer );
@@ -179,14 +179,14 @@ sSheen = 0.0;
     float scratch = smoothstep( 0.72, 0.86, d.g ) * smoothstep( 0.45, 0.7, blotch ) * mid;
     float worn = smoothstep( 14.0, 38.0, bend ) * smoothstep( 0.42, 0.62, big.b * 0.6 + d.b * 0.4 ) * mid;
     float bare = clamp( max( scratch * 0.6, worn ), 0.0, 1.0 );
-    col *= mix( 0.84, 1.08, blotch );
-    col *= 1.0 - 0.16 * smoothstep( 0.55, 0.9, d.b ) * ( 1.0 - bare );
+    col *= mix( 0.94, 1.2, blotch );
+    col *= 1.0 - 0.14 * smoothstep( 0.55, 0.9, d.b ) * ( 1.0 - bare );
     col = mix( col, vec3( 0.5, 0.52, 0.56 ), bare * 0.85 );
     col *= 1.0 - seam * 0.72;
     col = mix( col, vec3( 0.62, 0.64, 0.68 ), rivet * 0.7 );
     sHeight = - seam * 0.004 + rivet * 0.004 + d.g * 0.0004 - bare * 0.0008;
     sRough = mix( 0.24 + 0.24 * blotch, 0.34, bare );
-    sMetal = max( 0.28, max( bare, rivet ) * 0.9 );
+    sMetal = max( 0.08, max( bare, rivet ) * 0.85 );
   } else if ( kind == 4 ) {
     // Bare metal: brushed, with duller patches.
     float dull = smoothstep( 0.5, 0.85, blotch );
@@ -199,7 +199,7 @@ sSheen = 0.0;
     vec2 uv = w.x > w.z && w.x > w.y ? p.zy : w.y > w.z ? p.xz : p.xy;
     float weave = kind == 12 ? sin( ( uv.x + uv.y ) * 900.0 ) : sin( uv.x * 1100.0 ) * sin( uv.y * 1100.0 );
     float crease = detailAt( p * 0.9 + 0.71, w ).b;
-    col *= mix( 0.72, 1.14, blotch ) * mix( 0.8, 1.12, crease ) * ( 1.0 + weave * 0.13 * fine );
+    col *= mix( 0.8, 1.18, blotch ) * mix( 0.86, 1.14, crease ) * ( 1.0 + weave * 0.13 * fine );
     if ( kind == 12 ) col = mix( col, col * 0.6 + vec3( 0.2, 0.24, 0.3 ), smoothstep( 0.52, 0.8, blotch * 0.7 + d.a * 0.3 ) * 0.6 );
     sHeight = weave * 0.0005 * fine + crease * 0.012 + d.a * 0.0008;
     sRough = 0.93;
@@ -219,7 +219,7 @@ sSheen = 0.0;
     float wet = smoothstep( 0.45, 0.62, blotch );
     float drop = smoothstep( 0.6, 0.85, d.a ) * mid;
     float ring = lineAt( ( fract( p.y / 0.13 + 0.25 ) - 0.5 ) * 0.13, 0.004, px ) * ( 1.0 - w.y );
-    col *= mix( 1.08, 0.66, wet ) * mix( 0.9, 1.06, big.r ) * ( 1.0 - ring * 0.5 );
+    col *= mix( 1.25, 0.86, wet ) * mix( 0.9, 1.06, big.r ) * ( 1.0 - ring * 0.5 );
     sHeight = big.b * 0.008 - ring * 0.0016;
     sRough = mix( 0.5, 0.16, max( wet, drop * 0.7 ) );
   } else if ( kind == 8 ) {
@@ -274,7 +274,7 @@ sSheen = 0.0;
     sSheen = 0.5;
   } else if ( kind == 11 ) {
     // Skin: soft, warmer in places.
-    col *= mix( vec3( 1.02, 0.9, 0.88 ), vec3( 1.02 ), blotch ) * mix( 0.96, 1.03, d.a );
+    col *= mix( vec3( 1.08, 0.97, 0.94 ), vec3( 1.08 ), blotch ) * mix( 0.96, 1.03, d.a );
     sHeight = d.a * 0.0005;
     sRough = 0.56 + 0.1 * d.a;
     sSheen = 0.12;

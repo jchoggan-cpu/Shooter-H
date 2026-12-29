@@ -19,7 +19,7 @@ import type { MaterialKind } from './looks';
  * vertex colours, so one material serves every accessory). The skinned body uses flat colours per triangle for crisp
  * toy-like seams between the hoodie, the gloves and the shoes.
  */
-const RIM = { rimColor: '#ffe6c4', rimStrength: 0.26, rimPower: 3 };
+const RIM = { rimColor: '#ffe6c4', rimStrength: 0.45, rimPower: 2.8 };
 
 type Detail = Parameters<typeof surfaced>[1];
 /** `furry` is `toy` with hair layers, for springy parts that have them. */

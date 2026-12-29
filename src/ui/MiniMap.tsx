@@ -1,16 +1,20 @@
 import { useLayoutEffect, useRef } from 'react';
 import { miniMapScreen } from '../game/minimap/miniMapScreen';
 import { miniMapChoices, type MiniMapOptions } from '../game/minimap/miniMapOptions';
-import { useGameStore, type MatchMode } from '../state/gameStore';
+import { useGameStore, type GameState, type MatchMode } from '../state/gameStore';
 import { Choice } from './StartScreen';
+
+/** Whether this device's HUD has a mini-map right now: never over the cover on a seeker's eyes. */
+export const miniMapShown = (s: Pick<GameState, 'mode' | 'miniMap' | 'roundMiniMap' | 'hide'>): boolean =>
+  s.mode === 'practice' ? s.miniMap.on : s.roundMiniMap.on && !(s.hide?.phase === 'hide' && s.hide.role === 'seeker');
 
 /**
  * The mini-map in the top right corner (HUD): an empty canvas and the name of the level; MiniMapFeed draws on it. While it
  * shows, `html.mini-map` makes the rest of the HUD leave the corner free (styles.css); on touch screens its place comes from
- * `miniMapSpot` (touchLayout.ts).
+ * `withMiniMap` (touchLayout.ts).
  */
 export function MiniMap() {
-  const on = useGameStore((s) => (s.mode === 'practice' ? s.miniMap.on : s.roundMiniMap.on));
+  const on = useGameStore(miniMapShown);
   const canvas = useRef<HTMLCanvasElement>(null);
   const label = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {

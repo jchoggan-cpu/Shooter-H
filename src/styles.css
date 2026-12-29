@@ -2713,7 +2713,6 @@ ul.flag-help {
   top: 14px;
   right: 18px;
   width: var(--mini-size);
-  height: var(--mini-size);
   box-sizing: border-box;
   border: 3px solid rgba(255, 255, 255, 0.9);
   border-radius: 20px;
@@ -2725,27 +2724,27 @@ ul.flag-help {
 
 html {
   --mini-size: clamp(116px, 21vh, 170px);
+  /* The strip under the map for the level's name. */
+  --mini-caption: 18px;
 }
 
 .mini-map-card canvas {
   display: block;
   width: 100%;
-  height: 100%;
+  aspect-ratio: 1;
 }
 
 .mini-map-level {
-  position: absolute;
-  left: 50%;
-  bottom: 4px;
-  transform: translateX(-50%);
-  padding: 1px 8px;
-  font-size: 0.68rem;
+  display: block;
+  height: var(--mini-caption);
+  margin-top: -1px;
+  font-size: 0.72rem;
   font-weight: 800;
-  line-height: 1.35;
+  line-height: calc(var(--mini-caption) - 2px);
+  text-align: center;
   white-space: nowrap;
   color: #fff;
-  background: rgba(27, 20, 48, 0.8);
-  border-radius: 999px;
+  background: #1b1430;
 }
 
 .mini-map-level:empty {
@@ -2754,7 +2753,7 @@ html {
 
 .mini-map:not(.touch-mode) .splat-feed,
 .mini-map:not(.touch-mode) .ffa-mode .splat-feed {
-  top: calc(14px + var(--mini-size) + 12px);
+  top: calc(14px + var(--mini-size) + var(--mini-caption) + 12px);
 }
 
 .touch-mode .mini-map-card {
@@ -2765,14 +2764,17 @@ html {
 }
 
 .touch-mode .mini-map-level {
-  bottom: 2px;
-  padding: 0 6px;
-  font-size: 0.58rem;
+  font-size: 0.6rem;
+}
+
+html.touch-mode {
+  /* MINIMAP.touch.caption. */
+  --mini-caption: 14px;
 }
 
 /* Tablets: the gear card moves down under the map. */
 .mini-map.touch-mode .hud-card.gear-card {
-  top: calc(var(--mini-top, calc(var(--sat) + 46px)) + var(--mini-size) + 10px);
+  top: calc(var(--mini-top, calc(var(--sat) + 46px)) + var(--mini-size) + var(--mini-caption) + 10px);
 }
 
 /* Phones held sideways: the paint tank left of the map (no height for both), the gear card under the score as before. */
@@ -2780,6 +2782,8 @@ html {
   .mini-map.touch-mode .hud-card.gear-card {
     top: calc(var(--sat) + 64px);
   }
+}
+@media (max-height: 500px) and (orientation: landscape) {
   .mini-map.touch-mode .hud-card.tank {
     right: var(--mini-tank-right);
     width: var(--mini-tank-width);
@@ -2798,12 +2802,9 @@ html {
   .mini-map.touch-mode .scoreboard {
     transform: translateX(-50%) scale(0.76);
   }
-  .mini-map.touch-mode .scoreboard .score > span:not(.flag-icon):not(.ffa-pill-name):not(.ffa-pill-place),
+  .mini-map.touch-mode .scoreboard:not(.hide-board) .score > span:not(.flag-icon):not(.ffa-pill-name):not(.ffa-pill-place),
   .mini-map.touch-mode .scoreboard .clock .clock-mode-name {
     display: none;
-  }
-  .mini-map.touch-mode .hide-board .score > span:not(.flag-icon) {
-    display: block;
   }
   .mini-map.touch-mode .hide-board .score {
     flex-direction: column;
@@ -2818,6 +2819,13 @@ html {
   .mini-map.touch-mode .ffa-mode .scoreboard {
     left: calc(50% - 40px);
   }
+  .mini-map.touch-mode .flag-mode .scoreboard {
+    left: calc(50% - 18px);
+  }
+  /* Clear of the Swap button, which moves down beside Jump to make room for the map. */
+  .mini-map.touch-mode .flag-mode .flag-banner {
+    left: calc(50% - 44px);
+  }
   .mini-map.touch-mode .ffa-mode .scoreboard .ffa-pill-name {
     max-width: 5em;
   }
@@ -2829,6 +2837,25 @@ html {
     top: calc(var(--touch-hud-top, calc(var(--sat) + 70px)) + 42px);
     left: calc(var(--sal) + 10px);
     transform: none;
+  }
+  /* What used to sit in the middle keeps clear of the map: the flag chips to the left of it, the big messages under it. */
+  .mini-map.touch-mode .flag-chips {
+    left: calc(var(--sal) + 10px);
+    transform: none;
+    max-width: calc(100vw - var(--mini-size) - 34px);
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 600px) and (orientation: portrait) {
+  .mini-map.touch-mode .role-banner,
+  .mini-map.touch-mode .gear-toast {
+    top: calc(var(--mini-top, calc(var(--sat) + 46px)) + var(--mini-size) + var(--mini-caption) + 12px);
+  }
+}
+@media (max-width: 374px) {
+  .mini-map.touch-mode .hud-card.gear-card {
+    transform: scale(0.84);
+    transform-origin: top left;
   }
 }
 

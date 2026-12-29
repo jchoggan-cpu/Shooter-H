@@ -106,36 +106,58 @@ export function touchLayout(width: number, height: number, insets: Insets = NO_I
 /** The paint tank's strip in the top right corner of touch screens, which the mini-map hangs under (px). */
 const TANK_STRIP = 46;
 /** Phones on their side (the same rule as styles.css): no height to spare, so the tank sits left of the mini-map instead. */
-export const isLowScreen = (width: number, height: number) => height <= 500 && width > 600;
+export const isLowScreen = (width: number, height: number) => height <= 500 && width > height;
 
-/** The tank's width on such a screen while the map shows. */
-const lowTank = (width: number) => Math.min(150, Math.max(72, width * 0.11));
+/** Where the mini-map goes (CSS px from the screen's top and right edges), and the paint tank beside or over it. */
+export interface MiniMapSpot {
+  size: number;
+  top: number;
+  right: number;
+  tankRight: number;
+  tankWidth: number;
+}
 
 /**
- * Where the mini-map goes on a touch screen: a square in the top right corner, under the paint tank, as big as the buttons
- * below allow. Phones held sideways have the tank to its left; where the buttons reach too high even for the smallest map,
- * the tank keeps the corner and the map moves in to the left of it (and of any button in the way). `top` and `right`, the
- * tank's `tankRight` and `tankWidth`: CSS px from the screen's edges.
+ * The touch layout with a mini-map: a square in the top right corner (with the level's name under it), under the paint tank,
+ * as big as the buttons and the cards on the left allow. Phones held sideways have the tank to its left. Swap (only there
+ * while standing on an item) gives way: when the map needs its place it goes to the first free spot round the outside of the
+ * other buttons.
  */
-export function miniMapSpot(width: number, height: number, insets: Insets, layout: TouchLayout): { size: number; top: number; right: number; tankRight: number; tankWidth: number } {
-  const { share, min, max, gap } = MINIMAP.touch;
+export function withMiniMap(layout: TouchLayout, width: number, height: number, insets: Insets = NO_INSETS): { layout: TouchLayout; spot: MiniMapSpot } {
+  const { share, lowShare, min, max, gap, caption, cards, board } = MINIMAP.touch;
   const low = isLowScreen(width, height);
-  const tankWidth = Math.round(lowTank(width));
+  const tankWidth = Math.round(Math.min(150, Math.max(72, width * 0.11)));
   const top = insets.top + (low ? gap : TANK_STRIP);
   const edge = width - insets.right - 10;
-  let size = Math.round(Math.max(min, Math.min(max, Math.min(width, height) * share)));
-  const at = (right: number): Box => ({ left: right - size - gap, top, right, bottom: top + size + gap });
-  const inWay = (box: Box) => layout.buttons.filter((b) => boxesOverlap(box, boxOf(b)));
-  const under = inWay(at(edge));
-  if (under.length) size = Math.max(min, Math.min(size, Math.floor(Math.min(...under.map((b) => b.y - b.size / 2)) - top - gap)));
-  let right = edge;
-  if (low && inWay(at(edge)).length) right = edge - tankWidth - gap;
-  for (let i = 0; i < layout.buttons.length; i++) {
-    const hit = inWay(at(right));
-    if (!hit.length) break;
-    right = Math.min(right, ...hit.map((b) => b.x - b.size / 2 - gap));
-  }
-  return { size, top, right: width - right, tankRight: low && right === edge ? width - edge + size + gap : width - edge, tankWidth };
+  const others = layout.buttons.filter((b) => b.id !== 'swap');
+  let room = Math.min(max, Math.min(width, height) * (low ? lowShare : share));
+  // Beside it: the scoreboard and the tank (sideways), or the cards on the left (upright phones).
+  if (low) room = Math.min(room, edge - tankWidth - 2 * gap - (width / 2 + (width > 780 ? board.wide : board.narrow)));
+  else if (width <= 600) room = Math.min(room, edge - gap - insets.left - cards);
+  // Under it: the buttons whose column it stands in.
+  for (const b of others) if (b.x + b.size / 2 > edge - room - gap && b.y > top) room = Math.min(room, b.y - b.size / 2 - top - caption - gap);
+  const size = Math.floor(Math.max(min, room));
+  const spot: MiniMapSpot = { size, top, right: width - edge, tankRight: low ? width - edge + size + gap : width - edge, tankWidth };
+  const map: Box = { left: edge - size - gap, top, right: width, bottom: top + size + caption + gap };
+  const swap = layout.buttons.find((b) => b.id === 'swap');
+  const fire = layout.buttons.find((b) => b.id === 'fire');
+  if (!swap || !fire || !boxesOverlap(map, boxOf(swap))) return { layout, spot };
+
+  // What it must not cover: the map, the tank, the gear card under the score, and the middle of the screen.
+  const keep: Box[] = [
+    map,
+    { left: edge - size - 2 * gap - tankWidth, top: 0, right: width, bottom: insets.top + TANK_STRIP },
+    { left: 0, top: 0, right: width / 2 + 122, bottom: insets.top + 112 },
+    { left: 0, top: 0, right: width / 2 + 28, bottom: height },
+  ];
+  const step = swap.size / 4;
+  for (let r = Math.hypot(swap.x - fire.x, swap.y - fire.y) * 0.6; r < width; r += step)
+    for (let a = 1.5 * Math.PI; a >= Math.PI; a -= 0.05) {
+      const at: ButtonSpot = { ...swap, x: fire.x + Math.cos(a) * r, y: fire.y + Math.sin(a) * r };
+      if (buttonInside(at, width, height, insets) && !others.some((b) => buttonsOverlap(at, b, 5)) && !keep.some((k) => boxesOverlap(k, boxOf(at))))
+        return { layout: { ...layout, buttons: layout.buttons.map((b) => (b === swap ? at : b)) }, spot };
+    }
+  return { layout, spot };
 }
 
 /** Whether two round buttons overlap (touching counts as overlapping when `gap` > 0 is asked for). */

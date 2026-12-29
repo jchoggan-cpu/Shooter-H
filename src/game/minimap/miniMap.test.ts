@@ -65,6 +65,18 @@ describe('where things go', () => {
   });
 });
 
+it('a dot held at the rim never sits in a rounded corner', () => {
+  const out: DotSpot = { x: 0, y: 0, pinned: false };
+  for (let a = 0; a < 6.3; a += 0.05) {
+    placeDot(Math.cos(a) * 500, Math.sin(a) * 500, 60, false, out, 16);
+    const [cx, cy] = [Math.max(0, Math.abs(out.x) - 44), Math.max(0, Math.abs(out.y) - 44)];
+    expect(Math.hypot(cx, cy)).toBeCloseTo(16, 3);
+    expect(Math.atan2(out.y, out.x)).toBeCloseTo(Math.atan2(Math.sin(a), Math.cos(a)), 6);
+  }
+  expect(placeDot(55, 0, 60, true, out, 16)).toBe(true);
+  expect(out.pinned).toBe(false);
+});
+
 describe('who shows', () => {
   const seen: Sighting = { rival: false, gone: false, pit: false, below: false, meBelow: false };
   it('follows the choice for each side', () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MINIMAP, TOUCH } from '../config/constants';
-import { boxesOverlap, boxOf, buttonInside, buttonsOverlap, miniMapSpot, MODE_BUTTONS, touchLayout, type Insets } from './touchLayout';
+import { boxesOverlap, boxOf, buttonInside, buttonsOverlap, isLowScreen, MODE_BUTTONS, touchLayout, withMiniMap, type Insets } from './touchLayout';
 
 /** Phones and tablets in both orientations, with the iPhone's notch and home bar where they fall. */
 const SCREENS: { name: string; w: number; h: number; insets: Insets }[] = [
@@ -109,7 +109,7 @@ describe('touchLayout', () => {
   });
 });
 
-describe('miniMapSpot', () => {
+describe('withMiniMap', () => {
   const MORE = [
     ...SCREENS,
     { name: 'iPhone 13 portrait in Safari', w: 390, h: 664, insets: { top: 0, right: 0, bottom: 0, left: 0 } },
@@ -120,17 +120,25 @@ describe('miniMapSpot', () => {
   ];
   for (const s of MORE)
     for (const mode of ['tilt', 'thumbs', 'classic'] as const)
-      it(`${s.name}, ${mode}: top right, on screen, clear of every button and of the crosshair`, () => {
-        const l = touchLayout(s.w, s.h, s.insets, mode);
-        const m = miniMapSpot(s.w, s.h, s.insets, l);
-        const box = { left: s.w - m.right - m.size, right: s.w - m.right, top: m.top, bottom: m.top + m.size };
-        for (const b of l.buttons) expect(boxesOverlap(box, boxOf(b)), b.id).toBe(false);
+      it(`${s.name}, ${mode}: in the top right corner, clear of every button, all of them still apart`, () => {
+        const plain = touchLayout(s.w, s.h, s.insets, mode);
+        const { layout: l, spot: m } = withMiniMap(plain, s.w, s.h, s.insets);
+        const box = { left: s.w - m.right - m.size, right: s.w - m.right, top: m.top, bottom: m.top + m.size + MINIMAP.touch.caption };
+        // The corner itself: only the paint tank's strip over it on screens held upright, nothing at all sideways.
+        expect(m.right).toBe(s.insets.right + 10);
+        expect(m.top - s.insets.top).toBeLessThanOrEqual(isLowScreen(s.w, s.h) ? 8 : 46);
         expect(m.size).toBeGreaterThanOrEqual(MINIMAP.touch.min);
         expect(m.size).toBeLessThanOrEqual(MINIMAP.touch.max);
-        expect(box.top).toBeGreaterThanOrEqual(s.insets.top);
-        expect(box.right).toBeLessThanOrEqual(s.w - s.insets.right);
-        // Right of the middle, above it, and well clear of the crosshair.
-        expect(box.left > s.w / 2 + 24 || box.bottom < s.h / 2 - 24).toBe(true);
-        expect(box.left).toBeGreaterThan(s.w / 2);
+        for (const b of l.buttons) {
+          expect(boxesOverlap(box, boxOf(b)), b.id).toBe(false);
+          expect(buttonInside(b, s.w, s.h, s.insets), b.id).toBe(true);
+          for (const o of l.buttons) if (o !== b) expect(buttonsOverlap(b, o, 4), `${b.id} / ${o.id}`).toBe(false);
+          // Only Swap ever moves.
+          if (b.id !== 'swap') expect(plain.buttons).toContain(b);
+        }
+        const swap = l.buttons.find((b) => b.id === 'swap')!;
+        expect(swap.x - swap.size / 2).toBeGreaterThan(s.w / 2 + 20);
+        // The tank beside it (sideways) stays right of the middle.
+        if (isLowScreen(s.w, s.h)) expect(s.w - m.tankRight - m.tankWidth).toBeGreaterThan(s.w / 2 + 90);
       });
 });

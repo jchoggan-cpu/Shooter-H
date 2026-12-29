@@ -731,6 +731,7 @@ async function hideRound() {
   const h0 = await hideOf(host);
   check(h0.phase === 'hide' && h0.starters.join() === String(meH) && h0.timeLeft <= 45, `the host seeks first, everyone else hides (${h0.timeLeft} s left)`);
   check(await until(host, () => !!document.querySelector('[data-testid=seeker-cover]'), null, 20000), "the seeker's screen is covered");
+  check(await ev(host, () => !document.querySelector('.mini-map-card')), 'and has no mini-map over it');
   for (const g of guests) check(await until(g, () => document.querySelector('[data-role=hider]') && !document.querySelector('[data-testid=seeker-cover]') && !document.querySelector('.crosshair'), null, 20000), `${g.label} hides: no cover, no crosshair`);
   check((await ev(guestB, () => !document.querySelector('[data-touch=fire]') && !!document.querySelector('[data-touch=jump]'))), 'the iPhone hider has no Splat! button');
   await shot(host, '52-hide-cover');

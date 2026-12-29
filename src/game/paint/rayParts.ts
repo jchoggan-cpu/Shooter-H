@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Sphere, Vector3, type Matrix4 } from 'three';
+import { BufferAttribute, BufferGeometry, Matrix4, Sphere, Vector3, type Intersection } from 'three';
 
 /** A run of a geometry's index whose triangles lie close together, with their bounding ball (local space). */
 export interface RayPart {
@@ -8,7 +8,7 @@ export interface RayPart {
 }
 
 /** Most triangles in one part: a ray that misses a part's ball skips them all. */
-export const PART_TRIANGLES = 160;
+export const PART_TRIANGLES = 64;
 
 /**
  * Sorts an indexed geometry's triangles into nearby bunches (halving along the longest side), so paint and sight rays
@@ -69,10 +69,76 @@ export function splitForRays(geometry: BufferGeometry, max = PART_TRIANGLES): Bu
 
 export const rayPartsOf = (geometry: BufferGeometry) => geometry.userData.rayParts as RayPart[] | undefined;
 
+const from = new Vector3();
+const way = new Vector3();
+const normal = new Vector3();
+
+/**
+ * The nearest front face of a split geometry (standing at `matrix`) on a ray, within `far` metres; `any`: the first one
+ * found will do. The same answer as three's own ray cast, without a call per bunch.
+ */
+export function castParts(geometry: BufferGeometry, parts: readonly RayPart[], matrix: Matrix4, origin: Vector3, direction: Vector3, far: number, any: boolean): Intersection | null {
+  const m = inverse.copy(matrix).invert();
+  const o = from.copy(origin).applyMatrix4(m);
+  // Not made unit length again: distances along it stay world metres.
+  const e = m.elements;
+  const { x, y, z } = direction;
+  const d = way.set(e[0] * x + e[4] * y + e[8] * z, e[1] * x + e[5] * y + e[9] * z, e[2] * x + e[6] * y + e[10] * z);
+  const long = d.lengthSq();
+  const pos = geometry.getAttribute('position').array;
+  const index = geometry.index!.array;
+  let best = far;
+  let found = false;
+  for (const { sphere, start, count } of parts) {
+    const c = sphere.center;
+    const [cx, cy, cz] = [c.x - o.x, c.y - o.y, c.z - o.z];
+    const t = Math.max(0, Math.min(best, (cx * d.x + cy * d.y + cz * d.z) / long));
+    const r = sphere.radius + 1e-4;
+    if ((cx - d.x * t) ** 2 + (cy - d.y * t) ** 2 + (cz - d.z * t) ** 2 > r * r) continue;
+    for (let i = start; i < start + count; i += 3) {
+      const a = index[i] * 3;
+      const b = index[i + 1] * 3;
+      const k = index[i + 2] * 3;
+      const ax = pos[a];
+      const ay = pos[a + 1];
+      const az = pos[a + 2];
+      const ux = pos[b] - ax;
+      const uy = pos[b + 1] - ay;
+      const uz = pos[b + 2] - az;
+      const vx = pos[k] - ax;
+      const vy = pos[k + 1] - ay;
+      const vz = pos[k + 2] - az;
+      const nx = uy * vz - uz * vy;
+      const ny = uz * vx - ux * vz;
+      const nz = ux * vy - uy * vx;
+      const facing = -(d.x * nx + d.y * ny + d.z * nz);
+      if (facing <= 0) continue;
+      const px = o.x - ax;
+      const py = o.y - ay;
+      const pz = o.z - az;
+      const at = px * nx + py * ny + pz * nz;
+      if (at < 0 || at > best * facing) continue;
+      // Edge tests on the cross product of the ray and the way in from the corner.
+      const qx = py * d.z - pz * d.y;
+      const qy = pz * d.x - px * d.z;
+      const qz = px * d.y - py * d.x;
+      const p = vx * qx + vy * qy + vz * qz;
+      const q = -(ux * qx + uy * qy + uz * qz);
+      if (p < 0 || q < 0 || p + q > facing) continue;
+      best = at / facing;
+      found = true;
+      normal.set(nx, ny, nz);
+      if (any) return { distance: best, point: origin.clone(), object: undefined as never };
+    }
+  }
+  if (!found) return null;
+  return { distance: best, point: direction.clone().multiplyScalar(best).add(origin), object: undefined as never, face: { a: 0, b: 0, c: 0, normal: normal.clone().normalize(), materialIndex: 0 } };
+}
+
 const near = new BufferGeometry();
 const all: RayPart[] = [{ start: 0, count: 0, sphere: new Sphere() }];
 const centre = new Vector3();
-const inverse = { m: null as Matrix4 | null };
+const inverse = new Matrix4();
 
 /**
  * Only the triangles of `geometry` (standing at `matrix`) that come near a ball in world space, sharing its
@@ -82,7 +148,7 @@ export function nearTriangles(geometry: BufferGeometry, matrix: Matrix4, point: 
   const pos = geometry.getAttribute('position');
   const index = geometry.index;
   if (!index) return geometry;
-  const m = (inverse.m ??= matrix.clone()).copy(matrix).invert();
+  const m = inverse.copy(matrix).invert();
   const c = centre.copy(point).applyMatrix4(m);
   const e = m.elements;
   // The largest stretch of the inverse, so the local ball never comes out too small.

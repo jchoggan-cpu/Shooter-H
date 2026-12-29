@@ -48,6 +48,8 @@ describe('what is underfoot', () => {
     const park = mapOf('park');
     const [x, y, z] = park.bouncePads![0].position;
     expect(groundKindAt(park, x, y, z)).toBe('rubber');
+    const pit = park.ballPits![0];
+    expect(groundKindAt(park, pit.rect[0] + 0.5, pit.floor, pit.rect[1] + 0.5)).toBe('balls');
     const away = addGroundZone(park, () => 'balls');
     expect(groundKindAt(park, x, y, z)).toBe('balls');
     away();

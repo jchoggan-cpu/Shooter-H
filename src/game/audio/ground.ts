@@ -1,5 +1,6 @@
 import type { GameMap, Solid } from '../world/mapTypes';
 import { overMover } from '../world/movers';
+import { pitAt } from '../world/ballPit';
 import { solidTouching, solidUnder } from '../world/surface';
 import { surfaceKindOf, type SurfaceKind } from './surfaceKinds';
 
@@ -27,7 +28,7 @@ export function kindOfSolid(map: GameMap, s: Solid): SurfaceKind {
 }
 
 /**
- * What is under the feet at (x, y, z): a zone, a bounce pad's rubber, an elevator's metal floor, or the solid they stand
+ * What is under the feet at (x, y, z): a zone, the balls of a pit (map.ballPits), a bounce pad's rubber, an elevator's metal floor, or the solid they stand
  * on (from the map's data: no ray casts); null in mid-air or on something that moves.
  */
 export function groundKindAt(map: GameMap, x: number, y: number, z: number): SurfaceKind | null {
@@ -35,6 +36,7 @@ export function groundKindAt(map: GameMap, x: number, y: number, z: number): Sur
     const k = zone(x, y, z);
     if (k) return k;
   }
+  if (map.ballPits && pitAt(map.ballPits, x, y, z) >= 0) return 'balls';
   for (const p of map.bouncePads ?? NO_PADS) if (Math.abs(y - p.position[1]) < 0.4 && Math.hypot(x - p.position[0], z - p.position[2]) <= p.radius) return 'rubber';
   if (map.movers?.length && overMover(map, x, z, 0)) return 'metal';
   const s = solidUnder(map, x, y, z);

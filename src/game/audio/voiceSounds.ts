@@ -313,8 +313,8 @@ export const VOICE_SOUNDS = Object.fromEntries(
   SPEAKERS.flatMap((who): [VoiceSound, SoundDef][] => {
     const t = TAKES[who];
     return [
-      [`voice.${who}.hit`, { takes: t.hit.length, gain: 0.58, priority: PRIORITY.voice, near: 3, far: 36, vary: 0.05, make: (r, k) => t.hit[k % t.hit.length](r) }],
-      [`voice.${who}.out`, { takes: t.out.length, gain: 0.74, priority: PRIORITY.big, near: 4, far: 50, vary: 0.04, make: (r, k) => t.out[k % t.out.length](r) }],
+      [`voice.${who}.hit`, { takes: t.hit.length, gain: 0.38, priority: PRIORITY.voice, near: 3, far: 36, vary: 0.05, make: (r, k) => t.hit[k % t.hit.length](r) }],
+      [`voice.${who}.out`, { takes: t.out.length, gain: 0.5, priority: PRIORITY.big, near: 4, far: 50, vary: 0.04, make: (r, k) => t.out[k % t.out.length](r) }],
     ];
   }),
 ) as Record<VoiceSound, SoundDef>;

@@ -95,9 +95,9 @@ const foot = (gain: number, takes: number, far: number, make: SoundDef['make']):
 export const STEP_SOUNDS = {
   ...(Object.fromEntries(
     SURFACE_KINDS.flatMap((k): [StepSound, SoundDef][] => [
-      [`step.${k}.soft`, foot(0.26, 3, 14, footstep(k, 0))],
-      [`step.${k}.hard`, foot(0.36, 4, 22, footstep(k, 1))],
-      [`land.${k}`, { ...foot(0.55, 2, 24, landing(k)), priority: PRIORITY.detail }],
+      [`step.${k}.soft`, foot(0.19, 3, 14, footstep(k, 0))],
+      [`step.${k}.hard`, foot(0.27, 4, 22, footstep(k, 1))],
+      [`land.${k}`, { ...foot(0.42, 2, 24, landing(k)), priority: PRIORITY.detail }],
     ]),
   ) as Record<StepSound, SoundDef>),
   'step.servo': foot(0.12, 3, 12, servo),

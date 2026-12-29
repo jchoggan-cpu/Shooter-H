@@ -818,13 +818,15 @@ async function hideJourney() {
   const places = new Set();
   let walked = 0;
   let last = wait1;
-  while ((await state()).elapsed < from + seconds && (await hide())?.hud.hidden > 1) {
+  while ((await state()).elapsed < from + seconds && (await hide())?.hud.hidden > 2) {
     const b = await bot(seekerBot);
     if (b.hiding.place >= 0) places.add(b.hiding.place);
     walked += Math.hypot(b.feet[0] - last[0], b.feet[2] - last[2]);
     last = b.feet;
     await page.waitForTimeout(1000);
   }
+  // Held from here: another find or two would end the round before the player's own part.
+  await g(() => window.__match.holdBots(true));
   h = await hide();
   const all = await bots();
   check(walked > seconds * 0.5, `the seeker bot searches the map (${walked.toFixed(0)} m in ${((await state()).elapsed - from).toFixed(0)} s, ${places.size} places)`);
@@ -842,6 +844,7 @@ async function hideJourney() {
   await page.waitForTimeout(800);
   check(!!(await page.$('.tank')) && !!(await page.$('[data-role=seeker]')), 'and plays on as a seeker, with paint');
   await shot('hide-10-now-seeking');
+  await g(() => window.__match.holdBots(false));
   // The last ones, near the end so the pings show.
   const hiderAt = (await bots()).find((b) => b.hiding.hidden)?.feet;
   if (hiderAt)

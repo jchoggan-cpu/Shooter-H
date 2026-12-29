@@ -716,7 +716,8 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
       // The places to check, once they are known (more nooks join in a moment).
       const finder = hideSpotFinder(match.nav);
       if (finder.done && !board.points.length) {
-        board.add(finder.spots);
+        // (Only the sharpest bots know every nook; the others know every other one, and have to look round for the rest.)
+        board.add(sim.p.entry.level === 'tricky' ? finder.spots : finder.spots.filter((_, i) => i % 2 === 0));
         for (const [x, y, z] of match.goals[sim.p.entry.team].attack) board.add([{ x, y, z }]);
       }
       board.visit(sim.feet.x, sim.feet.y, sim.feet.z, time);

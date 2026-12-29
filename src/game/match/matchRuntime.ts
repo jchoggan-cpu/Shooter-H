@@ -252,7 +252,7 @@ export class MatchRuntime {
     this.ffaSpawns = spread && !ffa.length ? map.spawnPoints : ffa;
     if (spread) {
       // No teams: every bot roams the same points spread over the whole map (botGoals.ts).
-      const roam = buildFfaGoals(this.nav, this.ffaSpawns.map((s) => s.position), { count: FFA.roamPoints, lanes: FFA.lanes, keepOut: FFA.spawnKeepOut });
+      const roam = buildFfaGoals(this.nav, this.ffaSpawns.map((s) => s.position), { count: hiding ? HIDE.roamPoints : FFA.roamPoints, lanes: FFA.lanes, keepOut: FFA.spawnKeepOut });
       this.goals = { pink: roam, teal: roam };
     } else
       this.goals = {

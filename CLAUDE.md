@@ -122,7 +122,7 @@ never "kill", "damage", "die").
   first, and paint-bots fill to `ffaSize` (at most 8); the score event carries every place's points (`pts`, put into
   the guest's store by `applyPoints`), a rejoin is sent the scores at hand-back, and `OverMsg.ranking` carries the
   results. Every pause card (one device, and the home Wi-Fi ones) shows the same `PauseScore` (StartScreen.tsx).
-  `NET.version` is 4 (with `RELAY_VERSION`).
+  `NET.version` is 5 (with `RELAY_VERSION`).
 - Map looks are data too: `theme.cover` / `particles` / `skyBody` / `fog.density`, `map.scatter`, `map.grass`,
   `map.effects` (fire, hologram, lightShaft, screen); all documented in `mapTypes.ts` and checked by
   `validateMap`, including budgets (fire lights count toward the 8 point lights). Check performance with `?stats`.
@@ -253,7 +253,7 @@ never "kill", "damage", "die").
   `InterpBuffer` at 20 and 30 poses/s, 5 to 120 fps). Pads that launch lower than about 2.3 m are too close to a jump to be heard
   from others (all current ones throw 5 m or more).
 - New gear moment `minePlace` (was `throw`), sent to guests as the same one-off `fx` event. Host and guests must run the
-  same build (hence `NET.version` 4).
+  same build (hence `NET.version` 5).
 - Test hook `__sound` (added to `testHookScan.mjs`). Smoke, by hand: `scripts/smoke/sound.mjs`. Render and measure:
   `SOUND_OUT=<folder> npx vitest run --config scripts/sound/vitest.config.ts`, then `scripts/sound/measure.py <folder>`. The demo as heard: `scripts/sound/demo.mjs`.
 - Detailed props are map data too: `map.detail` (`MapDetailDef` in `mapTypes.ts`; Starlight Mall is the first user), drawn by
@@ -774,7 +774,7 @@ never "kill", "damage", "die").
     round again and the host follows it walking; pause by a guest and resume by the other, the host's window hidden
     (`__net.hostScreen(true)`: "Waiting for the host's screen", a guest's Resume refused) and back, results on all
     three, Play again from a guest. Round 2, host only: unticking the option takes the host off the teams, guest B
-    renamed "Jason" keeps the name, the host takes no place and shows the watching bar, guest A closes its page and
+    renamed "Casey" keeps the name, the host takes no place and shows the watching bar, guest A closes its page and
     a paint-bot takes the place after the away timeout (shortened to 4 s with `__net.awayTimeout`), A opens the page
     again and its device token puts it back into the same place where the bot left it; results, and back to the lobby
     (Play again). Round 3, Capture the Flag, host only (`--only flag` runs just the lobby, this round and "The host

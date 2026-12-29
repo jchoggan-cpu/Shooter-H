@@ -1,11 +1,13 @@
 import { SOUND } from '../../config/constants';
 import type { SkillId } from '../characters/characters';
 import type { GearFx } from '../gear/gearRuntime';
-import type { GameMap } from '../world/mapTypes';
+import type { GameMap, SwingerKind } from '../world/mapTypes';
 import type { CastMember } from './cast';
 import type { SoundId } from './catalog';
 import { sounds, type PlayOptions } from './engine';
 import { hitSurfaceAt } from './ground';
+import type { HideNoiseSound } from './hideSoundDefs';
+import { SWINGER_SOUNDS } from './playgroundSounds';
 import { splatSoundFor, type SurfaceKind } from './surfaceKinds';
 
 /**
@@ -170,4 +172,18 @@ export function playFlag(kind: 'grab' | 'capture' | 'return' | 'home' | 'drop'):
 }
 
 /** Hide-and-Seek's sounds (match/hideSounds.ts says when). */
-export const playHideSound = (id: 'hide.noise' | 'hide.found' | 'hide.seek', at: Spot, rate = 1): void => sounds.play(id, spot(at, 1, rate));
+export const playHideSound = (id: HideNoiseSound | 'hide.found' | 'hide.seek', at: Spot, rate = 1): void => sounds.play(id, spot(at, 1, rate));
+
+// -- The playground ----------------------------------------------------------------------------------------------
+
+/** When each playground thing was last heard (performance time, s), so rapid paint on a swing is one creak. */
+const creakedAt = new Map<number, number>();
+/** Something on the playground (`index`: which) set moving by paint or by somebody, `strength` 0..1. */
+export function playSwinger(index: number, kind: SwingerKind, at: Spot, strength: number): void {
+  const t = performance.now() / 1000;
+  if (t - (creakedAt.get(index) ?? -Infinity) < SOUND.swingerGap) return;
+  creakedAt.set(index, t);
+  sounds.play(SWINGER_SOUNDS[kind], spot(at, 0.4 + 0.6 * Math.min(1, strength)));
+}
+/** A ball pit's secret trapdoor swinging open (`at` null: under this device's own player). */
+export const playTrapdoor = (at: Spot): void => sounds.play('play.trapdoor', spot(at));

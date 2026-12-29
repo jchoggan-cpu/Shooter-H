@@ -6,6 +6,7 @@ import { changeSettings, cleanSettings, defaultSettings, playedSettings, setting
 import { freshTurns, pickSeekers } from '../game/match/hideTurns';
 import type { TeamId } from '../game/world/mapTypes';
 import { DEFAULT_MAP_ID, getMap } from '../game/world/maps';
+import { onceReady, sceneReady } from '../game/world/sceneGate';
 import { pickQuality } from '../input/quality';
 import { loadSoundLevel, saveSoundLevel, type SoundLevel } from '../game/audio/mixing';
 import { loadAutoSplat, loadControls, saveAutoSplat, saveControls, urlControls, type ControlsMode } from '../input/controlsMode';
@@ -278,6 +279,8 @@ export interface GameState {
   /** Set when the browser refused to capture the mouse, so the overlay can explain why. */
   lockRefused: boolean;
   mapId: string;
+  /** The map whose detailed props stand (MapDetail.tsx); a round on a map that has some waits for it (sceneReady). */
+  builtMap: string | null;
 
   // Start-screen options.
   mode: GameMode;
@@ -355,6 +358,7 @@ export interface GameState {
   setPointerLocked: (locked: boolean) => void;
   setLockRefused: (refused: boolean) => void;
   setMapId: (id: string) => void;
+  setBuiltMap: (id: string | null) => void;
   setMode: (mode: GameMode) => void;
   setMatchMode: (mode: MatchMode) => void;
   setTeamSize: (n: number) => void;
@@ -410,6 +414,7 @@ export const useGameStore = create<GameState>()((set) => ({
   pointerLocked: false,
   lockRefused: false,
   mapId: initialMapId,
+  builtMap: null,
   mode: 'team',
   matchMode: initialMatchMode(),
   teamSize: MATCH.defaultTeamSize,
@@ -452,6 +457,7 @@ export const useGameStore = create<GameState>()((set) => ({
   sound: loadSoundLevel(),
   playerName: initialName(),
   net: { role: 'solo', started: false, pausedBy: null, countdown: null, hostAway: false },
+  setBuiltMap: (builtMap) => set({ builtMap }),
   setPointerLocked: (pointerLocked) => set(pointerLocked ? { pointerLocked, lockRefused: false, matchLocked: true } : { pointerLocked }),
   setLockRefused: (lockRefused) => set({ lockRefused }),
   // A new map starts with a full tank and a fresh balloon count; picking the map already loaded changes nothing
@@ -584,10 +590,13 @@ export const isTouchMode = (): boolean => useGameStore.getState().touchMode;
  * shared, so it runs for everyone once the countdown is done until somebody pauses it, whether or not this device
  * has the controls right now (without them this player just stands still).
  */
-export function matchRunning(s: Pick<GameState, 'mode' | 'phase' | 'pointerLocked' | 'net'> = useGameStore.getState()): boolean {
+export function matchRunning(s: Pick<GameState, 'mode' | 'phase' | 'pointerLocked' | 'net' | 'mapId' | 'builtMap'> = useGameStore.getState()): boolean {
   if (s.mode !== 'team' || s.phase !== 'playing') return false;
-  return s.net.role === 'solo' ? s.pointerLocked : s.net.started && s.net.pausedBy === null;
+  return s.net.role === 'solo' ? s.pointerLocked && sceneReady(s) : s.net.started && s.net.pausedBy === null;
 }
 
 /** Step 3b: whether this device is in a home Wi-Fi game (hosting or joined). */
 export const isNetGame = (s: Pick<GameState, 'net'> = useGameStore.getState()): boolean => s.net.role !== 'solo';
+
+/** Calls `then` once the map in use is ready for a round (see sceneReady); returns how to call it off. */
+export const whenSceneReady = (then: () => void) => onceReady(() => sceneReady(useGameStore.getState()), (f) => useGameStore.subscribe(f), then);

@@ -5,7 +5,7 @@ import { getMap } from '../game/world/maps';
 import { releaseCapture } from '../hooks/usePointerLock';
 import { loneSeeker } from '../game/match/hideState';
 import { cleanSettings, playedSettings, type RoundSettings } from '../game/match/roundSettings';
-import { isMatchMode, useGameStore, type GameMode, type MatchResult } from '../state/gameStore';
+import { isMatchMode, useGameStore, type GameMode, type MatchResult, whenSceneReady } from '../state/gameStore';
 import { net } from './link';
 import {
   autoBalance,
@@ -1074,7 +1074,9 @@ class Session {
     if (setup && setup.round === m.round && setup.me === me && setup.mapId === m.mapId && (s.phase === 'playing' || s.phase === 'over')) {
       setup.roster = m.roster;
       if (m.started) game().setNet({ started: true, countdown: null });
-      this.localLoaded(m.round);
+      whenSceneReady(() => {
+        if (net.setup?.round === m.round) this.localLoaded(m.round);
+      });
       return;
     }
     this.setupRound(m, me);

@@ -1109,7 +1109,7 @@ export const QUALITY = {
  * last one is also how far props are drawn at all. Then the picture sheet's size (pixels) and whether the carousel
  * casts a shadow. `closeUp` shortens the first step (m) for busy groups that stand in the long views, by a word in
  * their name (not on high). `buildMs`: how long per frame the props
- * may take to appear, before a round (nobody is playing yet) and during one.
+ * may take to appear: while a round waits for them, on the menus, and during a round.
  */
 export const DETAIL = {
   tiers: {
@@ -1118,7 +1118,9 @@ export const DETAIL = {
     low: { steps: [{ level: 0, to: 11 }, { level: -1, to: 28 }], atlas: 1024, shadows: false },
   },
   closeUp: { kiosk: 5, carousel: 2 },
-  buildMs: { menu: 24, play: 7 },
+  buildMs: { wait: 200, menu: 24, play: 7 },
+  /** A round waits for the props' plain versions (sceneGate.ts), but never longer than this (s). */
+  readyTimeout: 20,
 } as const;
 
 /**
@@ -1135,7 +1137,7 @@ export const NET = {
   /** WebSocket path on the same port as the game. */
   path: '/net',
   /** Bumped when messages change shape: an old page and a new host refuse each other politely. */
-  version: 4,
+  version: 5,
   /** Everyone in one game, the host included (two teams of four). */
   maxPlayers: 8,
   /** Longest name a player can pick (characters). */
@@ -1317,6 +1319,8 @@ export const SOUND = {
   sameHit: 0.5,
   /** Someone hit again within this long (s) says nothing new. */
   hitVoiceGap: 0.75,
+  /** A swing, bell or spring pushed again within this long (s) makes no new noise. */
+  swingerGap: 0.45,
   /** Footsteps: metres per step standing still-ish, more per m/s of speed; and slower than `minSpeed` makes none. */
   stride: 0.95,
   stridePerSpeed: 0.155,

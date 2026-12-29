@@ -728,7 +728,11 @@ export class MatchRuntime {
     const h = this.hide;
     if (!h) return;
     const before = h.phase;
+    const was = seekerMask(h);
     if (mirrorHide(h, phase, mask, this.match.timeLeft)) this.rolesChanged();
+    // Someone found (or given away by the tunnels) whose paint this page hasn't heard of yet, or never will. (A page that
+    // joins in the middle starts in the hiding phase: those were found before it came.)
+    if (before === 'seek') for (let i = 0; i < h.seeker.length; i++) if (h.seeker[i] && !(was & (1 << i))) playFound(this.cast[i], i === this.me ? null : this.participants[i].feet);
     if (before === 'hide' && h.phase === 'seek' && h.sought < 3) playSeekStart();
     this.hideNoises();
   }

@@ -29,6 +29,8 @@ export interface Chunk {
 
 export interface Detail {
   root: Group;
+  /** Everything stands in its plainest version, met by paint and sight. */
+  standing: boolean;
   chunks: Chunk[];
   turning: { group: Group; def: CarouselDef }[];
   steps: { def: EscalatorDef; travel: { value: number } }[];
@@ -51,7 +53,7 @@ const unseen = new MeshBasicMaterial();
 
 /**
  * Builds a map's detail props bit by bit: `build` does a few milliseconds' work per `next()`, so the caller spreads it
- * over frames. Everything appears first in its plainest version, then finer ones, the groups nearest `eye` first; each
+ * over frames. Everything appears first in its plainest version, solid to paint and sight (`standing`), then finer ones, the groups nearest `eye` first; each
  * model is dropped as soon as it is merged. Needs no screen (tested in Node with an empty picture).
  */
 export function startDetail(detail: MapDetailDef, tier: QualityTier, atlas: Texture, addSurface: AddSurface, eye: () => { x: number; y: number; z: number }): { out: Detail; build: Generator<void> } {
@@ -69,19 +71,26 @@ export function startDetail(detail: MapDetailDef, tier: QualityTier, atlas: Text
     geometries.push(g);
     return g;
   };
-  const surfaces: { mesh: InstancedMesh; off: () => void }[] = [];
+  /** What paint and sight meet, by model: first the plainest version's shape, later the finest one's in its place. */
+  const surfaces = new Map<string, { mesh: InstancedMesh; off: () => void }[]>();
+  const clear = (key: string) => {
+    for (const s of surfaces.get(key) ?? []) {
+      s.off();
+      s.mesh.geometry.dispose();
+      s.mesh.dispose();
+    }
+    surfaces.delete(key);
+  };
   const solid = own(detailMaterial(atlas));
   const glass = own(detailMaterial(atlas, { glass: true, grime: 0.25 }));
   const out: Detail = {
     root,
+    standing: false,
     chunks: [],
     turning: [],
     steps: [],
     dispose: () => {
-      surfaces.forEach((s) => {
-        s.off();
-        s.mesh.dispose();
-      });
+      [...surfaces.keys()].forEach(clear);
       materials.forEach((m) => m.dispose());
       geometries.forEach((g) => g.dispose());
     },
@@ -117,11 +126,14 @@ export function startDetail(detail: MapDetailDef, tier: QualityTier, atlas: Text
     }
     c.meshes[step] = mesh;
   };
-  const paintable = (pool: Pool, matrices: Matrix4[], motion: SurfaceMotion | null = null) => {
-    if (!pool.base.length) return;
-    const mesh = new InstancedMesh(keep(splitForRays(pool.proxy())), unseen, matrices.length);
-    matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
-    surfaces.push({ mesh, off: addSurface(mesh, motion) });
+  const paintable = (key: string, pools: Pool[], matrices: Matrix4[], motion: SurfaceMotion | null = null) => {
+    const list = pools.filter((p) => p.base.length).map((pool) => {
+      const mesh = new InstancedMesh(splitForRays(pool.proxy()), unseen, matrices.length);
+      matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
+      return { mesh, off: addSurface(mesh, motion) };
+    });
+    clear(key);
+    surfaces.set(key, list);
   };
 
   function* build(): Generator<void> {
@@ -145,6 +157,7 @@ export function startDetail(detail: MapDetailDef, tier: QualityTier, atlas: Text
     for (let step = lods.length - 1; step >= 0; step--) {
       const { level } = lods[step];
       const top = step === 0;
+      const first = step === lods.length - 1;
       const order = [...groups].map(([id, list]) => ({ id, list, d: Math.min(...list.map((p) => far(p.position))) })).sort((a, b) => a.d - b.d);
       const left = new Map<string, number>();
       for (const [key, m] of places) left.set(key, m.matrices.length);
@@ -156,9 +169,8 @@ export function startDetail(detail: MapDetailDef, tier: QualityTier, atlas: Text
           const kit = buildProp(p, level);
           kits.set(key, kit);
           yield;
-          if (top && !NO_PAINT.has(p.kind)) {
-            paintable(kit.solid, places.get(key)!.matrices);
-            paintable(kit.glass, places.get(key)!.matrices);
+          if ((first || top) && !NO_PAINT.has(p.kind)) {
+            paintable(key, [kit.solid, kit.glass], places.get(key)!.matrices);
             yield;
           }
         }
@@ -185,11 +197,12 @@ export function startDetail(detail: MapDetailDef, tier: QualityTier, atlas: Text
         const at = placeMatrix(def.position, def.dir > 0 ? 0 : Math.PI);
         const frame = escalatorKit(def, level).solid;
         chunk(def.id, step, bench.clear().appended(frame, at));
-        if (top) paintable(frame, [at]);
+        if (first || top) paintable(def.id, [frame], [at]);
         yield;
-        if (top) escalatorSteps(def, at);
+        if (first) escalatorSteps(def, at);
         yield;
       }
+      out.standing = true;
     }
     for (const p of panes.values()) {
       add(p.geometry(), glass).visible = true;
@@ -200,7 +213,7 @@ export function startDetail(detail: MapDetailDef, tier: QualityTier, atlas: Text
   const rides = new Map<string, { group: Group; reach: Box3; bob: Material }>();
   function* carousel(def: CarouselDef, step: number, bench: Pool): Generator<void> {
     const { level } = lods[step];
-    const top = step === 0;
+    const solid = step === 0 || step === lods.length - 1;
     const at = placeMatrix(def.position);
     let ride = rides.get(def.id);
     if (!ride) {
@@ -225,7 +238,7 @@ export function startDetail(detail: MapDetailDef, tier: QualityTier, atlas: Text
     const { group, reach, bob } = ride;
     const fence = carouselFence(level).solid;
     chunk(`${def.id}-fence`, step, bench.clear().appended(fence, at), { shadow: q.shadows });
-    if (top) paintable(fence, [at]);
+    if (solid) paintable(`${def.id}-fence`, [fence], [at]);
     yield;
     chunk(`${def.id}-roof`, step, carouselTurning(level).solid, { shadow: q.shadows, parent: group, bounds: reach });
     yield;
@@ -235,14 +248,14 @@ export function startDetail(detail: MapDetailDef, tier: QualityTier, atlas: Text
       const place = (m: Matrix4) => carouselPlace(m, def.position, now(), slot);
       return { now, place, carried: place };
     };
-    if (top) paintable(carouselProxy(level).solid, [at], motion(-1));
+    if (solid) paintable(`${def.id}-deck`, [carouselProxy(level).solid], [at], motion(-1));
     yield;
     bench.clear();
     for (let i = 0; i < RIDERS.length; i++) {
       const rider = carouselRider(level, i).solid;
       yield;
       bench.append(rider);
-      if (top) paintable(rider, [at], motion(i));
+      if (solid) paintable(`${def.id}-rider${i}`, [rider], [at], motion(i));
       yield;
     }
     chunk(`${def.id}-riders`, step, bench, { shadow: q.shadows, parent: group, bounds: reach, material: bob });
@@ -274,7 +287,7 @@ export function startDetail(detail: MapDetailDef, tier: QualityTier, atlas: Text
     out.steps.push({ def, travel });
     const slide = new Matrix4();
     const [x0, y0] = def.position;
-    paintable(steps, [at], {
+    paintable(`${def.id}-steps`, [steps], [at], {
       now: () => travel.value,
       place: (m) => m.copy(at).multiply(slide.makeTranslation(travel.value * dx, travel.value * dy, 0)),
       carried: (m) => {

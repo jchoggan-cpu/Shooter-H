@@ -76,6 +76,8 @@ interface Pit {
   count: number;
   awake: boolean;
   swing: number;
+  /** Whether the lid was on its way open last frame. */
+  opened: boolean;
 }
 
 /**
@@ -162,7 +164,7 @@ export function BallPits({ map, match, eye, density = 1 }: { map: GameMap; match
         star.position.set((a0 + a1) / 2, def.surface + 0.02, (b0 + b1) / 2);
         extra.push(lidMaterial);
       }
-      return { def, mesh, deep, bed, lid, star, rest, off: new Float32Array(n * 3), vel: new Float32Array(n * 3), count: n, awake: false, swing: 0 };
+      return { def, mesh, deep, bed, lid, star, rest, off: new Float32Array(n * 3), vel: new Float32Array(n * 3), count: n, awake: false, swing: 0, opened: false };
     });
     return { pits, geometry, farGeometry, people: new WorldPeople(), dispose: () => [geometry, farGeometry, material, deepMaterial, texture, starGeometry, starMaterial, lidGeometry, ...extra, ...pits.flatMap((p) => [p.mesh, p.deep])].forEach((x) => x.dispose()) };
   }, [map, density]);
@@ -232,7 +234,13 @@ export function BallPits({ map, match, eye, density = 1 }: { map: GameMap; match
       if (any) p.awake = true;
       if (p.awake) moveBalls(p, any, dt, kit.people);
       if (p.lid) {
-        const want = through || (pitDoors.at === k && pitDoors.open > 0) ? 1 : 0;
+        const own = pitDoors.at === k && pitDoors.open > 0;
+        const want = through || own ? 1 : 0;
+        if (want && !p.opened) {
+          const [x0, z0, x1, z1] = p.def.trapdoor!.rect;
+          pitDoors.onOpen?.(own, (x0 + x1) / 2, floor, (z0 + z1) / 2);
+        }
+        p.opened = want === 1;
         p.swing += (want - p.swing) * Math.min(1, dt * (want ? 14 : 5));
         p.lid.rotation.z = -p.swing * 1.45;
       }

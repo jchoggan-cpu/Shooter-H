@@ -1,6 +1,7 @@
 import { loudness, rng } from './dsp';
 import { EVENT_SOUNDS } from './eventSounds';
 import { HIDE_SOUNDS } from './hideSoundDefs';
+import { PLAYGROUND_SOUNDS } from './playgroundSounds';
 import { SKILL_SOUNDS } from './skillSounds';
 import type { SoundDef } from './soundDef';
 import { SPLAT_SOUNDS } from './splatSounds';
@@ -9,11 +10,11 @@ import { VOICE_SOUNDS } from './voiceSounds';
 import { WEAPON_SOUNDS } from './weaponSounds';
 
 /** Every sound in the game by name. */
-export const SOUNDS = { ...WEAPON_SOUNDS, ...SPLAT_SOUNDS, ...VOICE_SOUNDS, ...SKILL_SOUNDS, ...EVENT_SOUNDS, ...HIDE_SOUNDS, ...STEP_SOUNDS };
+export const SOUNDS = { ...WEAPON_SOUNDS, ...SPLAT_SOUNDS, ...VOICE_SOUNDS, ...SKILL_SOUNDS, ...EVENT_SOUNDS, ...HIDE_SOUNDS, ...PLAYGROUND_SOUNDS, ...STEP_SOUNDS };
 export type SoundId = keyof typeof SOUNDS;
 export const SOUND_IDS = Object.keys(SOUNDS) as SoundId[];
 /** What a round's first seconds need, in the order they are rendered after the first tap; everything else follows. */
-const FIRST: readonly RegExp[] = [/^switch\.splatShot/, /^shot\.starter/, /^splat\./, /^step\..*\.hard/, /^voice\..*\.hit/, /^shot\./, /^voice\./, /^balloon\./, /^step\./];
+const FIRST: readonly RegExp[] = [/^switch\.splatShot/, /^shot\.starter/, /^splat\./, /^step\..*\.hard/, /^voice\..*\.hit/, /^shot\./, /^voice\./, /^balloon\./, /^step\./, /^hide\./];
 const rank = (id: SoundId) => {
   const i = FIRST.findIndex((r) => r.test(id));
   return i < 0 ? FIRST.length : i;

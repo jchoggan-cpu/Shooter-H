@@ -5,7 +5,7 @@ import { PHYSICS } from '../config/constants';
 import type { MatchRuntime } from '../game/match/matchRuntime';
 import type { PaintRuntime } from '../game/paint/paintRuntime';
 import { activeGear, type Inventory } from '../game/gear/inventory';
-import { useGameStore } from '../state/gameStore';
+import { useGameStore, whenSceneReady } from '../state/gameStore';
 import { applyInv, applyWorld, pickupToast } from './gearSync';
 import { net } from './link';
 import { playDeflect, playFlag } from '../game/audio/gameSounds';
@@ -49,12 +49,14 @@ export function NetGuest({ match, runtime, paintGround }: { match: MatchRuntime;
       net.fire({ gear: def.id, lucky: false, charge, seed, ox: origin.x, oy: origin.y, oz: origin.z, dx: fwd.x, dy: fwd.y, dz: fwd.z });
     };
     const setup = net.setup;
-    if (setup) session.localLoaded(setup.round);
+    // Loaded means the map's props stand too (at once on maps without any).
+    const off = setup ? whenSceneReady(() => session.localLoaded(setup.round)) : undefined;
     // Start from what the host says: no score, the full clock.
     const s = useGameStore.getState();
     s.setScores({ ...match.match.scores });
     s.setFeed([]);
     return () => {
+      off?.();
       match.askHost = null;
       gear.onShoot = null;
     };

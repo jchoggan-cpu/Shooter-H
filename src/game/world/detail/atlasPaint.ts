@@ -514,7 +514,7 @@ function row(c: C, theme: string, w: number, h: number) {
   };
   switch (theme) {
     case 'shoes':
-      each(46, (x, i) => shoeAt(x, hue(Math.floor(i / 2), 1)));
+      each(46, (x, i) => shoeAt(x, ['#c4564e', '#d09a40', '#4f9468', '#4c7cb0', '#d2c096', '#5aa8a4', '#cc7898'][Math.floor(i / 2) % 7]));
       break;
     case 'books':
       for (let x = 2, i = 0; x < w - 8; i++) {

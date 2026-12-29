@@ -12,6 +12,7 @@ import { net } from './link';
 import { ByteWriter, encodeEvents, encodeShots, encodeSnapshot, freshEntity, freshSnapshot, type Snapshot } from './protocol';
 import { entityOf, feedTuple, flagsOf } from './snapshot';
 import { session } from './session';
+import { whenSceneReady } from '../state/gameStore';
 
 const r2 = (x: number) => Math.round(x * 100) / 100;
 
@@ -103,8 +104,10 @@ export function NetHost({ match, runtime }: { match: MatchRuntime; runtime: Pain
     match.flagListener = (kind, team, by) => net.eventsOut.push({ k: 'flag', e: kind, t: team, i: by });
     net.history = new PositionHistory(match.participants.length, NET.historySize);
     const setup = net.setup;
-    if (setup) session.localLoaded(setup.round);
+    // Loaded means the map's props stand too (at once on maps without any).
+    const off = setup ? whenSceneReady(() => session.localLoaded(setup.round)) : undefined;
     return () => {
+      off?.();
       match.netHooks = null;
       match.flagListener = null;
       net.handBack = null;

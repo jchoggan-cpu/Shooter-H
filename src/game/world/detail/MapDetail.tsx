@@ -1,10 +1,11 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Group } from 'three';
 import { DETAIL, PHYSICS, type QualityTier } from '../../../config/constants';
-import { useGameStore } from '../../../state/gameStore';
+import { matchRunning, useGameStore } from '../../../state/gameStore';
 import { paintSurfaces } from '../../paint/paintSurfaces';
 import type { GameMap, MapDetailDef } from '../mapTypes';
+import { buildBudget, sceneReady } from '../sceneGate';
 import type { MoverRuntime } from '../moverRuntime';
 import { paintAtlas } from './atlasPaint';
 import { carouselAngle } from './carousel';
@@ -25,14 +26,19 @@ export function MapDetail({ map, detail, movers, tier }: { map: GameMap; detail:
   const holder = useRef<Group>(null);
   const camera = useThree((s) => s.camera);
   const built = useRef<{ out: Detail; work: Generator<void>[]; tier: QualityTier } | null>(null);
-  useLayoutEffect(() => {
+  // (not a layout effect: those are undone whenever something beside this waits for a model, which would build it all again)
+  useEffect(() => {
     // Built for the tier the map loads with; a later step down only skips the finest version (no rebuild mid-round).
     const { texture, paint } = paintAtlas(DETAIL.tiers[tier].atlas);
     const { out, build } = startDetail(detail, tier, texture, (mesh, motion) => paintSurfaces.register(mesh, Array.from({ length: mesh.count }, (_, i) => i), motion), () => camera.position);
     const parent = holder.current!;
     parent.add(out.root);
-    built.current = { out, work: [paint, build], tier };
+    built.current = { out, work: [build, paint], tier };
+    // Never keep a round waiting for long, whatever goes wrong here.
+    const giveUp = setTimeout(() => useGameStore.getState().setBuiltMap(map.id), DETAIL.readyTimeout * 1000);
     return () => {
+      clearTimeout(giveUp);
+      if (useGameStore.getState().builtMap === map.id) useGameStore.getState().setBuiltMap(null);
       built.current = null;
       parent.remove(out.root);
       out.dispose();
@@ -45,8 +51,17 @@ export function MapDetail({ map, detail, movers, tier }: { map: GameMap; detail:
     const b = built.current;
     if (!b) return;
     if (b.work.length) {
-      const until = performance.now() + (useGameStore.getState().phase === 'playing' ? DETAIL.buildMs.play : DETAIL.buildMs.menu);
-      while (b.work.length && performance.now() < until) if (b.work[0].next().done) b.work.shift();
+      const s = useGameStore.getState();
+      const until = performance.now() + buildBudget({ ready: sceneReady(s), round: s.phase === 'playing', running: matchRunning(s) }, DETAIL.buildMs);
+      // First the plain versions with their paint and sight stand-ins, then the pictures; the finer versions last.
+      while (b.work.length && performance.now() < until) {
+        const at = b.out.standing && b.work.length > 1 ? 1 : 0;
+        if (b.work[at].next().done) b.work.splice(at, 1);
+        if (b.out.standing && b.work.length < 2 && s.builtMap !== map.id) {
+          s.setBuiltMap(map.id);
+          break;
+        }
+      }
     }
     own.t += Math.min(dt, 0.1);
     // The same blend between physics steps as the elevator cabins.

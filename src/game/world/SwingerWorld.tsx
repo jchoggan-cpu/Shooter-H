@@ -3,18 +3,16 @@ import { useFrame } from '@react-three/fiber';
 import { Bone, Box3, Euler, Matrix4, MeshStandardMaterial, Quaternion, Skeleton, SkinnedMesh, Sphere, Vector3 } from 'three';
 import type { MatchRuntime } from '../match/matchRuntime';
 import type { PlayerEye } from '../player/Player';
-import type { GameMap, SwingerDef } from './mapTypes';
+import type { GameMap } from './mapTypes';
 import { SWINGERS } from '../../config/constants';
 import { paintSweep } from './paintSweep';
+import { swingerEvents } from './swingerEvents';
 import { swingersGeometry } from './swingerShapes';
 import { pushSwinger, restSwinger, segmentToSphere, stepSwinger, SWINGER_KINDS, swingerHitPoint, type SwingerState } from './swingers';
 import { exposeParkTestHooks } from '../player/testHooks';
 import { WorldPeople } from './worldPeople';
 
 const STEP = 1 / 60;
-
-/** Moments worth a sound (a bell rung, a creaking swing): SOUND may set `listener`. */
-export const swingerEvents: { listener: ((kind: SwingerDef['kind'], x: number, y: number, z: number, strength: number) => void) | null } = { listener: null };
 
 /**
  * The playground things that move (map.swingers): one draw call per half of the map (swingersGeometry), nudged by paint (paintSweep.ts) and by people
@@ -105,7 +103,7 @@ export function Swingers({ map, match, eye, onPaint, shadows = true }: { map: Ga
           const y = from.y + dir.y * t;
           const z = from.z + dir.z * t;
           pushSwinger(d, kit.states[i], x, y, z, dir.x, dir.y, dir.z, SWINGERS.paint, false);
-          swingerEvents.listener?.(d.kind, x, y, z, 1);
+          swingerEvents.listener?.(i, d.kind, x, y, z, 1);
           onPaint?.(x, y, z, color);
         }
       }),
@@ -142,7 +140,7 @@ export function Swingers({ map, match, eye, onPaint, shadows = true }: { map: Ga
         }
         const was = s.va;
         pushSwinger(d, s, q.x, y, q.z, q.vx / speed, 0, q.vz / speed, speed * SWINGERS.bump, true);
-        if (Math.abs(s.va - was) > 0.8) swingerEvents.listener?.(d.kind, tmp.at.x, tmp.at.y, tmp.at.z, Math.min(1, speed / 8));
+        if (Math.abs(s.va - was) > 0.8) swingerEvents.listener?.(i, d.kind, tmp.at.x, tmp.at.y, tmp.at.z, Math.min(1, speed / 8));
       }
     }
     kit.late = Math.min(kit.late + dt, 0.1);

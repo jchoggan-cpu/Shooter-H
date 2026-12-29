@@ -241,15 +241,25 @@ describe.each(detailed.map((m) => [m.id, m] as const))('detail props of %s', (_,
     let [added, removed] = [0, 0];
     const { out, build } = startDetail(map.detail!, 'medium', new Texture(), () => (added++, () => void removed++), () => new Vector3());
     let t = performance.now();
+    let plain: { ms: number; surfaces: number } | null = null;
     for (const _ of build) {
       seen.push(performance.now() - t);
+      if (out.standing && !plain) {
+        // Everything is drawn and met by paint and sight before anything finer is built (a round waits for this).
+        plain = { ms: seen.reduce((x, y) => x + y), surfaces: added };
+        for (const c of out.chunks) expect(c.meshes.some(Boolean), c.id).toBe(true);
+        expect(removed).toBe(0);
+        console.log('plain versions stand after', plain.ms.toFixed(0), 'ms,', added, 'surfaces');
+      }
       t = performance.now();
     }
     expect(seen.length).toBeGreaterThan(500);
     // About 1 ms each here; one slow one may be the machine's doing, a few would be the code's.
     expect(seen.filter((ms) => ms > 50).length).toBeLessThan(3);
     for (const c of out.chunks) expect(c.meshes.every(Boolean), c.id).toBe(true);
-    expect(added).toBeGreaterThan(200);
+    // The finer shapes took the plain ones' places: as many in use at the end, give or take glass left off afar.
+    expect(plain!.surfaces).toBeGreaterThan(200);
+    expect(added - removed).toBeGreaterThanOrEqual(plain!.surfaces);
     out.dispose();
     expect(removed).toBe(added);
   });

@@ -35,6 +35,21 @@ describe('a Hide-and-Seek round', () => {
     expect(hit(m, 0, 1)).toBe('ignored');
   });
 
+  it('the hiding countdown waits until the map\'s detailed props stand (sceneGate.ts)', () => {
+    const s = useGameStore.getState();
+    const before = s.mapId;
+    s.setMapId('mall');
+    s.setBuiltMap(null);
+    s.startMatch('hide', settings);
+    s.setPointerLocked(true);
+    const m = make();
+    expect(m.running).toBe(false);
+    s.setBuiltMap('mall');
+    expect(m.running).toBe(true);
+    s.setBuiltMap(null);
+    s.setMapId(before);
+  });
+
   it('finding someone moves them to the seekers for every question, and they play on nearby', () => {
     const m = make();
     run(m, 10);

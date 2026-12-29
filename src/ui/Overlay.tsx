@@ -1,5 +1,7 @@
 import type { ReactElement } from 'react';
 import { useGameStore } from '../state/gameStore';
+import { getMap } from '../game/world/maps';
+import { sceneReady } from '../game/world/sceneGate';
 import { EndScreen } from './EndScreen';
 import { Crosshair, GearCard, SkillBadge, TankMeter } from './HudParts';
 import { PauseScreen, ReadyScreen, StartScreen } from './StartScreen';
@@ -31,6 +33,8 @@ function Screens({ onStart }: { onStart: () => void }) {
   const phase = useGameStore((s) => s.phase);
   const begun = useGameStore((s) => s.matchLocked);
   const touch = useGameStore((s) => s.touchMode);
+  /** The map's detailed props stand (always true on maps without any). */
+  const ready = useGameStore(sceneReady);
   /** Step 3a: on phones and tablets the touch controls sit over the HUD while playing. */
   const withTouch = (hud: ReactElement) =>
     touch ? (
@@ -55,12 +59,26 @@ function Screens({ onStart }: { onStart: () => void }) {
   }
   if (mode === 'team' && phase === 'over') return <EndScreen onStart={onStart} />;
   if (mode === 'team' && phase === 'playing') {
+    if (locked && !ready) return <GettingReady />;
     if (locked) return withTouch(<TeamHud />);
     // Before the mouse is first captured the round has not started yet (the browser may take a moment, or refuse).
     return begun ? <PauseScreen onResume={onStart} /> : <ReadyScreen onStart={onStart} />;
   }
   if (locked) return withTouch(<PracticeHud />);
   return <StartScreen onStart={onStart} />;
+}
+
+/** A round waits for the map's detailed props: the controls are captured, the clock starts when they stand. */
+function GettingReady() {
+  const name = useGameStore((s) => getMap(s.mapId).name);
+  return (
+    <div className="overlay pause" data-ready="building">
+      <h1>Get ready!</h1>
+      <p className="countdown-inline" aria-live="polite">
+        Getting {name} ready…
+      </p>
+    </div>
+  );
 }
 
 /** Practice: crosshair, the balloon counter and the paint tank meter. */

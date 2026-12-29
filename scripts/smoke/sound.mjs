@@ -67,7 +67,12 @@ try {
   const one = await run(() => window.__sound.rehearse([{ id: 'shot.starter', at: 0.05 }], 0.4));
   check(busy.peak < 1 && busy.rms > 0.08, `a whole fight at once peaks at ${busy.peak} (loudness ${busy.rms}); one own shot at ${one.peak}`);
 
+  // (Behind the start screen nobody's feet are heard: Practice proper.)
+  await page.locator('[data-mode="practice"]').click();
+  await page.waitForTimeout(1500);
+  await page.waitForFunction(() => window.__player && window.__paint && window.__sound, null, { timeout: 60000 });
   await run(() => window.__player.fakeLock());
+  const home = await run(() => window.__player.state().feet);
   // Practice: feet, a jump, the trampoline.
   await clear();
   await run(() => window.__player.keys({ forward: true }));
@@ -88,6 +93,8 @@ try {
     boing = await heard('^pad\\.boing', 5000);
   }
   check(!!boing, 'a trampoline goes boing');
+  await run(([x, y, z]) => (window.__player.teleport(x, y + 0.1, z), window.__player.look(0, -0.9)), home);
+  await page.waitForTimeout(800);
 
   // Blasters: each one's shot and switch.
   for (const [gear, shot] of [['bloopPump', 'shot.pump'], ['rapidSplatter', 'shot.buzz'], ['hoseSprayer', 'loop.hose'], ['longDrip', 'shot.dripFull']]) {
@@ -117,7 +124,10 @@ try {
     check((await heard('^skill\\.', 15000)) === `skill.${skill}`, `${id}: skill.${skill}`);
   }
 
+  await run(() => window.__player.fakeLock());
   // A round: bots' shots, steps and voices from where they are, the player's own, a balloon.
+  await run(() => window.__match.pause());
+  await page.locator('[data-mode="splat"]').click();
   await run(() => window.__match.start({ teamSize: 4, level: 'tricky', matchMode: 'splat' }));
   await page.waitForFunction(() => window.__match?.state().running, null, { timeout: 120000 });
   await clear();
@@ -162,6 +172,9 @@ try {
     window.__gear.give('waterBalloons');
     window.__player.look(0, -0.6);
   });
+  // (A bot may just have painted the player out: wait until they are back and hold the balloon.)
+  await page.waitForFunction(() => window.__match.state().player.status !== 'out', null, { timeout: 60000 });
+  await run(() => window.__gear.give('waterBalloons'));
   await page.waitForTimeout(400);
   await clear();
   await run(() => window.__gear.use());

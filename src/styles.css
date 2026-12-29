@@ -2674,3 +2674,159 @@ ul.flag-help {
     font-size: 0.85rem;
   }
 }
+
+/* The mini-map (src/ui/MiniMap.tsx, drawn by src/game/minimap/): the top right corner of every layout. While it shows
+   (html.mini-map) the feed starts under it; on touch screens its spot comes from miniMapSpot (touchLayout.ts). */
+.mini-map-card {
+  position: absolute;
+  top: 14px;
+  right: 18px;
+  width: var(--mini-size);
+  height: var(--mini-size);
+  box-sizing: border-box;
+  border: 3px solid rgba(255, 255, 255, 0.9);
+  border-radius: 20px;
+  overflow: hidden;
+  background: #1b1430;
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+}
+
+html {
+  --mini-size: clamp(116px, 21vh, 170px);
+}
+
+.mini-map-card canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.mini-map-level {
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  transform: translateX(-50%);
+  padding: 1px 8px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  line-height: 1.35;
+  white-space: nowrap;
+  color: #fff;
+  background: rgba(27, 20, 48, 0.8);
+  border-radius: 999px;
+}
+
+.mini-map-level:empty {
+  display: none;
+}
+
+.mini-map:not(.touch-mode) .splat-feed,
+.mini-map:not(.touch-mode) .ffa-mode .splat-feed {
+  top: calc(14px + var(--mini-size) + 12px);
+}
+
+.touch-mode .mini-map-card {
+  top: var(--mini-top, calc(var(--sat) + 46px));
+  right: var(--mini-right, calc(var(--sar) + 10px));
+  border-width: 2px;
+  border-radius: 15px;
+}
+
+.touch-mode .mini-map-level {
+  bottom: 2px;
+  padding: 0 6px;
+  font-size: 0.58rem;
+}
+
+/* Tablets: the gear card moves down under the map. */
+.mini-map.touch-mode .hud-card.gear-card {
+  top: calc(var(--mini-top, calc(var(--sat) + 46px)) + var(--mini-size) + 10px);
+}
+
+/* Phones held sideways: the paint tank left of the map (no height for both), the gear card under the score as before. */
+@media (max-height: 500px) and (min-width: 601px) {
+  .mini-map.touch-mode .hud-card.gear-card {
+    top: calc(var(--sat) + 64px);
+  }
+  .mini-map.touch-mode .hud-card.tank {
+    right: var(--mini-tank-right);
+    width: var(--mini-tank-width);
+  }
+}
+
+/* All phones: the gear card is just wide enough beside the map without the blaster's name (its picture says it). */
+@media (max-width: 600px), (max-height: 500px) {
+  .mini-map.touch-mode .gear-slot.on > span:not(.gear-none) {
+    display: none;
+  }
+}
+
+/* Smaller ones: a shorter scoreboard (like phones held upright); the Free-for-All pills also move over towards Pause. */
+@media (max-height: 500px) and (min-width: 601px) and (max-width: 780px) {
+  .mini-map.touch-mode .scoreboard {
+    transform: translateX(-50%) scale(0.76);
+  }
+  .mini-map.touch-mode .scoreboard .score > span:not(.flag-icon):not(.ffa-pill-name):not(.ffa-pill-place),
+  .mini-map.touch-mode .scoreboard .clock .clock-mode-name {
+    display: none;
+  }
+  .mini-map.touch-mode .hide-board .score > span:not(.flag-icon) {
+    display: block;
+  }
+  .mini-map.touch-mode .hide-board .score {
+    flex-direction: column;
+    gap: 0;
+    padding: 2px 12px;
+    border-radius: 16px;
+  }
+  .mini-map.touch-mode .hide-board .score span {
+    order: 2;
+    font-size: 0.7rem;
+  }
+  .mini-map.touch-mode .ffa-mode .scoreboard {
+    left: calc(50% - 40px);
+  }
+  .mini-map.touch-mode .ffa-mode .scoreboard .ffa-pill-name {
+    max-width: 5em;
+  }
+}
+
+/* Phones held upright: the gear card on the left, beside the map. */
+@media (max-width: 600px) {
+  .mini-map.touch-mode .hud-card.gear-card {
+    top: calc(var(--touch-hud-top, calc(var(--sat) + 70px)) + 42px);
+    left: calc(var(--sal) + 10px);
+    transform: none;
+  }
+}
+
+.mini-map-choices {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.4rem 1.6rem;
+  width: 100%;
+  flex: 0 0 auto;
+}
+
+.mini-map-choices .hint {
+  flex-basis: 100%;
+  margin: 0;
+  text-align: center;
+}
+
+/* Narrow desktop windows (800x450): the wide Free-for-All pills and the row under them move over, clear of the map. */
+@media (max-width: 960px) {
+  .mini-map:not(.touch-mode) .ffa-mode .scoreboard,
+  .mini-map:not(.touch-mode) .ffa-mode .ffa-board {
+    left: calc(50% - 64px);
+  }
+}
+
+/* Wide desktop windows: the flag pointer keeps left of the feed, which now sits lower, under the map. */
+@media (min-width: 1101px) {
+  .mini-map:not(.touch-mode) .flag-pointer {
+    --rx: calc(50vw - 415px);
+  }
+}

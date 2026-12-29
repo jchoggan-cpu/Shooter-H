@@ -6,6 +6,7 @@ import { formatClock } from '../game/match/matchState';
 import { MAPS } from '../game/world/maps';
 import { modeRules, useGameStore, type GameMode, type MatchMode } from '../state/gameStore';
 import { CharacterPicker } from './CharacterPicker';
+import { MiniMapChoices } from './MiniMap';
 import { EndRoundButton, HideHelp, RoundChoices, RoundLine } from './RoundChoices';
 import type { TouchPref } from '../input/touchMode';
 import { CONTROLS_LABEL, CONTROLS_MODES, type ControlsMode } from '../input/controlsMode';
@@ -120,6 +121,7 @@ export function StartScreen({ onStart }: { onStart: () => void }) {
   const mode = useGameStore((s) => s.mode);
   const matchMode = useGameStore((s) => s.matchMode);
   const settings = useGameStore((s) => s.settings[s.matchMode]);
+  const miniMap = useGameStore((s) => s.miniMap);
   const teamSize = useGameStore((s) => s.teamSize);
   const ffaSize = useGameStore((s) => s.ffaSize);
   const botLevel = useGameStore((s) => s.botLevel);
@@ -174,6 +176,7 @@ export function StartScreen({ onStart }: { onStart: () => void }) {
           })}
         </div>
         {mode === 'team' && <RoundChoices mode={matchMode} settings={settings} players={ffaSize} onChange={(c) => store().setSettings(matchMode, c)} />}
+        <MiniMapChoices mode={matchMode} practice={mode === 'practice'} value={miniMap} onChange={(c) => store().setMiniMap(c)} />
         {showLineup && (
           <div className="lineup-stage">
             <Suspense fallback={null}>

@@ -4,6 +4,7 @@ import { boardPills, ordinal, placeLine, textOn, topAndMe, type PlaceRow } from 
 import { formatClock } from '../game/match/matchState';
 import { TEAM_NAMES } from '../game/match/teams';
 import { modeRules, useGameStore, type FeedLine } from '../state/gameStore';
+import { MiniMap } from './MiniMap';
 import { Crosshair, GearCard, SkillBadge, TankMeter } from './HudParts';
 import { targetLine } from '../game/match/roundSettings';
 import { Found, HideScoreboard, RoleBanner, RoleCard } from './HideHud';
@@ -16,6 +17,15 @@ import { FlagBanner, FlagChips, FlagIcon, FlagPointer } from './FlagHud';
  */
 /** `watching`: a host that only runs the game (Step 3b): the scoreboard and the feed, nothing about "you". */
 export function TeamHud({ watching = false }: { watching?: boolean }) {
+  return (
+    <>
+      {!watching && <MiniMap />}
+      <RoundHud watching={watching} />
+    </>
+  );
+}
+
+function RoundHud({ watching }: { watching: boolean }) {
   const scores = useGameStore((s) => s.scores);
   const clock = useGameStore((s) => s.clock);
   const mode = useGameStore((s) => s.roundMode);

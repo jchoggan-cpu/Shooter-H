@@ -1,4 +1,4 @@
-import { TOUCH } from '../config/constants';
+import { MINIMAP, TOUCH } from '../config/constants';
 import type { ControlsMode } from './controlsMode';
 
 /** The touch buttons (TouchControls.tsx). `swap` is only shown while standing on an item, but its spot is kept. */
@@ -101,6 +101,41 @@ export function touchLayout(width: number, height: number, insets: Insets = NO_I
     y: height - insets.bottom - margin - travel - gap,
   };
   return { buttons, stickHome, stickRadius: travel, clusterTop, clusterLeft };
+}
+
+/** The paint tank's strip in the top right corner of touch screens, which the mini-map hangs under (px). */
+const TANK_STRIP = 46;
+/** Phones on their side (the same rule as styles.css): no height to spare, so the tank sits left of the mini-map instead. */
+export const isLowScreen = (width: number, height: number) => height <= 500 && width > 600;
+
+/** The tank's width on such a screen while the map shows. */
+const lowTank = (width: number) => Math.min(150, Math.max(72, width * 0.11));
+
+/**
+ * Where the mini-map goes on a touch screen: a square in the top right corner, under the paint tank, as big as the buttons
+ * below allow. Phones held sideways have the tank to its left; where the buttons reach too high even for the smallest map,
+ * the tank keeps the corner and the map moves in to the left of it (and of any button in the way). `top` and `right`, the
+ * tank's `tankRight` and `tankWidth`: CSS px from the screen's edges.
+ */
+export function miniMapSpot(width: number, height: number, insets: Insets, layout: TouchLayout): { size: number; top: number; right: number; tankRight: number; tankWidth: number } {
+  const { share, min, max, gap } = MINIMAP.touch;
+  const low = isLowScreen(width, height);
+  const tankWidth = Math.round(lowTank(width));
+  const top = insets.top + (low ? gap : TANK_STRIP);
+  const edge = width - insets.right - 10;
+  let size = Math.round(Math.max(min, Math.min(max, Math.min(width, height) * share)));
+  const at = (right: number): Box => ({ left: right - size - gap, top, right, bottom: top + size + gap });
+  const inWay = (box: Box) => layout.buttons.filter((b) => boxesOverlap(box, boxOf(b)));
+  const under = inWay(at(edge));
+  if (under.length) size = Math.max(min, Math.min(size, Math.floor(Math.min(...under.map((b) => b.y - b.size / 2)) - top - gap)));
+  let right = edge;
+  if (low && inWay(at(edge)).length) right = edge - tankWidth - gap;
+  for (let i = 0; i < layout.buttons.length; i++) {
+    const hit = inWay(at(right));
+    if (!hit.length) break;
+    right = Math.min(right, ...hit.map((b) => b.x - b.size / 2 - gap));
+  }
+  return { size, top, right: width - right, tankRight: low && right === edge ? width - edge + size + gap : width - edge, tankWidth };
 }
 
 /** Whether two round buttons overlap (touching counts as overlapping when `gap` > 0 is asked for). */

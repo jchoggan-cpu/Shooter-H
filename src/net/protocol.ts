@@ -6,6 +6,7 @@ import type { GearId } from '../game/gear/gearDefs';
 import type { FlagEventKind, FlagStatus } from '../game/match/flagState';
 import type { TeamId } from '../game/world/mapTypes';
 import type { MatchMode } from '../state/gameStore';
+import type { MiniMapOptions } from '../game/minimap/miniMapOptions';
 import type { RoundSettings } from '../game/match/roundSettings';
 
 /**
@@ -131,6 +132,8 @@ export interface LobbyOptionsMsg {
   ffaSize: number;
   /** That mode's length and target (receivers check them with `cleanSettings`). */
   settings: RoundSettings;
+  /** Mini-maps for everyone or nobody, and who shows on them (receivers check it with `cleanMiniMap`). */
+  miniMap: MiniMapOptions;
 }
 
 export interface LobbyMsg {
@@ -162,6 +165,8 @@ export interface StartMsg {
   /** The round's game mode, and its length and target. */
   mode: MatchMode;
   settings: RoundSettings;
+  /** Mini-maps for everyone or nobody, and who shows on them (receivers check it with `cleanMiniMap`). */
+  miniMap: MiniMapOptions;
 }
 
 export interface CountdownMsg {

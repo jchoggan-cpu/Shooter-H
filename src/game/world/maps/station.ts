@@ -1432,6 +1432,7 @@ export const stationMap: GameMap = {
   name: 'Lunar Station',
   description: 'Moon base: glazed docking hangar, reactor hall and catwalks under the Earth.',
   size: SIZE,
+  levels: [{ from: -10, floor: 0 }, { from: 2.5, floor: 3.2, label: 'Catwalk' }],
   materials: indoorsUncovered(MATERIALS),
   theme: {
     sky: '#000002',

@@ -463,7 +463,9 @@ class Session {
         this.sendOver(p.id);
         // A spawn sent into the dying connection is lost too, and with it the epoch their poses must carry (they would stand
         // frozen on this page): a new one, where they are now.
-        if (started && this.loaded.has(p.id) && !p.away) this.handBack(p.slot, p.id);
+        // (Marked away for being quiet: it was this page that heard nothing. Only a page that said it is hidden stays away.)
+        const quiet = this.quietIds.delete(p.id);
+        if (started && this.loaded.has(p.id) && (!p.away || quiet)) this.handBack(p.slot, p.id);
       }
     if (this.lobby?.phase === 'round') net.sendGuests(encodeJson(MSG.pause, { by: game().net.pausedBy, wait: this.hostHidden } satisfies PauseMsg));
   }

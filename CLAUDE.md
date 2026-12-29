@@ -651,6 +651,9 @@ never "kill", "damage", "die").
   and join screens. `scripts/smoke/online.mjs` (by hand, about 5 minutes; see its header) runs them in Cloudflare's local
   runtime with two games at once, 40-60 ms of lag each way, a dropped host, a dropped guest, a server restart, and
   connections that die silently while the results or START are being sent. Last run: every check passed.
+  - Hide-and-Seek online was played once by a reviewer's script (not in the repo): a host drop while hiding, finds with real paint, two
+    seekers, and the host's connection dying silently as the seeking starts (`hostResumed` hands every loaded guest its place again, or a
+    lost `spawn` leaves them frozen on the host). Not run: three or more people online in this mode, a whole 30 min round.
   - **Not tested:** the real Cloudflare network, real homes' and phones' connections, how fair hits feel at real distances
     (shots are judged at most `NET.online.maxRewind` back), more than two people in an online room, a phone as host going
     to the messages app to send the invite (reasoned about only), the share sheet, the rate limit, running out of the free

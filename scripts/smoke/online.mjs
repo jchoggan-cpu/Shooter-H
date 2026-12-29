@@ -98,6 +98,8 @@ const errors = [];
 async function page(name, path, phone = false) {
   const ctx = await browser.newContext(phone ? { ...devices['iPhone 13'] } : { viewport: { width: 800, height: 450 } });
   const p = await ctx.newPage();
+  // Four games drawn in software at once: a click can take a good while to be answered.
+  p.setDefaultTimeout(120000);
   p.on('pageerror', (e) => errors.push(`${name}: ${e}`));
   await p.addInitScript((n) => localStorage.setItem('splat-squad:name', n), name);
   await p.goto(`${base}${path}`);

@@ -8,6 +8,7 @@ import { getMap } from './world/maps';
 import { MapEffects } from './world/MapEffects';
 import { BouncePads } from './world/BouncePads';
 import { MapDecorations } from './world/MapDecorations';
+import { MapDetail } from './world/detail/MapDetail';
 import { MapEnvironment } from './world/MapEnvironment';
 import { MapRenderer } from './world/MapRenderer';
 import { PerfStats } from './PerfStats';
@@ -116,6 +117,8 @@ export function Game() {
             <MapRenderer map={map} />
             {/* Before the player: each step the cabins move first, then the player rides them. */}
             {movers && <MoverCabins map={map} runtime={movers} />}
+            {/* Detailed props, turning carousels and escalator steps: drawn only, on the same clock as the cabins. */}
+            {map.detail && <MapDetail map={map} detail={map.detail} movers={movers} tier={tier} />}
             {/* Keyed by spawn and match so each builds a fresh player there (body, velocity, look). */}
             {/* Step 3b: a host that only runs the game has no player here, only a camera that watches. */}
             {match?.spectator ? <Spectator match={match} /> : <Player key={`${sceneKey}-${spawn.id}-${characterId}`} spawn={spawn} eye={eye} match={match} map={map} movers={movers} />}

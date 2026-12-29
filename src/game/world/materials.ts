@@ -6,10 +6,11 @@ import {
   SRGBColorSpace,
   TextureLoader,
   Vector2,
+  Vector4,
   type Material,
   type Texture,
 } from 'three';
-import type { CoverDef, MaterialDef, WearDef } from './mapTypes';
+import type { CoverDef, MaterialDef, TilesDef, WearDef } from './mapTypes';
 import { createLifetime } from './lifetime';
 import { textureSizeMetres, textureUrl } from './textures';
 
@@ -184,12 +185,39 @@ const WEAR_CHUNKS: Record<string, string> = {
   roughnessmap_fragment: `roughnessFactor = clamp( roughnessFactor + wearRough * wearPatch, 0.05, 1.0 );`,
 };
 
+const TILES_PARS = `
+uniform vec3 tilesColor;
+uniform vec3 tilesJoint;
+uniform vec4 tilesShape;
+`;
+
+/** Which tile a pixel lies in, how much of a joint it is, and whether it faces up at all. */
+const TILES_MASK = `
+  vec2 tileAt = vBoxPos.xz / tilesShape.x;
+  vec2 tileId = floor( tileAt );
+  vec2 tileIn = abs( fract( tileAt ) - 0.5 );
+  float tileUp = step( 0.9, normalize( vBoxNormal ).y );
+  float tileSoft = max( length( fwidth( tileAt ) ), 0.004 );
+  float tileJoint = smoothstep( 0.488 - tileSoft, 0.493, max( tileIn.x, tileIn.y ) ) * clamp( 0.06 / tileSoft, 0.0, 1.0 ) * tileUp;
+  float tileTone = coverHash( tileId + 3.7 );
+`;
+
+const TILES_CHUNKS: Record<string, string> = {
+  map_fragment: `diffuseColor.rgb = mix( diffuseColor.rgb, tilesColor * ( 0.35 + 0.65 * dot( diffuseColor.rgb, vec3( 0.333 ) ) * 3.0 ), tilesShape.y * tileUp );
+    diffuseColor.rgb *= 1.0 + ( tileTone - 0.5 ) * 0.34 * tileUp;
+    diffuseColor.rgb = mix( diffuseColor.rgb, tilesJoint, tileJoint );`,
+  roughnessmap_fragment: `roughnessFactor = mix( roughnessFactor, clamp( tilesShape.z + ( roughnessFactor - 0.55 ) * 0.35 + tileTone * 0.1 + tileJoint * 0.5, 0.05, 1.0 ), tileUp );`,
+  // Tiles never lie quite flat: a hair's tilt each breaks up the reflections.
+  normal_fragment_maps: `normal = normalize( normal + ( viewMatrix * vec4( coverHash( tileId ) - 0.5, 0.0, coverHash( tileId + 9.1 ) - 0.5, 0.0 ) ).xyz * 0.035 * tileUp );`,
+};
+
 interface WorldPatch {
   /** Box-map the material's own textures with this tile size (metres). */
   tile?: number;
   local: boolean;
   cover?: CoverParams;
   wear?: WearDef;
+  tiles?: TilesDef;
 }
 
 /**
@@ -199,7 +227,12 @@ interface WorldPatch {
  * ordinary uv coordinates would stretch textures; this keeps a brick the same size on a kerb and on a tower.
  * Models (own uvs, no `tile`) can take the cover alone; it is always sampled in world x/z.
  */
-function applyWorldPatch(material: MeshStandardMaterial, { tile, local, cover, wear }: WorldPatch) {
+function applyWorldPatch(material: MeshStandardMaterial, { tile, local, cover, wear, tiles }: WorldPatch) {
+  const tilesUniforms = tiles && {
+    tilesColor: { value: new Color(tiles.color) },
+    tilesJoint: { value: new Color(tiles.joint) },
+    tilesShape: { value: new Vector4(tiles.size, tiles.amount, tiles.roughness, 0) },
+  };
   const wearUniforms = wear && {
     wearColor: { value: new Color(wear.color) },
     wearAmount: { value: wear.amount },
@@ -219,7 +252,7 @@ function applyWorldPatch(material: MeshStandardMaterial, { tile, local, cover, w
     coverTile: { value: cover.def.tile ?? textureSizeMetres(cover.def.set) },
   };
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { boxTile: { value: tile ?? 1 } }, coverUniforms, wearUniforms);
+    Object.assign(shader.uniforms, { boxTile: { value: tile ?? 1 } }, coverUniforms, wearUniforms, tilesUniforms);
     shader.vertexShader = shader.vertexShader
       .replace('void main() {', `varying vec3 vBoxPos;\nvarying vec3 vBoxNormal;\n${BOX_NORMAL_PARS}void main() {`)
       .replace('#include <project_vertex>', worldVaryings(local));
@@ -228,27 +261,30 @@ function applyWorldPatch(material: MeshStandardMaterial, { tile, local, cover, w
       `varying vec3 vBoxPos;
       varying vec3 vBoxNormal;
       uniform float boxTile;
-      ${cover || wear ? NOISE_PARS : ''}
+      ${cover || wear || tiles ? NOISE_PARS : ''}
       ${cover ? COVER_PARS : ''}
       ${wear ? WEAR_PARS : ''}
+      ${tiles ? TILES_PARS : ''}
       void main() {
         vec3 boxA = abs( normalize( vBoxNormal ) );
         vec2 boxUv = ( boxA.x > boxA.y && boxA.x > boxA.z ) ? vBoxPos.zy
           : ( boxA.y > boxA.z ) ? vBoxPos.xz : vBoxPos.xy;
         boxUv /= boxTile;
         ${cover ? COVER_MASK : ''}
-        ${wear ? WEAR_MASK : ''}`,
+        ${wear ? WEAR_MASK : ''}
+        ${tiles ? TILES_MASK : ''}`,
     );
     // Cover code goes after each chunk's include first; box mapping then inlines those includes in place.
     if (cover) for (const [chunk, code] of Object.entries(coverChunks(local))) frag = frag.replace(`#include <${chunk}>`, `#include <${chunk}>\n${code}`);
     // Wear goes in after the cover's code, so it lands before it: snow or moss lies on top of the stains.
     if (wear) for (const [chunk, code] of Object.entries(WEAR_CHUNKS)) frag = frag.replace(`#include <${chunk}>`, `#include <${chunk}>\n${code}`);
+    if (tiles) for (const [chunk, code] of Object.entries(TILES_CHUNKS)) frag = frag.replace(`#include <${chunk}>`, `#include <${chunk}>\n${code}`);
     if (tile !== undefined)
       for (const chunk of CHUNKS) frag = frag.replace(`#include <${chunk}>`, ShaderChunk[chunk].replace(UV_VARYINGS, 'boxUv'));
     shader.fragmentShader = frag;
   };
   // Tile size, cover and wear settings are uniforms; only these choices change the compiled program.
-  material.customProgramCacheKey = () => `world-${local ? 'local' : 'world'}-${tile !== undefined ? 'box' : 'uv'}-${cover ? 'cover' : 'bare'}-${wear ? 'wear' : 'even'}`;
+  material.customProgramCacheKey = () => `world-${local ? 'local' : 'world'}-${tile !== undefined ? 'box' : 'uv'}-${cover ? 'cover' : 'bare'}-${wear ? 'wear' : 'even'}-${tiles ? 'tiles' : ''}`;
 }
 
 /**
@@ -279,7 +315,7 @@ export function makeMaterial(def: MaterialDef, local = false, cover?: CoverParam
     // The roughness map multiplies `roughness`, so 1 lets the texture decide.
     material.roughness = def.roughness ?? 1;
   }
-  if (tile !== undefined || cover || def.wear) applyWorldPatch(material, { tile, local, cover, wear: def.wear });
+  if (tile !== undefined || cover || def.wear || def.tiles) applyWorldPatch(material, { tile, local, cover, wear: def.wear, tiles: def.tiles });
   return material;
 }
 

@@ -256,6 +256,37 @@ never "kill", "damage", "die").
   same build (hence `NET.version` 4).
 - Test hook `__sound` (added to `testHookScan.mjs`). Smoke, by hand: `scripts/smoke/sound.mjs`. Render and measure:
   `SOUND_OUT=<folder> npx vitest run --config scripts/sound/vitest.config.ts`, then `scripts/sound/measure.py <folder>`. The demo as heard: `scripts/sound/demo.mjs`.
+- Detailed props are map data too: `map.detail` (`MapDetailDef` in `mapTypes.ts`; Starlight Mall is the first user), drawn by
+  `world/detail/MapDetail.tsx`, mounted in `Game.tsx` after `MoverCabins`. **Drawn only**: whatever blocks people is an
+  ordinary solid under the prop, usually `invisible: true` (collider only; paint and bots' sight then meet the drawn prop).
+  Move the solid and its prop together: `detail.test.ts` fails when a prop sticks more than 35 cm out of the colliders.
+  - A prop is `{ kind, position, yaw, group, size?, color?, text?, variant?, style? }`, its front facing -z. Kinds are in
+    `arcadeProps.ts`, `shopProps.ts`, `buildProps.ts` (signs, shop fronts, railings), built with the small modelling kit
+    `geoKit.ts` (bevelled boxes, turned shapes, tubes, extrusions, sheets) and `blobs.ts` (animals, plush, mannequins:
+    signed distance field -> surface nets). No downloads; colour, roughness, metalness, glow and picture tile are stored per
+    vertex, so everything shares ONE material (`detailMaterial.ts`, with grime) and each `group` is one draw call.
+  - Pictures (invented games, films, menus, marquees) are painted on one canvas sheet (`atlas.ts` layout, `atlasPaint.ts`);
+    arcade screens are four-frame strips flipped in the shader (no uploads per frame).
+  - Neon lettering is bent from pen strokes (`strokeFont.ts`): capitals plus the small letters listed there; every sign text
+    must pass `canWrite` (tested). Shop names live in `SHOPS` in `mall.ts`, the two stores' in `STORE_NAMES`.
+  - Versions by distance: `DETAIL.tiers[tier].steps` in constants, nearest first (level 2 high, 1 medium, 0 low, -1 a bare shell; medium: 1
+    to 5.5 m, 0 to 17 m, -1 to 34 m; low: 0 to 11 m, -1 to 28 m); `closeUp` shortens the first step for kiosks and the carousel (not on
+    high). `Kit.fine()` parts (shelf goods, small trims) exist only in the nearest version; `Kit.afar()` draws their stand-in picture (a painted
+    row of the same goods, `row-<theme>` tiles) in all others; `Kit.part()` is left off shells, `Kit.by(shell, low, medium, high)` picks a
+    number, and shells drop pieces too small to see by themselves. `detail.cull` (`seen.ts`) hides groups behind floors and shop fronts.
+  - Built bit by bit (`detailBuild.ts`, a generator run a few ms per frame by `MapDetail.tsx`: `DETAIL.buildMs`), plainest version first,
+    nearest groups first, so nothing freezes; until a model's finest version exists, paint and bots' sight pass through it (the first seconds after
+    the map loads, normally behind the start screen). A tier step-down mid-round skips the finest version, no rebuild.
+  - Everything mirrored by `halves()` in `mall.ts` turns with -yaw; kinds built along local +x (`FACES_X`: sofa, rampSkirt, slopeRail) with pi - yaw.
+  - At both ends the escalator from floor 1 runs up and the one between floors 2 and 3 down (looks only), the same for both teams.
+  - Mannequins wear neutral clothes on purpose: pink or teal ones looked like players.
+  - Carousel (`carousel.ts`) and escalators (`escalator.ts`) run on `MoverRuntime.time` (the match clock; its own in practice; frozen on
+    pause), so all devices agree with no network traffic. Escalators are looks only: nobody is carried; the ramp collider is
+    unchanged. The carousel is a closed ride behind a fence: same round collider as before (plus a shallow cone for its roof).
+  - Moving paint surfaces: `paintSurfaces.register(mesh, ids, motion)`; splats on them ride along (`paint/movingDecals.ts`).
+- Paint and sight rays: big surfaces are cut into bunches of up to 64 triangles (`paint/rayParts.ts`, `splitForRays`; own triangle test, about 20x
+  faster than before in Node) and a splat is cut only from the triangles near it (`nearTriangles`).
+- `MaterialDef.tiles` (`TilesDef`): a polished tiled floor in world space on upward faces only (`materials.ts`).
 - Builds target Safari 15 (`build.target` in `vite.config.ts`) so older iPhones and iPads can parse the code (three.js's
   class static blocks need Safari 16.4); the game needs iOS 15.4 or newer at run time (`Object.hasOwn`). `index.html`
   has a plain-JavaScript boot card ("Loading Splat Squad…") that shows start-up errors and the browser on screen
@@ -577,6 +608,38 @@ never "kill", "damage", "die").
   Capture the Flag round: stuck 0, plan failures 0, rescues 0 (held still for the first 17 s).
   - Seen in a browser afterwards by a reviewer: the trapdoor draw, seesaws, the low tier, a real host and guest in the
     tunnels and on the nets, the 15 s flag rule on both.
+- **Starlight Mall props:**
+  - `rayParts.test.ts`: bunches keep every triangle, hit what three's ray cast hits, splats cut the same. `detail.test.ts` also: every hidden collider has
+    something drawn over it, about as tall, on both halves (it fails with the ramps turned the old way); the build in small steps (Node, medium).
+  - `detail.test.ts`: sheet tiles don't overlap, shapes face outwards, props known / inside / writable, triangles per tier from nine
+    viewpoints, props against colliders, step height against the ramp (within -9 / +12 cm), carousel clearances, culling.
+    `movingDecals.test.ts`. `mall.test.ts`: the shop-name check now reads the sign props (the letter blocks are gone); new: no unused
+    materials, no hidden collider without a prop.
+  - Nothing automatic proves `MapDetail.tsx`, the detail and tile shaders, `atlasPaint.ts` (its lettering uses the device's own fonts, so
+    marquees and menus differ a little between devices) or the paint glue; looks were judged by eye in SwiftShader screenshots at all three tiers.
+  - Real GPUs and phones are untested. Building the props in Node: about 1.0-1.3 s of work at medium in steps of 1-2 ms (longest 17-43 ms), 40-45 MB at the
+    most including the 31 MB that stay; high 2.5 s, longest step about 80 ms (desktop only). In a browser the spreading over frames was only seen to work in
+    SwiftShader; how long a real phone takes to show the finest version is not measured (this file's 24 / 7 ms a frame).
+  - `?stats` (960x540, SwiftShader, practice scene; the old mall -> now), triangles:
+    - medium: long atrium view 214k -> 238k, beside the carousel 200k -> 251k (+25 %; right at its fence 291k, no old number), escalator foot 226k -> 281k
+      (+24 %), arcade 193k -> 205k. Draw calls 333 / 328 / 352 / 232 -> 226 / 232 / 241 / 127.
+    - low: atrium 212k -> 204k, carousel 204k -> 217k (+6 %), escalator foot 226k -> 238k (+5 %), arcade 193k -> 168k.
+    - high: atrium 214k -> 339k, carousel 212k -> 340k, arcade 200k -> 242k (taken soon after loading, the finest versions may not all have been in).
+  - Paint and sight rays in Node (756 entries): 0.03-0.07 ms on average, 0.05-0.21 ms at the 99th percentile (before 0.4-1.7 / 0.8-6.3); a splat's cut at most 1 ms.
+  - Smoke: elevator 14 ok, 0 FAIL. Capture the Flag on mall (`--mode flag --seconds 20`): 35 ok, 0 FAIL; stuck 1, 0, 1, 2, 8, 0, 1 (the 8 not
+    explained; a full 300 s flag round watched after it: 1, 0, 0, 1, 3, 0, 1, by the escalators and store doors, no rescues).
+    Team Splat on mall was run twice and never reached its results screen: our 500 s limit cut it both times. Other fails: first run the water
+    balloon (passed in the second, and in a probe on open floor), second run "a splat makes a bot flinch" (passed in the first) and "dropped gear goes
+    back to a pickup spot" (known flaky). A separate probe watched a 4v4 Buddy round to its end (19-25): all floors, stuck 0 for all, no plan failures or
+    rescues, longest sight step 37 ms once, 7747 nav nodes.
+  - A water balloon that bursts more than 1.2 m above the floor (on a tall prop or wall) leaves only droplets, no splats (`paintGround`; older than this work).
+  - Bots: one 4v4 Buddy round watched to its end at `?quality=low` (202 s of game time): all 7 bots reached all three floors, stuck 0,0,1,0,0,0,1, no plan
+    failures or rescues, 7745 nav nodes, clean console. (First version of the new mall.) The multiplayer smoke was not run.
+  - Paint: 33 of 33 test shots left a splat (carousel, steps, shelf, tank, arcade cabinet). A guest's view of the moving parts, and splats on them, is reasoned
+    about only (same clock as the elevators). A splat on one escalator step is cut to that step. Balloon splashes on an escalator are laid on the
+    ramp under the steps, so they mostly hide.
+  - Arcade goods, chairs' backs, curtains and newel ends have no collider of their own (all within 35 cm of one, curtains and pit balls by design).
+  - Walking against the steps costs nothing: looks only.
 - **Rendering not covered:** nothing proves the game renders, that maps look right or are fun to play, that the
   physics world runs, or that pointer lock works in a real browser.
   - Nor that any shader compiles and looks right: cover, sway, flames, holograms, grass, light shafts, screens,

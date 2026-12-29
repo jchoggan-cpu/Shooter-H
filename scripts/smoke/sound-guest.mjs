@@ -43,11 +43,13 @@ try {
   for (const p of [host, guest]) await p.waitForFunction(() => window.__match.state().running, null, { timeout: 120000 });
   const [h, g] = await Promise.all([host, guest].map((p) => p.evaluate(() => window.__match.state().me)));
   console.log(`       host is place ${h}, guest place ${g}`);
-  // Only the two of them make noise, side by side in the middle, facing the same way.
+  // Only the two of them make noise, side by side, facing the same way.
   await host.evaluate(() => window.__match.holdBots(true));
+  // (At the host's own spawn: open ground.)
+  const [hx, hy, hz] = await host.evaluate(() => window.__player.state().feet);
   const place = async () => {
-    await host.evaluate(() => (window.__player.teleport(0, 0.1, 0, 0), window.__player.look(0, -0.5)));
-    await guest.evaluate(() => (window.__player.teleport(4, 0.1, 0, 0), window.__player.look(0, 0)));
+    await host.evaluate(([x, y, z]) => (window.__player.teleport(x, y + 0.1, z, 0), window.__player.look(0, -0.5)), [hx, hy, hz]);
+    await guest.evaluate(([x, y, z]) => (window.__player.teleport(x, y + 0.1, z, 0), window.__player.look(0, 0)), [hx + (hx > 0 ? -4 : 4), hy, hz]);
     await guest.waitForTimeout(3500);
   };
   await place();
@@ -69,7 +71,7 @@ try {
     // (Where the host is, on both devices: a walk into a wall makes no steps.)
     const at = () => Promise.all([host.evaluate(() => window.__player.state().feet), guest.evaluate((i) => window.__match.state().people[i].feet, h)]);
     const before = await at();
-    await host.evaluate(() => window.__player.keys({ back: true }));
+    await host.evaluate(() => window.__player.keys({ forward: true }));
     for (let k = 0; k < 5; k++) {
       await host.waitForTimeout(800);
       console.log('       walking:', JSON.stringify(await at()));

@@ -5,13 +5,15 @@ import { matchRunning, modeRules, useGameStore, type AwardLine, type BoardRow, t
 import { buildFfaGoals, buildTeamGoals, type TeamGoals } from '../bots/botGoals';
 import { yawToward, wrapAngle } from '../bots/botBrain';
 import { buildNavGrid, type NavGrid } from '../bots/navGrid';
-import { playFlag, playPaintedOut } from '../paint/paintAudio';
+import { castMember, type CastMember } from '../audio/cast';
+import { playFlag, playReaction } from '../audio/gameSounds';
 import { RagdollBudget } from '../characters/ragdollState';
 import type { GameMap, SpawnPoint } from '../world/mapTypes';
 import type { Special } from '../characters/CharacterRig';
 import type { MatchResult } from '../../state/gameStore';
 import { addSkillShow, awards, createMatch, ffaAwards, ffaRanking, recordHit, recordPaintOut, recordSplat, tickMatch, type FeedEntry, type MatchRules, type MatchState } from './matchState';
 import { carriedBy, createFlags, dropFlag, flagAwards, flagEventToMatch, stepFlags, type FlagEventKind, type FlagLander, type FlagListener, type FlagMatchState, type FlagPerson, type FlagRules } from './flagState';
+import { freshHideout, inHideout, stepHideout, type HideoutState } from './flagHideout';
 import { flagDropSpot, flagSpots } from '../world/flagPlacement';
 import { ffaSpots, ffaStartSeed, ffaStartSpots } from '../world/ffaSpawns';
 import { flagGoal, flagPointer, type FlagGoalKind } from './flagPointer';
@@ -158,6 +160,8 @@ export class MatchRuntime {
   /** Each place's side (`sideOf`: their team, or in Free-for-All their own) and paint colour (`paintColorOf`). */
   readonly sides: Side[];
   readonly colors: string[];
+  /** Everyone's voice and size, for their sounds (audio/cast.ts). */
+  readonly cast: CastMember[];
   readonly nav: NavGrid;
   readonly navMs: number;
   readonly goals: Record<TeamId, TeamGoals>;
@@ -215,6 +219,7 @@ export class MatchRuntime {
     this.authority = opts.authority ?? true;
     const line = { level: opts.level, playerHits: opts.playerHits, botHits: MATCH.hitsToOut };
     this.roster = opts.roster ?? (this.mode === 'ffa' ? buildFfaRoster(opts.ffaSize ?? FFA.defaultSize, line, rand) : buildRoster(opts.teamSize, line, rand));
+    this.cast = this.roster.map((e) => castMember(e.isPlayer && !e.character ? { ...e, character: useGameStore.getState().characterId } : e));
     this.sides = this.roster.map((e) => sideOf(this.mode, e));
     this.colors = this.roster.map((e) => paintColorOf(this.mode, e));
     this.spawns = { pink: teamSpawns(map, 'pink'), teal: teamSpawns(map, 'teal') };
@@ -238,6 +243,8 @@ export class MatchRuntime {
     this.ffaStart = this.mode === 'ffa' ? ffaStartSpots(this.ffaSpawns, this.roster.length, ffaStartSeed(this.roster.map((e) => e.name), opts.round ?? 0)) : [];
     this.match = createMatch(this.roster.length, this.rules);
     this.shots = this.roster.map(() => 0);
+    this.lastShot = new Float64Array(this.roster.length).fill(-Infinity);
+    this.hideouts = this.roster.map(freshHideout);
     const slot = { pink: 0, teal: 0 };
     this.participants = this.roster.map((entry, i) => {
       const rules: ParticipantRules = { hitsToOut: entry.hitsToOut, respawnTime: MATCH.respawnTime, shieldTime: MATCH.shieldTime };
@@ -407,6 +414,18 @@ export class MatchRuntime {
     if (!p) return;
     p.state = dropShield(p.state);
     this.shots[index]++;
+    this.sawShot(index);
+  }
+
+  /** Match time of everyone's latest shot, as this device knows it (a shot gives away someone hidden in a ball pit). */
+  private readonly lastShot: Float64Array;
+  /** A shot by `index` seen here (a guest hears of the others' from the host's paint). */
+  sawShot(index: number): void {
+    if (index >= 0 && index < this.lastShot.length) this.lastShot[index] = this.match.elapsed;
+  }
+  /** Seconds since `index` last fired. */
+  sinceShot(index: number): number {
+    return this.match.elapsed - (this.lastShot[index] ?? -Infinity);
   }
 
   /** A paintball from `shooter` left a splat on a surface. */
@@ -431,6 +450,7 @@ export class MatchRuntime {
     v.hitZ = point.z - dirZ * 10;
     v.hitTime = this.match.elapsed;
     v.onSplat?.(point, shooter, r.result, dirX, dirZ);
+    this.react(victim, r.result, point);
     this.netHooks?.hit(victim, shooter, point, dirX, dirZ, r.result);
     const store = useGameStore.getState();
     if (shooter === this.me) store.addHit();
@@ -445,7 +465,6 @@ export class MatchRuntime {
       // Capture the Flag: a carrier painted out drops the flag at their feet (before the score line).
       this.dropCarried(victim, shooter);
       const won = recordPaintOut(this.match, shooter, victim, this.roster, this.rules);
-      playPaintedOut(victim === this.me ? 0 : v.feet.distanceTo(this.player.feet));
       this.showScores();
       this.netHooks?.score();
       if (victim === this.me) store.setMe({ out: { by: s.entry.name, byTeam: s.entry.team, byColor: this.paintColor(shooter), respawnIn: MATCH.respawnTime } });
@@ -477,6 +496,7 @@ export class MatchRuntime {
     v.hitZ = point.z - dirZ * 10;
     v.hitTime = this.match.elapsed;
     v.onSplat?.(point, shooter, result, dirX, dirZ);
+    this.react(victim, result, point);
     const store = useGameStore.getState();
     if (shooter === this.me) store.addHit();
     if (victim === this.me) {
@@ -485,10 +505,14 @@ export class MatchRuntime {
       store.setMe({ splats: t.hits });
     }
     if (result === 'out') {
-      playPaintedOut(victim === this.me ? 0 : v.feet.distanceTo(this.player.feet));
       if (victim === this.me) store.setMe({ out: { by: s.entry.name, byTeam: s.entry.team, byColor: this.paintColor(shooter), respawnIn: MATCH.respawnTime } });
       if (shooter === this.me) store.setMe({ paintOuts: this.match.stats[this.me].paintOuts });
     }
+  }
+
+  /** Whoever was hit makes a noise about it (every device hears it from there). */
+  private react(victim: number, result: 'splat' | 'out', at: Vector3): void {
+    playReaction(victim, this.cast[victim], result === 'out' ? 'out' : 'hit', victim === this.me ? null : at);
   }
 
   /** Writes the score and the splat feed to the store (the host's own match, or a guest's from the host's events). */
@@ -655,6 +679,16 @@ export class MatchRuntime {
   };
   private flagWon = false;
 
+  /** How long each carrier has been out of the bots' reach (flagHideout.ts). */
+  private readonly hideouts: HideoutState[];
+  private readonly myHideout = freshHideout();
+  /** This device's own player, for the warning only: whether their flag is about to slip away (true on one step). */
+  hideoutWarning(dt: number): boolean {
+    if (!this.flags || !this.running || this.spectator) return false;
+    const f = this.player.feet;
+    return stepHideout(this.myHideout, this.carrying(this.me) !== null, inHideout(this.map, f.x, f.y, f.z), dt) === 'warn';
+  }
+
   /** One step of the flag rules from everyone's feet (in play: not painted out and not away). */
   private stepFlagRules(dt: number): void {
     const f = this.flags;
@@ -668,6 +702,7 @@ export class MatchRuntime {
       q.inPlay = !isOut(p.state) && !p.look.away;
       // An away carrier (or one painted out some other way) drops the flag on the nav grid.
       if (!q.inPlay && f.flags[otherTeam(p.entry.team)].carrier === i) this.dropCarried(i, -1);
+      if (stepHideout(this.hideouts[i], q.inPlay && carriedBy(f, i) !== null, inHideout(this.map, q.x, q.y, q.z), dt) === 'drop') this.dropCarried(i, -1);
     }
     stepFlags(f, this.flagPeople, dt, this.flagRules, this.onFlag, this.landFlag);
     if (this.flagWon) {

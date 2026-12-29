@@ -22,7 +22,7 @@ import {
 import { DROPLETS, PAINT, PHYSICS, TARGETS } from '../../config/constants';
 import { useGameStore } from '../../state/gameStore';
 import type { TargetDef } from '../world/mapTypes';
-import { playBalloonPop, playPaintedOut } from './paintAudio';
+import { playBalloonPop, playReaction } from '../audio/gameSounds';
 import type { PaintRuntime, TargetHandle } from './paintRuntime';
 import { makeSplatAtlas, SPLAT_VARIANTS, stylize } from './stylize';
 import { freshTarget, hitTarget, outProgress, tickTarget, type TargetRules, type TargetState } from './targetState';
@@ -151,7 +151,7 @@ function Balloons({ items, runtime }: { items: { def: TargetDef; index: number }
             // Pop: a ring of balloon-coloured bits and a splash of paint.
             runtime.burst(s.pos, normal, s.color, DROPLETS.perPop, 1.5);
             runtime.burst(point, normal, PAINT.color, 6);
-            playBalloonPop(point.distanceTo(camera.position));
+            playBalloonPop(point);
           }
           return r.result;
         },
@@ -353,7 +353,7 @@ function Buddy({ index, def, runtime }: { index: number; def: TargetDef; runtime
           runtime.buddiesPaintedOut++;
           startWobble(s.wobble);
           runtime.burst(tmp.p.copy(s.pos).setY(s.pos.y + 1.2), Y_AXIS, PAINT.color, DROPLETS.perPop, 1.2);
-          playPaintedOut(point.distanceTo(camera.position));
+          playReaction(1000 + index, { speaker: 'bot', pitch: 1 + (index % 5) * 0.05 }, 'out', point);
         }
         return r.result;
       },

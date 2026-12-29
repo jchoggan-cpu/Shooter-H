@@ -1017,7 +1017,7 @@ export const QUALITY = {
  * last one is also how far props are drawn at all. Then the picture sheet's size (pixels) and whether the carousel
  * casts a shadow. `closeUp` shortens the first step (m) for busy groups that stand in the long views, by a word in
  * their name (not on high). `buildMs`: how long per frame the props
- * may take to appear, before a round (nobody is playing yet) and during one.
+ * may take to appear: while a round waits for them, on the menus, and during a round.
  */
 export const DETAIL = {
   tiers: {
@@ -1026,7 +1026,9 @@ export const DETAIL = {
     low: { steps: [{ level: 0, to: 11 }, { level: -1, to: 28 }], atlas: 1024, shadows: false },
   },
   closeUp: { kiosk: 5, carousel: 2 },
-  buildMs: { menu: 24, play: 7 },
+  buildMs: { wait: 200, menu: 24, play: 7 },
+  /** A round waits for the props' plain versions (sceneGate.ts), but never longer than this (s). */
+  readyTimeout: 20,
 } as const;
 
 /**

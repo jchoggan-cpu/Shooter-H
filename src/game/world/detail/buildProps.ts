@@ -290,7 +290,7 @@ const rampSkirt: PropBuilder = (k, p) => {
     for (let i = 0; i < n; i++) {
       const [x0, x1] = [0.62 + ((run - 0.62) * i) / n, 0.62 + ((run - 0.62) * (i + 1)) / n];
       const y = (x: number) => Math.max(0.02, (x - 0.62) * ((rise - 0.42) / (run - 0.62)));
-      k.look({ c: i % 2 ? (p.color ?? '#5a4a46') : '#4a423e', r: 0.7 }).extrude([[x0 + 0.02, 0], [x1 - 0.02, 0], [x1 - 0.02, y(x1)], [x0 + 0.02, y(x0)]], s > 0 ? a - 0.01 : a, s > 0 ? b : b + 0.01);
+      k.look({ c: i % 2 ? (p.color ?? '#5a4a46') : '#4a423e', r: 0.7 }).extrude([[x0, 0], [x1, 0], [x1, y(x1)], [x0, y(x0)]], s > 0 ? a - 0.01 : a, s > 0 ? b : b + 0.01);
     }
     k.look({ c: BRASS, m: 0.7, r: 0.35 }).tube([[0.62, 0, (s * w) / 2], [run, (run - 0.62) * m * ((rise - 0.42) / (run - 0.62) / m), (s * w) / 2]], 0.02, 5);
   }

@@ -28,7 +28,7 @@ export function EndScreen({ onStart }: { onStart: () => void }) {
     onStart();
   };
   return (
-    <div className={ffa ? 'overlay end ffa-end' : 'overlay end'}>
+    <div className={ffa || hide ? 'overlay end ffa-end' : 'overlay end'}>
       <p className="round-mode">{modeRules(result.mode ?? 'splat').name}</p>
       <h1 className="winner" style={{ color }}>
         {headline}

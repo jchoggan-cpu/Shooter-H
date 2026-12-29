@@ -2599,6 +2599,28 @@ ul.flag-help {
   font-weight: 700;
 }
 
+/* Low screens (phones on their side): clear of the crosshair and the "Drag here to look" hint. */
+@media (max-height: 500px) {
+  .role-banner {
+    top: 62px;
+    padding: 5px 20px;
+    border-radius: 16px;
+  }
+  .role-banner strong {
+    font-size: 1.25rem;
+  }
+  .role-banner span {
+    font-size: 0.85rem;
+  }
+}
+
+/* A seeker with their eyes covered has only Pause to press. */
+.touch-layer.covered .touch-stick-home,
+.touch-layer.covered .touch-stick,
+.touch-layer.covered .touch-look-hint {
+  display: none;
+}
+
 .hud-card.role-card {
   border-left: 6px solid #14e0c8;
 }
@@ -2622,7 +2644,7 @@ ul.flag-help {
 @media (max-width: 600px) {
   /* Portrait phones: the words fit beside Pause (the numbers' colours say the same). */
   .touch-mode .hide-board {
-    transform: translateX(-50%) scale(0.85);
+    transform: translateX(-52%) scale(0.76);
   }
   .touch-mode .hide-board .score {
     flex-direction: column;

@@ -392,7 +392,7 @@ export function TouchControls() {
   const shownIds = MODE_BUTTONS[mode].filter((id) => !part || (part === 'covered' ? id === 'pause' : !['extra', 'switch', 'swap'].includes(id) && (part === 'seeker' || (id !== 'fire' && id !== 'refill'))));
 
   return (
-    <div ref={layerRef} className={`touch-layer mode-${mode}`} data-testid="touch-layer" data-controls={mode} data-tilt={tiltStatus} data-stick={withStick ? 'on' : 'off'} data-auto={features.autoSplat ? 'on' : 'off'}>
+    <div ref={layerRef} className={`touch-layer mode-${mode}${part === 'covered' ? ' covered' : ''}`} data-testid="touch-layer" data-controls={mode} data-tilt={tiltStatus} data-stick={withStick ? 'on' : 'off'} data-auto={features.autoSplat ? 'on' : 'off'}>
       {withStick && (
         <div ref={homeRef} className="touch-stick-home" style={{ left: layout.stickHome.x - layout.stickRadius, top: layout.stickHome.y - layout.stickRadius, width: stickSize, height: stickSize }} aria-hidden>
           <span>Move</span>

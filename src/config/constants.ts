@@ -793,19 +793,30 @@ export const ANIM = {
   crouchPhase: 0,
   /** Locomotion clips never play faster than this (beyond it the feet would blur; a little slide is kinder). */
   maxTimeScale: 2.2,
+  /** How fast the standing loops' weights change (1/s): setting off, stopping and turning on the spot never pop. */
+  gaitFade: 14,
   /** How fast state weights (crouch, air, aim, landing) ease (1/s). */
   fade: 12,
   /** Below this speed (m/s) a character stands; the body then turns in place to follow the aim once it is more than
    *  `turnStart` off (radians), at `turnRate` rad/s, shuffling its feet, until within `turnStop`. */
   standSpeed: 0.25,
-  turnStart: 0.9,
+  turnStart: 0.8,
   turnStop: 0.08,
   turnRate: 7,
   /** Moving sideways the hips turn towards the walk direction by up to this much (radians) while the chest keeps
    *  facing the aim; walking backwards plays the loop in reverse. */
   maxHipTwist: 1.0,
+  /** While moving the lower body eases round to the aim (1/s) at up to this speed (rad/s); the hips' sideways twist
+   *  changes at up to `twistRate`. The chest is never drawn more than `maxChestTurn` off the hips: past that the
+   *  lower body is pulled round with it. */
+  followEase: 12,
+  followRate: 10,
+  twistRate: 7,
+  maxChestTurn: 0.85,
+  /** Moving further than this in one frame (m) is a teleport: the whole body faces the aim at once. */
+  snapJump: 3,
   /** Head look-at limits (radians) and how much of the turn the neck takes (the head takes the rest). */
-  lookYaw: 1.1,
+  lookYaw: 0.7,
   lookPitch: 0.6,
   lookNeckShare: 0.4,
   /** Recoil kick per shot (upper-body lean back, radians) and its recovery (1/s). */
@@ -822,6 +833,17 @@ export const ANIM = {
   detailDistance: 28,
   halfRateDistance: 40,
   quarterRateDistance: 70,
+} as const;
+
+/**
+ * How finely characters are drawn, per graphics tier (characters/surfaces.ts): fur layers above the skin (0: the fur
+ * is only painted on), and whether surface patterns are blended over three directions (else the nearest one).
+ * Beyond `furDistance` (m) from the camera fur layers are not drawn.
+ */
+export const CHARACTER_DETAIL = {
+  high: { shells: 6, blend: true, furDistance: 22 },
+  medium: { shells: 3, blend: false, furDistance: 12 },
+  low: { shells: 0, blend: false, furDistance: 0 },
 } as const;
 
 /** Spring bones: ears, tails, antennas, hats, propellers (characters/springs.ts). */

@@ -1269,6 +1269,7 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
       inp.face = botFace({ out, stunned: inp.stunned, sinceSplat: match.match.elapsed - sim.splatAt, aiming: d.hasAim });
       const dist = camera.position.distanceTo(inp.feet);
       inp.detail = dist < ANIM.detailDistance ? 0 : dist < ANIM.halfRateDistance ? 1 : dist < ANIM.quarterRateDistance ? 2 : 3;
+      inp.distance = dist;
       if (d.hasAim) inp.lookAt = sim.lookAt.set(d.aimX, d.aimY, d.aimZ);
       else if (d.hasLook) inp.lookAt = sim.lookAt.set(d.lookX, sim.feet.y + sim.variant.eyeHeight, d.lookZ);
       else inp.lookAt = null;

@@ -20,14 +20,16 @@ import {
   type Texture,
 } from 'three';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { ANIM, SPRING } from '../../config/constants';
+import { ANIM, CHARACTER_DETAIL, SPRING, type QualityTier } from '../../config/constants';
+import { useGameStore } from '../../state/gameStore';
+import { raySolid } from './solidRay';
 import type { BotFace } from './botVariants';
-import { blobMaterial, bodyMaterial, bubbleMaterial, partMaterials, screenMaterial, showFace } from './characterMaterials';
+import { blobMaterial, bodyMaterial, bubbleMaterial, partMaterials, screenMaterial, showFace, type PartMaterials } from './characterMaterials';
 import { BONES, type BoneKey, type CharacterKit } from './characterKit';
 import { applyTwoBone, newTwoBoneResult, solveTwoBone } from './ik';
-import { advancePhase, clipSpeeds, crouchPlayRate, ease, hipTwist, locomotionWeights, playRate, stepBodyYaw, type LocoWeights } from './locomotion';
+import { advancePhase, clipSpeeds, crouchPlayRate, ease, easeLimited, hipTwist, locomotionWeights, lookTurn, playRate, shortAngle, stepBodyYaw, waistTwist, type LocoWeights } from './locomotion';
 import { faceMaterial, showFaceCell } from './faceDecals';
-import { applyLookPose, lookClips, type BuiltLook, type BuiltPart } from './looks';
+import { applyLookPose, bodyView, lookClips, type BuiltLook, type BuiltPart } from './looks';
 import { gearParts, HELD_OFFSET, worldGearGeometry, type ModelId } from '../gear/gearModels';
 import { idleTumble, tumblePoseWeight, type Tumble } from './ragdollState';
 import { kickSway, leanFromAcceleration, restSpring, stepSpring, stepSway, toCharacterFrame, type Spring2 } from './springs';
@@ -80,6 +82,8 @@ export interface RigInput {
   groundAt: ((x: number, z: number, ceiling: number) => number | undefined) | null;
   /** 0 = full detail, 1 = no foot planting / look-at / springs, 2 = also half-rate animation, 3 = quarter rate. */
   detail: number;
+  /** Metres from the camera, when known (0: right here): fur stands up only near it. */
+  distance?: number;
 }
 
 export const restInput = (): RigInput => ({
@@ -113,6 +117,9 @@ type UpperClip = (typeof UPPER)[number];
 /** Bones a paint blob may stick to. */
 const BLOB_BONES: readonly BoneKey[] = ['hips', 'spine2', 'spine3', 'head', 'upperArmL', 'upperArmR', 'forearmL', 'forearmR', 'thighL', 'thighR', 'shinL', 'shinR'];
 const MAX_BLOBS = 6;
+
+/** Bones turned after the clips (procedural layers, ragdoll, foot planting): see `keepClipPose`. */
+const POSED_BONES: readonly BoneKey[] = ['hips', 'spine1', 'spine2', 'spine3', 'neck', 'head', 'upperArmL', 'forearmL', 'upperArmR', 'forearmR', 'thighL', 'shinL', 'footL', 'thighR', 'shinR', 'footR'];
 
 const UP = new Vector3(0, 1, 0);
 const tmpQ = new Quaternion();
@@ -194,10 +201,19 @@ export class CharacterRig {
   private legs: [Bone, Bone, Bone][] = [];
   private speeds: { walk: number; jog: number; sprint: number };
   private w: LocoWeights = { idle: 1, walk: 0, jog: 0, sprint: 0 };
+  private wantW: LocoWeights = { idle: 1, walk: 0, jog: 0, sprint: 0 };
   private phase = 0;
   private clock = 0;
   private body2 = { yaw: 0, turning: false };
   private twist = 0;
+  /** Face the aim at once on the next update (new, or put somewhere else), instead of turning round to it. */
+  private snapFacing = true;
+  /** How far the aim is off the lower body (radians): what the chest makes up. Kept while painted out. */
+  private aimOff = 0;
+  private lastFeet = new Vector3();
+  /** The clips' own pose of POSED_BONES, before anything was turned on top. */
+  private clipPose: Quaternion[] = POSED_BONES.map(() => new Quaternion());
+  private clipHips = new Vector3();
   private crouchW = 0;
   private crouchMove = 0;
   private airW = 0;
@@ -234,6 +250,11 @@ export class CharacterRig {
   private screens: { map: Texture; material: Material }[] = [];
   private faces: Texture[] = [];
   private blinking = false;
+  private mats: PartMaterials;
+  /** Whether the hair layers are drawn now (near the camera, and the graphics tier has them). */
+  private hair = true;
+  /** Springy parts with hair, and their geometry with and without it. */
+  private furryParts: { mesh: Mesh; full: BufferGeometry; bald: BufferGeometry }[] = [];
   private shadows: boolean;
   private shadowsOn = true;
   private skinnedExtras: SkinnedMesh[] = [];
@@ -259,18 +280,17 @@ export class CharacterRig {
     newShin: new Quaternion(),
   };
   private raycaster = new Raycaster();
+  private blobFrom = new Vector3();
   /** Step 2.6: pickup gear in the right hand (the starter blaster merged into the body is hidden meanwhile). */
-  private held: { pivot: Object3D; mesh: Mesh; geo: BufferGeometry | null; id: ModelId | 'none' | null; paint: string; full: number };
-  /** The body as drawn (another one after a `repaint`). */
-  private bodyGeo: BufferGeometry;
+  private held: { pivot: Object3D; mesh: Mesh; id: ModelId | 'none' | null; paint: string };
 
   constructor(
     readonly kit: CharacterKit,
-    readonly look: BuiltLook,
-    opts: { scale: number; paint: string; tint?: string; screenColor?: string; shadows?: boolean },
+    /** The look as drawn (the same one in another colour after a `repaint`). */
+    public look: BuiltLook,
+    opts: { quality?: QualityTier; scale: number; paint: string; tint?: string; screenColor?: string; shadows?: boolean },
   ) {
     this.scale = opts.scale;
-    this.bodyGeo = look.body;
     this.speeds = clipSpeeds(opts.scale);
     const scene = cloneSkeleton(kit.gltf.scene);
     let skinned: SkinnedMesh | null = null;
@@ -288,7 +308,8 @@ export class CharacterRig {
     extra.forEach((o) => o.removeFromParent());
     if (!skinned) throw new Error('rig has no skinned mesh');
     this.mesh = skinned;
-    const bodyMat = bodyMaterial(opts.tint);
+    const detail = CHARACTER_DETAIL[opts.quality ?? 'low'];
+    const bodyMat = bodyMaterial(opts.tint, detail, look.hairIndexCount > 0);
     this.ownMaterials.push(bodyMat);
     // The look's proportions: new rest positions and inverse bind matrices, big hands / feet / head.
     applyLookPose(scene, look);
@@ -304,7 +325,8 @@ export class CharacterRig {
     this.body.scale.setScalar(opts.scale);
     this.body.add(scene);
     this.root.add(this.body);
-    const mats = partMaterials();
+    const mats = partMaterials(detail);
+    this.mats = mats;
     // Static accessories in special materials: skinned to the same skeleton (one mesh per material).
     for (const ex of look.extras) {
       const m = new SkinnedMesh(ex.geometry, mats[ex.material]);
@@ -351,11 +373,17 @@ export class CharacterRig {
         this.ownMaterials.push(material);
         this.ownGeometries.push(map);
       } else if (part.geometry) {
-        const m = new Mesh(part.geometry, mats[part.material]);
+        const m = new Mesh(part.geometry, part.material === 'toy' && part.geometry.userData.bald ? mats.furry : mats[part.material]);
         m.castShadow = part.material !== 'glass' && this.shadows;
         if (part.material === 'glass') m.renderOrder = 2;
         g.add(m);
         this.partMeshes.push(m);
+        const bald = part.geometry.userData.bald as BufferGeometry | undefined;
+        if (bald) {
+          const furry = { mesh: m, full: part.geometry, bald };
+          this.furryParts.push(furry);
+          this.baldShadow(m, () => furry.bald);
+        }
       }
       if (part.kind === 'spring')
         this.springs.push({ group: g, base: part.quaternion.clone(), baseScale: part.scale.clone(), spring: restSpring(), opts: part.spring ?? {}, prev: new Vector3(), vel: new Vector3(), spin: 0, ready: false });
@@ -390,7 +418,9 @@ export class CharacterRig {
     heldMesh.position.set(...HELD_OFFSET);
     pivot.add(heldMesh);
     this.bones.handR.add(pivot);
-    this.held = { pivot, mesh: heldMesh, geo: null, id: null, paint: '', full: look.body.index?.count ?? 0 };
+    this.held = { pivot, mesh: heldMesh, id: null, paint: '' };
+    this.showBody();
+    this.baldShadow(this.mesh, () => bodyView(this.look, false, !this.held.id));
 
     // Dizzy stars and the shield bubble.
     starGeometry ??= new OctahedronGeometry(0.06, 0);
@@ -401,7 +431,7 @@ export class CharacterRig {
       this.stars.add(star);
     }
     // Stars are vertex-coloured by nothing, so give them their own yellow glow.
-    const starMat = partMaterials().glow.clone() as MeshStandardMaterial;
+    const starMat = mats.glow.clone() as MeshStandardMaterial;
     starMat.vertexColors = false;
     starMat.color.set('#ffe14d');
     starMat.emissive.set('#ffcc00');
@@ -421,7 +451,25 @@ export class CharacterRig {
     this.body.add(this.bubble);
 
     // Start standing in the idle pose (never a T-pose, even before the first update).
+    this.keepClipPose();
     this.update({ ...restInput(), dt: 0 });
+    this.snapFacing = true;
+  }
+
+  /** Remembers the pose the clips gave, for `restoreClipPose`. */
+  private keepClipPose(): void {
+    for (let i = 0; i < POSED_BONES.length; i++) this.clipPose[i].copy(this.bones[POSED_BONES[i]].quaternion);
+    this.clipHips.copy(this.bones.hips.position);
+  }
+
+  /**
+   * Undoes last frame's turns before the mixer runs. The mixer writes a bone only when the clips' value for it changed
+   * since last frame; with a pose that holds still (a frozen clock, a steady aim) it leaves the bone as it is, and the
+   * chest's and head's turns would be added again on top every frame: they spun round.
+   */
+  private restoreClipPose(): void {
+    for (let i = 0; i < POSED_BONES.length; i++) this.bones[POSED_BONES[i]].quaternion.copy(this.clipPose[i]);
+    this.bones.hips.position.copy(this.clipHips);
   }
 
   private action(name: string): AnimationAction {
@@ -461,15 +509,17 @@ export class CharacterRig {
     const dir = tmpV.set(dirX, dirY, dirZ);
     if (dir.lengthSq() < 1e-8) dir.set(0, 0, -1);
     dir.normalize();
-    this.raycaster.set(tmpV2.copy(point).addScaledVector(dir, -0.8), dir);
-    this.raycaster.far = 1.6;
-    const targets: Object3D[] = [this.mesh];
-    this.body.traverse((o) => {
-      if ((o as Mesh).isMesh && o !== this.mesh && o !== this.bubble && !this.blobs.includes(o as Mesh) && o.parent !== this.stars) targets.push(o);
-    });
-    const hits = this.raycaster.intersectObjects(targets, false);
-    const hitPoint = hits.length ? hits[0].point : point;
-    const normal = hits.length && hits[0].face ? hits[0].face.normal.clone().transformDirection(hits[0].object.matrixWorld) : dir.clone().negate();
+    const from = this.blobFrom.copy(point).addScaledVector(dir, -0.8);
+    // The body and its costume (skinned) by the cheap ray, then the springy parts, screens and held gear.
+    let hit = raySolid(this.mesh, from, dir, 1.6, this.look.hairIndexCount, this.look.solidIndexCount);
+    for (const m of this.skinnedExtras) hit = raySolid(m, from, dir, hit?.t ?? 1.6) ?? hit;
+    this.raycaster.set(from, dir);
+    this.raycaster.far = hit?.t ?? 1.6;
+    for (const f of this.furryParts) f.mesh.geometry = f.bald;
+    const near = this.raycaster.intersectObjects(this.held.mesh.visible ? [...this.partMeshes, this.held.mesh] : this.partMeshes, false)[0];
+    if (this.hair) for (const f of this.furryParts) f.mesh.geometry = f.full;
+    const hitPoint = near ? near.point : hit ? hit.point : point;
+    const normal = near?.face ? near.face.normal.clone().transformDirection(near.object.matrixWorld) : hit ? hit.normal : dir.clone().negate();
     // Nearest bone to stick to.
     let best: Bone = this.bones.spine2;
     let bestD = Infinity;
@@ -532,20 +582,11 @@ export class CharacterRig {
     h.paint = paint;
     if (!want) {
       h.mesh.visible = false;
-      this.mesh.geometry = this.bodyGeo;
+      this.showBody();
       this.muzzle.position.copy(this.look.muzzle.position);
       return;
     }
-    if (!h.geo) {
-      const g = new BufferGeometry();
-      g.setIndex(this.bodyGeo.index);
-      for (const [name, attr] of Object.entries(this.bodyGeo.attributes)) g.setAttribute(name, attr);
-      g.boundingSphere = this.bodyGeo.boundingSphere;
-      g.boundingBox = this.bodyGeo.boundingBox;
-      g.setDrawRange(0, h.full - this.look.blasterIndexCount);
-      h.geo = g;
-    }
-    this.mesh.geometry = h.geo;
+    this.showBody();
     if (want === 'none') {
       h.mesh.visible = false;
       return;
@@ -561,22 +602,47 @@ export class CharacterRig {
    * with the new colour (looks are cached per colour): only geometries with other vertex colours are swapped in.
    */
   repaint(look: BuiltLook, paint: string): void {
-    this.bodyGeo = this.mesh.geometry = look.body;
-    // What they hold is put on the new body by the next `holdGear`.
-    this.held.geo?.dispose();
-    this.held.geo = null;
+    this.look = look;
+    // What they hold is put back by the next `holdGear`.
     this.held.id = null;
     this.held.mesh.visible = false;
+    this.showBody();
     look.extras.forEach((e, i) => {
       if (this.skinnedExtras[i]) this.skinnedExtras[i].geometry = e.geometry;
     });
     const drawn = look.parts.filter((p) => p.geometry && !(p.kind === 'face' && p.face));
     drawn.forEach((p, i) => {
-      if (this.partMeshes[i]) this.partMeshes[i].geometry = p.geometry!;
+      const mesh = this.partMeshes[i];
+      if (!mesh) return;
+      mesh.geometry = p.geometry!;
+      const furry = this.furryParts.find((f) => f.mesh === mesh);
+      if (furry) {
+        furry.full = p.geometry!;
+        // (No hair of its own when the graphics have stepped down to low since.)
+        furry.bald = (p.geometry!.userData.bald as BufferGeometry | undefined) ?? p.geometry!;
+        if (!this.hair) mesh.geometry = furry.bald;
+      }
     });
     const bubble = this.bubble.material as MeshStandardMaterial;
     bubble.color.set(paint);
     bubble.emissive.set(paint);
+  }
+
+  /** Draws the body with its hair layers or not, and with the starter blaster unless pickup gear is in hand. */
+  private showBody(): void {
+    this.mesh.geometry = bodyView(this.look, this.hair, !this.held.id);
+  }
+
+  /** Shadows are cast by the solid figure: hair layers would only cost their triangles again. */
+  private baldShadow(mesh: Mesh, bald: () => BufferGeometry): void {
+    let range = mesh.geometry.drawRange;
+    mesh.onBeforeShadow = (_r, _o, _c, _s, geometry) => {
+      range = geometry.drawRange;
+      geometry.drawRange = bald().drawRange;
+    };
+    mesh.onAfterShadow = (_r, _o, _c, _s, geometry) => {
+      geometry.drawRange = range;
+    };
   }
 
   /** The muzzle in world space (where paint leaves the blaster). */
@@ -620,7 +686,9 @@ export class CharacterRig {
 
   update(inp: RigInput): void {
     // Far away: animate every 2nd or 4th frame with the time gathered meanwhile.
-    if (inp.detail >= 2) {
+    if (this.lastFeet.distanceToSquared(inp.feet) > ANIM.snapJump * ANIM.snapJump) this.snapFacing = true;
+    this.lastFeet.copy(inp.feet);
+    if (inp.detail >= 2 && !this.snapFacing) {
       const every = inp.detail >= 3 ? 4 : 2;
       this.skipDt += inp.dt;
       if (++this.skip % every !== 0) {
@@ -637,8 +705,17 @@ export class CharacterRig {
     const moving = speed > ANIM.standSpeed;
     const out = inp.out;
     // Painted out, the body keeps the facing it had (it must not swing round its feet as the aim turns).
-    if (!out) stepBodyYaw(this.body2, inp.yaw, moving || inp.special !== 'none', dt);
-    else this.body2.turning = false;
+    if (this.snapFacing) {
+      this.snapFacing = false;
+      this.body2.yaw = inp.yaw;
+      this.body2.turning = false;
+      this.aimOff = this.twist = this.lookYaw = this.lookPitch = 0;
+      for (const sp of this.springs) sp.ready = false;
+    }
+    if (!out) {
+      stepBodyYaw(this.body2, inp.yaw, moving || inp.special !== 'none', dt);
+      this.aimOff = shortAngle(inp.yaw - this.body2.yaw);
+    } else this.body2.turning = false;
     const facing = this.body2.yaw;
     // Walking direction relative to facing (positive = to the right).
     const s = Math.sin(facing);
@@ -651,14 +728,18 @@ export class CharacterRig {
       ht.twist = 0;
       ht.reverse = false;
     }
-    this.twist = ease(this.twist, ht.twist, 10, dt);
+    this.twist = easeLimited(this.twist, ht.twist, 10, ANIM.twistRate, dt);
 
     // Standing loops blend by speed; crouched, the CrouchWalk loop carries the stride at its own natural speed.
-    locomotionWeights(inp.crouched ? 0 : speed, this.speeds, this.w);
+    const want = locomotionWeights(inp.crouched ? 0 : speed, this.speeds, this.wantW);
     if (this.body2.turning && !moving) {
-      this.w.idle = 0.45;
-      this.w.walk = 0.55;
+      want.idle = 0.45;
+      want.walk = 0.55;
     }
+    this.w.idle = ease(this.w.idle, want.idle, ANIM.gaitFade, dt);
+    this.w.walk = ease(this.w.walk, want.walk, ANIM.gaitFade, dt);
+    this.w.jog = ease(this.w.jog, want.jog, ANIM.gaitFade, dt);
+    this.w.sprint = ease(this.w.sprint, want.sprint, ANIM.gaitFade, dt);
     if (inp.crouched) {
       const rate = crouchPlayRate(speed, this.scale);
       const next = this.phase + ((ht.reverse ? -rate : rate) * dt) / Math.max(1e-3, this.crouchDur);
@@ -783,7 +864,9 @@ export class CharacterRig {
     this.upper.AimFire.time = Math.min(0.6, this.fireT);
     this.upper.Cast.time = Math.min(0.49, this.castT);
     this.upper.HitChest.time = Math.min(0.32, this.hitT);
+    this.restoreClipPose();
     this.mixer.update(0);
+    this.keepClipPose();
 
     // --- Procedural layers on top.
     this.place(inp);
@@ -796,8 +879,8 @@ export class CharacterRig {
     const tumbling = this.tumble.phase === 'tumble';
     if (!tumbling) {
       // Hips toward a sideways walk; the chest turns back to the aim (plus whatever the legs lag behind the aim).
-      const aimOff = Math.atan2(Math.sin(inp.yaw - facing), Math.cos(inp.yaw - facing));
-      const hipYaw = -this.twist * (1 - sp);
+      const aimOff = this.aimOff;
+      const hipYaw = -waistTwist(this.twist, aimOff) * (1 - sp);
       rotateWorld(b.hips, UP, hipYaw);
       refresh(b.hips);
       refresh(b.spine1);
@@ -823,7 +906,7 @@ export class CharacterRig {
         tmpV2.subVectors(inp.lookAt, tmpV);
         const fx = tmpV2.dot(axisF);
         const lx = tmpV2.dot(axisL);
-        ly = Math.max(-ANIM.lookYaw, Math.min(ANIM.lookYaw, Math.atan2(lx, fx) - chestYaw - hipYaw));
+        ly = lookTurn(Math.atan2(lx, fx) - chestYaw - hipYaw, ANIM.lookYaw);
         lp = Math.max(-ANIM.lookPitch, Math.min(ANIM.lookPitch, -Math.atan2(tmpV2.y, Math.hypot(fx, lx))));
       }
       this.lookYaw = ease(this.lookYaw, out ? 0 : ly, 8, dt);
@@ -871,12 +954,19 @@ export class CharacterRig {
       for (const map of this.faces) showFaceCell(map, inp.face, blinking);
     }
     // Shadows only near the camera; culling off while a ragdoll may carry the body outside its bounds.
+    // Hair only near the camera, by the graphics tier as it is now (a phone may step down in the middle of a round).
+    const hair = (inp.distance ?? 0) < CHARACTER_DETAIL[useGameStore.getState().quality].furDistance;
+    if (hair !== this.hair) {
+      this.hair = hair;
+      this.showBody();
+      for (const f of this.furryParts) f.mesh.geometry = hair ? f.full : f.bald;
+    }
     const shadowsOn = this.shadows && inp.detail <= 1;
     if (shadowsOn !== this.shadowsOn) {
       this.shadowsOn = shadowsOn;
       this.mesh.castShadow = shadowsOn;
-      for (const m of this.skinnedExtras) m.castShadow = shadowsOn && m.material !== partMaterials().glass;
-      for (const m of this.partMeshes) m.castShadow = shadowsOn && m.material !== partMaterials().glass;
+      for (const m of this.skinnedExtras) m.castShadow = shadowsOn && m.material !== this.mats.glass;
+      for (const m of this.partMeshes) m.castShadow = shadowsOn && m.material !== this.mats.glass;
     }
     const cull = this.tumble.phase === 'off';
     if (this.mesh.frustumCulled !== cull) {
@@ -970,6 +1060,7 @@ export class CharacterRig {
     this.ragdollSource = null;
     this.ragdollPose.clear();
     this.tumbleOffset.set(0, 0, 0);
+    this.snapFacing = true;
     this.clearBlobs();
   }
 

@@ -162,6 +162,27 @@ never "kill", "damage", "die").
   `MatchRuntime.endNow`, `endReason: 'host'`. Every pause card shows the round's length and target (`PauseScore`).
 - Hiders are drawn with empty hands (`holdGear('none')`).
 - Seeker bots wade into ball pits (`pitLooks`) and glance into one they pass (`pitBeside`).
+- What a character is made of is a per-vertex attribute, `surf` (kind, fur layer, fur length, drawn size), next to its
+  colour; `characters/surfaces.ts` draws every kind (fur, tabby, metal, bare, cloth, knit, rubber, leather, feather,
+  slime, skin, denim, plastic) in one shader patch from one 256 px tile made in code, so a character with its costume
+  stays one mesh. In `lookSpecs.ts` use `s.as('leather')` before the shapes it applies to (`as('fur', 0.03)`: hair 3 cm
+  long) and `surfaces` / `frontSurfaces` / `fur` / `furOf` for body regions. Patterns are laid out in the rest pose.
+- Fur is hair layers merged into the same mesh (`furLayers` in `looks.ts`; none inside painted faces), so no extra draw
+  calls; how many per graphics tier, and how near the camera must be, is `CHARACTER_DETAIL` in constants (low: none).
+- `Shapes` gives small shapes few triangles by itself; triangle budgets are in `surfaces.test.ts`.
+- `CharacterRig` turns bones on top of the clips' pose. three's mixer writes a bone only when the clips' value changed,
+  so the rig puts the clips' own pose back before every mixer update (`restoreClipPose`). Any new layer that turns a
+  bone must have that bone in `POSED_BONES`, or it spins whenever the pose holds still.
+- The lower body eases round to the aim (`stepBodyYaw`); the chest is never drawn over `ANIM.maxChestTurn` off it. A new
+  rig, a respawn or a jump over `ANIM.snapJump` faces the aim at once.
+- Worn things lie on the body: `c.skin` / `ring` / `overShoulder` find its surface, `c.worn` gives a strap the skin weights under
+  it (`limb`: one leg or arm only; `rigid`: buckles). `costume.test.ts` fails on anything hovering or a strap over 5 cm off.
+- `buildLook` pads hips, knees and wrists inside (`pad`): the mannequin's separate shells gape there (seen in the live game too).
+- Hair follows the tier as it is now and the distance (`RigInput.distance`, `furDistance`), body and springy parts alike, by draw
+  range (`bodyView`: hair, solid, blaster in one index buffer). Shadows are always drawn without hair (`onBeforeShadow`).
+- Blobs find the figure with `solidRay.ts` (no hair, no skinning of every vertex) instead of three's ray cast.
+- In the surface shader the `discard` between hairs comes after the last derivative; keep it there.
+- `CharacterRig.look` is the look as drawn: `repaint` (a found hider) swaps in the same look in another colour, hair and all (tested).
 - Map looks are data too: `theme.cover` / `particles` / `skyBody` / `fog.density`, `map.scatter`, `map.grass`,
   `map.effects` (fire, hologram, lightShaft, screen); all documented in `mapTypes.ts` and checked by
   `validateMap`, including budgets (fire lights count toward the 8 point lights). Check performance with `?stats`.
@@ -517,6 +538,32 @@ never "kill", "damage", "die").
     check one bot on one map, not that ragdolls never sink anywhere.
   - Big Bonk's 2.0 m capsule is taller than the nav grid's headroom: he can't fit everywhere bots can (no low
     ceilings on the current maps).
+- **Character surfaces and turning:**
+  - `CharacterRig.test.ts`: the real rig at 60 steps a second through what once spun or snapped (frozen clock, steady aim,
+    sideways / backwards walking, setting off, turning across the half-turn seam, looking at something circling behind),
+    teleport, long pause. 10 of its 11 cases fail on the code before the fix.
+  - `CharacterRig.test.ts` also: every bone still over 300 frozen updates, hair shed on a live step to low and far away, the blob ray
+    against three's.
+  - `costume.test.ts`: nothing hovers; straps lie on the body at rest, idle, walking and sprinting (every character, three bots).
+  - `surfaces.test.ts`: surface tags, hair only on fur and never in faces, the tile, triangle budgets for every look.
+  - `locomotion.test.ts`: easing round, no flipping between forwards and backwards, head turn, waist limit.
+  - Spinning, person-frames over 720 degrees a second (first ~25 s, from the drawn bones), before -> now (merged with 6227dff):
+    one-device rounds on village 8 -> 0, park 74 -> 3; relay on training as the host sees it 1153 -> 9, as a guest sees it
+    1232 -> 5. Chest against hips reached about 178 degrees before, 81 at most now. What is left: each rig's first drawn frames (it
+    faces the aim at once) and bots turning at their full 400 degrees a second while the hips swing (at most 815).
+  - Triangles per character at high, shadows not counted: 23k (bot) to 81k (Big Bonk), 3-10 draw calls; the joint padding is about 1.4-2k of it.
+  - Frame time with 8 characters 5 m away, village, before the review fixes: high 1136 -> 1164 ms, medium 668 -> 700 ms (+5%).
+  - Nothing automatic proves the surface shader compiles or looks right: judged by eye in screenshots after the merge (everyone
+    from front, three-quarter, side and back; 5 m on park high, mall medium, village low; the eight Free-for-All colours on
+    bots; a bot's tumble and get-up on training at medium). Paint blobs, shield, dizzy stars and the picker were looked at before the
+    review fixes only.
+  - No real phone or GPU. The live step-down shedding hair is unit-tested, not watched in a browser. After it the material
+    keeps its fur variant (a cheap test per pixel), only the hair triangles go.
+  - The tumble was watched for one bot; playable characters tumbling (tails, ears) were not.
+  - Practice was not measured for spinning on its own (it draws the same rig, for the local player only).
+  - Fur edges are cut out pixel by pixel (no blending), so close up they look a little grainy. A small notch can show at the outer hip
+    between thigh and waist from some angles.
+  - The smoke scripts (Team Splat, multiplayer, touch) were not run on this branch.
 - **Gear glue not covered:** nothing automatically proves `GearWorld.tsx` (drawn pickups, drops, mines, shields and
   their Rapier sensor colliders), the gear parts of `PaintSystem.tsx` (hits by shot kind, splashes on the ground, the
   hose push, the Long Drip zoom, Lucky Glob launch and the sputter, cancelling on pause / paint-out / stun), the view

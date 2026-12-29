@@ -209,6 +209,15 @@ const rails: PropBuilder = (k, p) => {
   for (let i = 0; i <= n; i++) k.look({ c: '#6a6660', m: 0.65, r: 0.4 }).lathe([[0.05, 0], [0.05, 0.05], [0.024, 0.09], [0.024, h - 0.1], [0.036, h - 0.06], [0.036, h]], 8, -w / 2 + (i * w) / n, 0, 0);
 };
 
+/** A sloping handrail beside a ramp climbing toward +x from the origin, `size` run x rise: round rail on brackets, foot rail. */
+const slopeRail: PropBuilder = (k, p) => {
+  const [run, rise] = p.size!;
+  const at = (t: number, y: number): P3 => [run * t, rise * t + y, 0];
+  k.look({ c: '#a08a5a', m: 0.7, r: 0.35 }).tube([[-0.3, 1.02, 0], at(0, 1.04), at(1, 1.04), [run + 0.3, rise + 1.02, 0]], 0.042, 7);
+  k.look({ c: '#4a4846', m: 0.6, r: 0.45 }).tube([at(0, 0.04), at(1, 0.04)], 0.04, 5);
+  for (let i = 0; i <= 5; i++) k.look({ c: '#6a6660', m: 0.65, r: 0.4 }).tube([at(i / 5, 0), at(i / 5, 1.02)], 0.024, 6);
+};
+
 /** The same round a half circle of radius `size[0]` (centre at the origin, bulging toward +x), height `size[1]`. */
 const railsRound: PropBuilder = (k, p) => {
   const [r, h] = p.size!;
@@ -337,4 +346,4 @@ const giantFood: PropBuilder = (k, p) => {
   }
 };
 
-export const BUILD_PROPS = { sign, blade, banner, menuBoard, awning, shopfront, pillar, rails, railsRound, fascia, fasciaRound, pendant, downlight, exitSign, liftDoor, coffers, sheen, stallArch, giantFood } satisfies Record<string, PropBuilder>;
+export const BUILD_PROPS = { sign, blade, banner, menuBoard, awning, shopfront, pillar, rails, slopeRail, railsRound, fascia, fasciaRound, pendant, downlight, exitSign, liftDoor, coffers, sheen, stallArch, giantFood } satisfies Record<string, PropBuilder>;

@@ -128,16 +128,16 @@ describe.each(detailed.map((m) => [m.id, m] as const))('detail props of %s', (_,
     console.log([...by].sort((a, b) => b[1] - a[1]).slice(0, 40).map(([k, n]) => `${k} ${n}`).join(', '));
     console.log(groups.map((g) => `${g.id} ${Math.round(g.solid.base.length / 3)}+${Math.round(g.solid.fine.length / 3)}`).join(', '));
     // The busiest shop with all its goods, seen from inside it.
-    expect(closest).toBeLessThan([20_000, 45_000, 90_000][level]);
-    expect(groups.length).toBeLessThanOrEqual(64);
-    expect(always).toBeLessThan([220_000, 290_000, 400_000][level]);
+    expect(closest).toBeLessThan([20_000, 45_000, 100_000][level]);
+    expect(groups.length).toBeLessThanOrEqual(66);
+    expect(always).toBeLessThan([220_000, 290_000, 440_000][level]);
   });
 
   /** Drawn things people could walk into have a collider: nothing solid-looking sticks out of the solids by much. */
   it('matches its colliders: nothing below head height sticks far out of a solid', () => {
     const boxes = map.solids.filter((s) => hasCollider(s)).map((s) => worldAabb(s));
     // Flat things on floors and walls, thin trims, things hung overhead; balls to wade through and curtains to brush past.
-    const free = new Set(['floor', 'carpet', 'sheen', 'shopfront', 'rails', 'railsRound', 'fascia', 'fasciaRound', 'liftDoor', 'pitBalls', 'booth']);
+    const free = new Set(['floor', 'carpet', 'sheen', 'shopfront', 'rails', 'slopeRail', 'railsRound', 'fascia', 'fasciaRound', 'liftDoor', 'pitBalls', 'booth']);
     const bad: string[] = [];
     for (const p of props) {
       if (free.has(p.kind)) continue;

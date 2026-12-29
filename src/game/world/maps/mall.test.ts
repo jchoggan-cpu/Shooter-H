@@ -159,6 +159,11 @@ describe('Starlight Mall furniture', () => {
     }
   });
 
+  it('has no material left over that nothing uses', () => {
+    const used = new Set([...mallMap.solids.flatMap((s) => (s.shape === 'model' ? [] : [s.material])), ...mallMap.movers!.flatMap((m) => Object.values(m.materials))]);
+    expect(Object.keys(mallMap.materials).filter((m) => !used.has(m))).toEqual([]);
+  });
+
   it('draws nothing for a hidden collider without a prop near it', () => {
     const at = mallMap.detail!.props.map((p) => p.position);
     const ring = mallMap.detail!.carousels![0].position;

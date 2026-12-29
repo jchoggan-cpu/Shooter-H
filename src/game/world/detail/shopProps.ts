@@ -264,8 +264,7 @@ const planter: PropBuilder = (k, p) => {
   }
 };
 
-const mannequinBlob = (pose: number, skin: string, top: string, legs: string): Blob => ({
-  limbs: [
+const figure = (pose: number) => [
     lump([0, 1.72, 0], 0.095, 0, { k: 0.03 }),
     lump([0, 1.65, -0.025], 0.07, 0, { k: 0.03 }),
     limb([0, 1.5, 0], [0, 1.62, 0], 0.045, 0.042),
@@ -283,7 +282,10 @@ const mannequinBlob = (pose: number, skin: string, top: string, legs: string): B
           limb([-0.19, 1.41, 0], [-0.36, 1.26, -0.04], 0.058, 0.042, 1, { k: 0.03 }),
           limb([-0.36, 1.26, -0.04], [-0.42, 1.5, -0.12], 0.038, 0.03, 0, { k: 0.015 }),
         ]),
-  ],
+];
+const POSES = [figure(0), figure(1)];
+const mannequinBlob = (pose: number, skin: string, top: string, legs: string): Blob => ({
+  limbs: POSES[pose],
   palette: [{ c: skin, r: 0.4 }, { c: top, r: 0.9 }, { c: legs, r: 0.9 }, { c: '#3a2c28', r: 0.5 }],
 });
 const figures = new Map<string, ReturnType<typeof blobPool>>();

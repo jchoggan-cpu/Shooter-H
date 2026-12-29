@@ -44,8 +44,7 @@ export const carouselBob = (t: number, slot: number) => CAROUSEL.bobBy * Math.si
 
 export type Rider = 'horse' | 'rabbit' | 'fox' | 'seahorse';
 
-const horse = (coat: string, mane: string): Blob => ({
-  limbs: [
+const HORSE = [
     limb([0, 0.0, 0.28], [0, 0.02, -0.24], 0.195, 0.19, 0, { k: 0.1 }),
     lump([0, 0.03, -0.33], 0.185, 0, { k: 0.1 }),
     lump([0, 0.05, 0.37], 0.205, 0, { k: 0.1 }),
@@ -78,7 +77,9 @@ const horse = (coat: string, mane: string): Blob => ({
     limb([0, 0.64, -0.6], [0.01, 0.56, -0.72], 0.035, 0.015, 1, { k: 0.01 }),
     ...chain([[0, 0.14, 0.52, 0.045], [0, 0.23, 0.66, 0.07], [0.02, 0.08, 0.82, 0.088], [-0.01, -0.18, 0.84, 0.066], [0.02, -0.38, 0.96, 0.016]], 1, { k: 0.02 }),
     limb([0.02, 0.05, 0.8], [0.09, -0.24, 0.92], 0.05, 0.014, 1, { k: 0.015 }),
-  ],
+];
+const horse = (coat: string, mane: string): Blob => ({
+  limbs: HORSE,
   palette: [{ c: coat, r: 0.32 }, { c: mane, r: 0.5 }, { c: '#120f12', r: 0.15 }, { c: '#3a2a20', r: 0.4 }],
 });
 

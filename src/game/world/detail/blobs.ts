@@ -41,10 +41,37 @@ function limbDistance(l: Limb, sx: number, x: number, y: number, z: number): num
   return Math.hypot(px - bx * t, py - by * t, pz - bz * t) - (l.ra + (l.rb - l.ra) * t);
 }
 
-/** The creature's skin as a pool, sampled every `cell` metres (0.03 fine, 0.05 coarse). */
+interface Skin {
+  pool: Pool;
+  /** Palette entry of each vertex. */
+  dye: number[];
+}
+/** Skins already made, by their limbs' list and cell: a herd in different colours is shaped once. */
+const skins = new WeakMap<Limb[], Map<number, Skin>>();
+
+/** The creature's skin as a pool, sampled every `cell` metres (0.04 fine, 0.08 coarse), in its colours. */
 export function blobPool(blob: Blob, cell: number): Pool {
+  if (!skins.has(blob.limbs)) skins.set(blob.limbs, new Map());
+  const made = skins.get(blob.limbs)!;
+  if (!made.has(cell)) made.set(cell, shape(blob.limbs, cell));
+  const { pool, dye } = made.get(cell)!;
+  const out = new Pool();
+  Object.assign(out, { pos: pool.pos, nor: pool.nor, uv: pool.uv, base: pool.base });
+  const colours = blob.palette.map((p) => {
+    const c = new Color(p.c);
+    return [Math.sqrt(c.r), Math.sqrt(c.g), Math.sqrt(c.b), (p.r ?? 0.45) * 255] as const; // square roots: see geoKit
+  });
+  for (const d of dye) {
+    const c = colours[d] ?? colours[0];
+    out.col.push(c[0], c[1], c[2], 1);
+    out.surf.push(c[3], 0, 0, 0);
+  }
+  return out;
+}
+
+function shape(limbs: Limb[], cell: number): Skin {
   const flatLimbs: { l: Limb; sx: number; r: number }[] = [];
-  for (const l of blob.limbs) {
+  for (const l of limbs) {
     flatLimbs.push({ l, sx: 1, r: Math.max(l.ra, l.rb) });
     if (l.pair) flatLimbs.push({ l, sx: -1, r: Math.max(l.ra, l.rb) });
   }
@@ -87,10 +114,7 @@ export function blobPool(blob: Blob, cell: number): Pool {
   for (let k = 0; k < n[2]; k++) for (let j = 0; j < n[1]; j++) for (let i = 0; i < n[0]; i++) grid[at(i, j, k)] = field(lo[0] + i * cell, lo[1] + j * cell, lo[2] + k * cell);
 
   const pool = new Pool();
-  const colours = blob.palette.map((p) => {
-    const c = new Color(p.c);
-    return [Math.sqrt(c.r), Math.sqrt(c.g), Math.sqrt(c.b), (p.r ?? 0.45) * 255] as const; // square roots: see geoKit
-  });
+  const dye: number[] = [];
   const vert = new Int32Array(grid.length).fill(-1);
   const corner = [0, 1, 2, 3, 4, 5, 6, 7].map((b) => [b & 1, (b >> 1) & 1, (b >> 2) & 1]);
   const edges: [number, number][] = [];
@@ -119,10 +143,8 @@ export function blobPool(blob: Blob, cell: number): Pool {
         vert[at(i, j, k)] = pool.vertices;
         pool.pos.push(px, py, pz);
         pool.nor.push(g[0] / l, g[1] / l, g[2] / l);
-        const c = colours[skin(px, py, pz)] ?? colours[0];
-        pool.col.push(c[0], c[1], c[2], 1);
+        dye.push(skin(px, py, pz));
         pool.uv.push(0.002, 0.002);
-        pool.surf.push(c[3], 0, 0, 0);
       }
   // A quad for every grid edge the skin crosses, joining the four cells round it.
   const step = [1, n[0], n[0] * n[1]];
@@ -141,7 +163,7 @@ export function blobPool(blob: Blob, cell: number): Pool {
           else pool.base.push(p, r, q, p, s, r);
         }
       }
-  return pool;
+  return { pool, dye };
 }
 
 /** Shorthand for a limb. */

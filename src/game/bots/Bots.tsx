@@ -359,7 +359,7 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
     const age = time - sim.sightAt[i];
     if (age <= 0) return sim.sightClear[i] === 1; // already checked this think
     // Crouched down in a ball pit and not close by: out of sight (the balls stop no ray).
-    if (hiddenInPit(match.map.ballPits, o.feet.x, o.feet.y, o.feet.z, o.look.crouched || o.look.special === 'slide', sim.feet.x, sim.feet.y + sim.variant.eyeHeight, sim.feet.z)) {
+    if (hiddenInPit(match.map.ballPits, o.feet.x, o.feet.y, o.feet.z, o.look.crouched || o.look.special === 'slide', sim.feet.x, sim.feet.y + sim.variant.eyeHeight, sim.feet.z, match.sinceShot(i))) {
       sim.sightClear[i] = 0;
       sim.sightAt[i] = time;
       return false;

@@ -32,6 +32,33 @@ describe('playground physics', () => {
     expect(t).toBeGreaterThan(0.2);
   });
 
+  describe.each(kinds)('%s clearly answers one push', (kind) => {
+    /** How far it turns from where it rested (rad), at its furthest, after one push at `off` m sideways of its middle. */
+    const answer = (index: number, off: number, d: [number, number, number], strength: number, runner: boolean) => {
+      const item = def(kind);
+      const s = restSwinger(item, index);
+      const from = s.a;
+      const p = at(item);
+      pushSwinger(item, s, p.x + off, p.y, p.z, ...d, strength, runner);
+      let far = 0;
+      let turned = 0;
+      for (let i = 0; i < 240 && s.awake; i++) {
+        turned += s.va / 60;
+        stepSwinger(item, s, 1 / 60);
+        far = Math.max(far, SWINGER_KINDS[kind].motion.startsWith('spin') ? Math.abs(turned) : Math.hypot(s.a - from, s.b));
+      }
+      return far;
+    };
+    const sides = kind === 'seesaw' ? [-1.7, -0.6, 0.6, 1.7] : kind === 'merry' ? [-1.8, -0.7, 0, 0.7, 1.8] : [-0.25, 0, 0.25];
+    it.each([0, 1])('from a paintball and from someone running into it (at rest the %s way)', (index) => {
+      for (const off of sides)
+        for (const dir of [-1, 1]) {
+          expect(answer(index, off, [0, -0.1, dir], SWINGERS.paint, false), `paint at ${off}, ${dir}`).toBeGreaterThan(0.17);
+          expect(answer(index, off, [0, 0, dir], 5.5 * SWINGERS.bump, true), `bump at ${off}, ${dir}`).toBeGreaterThan(0.25);
+        }
+    });
+  });
+
   it('asleep, nothing changes', () => {
     const s = restSwinger(def('swing'));
     stepSwinger(def('swing'), s, 1);

@@ -52,6 +52,44 @@ describe('Rainbow Park', () => {
     }
   });
 
+  it('a flag dropped from a nest lands on the deck below, from a tunnel by a way out, from a pit beside it: never in a pit', () => {
+    const inPit = (x: number, z: number) => map.ballPits!.some((p) => x > p.rect[0] - 0.4 && x < p.rect[2] + 0.4 && z > p.rect[1] - 0.4 && z < p.rect[3] + 0.4);
+    for (const c of map.climbs!.filter((k) => /net/.test(k.id)))
+      for (const [dx, dz] of [[0.8, 0.8], [-0.8, 0.8], [0.8, -0.8], [-0.8, -0.8]]) {
+        const [x, z] = [c.position[0] + dx, dz];
+        const at = flagDropSpot(nav, x, c.position[1] + c.height, z, map)!;
+        expect(Math.hypot(at[0] - x, at[2] - z), c.id).toBeLessThan(2.5);
+        expect(at[1]).toBeCloseTo(3, 1);
+      }
+    const outs = map.climbs!.filter((k) => /stump|house/.test(k.id)).map((k) => k.position);
+    for (const [x0, z0, x1, z1] of map.underground!.rects)
+      for (let x = x0 + 0.5; x < x1; x += 1)
+        for (let z = z0 + 0.5; z < z1; z += 1) {
+          const at = flagDropSpot(nav, x, map.underground!.floor, z, map)!;
+          expect(inPit(at[0], at[2]), `${x}, ${z} -> ${at}`).toBe(false);
+          expect(at[1]).toBeGreaterThan(-0.1);
+          expect(Math.min(...outs.map((o) => Math.hypot(o[0] - at[0], o[2] - at[2])))).toBeLessThan(4);
+        }
+    for (const p of map.ballPits!)
+      for (let x = p.rect[0] + 0.5; x < p.rect[2]; x += 1)
+        for (let z = p.rect[1] + 0.5; z < p.rect[3]; z += 1) {
+          const at = flagDropSpot(nav, x, p.floor, z, map)!;
+          expect(inPit(at[0], at[2]), `${x}, ${z} -> ${at}`).toBe(false);
+          expect(Math.hypot(at[0] - x, at[2] - z)).toBeLessThan(7);
+        }
+  });
+
+  it('the garden houses have no open slot over the door', () => {
+    for (const s of [1, -1])
+      for (let z = -0.7; z <= 0.7; z += 0.1)
+        for (let y = 2.1; y < 2.35; y += 0.05)
+          expect(map.solids.some((o) => {
+            if (/roof/.test(o.id)) return false; // tilted: its box says nothing
+            const b = worldAabb(o);
+            return b.min[0] < 11.45 && b.max[0] > 11.45 && b.min[1] <= y && b.max[1] >= y && b.min[2] <= s * 20 + z && b.max[2] >= s * 20 + z;
+          }), `${y.toFixed(2)}, ${z.toFixed(2)}`).toBe(true);
+  });
+
   it('tunnels are closed: solid lawn or a lid over every spot but the shafts, and walls all round', () => {
     const holes = map.climbs!.filter((c) => /stump|house/.test(c.id)).map((c) => c.position);
     for (const [x0, z0, x1, z1] of map.underground!.rects)
@@ -96,7 +134,7 @@ describe('Rainbow Park', () => {
   });
 
   it('fits the budgets and the network position range', () => {
-    expect(map.solids.length).toBeLessThan(1450);
+    expect(map.solids.length).toBeLessThan(1480);
     expect(map.underground!.lamps!.length).toBeLessThanOrEqual(MAX_LAMPS);
     for (const p of map.bouncePads!) expect(p.launch).toBeLessThanOrEqual(BOUNCE_PADS.maxLaunch);
     expect(map.underground!.floor).toBeGreaterThan(-60); // the pose guard's lowest height (session.ts)

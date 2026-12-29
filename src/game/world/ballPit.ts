@@ -18,9 +18,10 @@ export function pitAt(pits: readonly BallPitDef[] | undefined, x: number, y: num
   return -1;
 }
 
-/** Whether someone crouched in the balls is out of sight from (ex, ey, ez): deep enough, and the eye not close by. */
-export function hiddenInPit(pits: readonly BallPitDef[] | undefined, x: number, y: number, z: number, crouched: boolean, ex: number, ey: number, ez: number): boolean {
-  if (!pits || !crouched || pitAt(pits, x, y, z, BALL_PIT.hideDepth) < 0) return false;
+/** Whether someone crouched in the balls is out of sight from (ex, ey, ez): deep enough, the eye not close by, and
+ *  no paint fired in the last `seenAfterShot` s. */
+export function hiddenInPit(pits: readonly BallPitDef[] | undefined, x: number, y: number, z: number, crouched: boolean, ex: number, ey: number, ez: number, sinceShot = Infinity): boolean {
+  if (!pits || !crouched || sinceShot < BALL_PIT.seenAfterShot || pitAt(pits, x, y, z, BALL_PIT.hideDepth) < 0) return false;
   return Math.hypot(ex - x, ey - y, ez - z) > BALL_PIT.seeWithin;
 }
 
@@ -29,8 +30,11 @@ export interface TrapState {
   charge: number;
   /** Seconds it stays open. */
   open: number;
+  /** While it is open and they stand on it: the way (m/s) they are drawn to its middle, so the rim never holds them up. */
+  pullX: number;
+  pullZ: number;
 }
-export const freshTrap = (): TrapState => ({ charge: 0, open: 0 });
+export const freshTrap = (): TrapState => ({ charge: 0, open: 0, pullX: 0, pullZ: 0 });
 
 /**
  * One step of a trapdoor for one player: it opens after `crouchTime` s crouched on it, or `standTime` s standing still
@@ -40,13 +44,26 @@ export const freshTrap = (): TrapState => ({ charge: 0, open: 0 });
 export function stepTrapdoor(s: TrapState, pit: BallPitDef, x: number, y: number, z: number, radius: number, grounded: boolean, crouched: boolean, speed: number, dt: number): boolean {
   const door = pit.trapdoor;
   if (!door) return false;
-  s.open = Math.max(0, s.open - dt);
-  const on = inRect(door.rect, x, z) && Math.abs(y - pit.floor) < 0.15;
+  s.pullX = s.pullZ = 0;
+  const on = inRect(door.rect, x, z, -0.1) && Math.abs(y - pit.floor) < 0.15;
   if (on && grounded && s.open <= 0 && (crouched || speed < BALL_PIT.stillSpeed)) s.charge += dt / (crouched ? BALL_PIT.crouchTime : BALL_PIT.standTime);
   else s.charge = 0;
   if (s.charge >= 1) {
     s.charge = 0;
     s.open = BALL_PIT.openTime;
+  }
+  if (s.open > 0) {
+    if (y > pit.floor - 2 && y < pit.floor + 0.6 && inRect(door.rect, x, z, 0.2)) {
+      // It waits for them, and keeps them off the edge all the way through: every opening ends in a drop.
+      const dx = (door.rect[0] + door.rect[2]) / 2 - x;
+      const dz = (door.rect[1] + door.rect[3]) / 2 - z;
+      const d = Math.hypot(dx, dz);
+      if (d > 0.02) {
+        const v = Math.min(BALL_PIT.drawIn, d * 8);
+        s.pullX = (dx / d) * v;
+        s.pullZ = (dz / d) * v;
+      }
+    } else s.open = Math.max(0, s.open - dt);
   }
   if (!inRect(door.rect, x, z, radius)) return false;
   return s.open > 0 || y < pit.floor - 0.03;

@@ -20,7 +20,7 @@ export const swingerEvents: { listener: ((kind: SwingerDef['kind'], x: number, y
  * The playground things that move (map.swingers): one draw call per half of the map (swingersGeometry), nudged by paint (paintSweep.ts) and by people
  * running into them, settled by swingers.ts. Looks only, on each device; what sleeps costs no work.
  */
-export function Swingers({ map, match, eye, onPaint }: { map: GameMap; match: MatchRuntime | null; eye: PlayerEye; onPaint?: (x: number, y: number, z: number, color: string) => void }) {
+export function Swingers({ map, match, eye, onPaint, shadows = true }: { map: GameMap; match: MatchRuntime | null; eye: PlayerEye; onPaint?: (x: number, y: number, z: number, color: string) => void; shadows?: boolean }) {
   const kit = useMemo(() => {
     const defs = map.swingers ?? [];
     const material = new MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.55, metalness: 0.05 });
@@ -36,7 +36,7 @@ export function Swingers({ map, match, eye, onPaint }: { map: GameMap; match: Ma
       });
       // Bones placed straight in the world (no parents), with nothing to undo at rest.
       mesh.bind(new Skeleton(bones, bones.map(() => new Matrix4())), new Matrix4());
-      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.receiveShadow = true;
       const box = new Box3();
       for (const i of ids) box.expandByPoint(new Vector3(...defs[i].position));
       mesh.boundingSphere = box.getBoundingSphere(new Sphere());
@@ -72,6 +72,10 @@ export function Swingers({ map, match, eye, onPaint }: { map: GameMap; match: Ma
     kit.defs.forEach((_, i) => place(i));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kit]);
+  // Shadows on the high tier only: they draw every moving thing a second time.
+  useLayoutEffect(() => {
+    for (const m of kit.meshes) m.castShadow = shadows;
+  }, [kit, shadows]);
   useEffect(
     () => () => {
       kit.material.dispose();

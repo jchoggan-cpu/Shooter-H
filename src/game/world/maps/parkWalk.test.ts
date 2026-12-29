@@ -49,7 +49,7 @@ class Walker {
   time = 0;
   private hitCeiling = false;
   private readonly climb = freshClimb();
-  private readonly trap = freshTrap();
+  readonly trap = freshTrap();
   private readonly controller = world.createCharacterController(CHARACTER.offset);
   private readonly body: RAPIER.RigidBody;
   private readonly collider: RAPIER.Collider;
@@ -84,6 +84,7 @@ class Walker {
     map.ballPits!.forEach((p, k) => {
       if (f.x < p.rect[0] || f.x > p.rect[2] || f.z < p.rect[1] || f.z > p.rect[3]) return;
       if (stepTrapdoor(this.trap, p, f.x, f.y, f.z, this.radius, this.grounded, this.crouched, Math.hypot(this.vel.x, this.vel.z), dt)) lid = lids[k];
+      if (this.trap.pullX || this.trap.pullZ) this.vel = { x: this.trap.pullX, z: this.trap.pullZ };
     });
     const desired = { x: this.vel.x * dt, y: this.vertical.vy * dt, z: this.vel.z * dt };
     this.collider.setTranslation({ x: f.x, y: f.y + this.radius + this.half, z: f.z });
@@ -123,6 +124,58 @@ class Walker {
 
 const sizes = [...Object.values(CHARACTERS)].map((c) => ({ name: c.name, r: c.radius, h: c.height })).sort((a, b) => a.r - b.r);
 const people = [sizes[0], { name: 'middle', r: PLAYER.radius, h: PLAYER.height }, sizes[sizes.length - 1]];
+
+describe.each(sizes)('the trapdoor and $name', ({ r, h }) => {
+  it.each([true, false])('drops them from every spot it opens at (crouched: %s)', (crouched) => {
+    let opened = 0;
+    for (const p of map.ballPits!) {
+      const [x0, z0, x1, z1] = p.trapdoor!.rect;
+      for (let i = 0; i <= 10; i++)
+        for (let k = 0; k <= 10; k++) {
+          const w = new Walker(r, h, x0 + ((x1 - x0) * i) / 10, p.floor, z0 + ((z1 - z0) * k) / 10);
+          w.crouched = crouched;
+          let opens = 0;
+          const start = w.where();
+          for (let t = 0, end = 180; t < end && w.feet.y > -3; t++) {
+            const was = w.trap.open;
+            w.step(0, 0);
+            if (was <= 0 && w.trap.open > 0) {
+              opens++;
+              end = t + 120;
+            }
+          }
+          if (opens) {
+            opened++;
+            expect(w.feet.y, `opened at ${start} but no drop`).toBeLessThan(-3);
+            expect(opens).toBe(1);
+          }
+          w.free();
+        }
+    }
+    expect(opened).toBeGreaterThan(80); // a fair part of the 242 spots
+  });
+});
+
+describe('cover', () => {
+  it('nobody standing on a team spawn is in view from the other side\'s (or their own) crow\'s nests', () => {
+    const eyes = sizes.map((c) => c.h);
+    const open: string[] = [];
+    for (const c of map.climbs!.filter((k) => /net-s/.test(k.id)))
+      for (const dx of [-1, 0, 1])
+        for (const dz of [-1.1, 0, 1.1])
+          for (const h of [Math.min(...eyes) * 0.9, 1.7, Math.max(...eyes)])
+            for (const sp of map.spawnPoints)
+              for (const up of [0.3, 1, 1.9])
+                for (const side of [-0.35, 0.35]) {
+                  const o = { x: c.position[0] + dx, y: c.position[1] + c.height + h, z: dz };
+                  const d = { x: sp.position[0] + side - o.x, y: sp.position[1] + up - o.y, z: sp.position[2] - o.z };
+                  const l = Math.hypot(d.x, d.y, d.z);
+                  const hit = world.castRay(new RAPIER.Ray(o, { x: d.x / l, y: d.y / l, z: d.z / l }), l, true);
+                  if (!hit) open.push(`${c.id} ${dx},${dz} +${h.toFixed(1)} -> ${sp.id} +${up}`);
+                }
+    expect(open).toEqual([]);
+  });
+});
 
 describe.each(people)('$name in Rainbow Park', ({ r, h }) => {
   const walk = (x: number, y: number, z: number, run: (w: Walker) => void) => {

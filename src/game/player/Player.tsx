@@ -570,6 +570,7 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
         pitDoors.charge = trap.current.charge;
         pitDoors.open = trap.current.open;
         if (passes) door = pitDoors.handles[k] ?? -1;
+        if (trap.current.pullX !== 0 || trap.current.pullZ !== 0) s.vel = { x: trap.current.pullX, z: trap.current.pullZ };
       }
     }
     const desired = { x: s.vel.x * dt, y: s.vertical.vy * dt, z: s.vel.z * dt };

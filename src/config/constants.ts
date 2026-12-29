@@ -1102,7 +1102,14 @@ export const CLIMB = {
   grab: 0.3,
   release: 0.75,
   /** Share of the stick / key push that must point at the net to grab it, and to keep going up or down. */
-  grabPush: 0.6,
+  grabPush: 0.5,
+  /** ...within this angle of straight at it (its cosine: about 35 degrees), kept up for `grabTime` (s): tilting past isn't climbing. */
+  grabAim: 0.82,
+  grabTime: 0.08,
+  /** The push counts from this far off (m): a runner covers the last bit in less time than that. */
+  approach: 1.1,
+  /** Jump is ignored this long after grabbing (s), so a running jump into the net doesn't throw you straight off. */
+  grabHold: 0.3,
   keepPush: 0.3,
   /** The gap kept between the body and the net while hanging on it (m). */
   gap: 0.05,
@@ -1129,6 +1136,8 @@ export const BALL_PIT = {
   /** Crouched with the feet at least this deep, you are out of sight for bots and auto-splat beyond `seeWithin` (m). */
   hideDepth: 1,
   seeWithin: 4,
+  /** Firing gives you away for this long (s). */
+  seenAfterShot: 2,
   /** The balls (drawn only): radius and spacing (m), how far bodies push them, how fast they settle back (1/s²). */
   ballRadius: 0.17,
   spacing: 0.3,
@@ -1140,6 +1149,8 @@ export const BALL_PIT = {
   standTime: 1.1,
   stillSpeed: 0.5,
   openTime: 1.2,
+  /** An open lid draws whoever stands on it to its middle at this speed (m/s), clear of the rim. */
+  drawIn: 2.6,
 } as const;
 
 /** The underground (map.underground): how the light dims for a camera down there, and the bots' way out. */
@@ -1149,6 +1160,11 @@ export const UNDERGROUND = {
   adjust: 5,
   /** A paint-bot that ends up below ground (they never plan to) is put back on the nearest path after this long (s). */
   botRescue: 4,
+  /** Capture the Flag: a carrier this long (s) in the tunnels or up in a nest (map.flagLimits) drops the flag; a warning
+   *  comes `flagWarn` s before; `flagGrace` s outside starts the count over. A run through a tunnel takes about 8 s. */
+  flagHide: 15,
+  flagWarn: 5,
+  flagGrace: 3,
 } as const;
 
 /** Playground things that move when painted or bumped (map.swingers, world/swingers.ts). Looks only, on each device. */
@@ -1156,7 +1172,7 @@ export const SWINGERS = {
   max: 80,
   gravity: 9.8,
   /** Turn a paintball gives (rad/s at 1 m from the pivot) and the share of a runner's speed passed on. */
-  paint: 1.5,
+  paint: 1.8,
   bump: 0.9,
   /** Below this speed and distance from rest a thing falls asleep (rad/s, rad). */
   sleepSpeed: 0.02,

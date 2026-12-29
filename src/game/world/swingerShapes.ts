@@ -88,19 +88,19 @@ const SHAPES: Record<SwingerKind, (variant: number) => BufferGeometry> = {
   },
   rider: (v) => {
     const b = new ShapeBuilder();
-    for (let i = 0; i < 5; i++) b.ring(0.13, 0.032, '#d9dde3', [0, 0.05 + i * 0.08, 0], [Math.PI / 2, 0.14, 0], undefined, 10, 4);
+    for (let i = 0; i < 5; i++) b.ring(0.13, 0.032, '#d9dde3', [0, 0.05 + i * 0.08, 0], [Math.PI / 2, 0.14, 0], undefined, 8, 3);
     b.bar([0, 0.72, 0.1], [0, 1.02, 0.12], 0.03, '#fff2c8').bar([-0.25, 1.0, 0.12], [0.25, 1.0, 0.12], 0.035, '#fff2c8');
     if (v % 2 === 0) {
       // A snail: soft body, spiral shell for a seat back, eyes on stalks.
-      b.ball([0.2, 0.17, 0.62], '#ffb45a', [0, 0.5, 0.08], undefined, 10).ball([0.19, 0.22, 0.2], '#ffb45a', [0, 0.68, 0.62], undefined, 10);
-      b.cyl(0.36, 0.36, 0.26, '#e2543c', [0, 0.78, -0.3], [0, 0, Math.PI / 2], 20);
+      b.ball([0.2, 0.17, 0.62], '#ffb45a', [0, 0.5, 0.08], undefined, 7).ball([0.19, 0.22, 0.2], '#ffb45a', [0, 0.68, 0.62], undefined, 7);
+      b.cyl(0.36, 0.36, 0.26, '#e2543c', [0, 0.78, -0.3], [0, 0, Math.PI / 2], 14);
       for (const s of [-1, 1]) {
-        b.ring(0.27, 0.045, '#fff2c8', [s * 0.135, 0.78, -0.3], [0, Math.PI / 2, 0], 4.6, 12, 4).ring(0.13, 0.04, '#fff2c8', [s * 0.14, 0.78, -0.3], [0, Math.PI / 2, 0], 4.6, 9, 4);
-        b.bar([s * 0.08, 0.85, 0.66], [s * 0.13, 1.08, 0.72], 0.025, '#ffb45a').ball(0.065, '#ffffff', [s * 0.13, 1.1, 0.72], undefined, 8).ball(0.035, '#26304a', [s * 0.13, 1.11, 0.775], undefined, 6);
+        b.ring(0.27, 0.045, '#fff2c8', [s * 0.135, 0.78, -0.3], [0, Math.PI / 2, 0], 4.6, 8, 3).ring(0.13, 0.04, '#fff2c8', [s * 0.14, 0.78, -0.3], [0, Math.PI / 2, 0], 4.6, 6, 3);
+        b.bar([s * 0.08, 0.85, 0.66], [s * 0.13, 1.08, 0.72], 0.025, '#ffb45a').ball(0.065, '#ffffff', [s * 0.13, 1.1, 0.72], undefined, 7).ball(0.035, '#26304a', [s * 0.13, 1.11, 0.775], undefined, 6);
       }
     } else {
       // A little whale.
-      b.ball([0.33, 0.3, 0.62], '#4aa3e0', [0, 0.62, 0], undefined, 10).ball([0.27, 0.2, 0.5], '#eaf6ff', [0, 0.52, 0.1], undefined, 10);
+      b.ball([0.33, 0.3, 0.62], '#4aa3e0', [0, 0.62, 0], undefined, 7).ball([0.27, 0.2, 0.5], '#eaf6ff', [0, 0.52, 0.1], undefined, 7);
       b.bar([0, 0.68, -0.5], [0, 0.98, -0.82], 0.12, '#4aa3e0', 0.07, 8);
       for (const s of [-1, 1]) b.ball([0.24, 0.05, 0.13], '#3a8cc8', [s * 0.18, 1.02, -0.86], [0, 0, s * 0.35], 10).ball(0.055, '#26304a', [s * 0.27, 0.72, 0.42], undefined, 7).ball([0.22, 0.04, 0.12], '#3a8cc8', [s * 0.38, 0.5, 0.1], [0, 0, s * -0.5], 8);
     }
@@ -118,7 +118,7 @@ const SHAPES: Record<SwingerKind, (variant: number) => BufferGeometry> = {
     // A striped drum with raised dots, one of a stack on a pole.
     const b = new ShapeBuilder();
     const c = RAINBOW[v % 6];
-    b.cyl(0.32, 0.32, 0.44, c, [0, 0, 0], undefined, 14).ring(0.32, 0.035, '#fff2c8', [0, 0.2, 0], [Math.PI / 2, 0, 0], undefined, 16, 4).ring(0.32, 0.035, '#fff2c8', [0, -0.2, 0], [Math.PI / 2, 0, 0], undefined, 16, 4);
+    b.cyl(0.32, 0.32, 0.44, c, [0, 0, 0], undefined, 10).ring(0.32, 0.035, '#fff2c8', [0, 0.2, 0], [Math.PI / 2, 0, 0], undefined, 12, 3).ring(0.32, 0.035, '#fff2c8', [0, -0.2, 0], [Math.PI / 2, 0, 0], undefined, 12, 3);
     for (let i = 0; i < 5; i++) {
       const t = (i / 5) * Math.PI * 2;
       b.ball(0.09, RAINBOW[(v + 2 + i) % 6], [Math.cos(t) * 0.31, 0, Math.sin(t) * 0.31], undefined, 10);

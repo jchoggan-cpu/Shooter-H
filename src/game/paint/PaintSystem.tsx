@@ -70,6 +70,8 @@ import type { ActMsg, FireMsg } from '../../net/protocol';
 import type { MoverRuntime } from '../world/moverRuntime';
 import { overMover } from '../world/movers';
 
+/** Capture the Flag: shown to a carrier who has been underground or up in a nest for a while (flagHideout.ts). */
+const FLAG_SLIPPING = 'Out you go! The flag slips away in 5 s';
 const ZERO = new Matrix4().makeScale(0, 0, 0);
 const Z_AXIS = new Vector3(0, 0, 1);
 /** A loose prop, an elevator cabin or a landing gate: paint bursts into droplets there but leaves no splat (it would not
@@ -1049,7 +1051,7 @@ export function PaintSystem({ map, eye, match = null, movers = null }: { map: Ga
         const hit = world.castRay(r, clear, true, rapier.QueryFilterFlags.EXCLUDE_SENSORS, PAINT_RAY_GROUPS, undefined, undefined, peopleFilter);
         const q = match.participants[c.index];
         // Someone crouched down in a ball pit is hidden from a distance, like for the bots.
-        const hidden = hiddenInPit(map.ballPits, q.feet.x, q.feet.y, q.feet.z, q.look.crouched || q.look.special === 'slide', camera.position.x, camera.position.y, camera.position.z);
+        const hidden = hiddenInPit(map.ballPits, q.feet.x, q.feet.y, q.feet.z, q.look.crouched || q.look.special === 'slide', camera.position.x, camera.position.y, camera.position.z, match.sinceShot(c.index));
         onTarget = !hidden && (!hit || hit.timeOfImpact >= clear - 0.05) && !paintSurfaces.blocked(r.origin, r.dir, clear);
       }
     }
@@ -1165,6 +1167,7 @@ export function PaintSystem({ map, eye, match = null, movers = null }: { map: Ga
       for (const sh of net.shotsIn) {
         net.shotPool.push(sh);
         if (sh.fromGuest && sh.owner === me) continue; // drawn when fired here
+        match?.sawShot(sh.owner);
         tmp.vel.x = sh.vx;
         tmp.vel.y = sh.vy;
         tmp.vel.z = sh.vz;
@@ -1192,6 +1195,7 @@ export function PaintSystem({ map, eye, match = null, movers = null }: { map: Ga
       refusalsSeen.current = eye.refusals;
       if (!spectator) gear.note(NOT_IN_LIFT);
     }
+    if (match?.hideoutWarning(dt)) gear.note(FLAG_SLIPPING);
     if (!spectator && gear.hudSerial !== hudSeen.current) {
       hudSeen.current = gear.hudSerial;
       const h = gear.playerHud();

@@ -10,7 +10,7 @@ import { cluster, lump, lumps, ShapeBuilder, shadeCluster } from './shapeBuilder
  */
 
 /** A leafy crown: overlapping lumpy balls round (0, y, 0). `variant` 0..2 change its shape; `detail` 1 for far trees. */
-function crownBlobs(variant: number, detail: number): BufferGeometry {
+function crownBlobs(variant: number, detail: number, tufts = 8): BufferGeometry {
   const r = seededRandom(40 + variant * 17);
   const wide = [1, 0.82, 1.12][variant % 3];
   const tall = [1, 1.3, 0.86][variant % 3];
@@ -24,7 +24,7 @@ function crownBlobs(variant: number, detail: number): BufferGeometry {
   if (detail > 1) {
     blobs.push([0.1, 1.45 * tall, 0, 1.15]);
     // Smaller tufts standing out of the big ones, so the outline is leafy rather than round.
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < tufts; i++) {
       const [x, y, z, s] = blobs[1 + (i % (n + 1))];
       const t = Math.atan2(z, x) + (r() - 0.5) * 2;
       const up = r() * 1.3 - 0.3;
@@ -68,6 +68,11 @@ function farTree(variant: number): BufferGeometry {
   b.bar([0, 2.4, 0], [0.9, 3.7, 0.3], 0.12, '#8a6a4c', 0.06, 5).bar([0, 2.7, 0], [-0.8, 3.8, -0.4], 0.12, '#8a6a4c', 0.06, 5);
   const crown = crownBlobs(variant, 1).translate(0, 4.3, 0);
   return b.add(crown, null).build();
+}
+
+/** What casts a near tree's shadow: a plain trunk and a coarse crown the same size, a tenth of the triangles. */
+function treeShadow(variant: number): BufferGeometry {
+  return new ShapeBuilder().cyl(0.36, 0.2, 4, '#ffffff', [0, 2, 0], undefined, 5, true).add(crownBlobs(variant, 1).scale(1.12, 1.1, 1.12).translate(0, 4.2, 0), null).build();
 }
 
 /** A bush: low leafy lumps. */
@@ -251,14 +256,14 @@ export function sailGeometry(tack: [number, number], clew: [number, number], pea
 function horn(): BufferGeometry {
   const b = new ShapeBuilder();
   b.box([0.5, 0.14, 0.62], '#8a5a34', [0, 0.26, -0.05]);
-  for (const x of [-0.31, 0.31]) for (const z of [-0.24, 0.18]) b.cyl(0.13, 0.13, 0.08, '#d9583a', [x, 0.13, z], [0, 0, Math.PI / 2], 12);
+  for (const x of [-0.31, 0.31]) for (const z of [-0.24, 0.18]) b.cyl(0.13, 0.13, 0.08, '#d9583a', [x, 0.13, z], [0, 0, Math.PI / 2], 8);
   const seg: [number, number, number][] = [[-0.5, 0.07, 0.07], [-0.2, 0.07, 0.09], [0.05, 0.09, 0.14], [0.25, 0.14, 0.24], [0.4, 0.24, 0.4]];
-  for (let i = 0; i + 1 < seg.length; i++) b.cyl(seg[i][1], seg[i + 1][1] + 0.0, seg[i + 1][0] - seg[i][0], i % 2 ? '#ffd45a' : '#ffbf3a', [0, 0.52, (seg[i][0] + seg[i + 1][0]) / 2], [Math.PI / 2, 0, 0], 16);
-  b.ring(0.25, 0.035, '#fff0b0', [0, 0.52, 0.41], undefined, undefined, 18, 6);
-  b.ring(0.15, 0.03, '#ffbf3a', [0, 0.52, -0.42], [0, Math.PI / 2, 0], undefined, 14, 5);
+  for (let i = 0; i + 1 < seg.length; i++) b.cyl(seg[i][1], seg[i + 1][1] + 0.0, seg[i + 1][0] - seg[i][0], i % 2 ? '#ffd45a' : '#ffbf3a', [0, 0.52, (seg[i][0] + seg[i + 1][0]) / 2], [Math.PI / 2, 0, 0], 11);
+  b.ring(0.25, 0.035, '#fff0b0', [0, 0.52, 0.41], undefined, undefined, 13, 4);
+  b.ring(0.15, 0.03, '#ffbf3a', [0, 0.52, -0.42], [0, Math.PI / 2, 0], undefined, 10, 4);
   RAINBOW.forEach((c, i) => {
     const t = (i / 6) * Math.PI * 2;
-    b.ring(0.12 + (i % 3) * 0.03, 0.02, c, [Math.cos(t) * 0.12, 0.5 + Math.sin(t) * 0.1, 0.5 + (i % 2) * 0.08], [t, 0.6, 0], Math.PI * 1.5, 10, 4);
+    b.ring(0.12 + (i % 3) * 0.03, 0.02, c, [Math.cos(t) * 0.12, 0.5 + Math.sin(t) * 0.1, 0.5 + (i % 2) * 0.08], [t, 0.6, 0], Math.PI * 1.5, 7, 3);
   });
   return b.build();
 }
@@ -342,9 +347,9 @@ function propFrame(w: number, h: number): BufferGeometry {
 function rubble(l: number): BufferGeometry {
   const r = seededRandom(Math.round(l * 100));
   const parts: BufferGeometry[] = [];
-  const n = Math.round(l / 0.55);
+  const n = Math.round(l / 0.95);
   for (let i = 0; i < n; i++) {
-    const s = 0.14 + r() * 0.24;
+    const s = 0.2 + r() * 0.24;
     parts.push(lump(1, 0.24, r() * 20).scale(s * 1.2, s, s).rotateY(r() * 6).translate(-l / 2 + ((i + r()) * l) / n, s * 0.25, r() * 0.12));
   }
   return shadeCluster(mergeGeometries(parts)!, [0, -0.5, 0], '#8a8078', '#ffffff', 0);
@@ -433,7 +438,7 @@ function railCap(l: number, h: number): BufferGeometry {
   const n = Math.max(1, Math.round(l / 1.3));
   for (let i = 0; i <= n; i++) {
     const x = -l / 2 + 0.1 + (i * (l - 0.2)) / n;
-    b.box([0.16, h + 0.02, 0.27], '#e2d6c4', [x, h / 2, 0]).ball([0.1, 0.11, 0.1], '#fff2d0', [x, h + 0.17, 0], undefined, 9);
+    b.box([0.16, h + 0.02, 0.27], '#e2d6c4', [x, h / 2, 0]).ball([0.1, 0.11, 0.1], '#fff2d0', [x, h + 0.17, 0], undefined, 5);
   }
   return b.build();
 }
@@ -501,6 +506,9 @@ const cache = new Map<string, BufferGeometry>();
 
 const BUILDERS: Record<string, (n: number[]) => BufferGeometry> = {
   crown: ([v = 0]) => crownBlobs(v, 2).translate(0, 4.2, 0),
+  /** The low tier's crown. */
+  crownLow: ([v = 0]) => crownBlobs(v, 1).scale(1.12, 1.1, 1.12).translate(0, 4.2, 0),
+  treeShadow: ([v = 0]) => treeShadow(v),
   trunk: ([v = 0]) => trunk(v),
   farTree: ([v = 0]) => farTree(v),
   bush: () => bush(),

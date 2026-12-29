@@ -4,18 +4,21 @@ import { Color, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, PlaneGe
 import { seededRandom } from './mapBuilders';
 import type { CloudsDef } from './mapTypes';
 
-/** Puffs per cloud: a wide flat row at the bottom, fewer and rounder on top. */
-const PUFFS = 22;
+/** Puffs per cloud on the high / medium / low tier: a wide flat row at the bottom, fewer and rounder on top. */
+const PUFFS = [22, 13, 8];
 
 /**
  * Fluffy clouds (map.clouds): each a heap of soft round puffs that face the camera, white on the sunny side and soft
  * blue-grey underneath, all in one draw call. The whole sky turns slowly in the vertex shader. They cast no shadows, so
  * the map's long afternoon shadows stay.
  */
-export function Clouds({ clouds }: { clouds: CloudsDef }) {
+export function Clouds({ clouds, density = 1 }: { clouds: CloudsDef; density?: number }) {
+  const puffs = PUFFS[density < 0.5 ? 2 : density < 0.9 ? 1 : 0];
+  // Fewer ones are bigger, so a cloud keeps its size.
+  const grow = Math.pow(PUFFS[0] / puffs, 0.3);
   const mesh = useMemo(() => {
     const rand = seededRandom(clouds.seed ?? 1);
-    const n = clouds.count * PUFFS;
+    const n = clouds.count * puffs;
     const centre = new Float32Array(n * 3);
     const puff = new Float32Array(n * 4);
     const lift = new Float32Array(n * 2);
@@ -27,14 +30,14 @@ export function Clouds({ clouds }: { clouds: CloudsDef }) {
       const d = between(clouds.distance);
       const h = between(clouds.height);
       const size = between(clouds.size);
-      for (let k = 0; k < PUFFS; k++) {
+      for (let k = 0; k < puffs; k++) {
         // Bottom row, middle, top: narrower and higher.
-        const level = k < 9 ? 0 : k < 17 ? 1 : 2;
+        const level = k < puffs * 0.4 ? 0 : k < puffs * 0.77 ? 1 : 2;
         const spread = [0.5, 0.34, 0.17][level];
         const along = (rand() * 2 - 1) * spread * size;
         const deep = (rand() * 2 - 1) * spread * size * 0.45;
         const y = ([0, 0.1, 0.2][level] + rand() * 0.05) * size;
-        const r = size * ([0.13, 0.16, 0.15][level] + rand() * 0.05) * (1 - 0.45 * Math.min(1, Math.abs(along) / (0.5 * size)));
+        const r = grow * size * ([0.13, 0.16, 0.15][level] + rand() * 0.05) * (1 - 0.45 * Math.min(1, Math.abs(along) / (0.5 * size)));
         const x = Math.sin(t) * (d + deep) + Math.cos(t) * along;
         const z = Math.cos(t) * (d + deep) - Math.sin(t) * along;
         order.push({ d: d + deep, at: [x, h + y + r * 0.35, z], p: [r, rand() * 6.28, rand() * 40, 0.75 + rand() * 0.25], l: [h, h + size * 0.42] });
@@ -97,7 +100,7 @@ export function Clouds({ clouds }: { clouds: CloudsDef }) {
     m.frustumCulled = false;
     m.renderOrder = -1;
     return m;
-  }, [clouds]);
+  }, [clouds, puffs, grow]);
   useEffect(
     () => () => {
       mesh.geometry.dispose();

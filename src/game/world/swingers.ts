@@ -172,8 +172,9 @@ export function pushSwinger(def: SwingerDef, s: SwingerState, px: number, py: nu
       break;
     }
     case 'tilt':
-      // Whatever lands on an end pushes that end down.
-      s.va = clampSpeed(s.va - Math.sign(x || 1) * Math.min(1.9, 0.5 + strength * 0.45));
+      // Whatever lands on the high end pushes it down; the low end is on the ground already, so it kicks up. Either way
+      // one good push is enough to tip the plank over.
+      s.va = -Math.sign(s.a || x || 1) * Math.max(Math.abs(s.va), Math.min(2.8, 2.1 + strength * 0.1));
       break;
     case 'spring2':
       s.va = give(s.va, (uz * strength * 1.6) / L);

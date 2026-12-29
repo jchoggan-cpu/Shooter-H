@@ -14,9 +14,9 @@ import { Swingers } from './SwingerWorld';
 export function MapPlay({ map, match, eye, density, onPaint }: { map: GameMap; match: MatchRuntime | null; eye: PlayerEye; density: number; onPaint?: (x: number, y: number, z: number, color: string) => void }) {
   return (
     <>
-      {map.swingers?.length ? <Swingers map={map} match={match} eye={eye} onPaint={onPaint} /> : null}
+      {map.swingers?.length ? <Swingers map={map} match={match} eye={eye} onPaint={onPaint} shadows={density >= 0.9} /> : null}
       {map.ballPits?.length ? <BallPits map={map} match={match} eye={eye} density={density} /> : null}
-      {map.clouds && <Clouds clouds={map.clouds} />}
+      {map.clouds && <Clouds clouds={map.clouds} density={density} />}
       {map.underground && <TunnelLight map={map} />}
     </>
   );

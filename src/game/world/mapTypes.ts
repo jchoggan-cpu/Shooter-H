@@ -520,6 +520,10 @@ export interface KitPieceDef {
   tint?: string;
   castShadow?: boolean;
   paint?: boolean;
+  /** A lighter shape drawn instead on the low quality tier (paint still meets `kind`). */
+  low?: string;
+  /** Never seen, only casts a shadow (a coarse stand-in for a detailed shape that casts none). */
+  shadowOnly?: boolean;
 }
 
 /**
@@ -642,6 +646,8 @@ export interface GameMap {
   /** Playground things that move when painted or bumped, see SwingerDef. */
   swingers?: SwingerDef[];
   clouds?: CloudsDef;
+  /** Capture the Flag: spots (feet higher than `above` inside `rect`) where a carrier may not keep a flag for long (flagHideout.ts). */
+  flagLimits?: { rect: Rect; above: number }[];
   /**
    * Tunnels under the ground: walkable surfaces below `below` (m) are left out of the bots' nav grid, light dims for a
    * camera down there, and a bot that falls in is put back up. `rects` are the open tunnel floors (x / z).

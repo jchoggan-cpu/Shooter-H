@@ -22,6 +22,11 @@ describe('ball pit', () => {
     expect(hiddenInPit([pit], 4, -1.1, 4, true, 5, 0.5, 4)).toBe(false);
   });
 
+  it('a shot gives you away for a moment', () => {
+    expect(hiddenInPit([pit], 4, -1.1, 4, true, 20, 1.7, 4, 0.5)).toBe(false);
+    expect(hiddenInPit([pit], 4, -1.1, 4, true, 20, 1.7, 4, BALL_PIT.seenAfterShot + 0.1)).toBe(true);
+  });
+
   const run = (crouched: boolean, speed: number, seconds: number) => {
     const s = freshTrap();
     for (let t = 0; t < seconds; t += dt) if (stepTrapdoor(s, pit, 5.8, -1.1, 5.8, 0.4, true, crouched, speed, dt)) return t;

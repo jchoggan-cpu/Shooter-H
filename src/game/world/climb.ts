@@ -12,6 +12,9 @@ export interface ClimbState {
   on: number;
   /** Seconds until a net can be grabbed again after letting go with Jump. */
   wait: number;
+  /** Seconds a push at a net has been kept up, and how long the one held has been held. */
+  press: number;
+  held: number;
   /** This step's velocity while `on` >= 0, or just after letting go (`moved`). */
   vx: number;
   vy: number;
@@ -19,7 +22,7 @@ export interface ClimbState {
   moved: boolean;
 }
 
-export const freshClimb = (): ClimbState => ({ on: -1, wait: 0, vx: 0, vy: 0, vz: 0, moved: false });
+export const freshClimb = (): ClimbState => ({ on: -1, wait: 0, press: 0, held: 0, vx: 0, vy: 0, vz: 0, moved: false });
 
 export interface ClimbInput {
   x: number;
@@ -55,20 +58,26 @@ export function stepClimb(s: ClimbState, climbs: readonly ClimbDef[] | undefined
   }
   if (s.on < 0) {
     if (s.wait > 0) return s;
+    let pressing = false;
     for (let k = 0; k < climbs.length; k++) {
       const c = climbs[k];
       const top = c.position[1] + c.height;
       if (i.y < c.position[1] - 0.3 || i.y > top - 0.05) continue;
       const d = front(c, i.x, i.z) - i.radius;
-      if (d < -i.radius || d > CLIMB.grab || Math.abs(aside(c, i.x, i.z)) > c.width / 2 + 0.1) continue;
+      if (d < -i.radius || d > CLIMB.approach || Math.abs(aside(c, i.x, i.z)) > c.width / 2 + 0.1) continue;
       const push = i.wishX * c.into[0] + i.wishZ * c.into[1];
       // Backing off a ledge above, looking at the net: catch it on the way down.
       const backing = !i.grounded && i.vy < 0 && push < -CLIMB.keepPush && i.faceX * c.into[0] + i.faceZ * c.into[1] > 0.5;
-      if (push > CLIMB.grabPush || backing) {
+      const aimed = push > CLIMB.grabPush && push > CLIMB.grabAim * Math.hypot(i.wishX, i.wishZ);
+      if (aimed && s.press < CLIMB.grabTime) pressing = true;
+      else if (aimed && d > CLIMB.grab) pressing = true;
+      else if (d <= CLIMB.grab && (aimed || backing)) {
         s.on = k;
+        s.held = 0;
         break;
       }
     }
+    s.press = pressing ? s.press + i.dt : 0;
     if (s.on < 0) return s;
   }
   const c = climbs[s.on];
@@ -77,7 +86,8 @@ export function stepClimb(s: ClimbState, climbs: readonly ClimbDef[] | undefined
   const d = front(c, i.x, i.z) - i.radius;
   const side = aside(c, i.x, i.z);
   const push = i.wishX * ix + i.wishZ * iz;
-  if (i.jump) {
+  s.held += i.dt;
+  if (i.jump && s.held > CLIMB.grabHold) {
     s.on = -1;
     s.wait = CLIMB.regrab;
     s.moved = true;

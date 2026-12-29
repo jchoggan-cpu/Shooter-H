@@ -99,8 +99,10 @@ const tree = (id: string, x: number, z: number, s: number): Solid => ({ ...cylin
 /** Three greens, so neighbouring trees differ. */
 const LEAVES = ['#8fc24f', '#b3c95a', '#6fae55'];
 const treeLooks = (x: number, z: number, s: number, k: number): KitPieceDef[] => [
-  { kind: `trunk:${k % 2}`, material: 'trunk', position: [x, 0, z], scale: s, yaw: k * 1.9 },
-  { kind: `crown:${k % 3}`, material: 'leaf', position: [x, 0, z], scale: s, yaw: k * 2.4, tint: LEAVES[(k * 2 + 1) % 3] },
+  { kind: `trunk:${k % 2}`, material: 'trunk', position: [x, 0, z], scale: s, yaw: k * 1.9, castShadow: false },
+  { kind: `crown:${k % 3}`, material: 'leaf', position: [x, 0, z], scale: s, yaw: k * 2.4, tint: LEAVES[(k * 2 + 1) % 3], castShadow: false, low: `crownLow:${k % 3}` },
+  // The whole tree's shadow comes from one coarse shape.
+  { kind: `treeShadow:${k % 3}`, material: 'trunk', position: [x, 0, z], scale: s, yaw: k * 2.4, shadowOnly: true, paint: false },
 ];
 
 /** A rainbow arch over a path, in the x-y plane at depth z: six bands of box segments. */
@@ -261,8 +263,8 @@ function shipLooks(): KitPieceDef[] {
     { kind: line([[BREAK, BEAM, h], [-4, BEAM, h], [-1.5, BEAM, h]]), material: 'hull', position: [0, 0, 0] },
     { kind: line([[1.5, BEAM, h], [6, BEAM, h], [10, BEAM, h], [BOW, BEAM, h], [13.3, 3.3, h], [14.2, 2.42, h], [15.1, 1.5, h], [15.9, 0.72, h], [16.65, 0.08, h]]), material: 'hull', position: [0, 0, 0] },
     { kind: 'figurehead', material: 'toy', position: [16.9, 1.75, 0], scale: 1.1 },
-    { kind: `railCap:${(BEAM * 2).toFixed(1)}:0.9`, material: 'timber', position: [STERN + 0.1, QD, 0], yaw: Math.PI / 2 },
-    { kind: 'railCap:2.6:0.9', material: 'timber', position: [BREAK - 0.1, QD, 0], yaw: Math.PI / 2 },
+    { kind: `railCap:${(BEAM * 2).toFixed(1)}:0.9`, material: 'timber', castShadow: false, position: [STERN + 0.1, QD, 0], yaw: Math.PI / 2 },
+    { kind: 'railCap:2.6:0.9', material: 'timber', castShadow: false, position: [BREAK - 0.1, QD, 0], yaw: Math.PI / 2 },
     { kind: 'streamer:3', material: 'cloth', tint: '#e8503a', position: [2.5, DECK + 11.1, 0] },
     { kind: 'streamer:2.4', material: 'cloth', tint: '#ffcf3a', position: [9.5, DECK + 8.75, 0] },
     // Sails lie along the ship (both teams see them face on), above everyone's heads on deck.
@@ -286,7 +288,7 @@ function shipLooks(): KitPieceDef[] {
     for (const x of [-11.6, -9.9, -5.2, -3.2, 3.2, 5.4, 8.4, 10.6]) out.push({ kind: 'porthole', material: 'toy', position: [x, 1.2, sz * (BEAM + 0.16)], yaw, castShadow: false });
     for (const x of [-12, -10.3]) out.push({ kind: 'porthole', material: 'toy', position: [x, 3.6, sz * (BEAM + 0.16)], yaw, castShadow: false });
     out.push({ kind: 'anchor', material: 'iron', position: [12.0, 0.75, sz * (BEAM + 0.24)], yaw });
-    for (const x of HORNS) out.push({ kind: 'horn', material: 'toy', position: [x, DECK + 0.5, sz * 3.05], yaw });
+    for (const x of HORNS) out.push({ kind: 'horn', material: 'toy', castShadow: false, position: [x, DECK + 0.5, sz * 3.05], yaw });
     for (const x of [STERN + 0.12]) {
       out.push({ kind: 'spar:0:0:-0.5:1.5:0.05', material: 'brass', position: [x, QD + 0.6, sz * 3.7] });
       out.push({ kind: 'lanternFrame:0.15', material: 'brass', position: [x - 0.5, QD + 2.15, sz * 3.7] }, { kind: 'lanternGlow:0.15', material: 'lampGlow', position: [x - 0.5, QD + 2.15, sz * 3.7], castShadow: false });
@@ -294,7 +296,7 @@ function shipLooks(): KitPieceDef[] {
     out.push({ kind: 'bunting:8', material: 'cloth', position: [BREAK + 0.3, DECK + 0.98, sz * (BEAM + 0.06)], castShadow: false });
     for (const [, x0, z0, x1, z1, y] of RAILS) {
       const l = Math.hypot(x1 - x0, z1 - z0);
-      out.push({ kind: `railCap:${l.toFixed(2)}:0.9`, material: 'timber', position: [(x0 + x1) / 2, y, (sz * (z0 + z1)) / 2], yaw: -Math.atan2(sz * (z1 - z0), x1 - x0) });
+      out.push({ kind: `railCap:${l.toFixed(2)}:0.9`, material: 'timber', castShadow: false, position: [(x0 + x1) / 2, y, (sz * (z0 + z1)) / 2], yaw: -Math.atan2(sz * (z1 - z0), x1 - x0) });
     }
   }
   return out;
@@ -419,6 +421,7 @@ function wayOuts(): Solid[] {
     for (const x of [hx - 1.02, hx + w]) out.push(boxAt(`house-corner${s}${x}`, 'decor', 'white', x, hz + s * (w - 0.04), [0.2, 2.36, 0.2], 0, { castShadow: true }));
     out.push(boxAt(`house-doorpost${s}`, 'decor', 'white', hx + w + 0.02, hz + s * 0.77, [0.18, 2.1, 0.1]));
   }
+  out.push(boxAt('house-over-door', 'structure', 'houseWall', hx + w, hz, [0.14, 0.32, 1.48], 2.06));
   out.push(boxAt('house-lintel', 'decor', 'white', hx + w + 0.02, hz, [0.16, 0.14, 1.6], 2.06));
   out.push(disc('house-rug', 'rug', hx + 0.17, hz, 1.1, 0.045), disc('house-rug-ring', 'white', hx + 0.17, hz, 1.22, 0.03));
   return out;
@@ -593,10 +596,10 @@ function sandHalf(): Solid[] {
 
 // Clear of the flag (x 0, z 40.4) by CTF.fromSpawn, inside the posts and in front of the picnic tables.
 const SPAWNS_SOUTH: [number, number][] = [
-  [-7, 35.5],
-  [-3.5, 35.2],
-  [3.5, 35.2],
-  [7, 35.5],
+  [-7.4, 37],
+  [-4.7, 36.5],
+  [4.7, 36.5],
+  [7.4, 37],
 ];
 
 function pavilion(): Solid[] {
@@ -612,6 +615,14 @@ function pavilion(): Solid[] {
   out.push(lying('pav-ridge', 'decor', 'white', 0, 4.36, cz, 0.12, 19.2, 'x'));
   // Team banner behind the flag.
   out.push(boxAt('pav-banner', 'decor', 'pinkTrim', 0, 41.25, [5.72, 1.1, 0.06], 1.8)); // reaches the posts at x ±3 (radius 0.14)
+  // Painted windbreaks along the front, floor to eaves, before each pair of spawns: nobody up in a crow's nest can see
+  // people arrive (parkWalk.test.ts casts the lines). Out by the middle or round the ends.
+  for (const s of [-1, 1]) {
+    out.push(boxAt(`pav-break${s}`, 'structure', 'pinkTrim', s * 5.65, 34.75, [5.3, 2.95, 0.12], PAV_Y));
+    for (const x of [3.0, 5.65, 8.3]) out.push(boxAt(`pav-break-post${s}${x}`, 'decor', 'white', s * x, 34.75, [0.16, 3.0, 0.22], PAV_Y, { castShadow: true }));
+    for (const y of [0.05, 2.75]) out.push(boxAt(`pav-break-rail${s}${y}`, 'decor', 'white', s * 5.65, 34.75, [5.3, 0.14, 0.2], PAV_Y + y));
+    for (const [i, x] of [3.9, 5.0, 6.4, 7.5].entries()) out.push({ id: `pav-break-sun${s}${i}`, role: 'decor', shape: 'cylinder', material: ['rainbowYellow', 'rainbowOrange', 'rainbowBlue', 'rainbowRed'][i], position: [s * x, PAV_Y + (i % 2 ? 1.05 : 1.85), 34.75], radius: 0.42, height: 0.17, rotation: [Math.PI / 2, 0, 0] });
+  }
   // Picnic tables.
   for (const tx of [-5, 5]) {
     out.push(boxAt(`pav-table${tx}`, 'prop', 'table', tx, 39, [2, 0.08, 0.85], PAV_Y + 0.72));
@@ -1121,6 +1132,7 @@ export const parkMap: GameMap = {
   ballPits,
   climbs: [...shipClimbs, ...tunnelClimbs],
   underground: { below: -2, floor: CAVE_FLOOR, rects: TUNNELS, lamps },
+  flagLimits: MASTS.map((m) => ({ rect: [m.x - NEST.hx - 0.3, -NEST.hz - 0.3, m.x + NEST.hx + 0.3, NEST.hz + 0.3] as Rect, above: DECK + m.nest - 0.4 })),
   clouds: { count: 13, height: [58, 105], distance: [170, 300], size: [60, 120], drift: 1.1, color: '#ffffff', shade: '#9fbbe0', seed: 6 },
   flags: { pink: [0, PAV_Y, 40.4], teal: [0, PAV_Y, -40.4] },
 };

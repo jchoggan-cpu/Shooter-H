@@ -12,6 +12,7 @@ import type { Special } from '../characters/CharacterRig';
 import type { MatchResult } from '../../state/gameStore';
 import { addSkillShow, awards, createMatch, ffaAwards, ffaRanking, recordHit, recordPaintOut, recordSplat, tickMatch, type FeedEntry, type MatchRules, type MatchState } from './matchState';
 import { carriedBy, createFlags, dropFlag, flagAwards, flagEventToMatch, stepFlags, type FlagEventKind, type FlagLander, type FlagListener, type FlagMatchState, type FlagPerson, type FlagRules } from './flagState';
+import { freshHideout, inHideout, stepHideout, type HideoutState } from './flagHideout';
 import { flagDropSpot, flagSpots } from '../world/flagPlacement';
 import { ffaSpots, ffaStartSeed, ffaStartSpots } from '../world/ffaSpawns';
 import { flagGoal, flagPointer, type FlagGoalKind } from './flagPointer';
@@ -238,6 +239,8 @@ export class MatchRuntime {
     this.ffaStart = this.mode === 'ffa' ? ffaStartSpots(this.ffaSpawns, this.roster.length, ffaStartSeed(this.roster.map((e) => e.name), opts.round ?? 0)) : [];
     this.match = createMatch(this.roster.length, this.rules);
     this.shots = this.roster.map(() => 0);
+    this.lastShot = new Float64Array(this.roster.length).fill(-Infinity);
+    this.hideouts = this.roster.map(freshHideout);
     const slot = { pink: 0, teal: 0 };
     this.participants = this.roster.map((entry, i) => {
       const rules: ParticipantRules = { hitsToOut: entry.hitsToOut, respawnTime: MATCH.respawnTime, shieldTime: MATCH.shieldTime };
@@ -407,6 +410,18 @@ export class MatchRuntime {
     if (!p) return;
     p.state = dropShield(p.state);
     this.shots[index]++;
+    this.sawShot(index);
+  }
+
+  /** Match time of everyone's latest shot, as this device knows it (a shot gives away someone hidden in a ball pit). */
+  private readonly lastShot: Float64Array;
+  /** A shot by `index` seen here (a guest hears of the others' from the host's paint). */
+  sawShot(index: number): void {
+    if (index >= 0 && index < this.lastShot.length) this.lastShot[index] = this.match.elapsed;
+  }
+  /** Seconds since `index` last fired. */
+  sinceShot(index: number): number {
+    return this.match.elapsed - (this.lastShot[index] ?? -Infinity);
   }
 
   /** A paintball from `shooter` left a splat on a surface. */
@@ -655,6 +670,16 @@ export class MatchRuntime {
   };
   private flagWon = false;
 
+  /** How long each carrier has been out of the bots' reach (flagHideout.ts). */
+  private readonly hideouts: HideoutState[];
+  private readonly myHideout = freshHideout();
+  /** This device's own player, for the warning only: whether their flag is about to slip away (true on one step). */
+  hideoutWarning(dt: number): boolean {
+    if (!this.flags || !this.running || this.spectator) return false;
+    const f = this.player.feet;
+    return stepHideout(this.myHideout, this.carrying(this.me) !== null, inHideout(this.map, f.x, f.y, f.z), dt) === 'warn';
+  }
+
   /** One step of the flag rules from everyone's feet (in play: not painted out and not away). */
   private stepFlagRules(dt: number): void {
     const f = this.flags;
@@ -668,6 +693,7 @@ export class MatchRuntime {
       q.inPlay = !isOut(p.state) && !p.look.away;
       // An away carrier (or one painted out some other way) drops the flag on the nav grid.
       if (!q.inPlay && f.flags[otherTeam(p.entry.team)].carrier === i) this.dropCarried(i, -1);
+      if (stepHideout(this.hideouts[i], q.inPlay && carriedBy(f, i) !== null, inHideout(this.map, q.x, q.y, q.z), dt) === 'drop') this.dropCarried(i, -1);
     }
     stepFlags(f, this.flagPeople, dt, this.flagRules, this.onFlag, this.landFlag);
     if (this.flagWon) {

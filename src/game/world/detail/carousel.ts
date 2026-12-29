@@ -3,7 +3,8 @@ import { tile } from './atlas';
 import { blobPool, chain, limb, lump, type Blob } from './blobs';
 import { FX_BOB } from './detailMaterial';
 import { arc, FX, Kit, type DetailLevel, type P2, type P3, type Pool } from './geoKit';
-import { BRASS, INK, pick, STEEL } from './propTypes';
+import { BRASS, INK, STEEL } from './propTypes';
+import { letter } from './strokeFont';
 import type { Vec3 } from '../mapTypes';
 
 /**
@@ -377,7 +378,10 @@ export function carouselFence(level: DetailLevel): Kit {
   k.at(0, 0, 0, () => {
     k.look({ c: '#d8ccb0', r: 0.6 }).box(0.7, 0.34, 0.03, 0, 0.62, R + 0.03, 0.015);
     k.look({ c: INK, r: 0.7 });
-    for (let i = 0; i < 3; i++) k.box(0.5 - 0.12 * pick(i, 2), 0.03, 0.006, 0, 0.7 - i * 0.08, R + 0.047, 0);
+    ['PLEASE', 'WAIT HERE'].forEach((line, i) => {
+      const l = letter(line, 0.085);
+      for (const s of l.strokes) k.tube(s.map(([x, y]): P3 => [x - l.width / 2, 0.65 - i * 0.13 + y, R + 0.047]), 0.007, 4);
+    });
   });
   return k;
 }

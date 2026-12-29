@@ -1012,6 +1012,24 @@ export const QUALITY = {
 } as const;
 
 /**
+ * Detailed map props (map.detail, src/game/world/detail/) by quality tier: `steps`, nearest first, say how finely a
+ * group of props is built (2 finest, 0 plain, -1 a bare shell) while the camera is within that many metres of it; the
+ * last one is also how far props are drawn at all. Then the picture sheet's size (pixels) and whether the carousel
+ * casts a shadow. `closeUp` shortens the first step (m) for busy groups that stand in the long views, by a word in
+ * their name (not on high). `buildMs`: how long per frame the props
+ * may take to appear, before a round (nobody is playing yet) and during one.
+ */
+export const DETAIL = {
+  tiers: {
+    high: { steps: [{ level: 2, to: 14 }, { level: 1, to: 26 }, { level: 0, to: 60 }], atlas: 2048, shadows: true },
+    medium: { steps: [{ level: 1, to: 5.5 }, { level: 0, to: 17 }, { level: -1, to: 34 }], atlas: 1024, shadows: false },
+    low: { steps: [{ level: 0, to: 11 }, { level: -1, to: 28 }], atlas: 1024, shadows: false },
+  },
+  closeUp: { kiosk: 5, carousel: 2 },
+  buildMs: { menu: 24, play: 7 },
+} as const;
+
+/**
  * Step 3b home Wi-Fi multiplayer (src/net/). One PC runs `npm run host` (a small relay at /net, scripts/host/); the
  * browser that presses "Host a game" runs the whole game (physics, bots, gear, paint hits, the match) and the other
  * devices join as guests. Guests move and fire on their own device straight away and tell the host; the host sends

@@ -53,7 +53,9 @@ import { autoReach, autoTrigger, fillAutoCandidates, freshAutoTrigger, pickAutoT
 import { autoAim } from '../../input/autoAim';
 import { controlsFeatures } from '../../input/controlsMode';
 import { triggerDown } from '../../input/inputState';
-import { paintSurfaces } from './paintSurfaces';
+import { paintSurfaces, type SurfaceMotion } from './paintSurfaces';
+import { nearTriangles } from './rayParts';
+import { carryDecals, rideAlong } from './movingDecals';
 import { PaintRuntime } from './paintRuntime';
 import { RingSlots } from './ringBuffer';
 import { makeSplatAtlas, SPLAT_VARIANTS, stylize } from './stylize';
@@ -344,6 +346,7 @@ export function PaintSystem({ map, eye, match = null, movers = null }: { map: Ga
       surface: false,
       surfaceGeometry: null as BufferGeometry | null,
       surfaceMatrix: new Matrix4(),
+      surfaceMotion: null as SurfaceMotion | null,
       probe: new Mesh(),
       euler: new Euler(),
       up: new Vector3(),
@@ -424,7 +427,8 @@ export function PaintSystem({ map, eye, match = null, movers = null }: { map: Ga
   /** Fits a splat to a drawn mesh (geometry with world `matrix`) at `point`; falls back to a flat splat. */
   const placeDecal = (point: Vector3, normal: Vector3, geometry: BufferGeometry, matrix: Matrix4, team: string, scale = 1) => {
     const size = (SPLATS.minSize + Math.random() * (SPLATS.maxSize - SPLATS.minSize)) * scale;
-    tmp.probe.geometry = geometry;
+    // Only the triangles round the splat (its box's half diagonal, and a little more).
+    tmp.probe.geometry = nearTriangles(geometry, matrix, point, Math.hypot(size, size, size * SPLATS.decalDepth) / 2 + 0.01);
     tmp.probe.matrixWorld.copy(matrix);
     // Projector looking down the normal (its +z along the normal), turned randomly about it.
     tmp.up.set(0, 1, 0);
@@ -435,7 +439,7 @@ export function PaintSystem({ map, eye, match = null, movers = null }: { map: Ga
     const geo = new DecalGeometry(tmp.probe, point, tmp.euler, tmp.s.set(size, size, size * SPLATS.decalDepth));
     if (!geo.getAttribute('position')?.count) {
       geo.dispose();
-      placeSplat(point, normal, team, scale);
+      if (!tmp.surfaceMotion) placeSplat(point, normal, team, scale);
       return;
     }
     // Map the decal's 0..1 UVs onto one shape of the 2 × 2 splat atlas.
@@ -454,6 +458,7 @@ export function PaintSystem({ map, eye, match = null, movers = null }: { map: Ga
     }
     mesh.geometry = geo;
     mesh.material = decals.materialFor(team);
+    rideAlong(mesh, tmp.surfaceMotion, point);
   };
 
   // Hit test for the segment a ball travelled: a Rapier ray that only sees colliders that stop paint (visible
@@ -539,6 +544,7 @@ export function PaintSystem({ map, eye, match = null, movers = null }: { map: Ga
       tmp.surface = true;
       tmp.surfaceGeometry = surface.geometry;
       tmp.surfaceMatrix.copy(surface.matrix);
+      tmp.surfaceMotion = surface.motion;
       tmp.hit.distance = surface.distance;
       tmp.hit.normal.x = surface.normal.x;
       tmp.hit.normal.y = surface.normal.y;
@@ -1217,6 +1223,7 @@ export function PaintSystem({ map, eye, match = null, movers = null }: { map: Ga
     sinceStep.current = (sinceStep.current + Math.min(Math.max(rawDt, 0), 0.5)) % PHYSICS.timeStep;
     const alpha = sinceStep.current / PHYSICS.timeStep;
     const dt = Math.min(rawDt, 0.1);
+    carryDecals(decals.meshes);
     // Droplets age by the physics' clamp (bursts arrive per physics step), or slow frames pile them up (nearFade.ts).
     const dropDt = dropletStep(rawDt);
     const cx = camera.position.x;

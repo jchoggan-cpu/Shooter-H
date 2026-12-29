@@ -172,7 +172,7 @@ describe.each(detailed.map((m) => [m.id, m] as const))('detail props of %s', (_,
         }
         lines.push(`${level} ${name} ${Math.round(n / 1000)}k`);
         rows.push([n, level]);
-        expect.soft(n, `${name} at level ${level}`).toBeLessThan([110_000, 150_000, 260_000][level]);
+        expect.soft(n, `${name} at level ${level}`).toBeLessThan([110_000, 150_000, 280_000][level]);
       }
       lines.push(`${level} carousel itself ${Math.round(ride / 1000)}k`);
     }

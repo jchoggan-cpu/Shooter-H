@@ -883,9 +883,11 @@ const ballPits: BallPitDef[] = [
   { id: 'pit-n', rect: mirrorRect(PIT), floor: PIT_FLOOR, surface: PIT_SURFACE, trapdoor: { rect: mirrorRect(TRAP), material: 'trapLid' } },
 ];
 
+/** Facing the way out: the inner two the gap in the middle, the outer two round their end of the windbreak. */
+const spawnYaw = (x: number) => Math.sign(x) * (Math.abs(x) < 6 ? 0.98 : -0.72);
 const spawnPoints: SpawnPoint[] = SPAWNS_SOUTH.flatMap(([x, z], i) => [
-  { id: `spawn-a${i + 1}`, position: [x, PAV_Y, z] as Vec3, yaw: 0, team: 'pink' as const },
-  { id: `spawn-b${i + 1}`, position: [x, PAV_Y, -z] as Vec3, yaw: Math.PI, team: 'teal' as const },
+  { id: `spawn-a${i + 1}`, position: [x, PAV_Y, z] as Vec3, yaw: spawnYaw(x), team: 'pink' as const },
+  { id: `spawn-b${i + 1}`, position: [x, PAV_Y, -z] as Vec3, yaw: Math.PI - spawnYaw(x), team: 'teal' as const },
 ]);
 
 /** Both halves of a south-half rectangle [x0, z0, x1, z1]. */

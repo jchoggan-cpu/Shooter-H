@@ -122,10 +122,13 @@ export function Soundscape({ map, match, eye, gear }: { map: GameMap; match: Mat
     const c = camera.position;
     const l = sounds.listener;
     st.fwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
-    l.x = c.x;
-    l.y = c.y;
-    l.z = c.z;
-    l.yaw = Math.atan2(-st.fwd.x, -st.fwd.z);
+    const yaw = Math.atan2(-st.fwd.x, -st.fwd.z);
+    if (Number.isFinite(c.x + c.y + c.z + yaw)) {
+      l.x = c.x;
+      l.y = c.y;
+      l.z = c.z;
+      l.yaw = yaw;
+    }
     sounds.tick();
     const s = useGameStore.getState();
     if (match ? !match.running : s.mode === 'team' && !matchRunning(s)) return;

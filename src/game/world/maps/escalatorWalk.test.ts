@@ -104,16 +104,14 @@ describe.each(people)('riding as $name', ({ r, h }) => {
     for (const crouch of [1, 0.6])
       for (const side of [0, 0.95 - r, r - 0.95]) {
         const w = put(d, up ? 0.15 : d.run - 0.15, r, h * crouch, side);
-        let from: { t: number; s: number } | null = null;
-        let to = from;
+        const seen: { t: number; s: number }[] = [];
         for (let k = 0; k < 60 * 11; k++) {
           const s0 = along(d, w.feet.x);
           w.step();
           const s = along(d, w.feet.x);
           expect(Math.hypot(w.vel.x, w.vel.z)).toBeLessThan(0.05); // stands: no walking legs
           if (s > 1 && s < d.run - 1) {
-            from ??= { t: w.time, s };
-            to = { t: w.time, s };
+            seen.push({ t: w.time, s });
             expect((s - s0) * (up ? 1 : -1)).toBeGreaterThan(0.012); // never a stop
             expect(w.grounded).toBe(true);
             // A round foot hovers over a slope; against the tread as drawn at that moment it is a few cm.
@@ -122,7 +120,8 @@ describe.each(people)('riding as $name', ({ r, h }) => {
             expect(over).toBeLessThan(0.2);
           }
         }
-        expect(Math.abs((to!.s - from!.s) / (to!.t - from!.t))).toBeCloseTo(ESCALATOR.speed, 1);
+        const [from, to] = [seen[0], seen[seen.length - 1]];
+        expect(Math.abs((to.s - from.s) / (to.t - from.t))).toBeCloseTo(ESCALATOR.speed, 1);
         const s = along(d, w.feet.x);
         expect(up ? s - d.run : -s, `${d.id} side ${side}: rolled off the end`).toBeGreaterThan(0.25);
         expect(up ? s - d.run : -s).toBeLessThan(0.7);

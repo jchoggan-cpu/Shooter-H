@@ -351,6 +351,37 @@ body {
   border-color: #14e0c8;
 }
 
+.sound-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 0.35rem 0.8rem;
+  max-width: 100%;
+}
+
+.sound-report {
+  flex-basis: 100%;
+  max-width: 30rem;
+  margin: 0 auto;
+  color: #ffd84d;
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.sound-report small {
+  display: block;
+  color: #fff;
+  font-size: 0.7rem;
+  opacity: 0.7;
+  overflow-wrap: anywhere;
+}
+
+.sound-off {
+  color: #ffd84d;
+  border-color: #ffd84d;
+}
+
 .secondary {
   padding: 0.5rem 2rem;
   font: inherit;

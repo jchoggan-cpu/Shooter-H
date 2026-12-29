@@ -5,11 +5,30 @@ import { ceilingCurve, SoundEngine } from './engine';
 
 /** Just enough of Web Audio to run the engine: every node is the same dummy, buffers hold samples. */
 const stopped: number[] = [];
-const param = () => ({ value: 0, setTargetAtTime() {} });
+const param = () => ({ value: 0, setTargetAtTime() {}, setValueAtTime() {}, linearRampToValueAtTime() {} });
 const node = () => ({ gain: param(), frequency: param(), Q: param(), pan: param(), playbackRate: param(), threshold: param(), knee: param(), ratio: param(), attack: param(), release: param(), connect() {}, disconnect() {}, start() {}, stop: (t: number) => stopped.push(t) });
+/** What the fakes pretend: does the audio clock move, what comes out, what a new context's state is. */
+const world = { moves: true, out: 0.5, state: 'running', resumes: true };
+let contexts: FakeContext[] = [];
 class FakeContext {
-  state = 'running';
-  currentTime = 1;
+  state = world.state;
+  private readonly born = performance.now();
+  get currentTime() {
+    return 1 + (world.moves ? (performance.now() - this.born) / 1000 : 0);
+  }
+  constructor(readonly options?: AudioContextOptions) {
+    contexts.push(this);
+  }
+  resume() {
+    if (world.resumes) this.state = 'running';
+    return Promise.resolve();
+  }
+  close() {
+    this.state = 'closed';
+    return Promise.resolve();
+  }
+  createAnalyser = () => ({ ...node(), fftSize: 0, getFloatTimeDomainData: (a: Float32Array) => a.fill(world.out) });
+  createOscillator = node;
   sampleRate = 48000;
   destination = node();
   createGain = node;
@@ -50,6 +69,8 @@ const doc = { hidden: false, addEventListener: (n: string, f: () => void) => voi
 
 beforeEach(() => {
   workers = [];
+  contexts = [];
+  Object.assign(world, { moves: true, out: 0.5, state: 'running', resumes: true });
   mode = 'works';
   doc.hidden = false;
   stopped.length = 0;
@@ -110,6 +131,182 @@ describe('rendering', () => {
     e.setLevel('low');
     await vi.advanceTimersByTimeAsync(3000);
     expect(e.ready).toBe(true);
+  });
+});
+
+describe('a phone that loses its sound', () => {
+  const secs = (s: number) => vi.advanceTimersByTimeAsync(s * 1000);
+  const shoot = (e: SoundEngine) => {
+    e.log.length = 0;
+    e.play('shot.starter');
+    return e.log[0]?.state;
+  };
+
+  it('has the first sounds soon even if the worker never answers', async () => {
+    mode = 'silent';
+    const e = await start(); // (3 s)
+    expect(e.inspect().by).toBe('worker');
+    for (const id of ['shot.starter', 'splat.soft', 'splat.person', 'switch.splatShot'] as const) {
+      e.log.length = 0;
+      e.play(id);
+      expect(e.log[0].state).toBe('played');
+    }
+    await secs(SOUND.workerPatience + 20);
+    expect(e.ready).toBe(true);
+  });
+  it('takes the worker\'s late copies of them without losing count', async () => {
+    mode = 'silent';
+    const e = await start();
+    mode = 'works';
+    const w = workers[0];
+    w.asked.length = 0;
+    const post = w.postMessage.bind(w);
+    // The two it was sitting on come at last; from then on it works.
+    post({ id: RENDER_ORDER[0], take: 0 });
+    post({ id: RENDER_ORDER[0], take: 1 });
+    await secs(40);
+    expect(e.inspect()).toMatchObject({ ready: true, waiting: 0, errors: 0 });
+  });
+
+  it('opens a new output at the next tap when the clock stands still, and keeps its sounds', async () => {
+    const e = await start();
+    await secs(5);
+    expect(e.inspect()).toMatchObject({ dead: false, rebuilds: 0 });
+    e.unlock();
+    expect(contexts).toHaveLength(1);
+    world.moves = false;
+    await secs(SOUND.stallTime + 0.6);
+    expect(e.inspect().dead).toBe(true);
+    expect(contexts).toHaveLength(1); // not before a tap
+    world.moves = true;
+    e.unlock();
+    expect(contexts).toHaveLength(2);
+    expect(contexts[0].state).toBe('closed');
+    expect(e.inspect()).toMatchObject({ dead: false, rebuilds: 1, ready: true });
+    expect(shoot(e)).toBe('played');
+  });
+  it('does the same when sounds play but nothing, or no number, comes out', async () => {
+    for (const out of [0, NaN]) {
+      contexts = [];
+      world.out = 0.5;
+      const e = await start();
+      world.out = out;
+      await secs(6);
+      if (!out && !Number.isNaN(out)) {
+        expect(e.inspect().dead).toBe(false); // silence with nothing playing is fine
+        for (let k = 0; k < SOUND.silentSounds; k++) shoot(e);
+        await secs(1);
+      }
+      expect(e.inspect().dead, `${out}`).toBe(true);
+      world.out = 0.5;
+      e.unlock();
+      expect(contexts).toHaveLength(2);
+    }
+  });
+  it('gives up after a few, trying roomier buffers from the second on', async () => {
+    world.moves = false;
+    const e = await start();
+    for (let k = 0; k < 20; k++) {
+      await secs(2);
+      e.unlock();
+    }
+    expect(contexts).toHaveLength(1 + SOUND.rebuilds);
+    expect(contexts[1].options).toBeUndefined();
+    expect(contexts[2].options).toEqual({ latencyHint: 'playback' });
+  });
+  it('looks away while the page is hidden, and wakes a paused output by itself when it is back', async () => {
+    const e = await start();
+    doc.hidden = true;
+    world.moves = false;
+    events.visibilitychange();
+    await secs(30);
+    expect(e.inspect().dead).toBe(false);
+    contexts[0].state = 'interrupted';
+    doc.hidden = false;
+    world.moves = true;
+    events.visibilitychange();
+    expect(contexts[0].state).toBe('running');
+    for (const back of ['pageshow', 'focus']) {
+      contexts[0].state = 'suspended';
+      events[back]();
+      expect(contexts[0].state).toBe('running');
+    }
+    contexts[0].state = 'suspended'; // and without any event
+    await secs(0.5);
+    expect(contexts[0].state).toBe('running');
+    expect(contexts).toHaveLength(1);
+  });
+  it('replaces an output that never starts, but only after several taps', async () => {
+    world.state = 'suspended';
+    world.resumes = false;
+    const e = new SoundEngine();
+    for (let k = 0; k < 4; k++) {
+      e.unlock();
+      await secs(0.05);
+    }
+    expect(contexts).toHaveLength(1); // one tap is several events
+    await secs(4);
+    world.state = 'running';
+    e.unlock();
+    expect(contexts).toHaveLength(2);
+  });
+  it('waits for a real gesture: a finger only going down makes no audio', () => {
+    const nav = { userActivation: { hasBeenActive: false } };
+    vi.stubGlobal('navigator', nav);
+    const e = new SoundEngine();
+    e.unlock();
+    expect(contexts).toHaveLength(0);
+    nav.userActivation.hasBeenActive = true;
+    e.unlock();
+    expect(contexts).toHaveLength(1);
+  });
+
+  it('plays on with places, loudness or speeds that are no numbers, and never throws into the game', async () => {
+    const e = await start();
+    for (const o of [{ x: NaN, y: 0, z: 0 }, { x: Infinity, y: 0, z: 1 }, { gain: NaN }, { rate: NaN }, { rate: Infinity, delay: NaN }]) {
+      e.log.length = 0;
+      e.play('shot.starter', o);
+      expect(e.log[0], JSON.stringify(o)).toMatchObject({ state: 'played', pan: 0 });
+      expect(e.log[0].gain).toBeGreaterThan(0);
+    }
+    e.listener.yaw = NaN;
+    e.play('shot.starter', { x: 3, y: 0, z: 0 });
+    expect(e.log.at(-1)).toMatchObject({ state: 'played', pan: 0 });
+    (contexts[0] as unknown as { createGain: () => never }).createGain = () => {
+      throw new Error('no more nodes');
+    };
+    expect(() => e.play('shot.starter')).not.toThrow();
+    expect(e.inspect()).toMatchObject({ errors: 1, lastError: 'Error: no more nodes' });
+  });
+
+  it('says in one line what the Test sound button found', async () => {
+    const e = await start();
+    const tested = async () => {
+      const r = e.test();
+      await secs(3);
+      return r;
+    };
+    expect(await tested()).toMatchObject({ ok: true, text: expect.stringMatching(/media volume/), code: expect.stringMatching(/^running · 48000 Hz · \d+\/\d+ worker · clock ok · peak 0\.50$/) });
+    world.out = 0;
+    expect(await tested()).toMatchObject({ ok: false, dead: true, text: expect.stringMatching(/tap Test sound again/) });
+    world.out = 0.5;
+    expect((await tested()).code).toMatch(/restarts 1/); // the next tap mended it
+    world.moves = false;
+    expect(await tested()).toMatchObject({ dead: true, code: expect.stringMatching(/clock stopped/) });
+    world.moves = true;
+    e.setLevel('off');
+    expect((await tested()).text).toBe('Sound is Off. Pick Low or Full.');
+  });
+  it('says so when it has not started, or there is no speaker at all', async () => {
+    world.state = 'suspended';
+    world.resumes = false;
+    const a = new SoundEngine().test();
+    await secs(3);
+    expect((await a).text).toMatch(/hasn't started yet/);
+    vi.stubGlobal('window', { addEventListener() {} });
+    const b = new SoundEngine().test();
+    await secs(3);
+    expect((await b).text).toMatch(/couldn't open the speaker/);
   });
 });
 

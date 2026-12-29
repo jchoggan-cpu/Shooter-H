@@ -91,10 +91,17 @@ export function playSplat(at: { x: number; y: number; z: number }, map: GameMap 
   sounds.play(s ? splatSoundFor(s.kind, s.glass) : 'splat.soft', spot(at, 0.45 + 0.55 * Math.min(1.4, size), 1.12 - 0.12 * Math.min(2, size)));
 }
 /** Paint on somebody (`at` null: on you), or bouncing off their shield. */
-export function playPersonSplat(at: Spot): void {
+export function playPersonSplat(at: Spot, index = -1): void {
+  splatAt.set(index, performance.now() / 1000);
   sounds.play(at ? 'splat.person' : 'splat.me', spot(at));
 }
-export const playDeflect = (at: Spot): void => sounds.play('splat.deflect', spot(at));
+/** When each person was last heard being splatted (performance time, s). */
+const splatAt = new Map<number, number>();
+/** `index`: on a guest, whose shield; its own paint may already have splatted them before the host said "shielded". */
+export function playDeflect(at: Spot, index = -1): void {
+  if (index >= 0 && performance.now() / 1000 - (splatAt.get(index) ?? -Infinity) < SOUND.sameHit) return;
+  sounds.play('splat.deflect', spot(at));
+}
 /** The paint balloon going off, and a practice balloon popping. */
 export const playBalloonBurst = (at: Spot): void => sounds.play('balloon.burst', spot(at));
 export const playBalloonPop = (at: Spot): void => sounds.play('balloon.small', spot(at));

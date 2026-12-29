@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 /**
  * What a guest hears, run by hand (not in CI): a host and a guest (two pages of one headless Chromium, over the dev
- * server's relay), and `window.__sound` on the guest. The host shoots, is hit, painted out, switches blaster, uses its
+ * server's relay, on Rainbow Park), and `window.__sound` on the guest. The host shoots, is hit, painted out, switches blaster, uses its
  * skill, walks and throws a balloon; the guest must hear each from where it happens, with no new kinds of messages.
+ * Then the other way round: the host must hear the guest thrown up by a trampoline, and the guest's skill.
  *   NODE_PATH=$(npm root -g) node scripts/smoke/sound-guest.mjs [--url http://localhost:5173]      (npm run dev running)
  */
 import { createRequire } from 'node:module';
 
 const i = process.argv.indexOf('--url');
 const base = i > 0 ? process.argv[i + 1] : 'http://localhost:5173';
+const args = { map: 'park', pad: [-5, 0, 10] }; // (a map with trampolines, and one of them)
 const { chromium } = createRequire(import.meta.url)('playwright');
 let failed = 0;
 const check = (ok, what) => {
@@ -21,7 +23,7 @@ const open = async (character) => {
   const page = await (await browser.newContext({ viewport: { width: 400, height: 240 } })).newPage();
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   page.on('pageerror', (e) => errors.push(String(e)));
-  await page.goto(`${base}/?testhooks&quality=low&map=training&touch=0&character=${character}`, { waitUntil: 'load' });
+  await page.goto(`${base}/?testhooks&quality=low&map=${args.map}&touch=0&character=${character}`, { waitUntil: 'load' });
   await page.waitForFunction(() => window.__net && window.__sound, null, { timeout: 120000 });
   await page.locator('[aria-label="Sound"] button', { hasText: 'Full' }).click();
   await page.waitForFunction(() => window.__sound.state().ready, null, { timeout: 60000 });
@@ -32,7 +34,7 @@ try {
   const guest = await open('zappy');
   await host.evaluate(() => window.__net.host());
   await host.waitForFunction(() => !!window.__net.inspect().lobby, null, { timeout: 30000 });
-  await host.evaluate(() => window.__net.options({ mapId: 'training', level: 'rookie', teamSize: 2 }));
+  await host.evaluate((mapId) => window.__net.options({ mapId, level: 'rookie', teamSize: 2 }), args.map);
   await guest.evaluate(() => window.__net.join());
   await guest.waitForFunction(() => !!window.__net.inspect().lobby, null, { timeout: 30000 });
   await host.evaluate(() => window.__net.play());
@@ -102,6 +104,20 @@ try {
   }, g);
   await host.evaluate(([v, b]) => window.__match.splat(v, b), [g, other]);
   check(await guest.waitForFunction(() => window.__sound.log(600).some((l) => l.id.startsWith('voice.zappy') && l.own && l.state === 'played'), null, { timeout: 15000 }).then(() => true, () => false), "the guest's own voice, for itself");
+  // The other way round: the host hears the guest on a pad (its height arrives blended between the guest's poses).
+  const hostHears = async (pattern, act) => {
+    await host.evaluate(() => window.__sound.clear());
+    await act();
+    const got = await host
+      .waitForFunction((re) => window.__sound.log(600).find((l) => new RegExp(re).test(l.id) && l.state === 'played' && !l.own), pattern, { timeout: 25000 })
+      .then((x) => x.jsonValue(), () => null);
+    check(!!got, `the host hears the guest: ${got ? `${got.id}, level ${got.gain}` : `no ${pattern}`}`);
+  };
+  const pad = args.pad;
+  await guest.waitForFunction(() => window.__match.state().player.status !== 'out', null, { timeout: 60000 });
+  await host.evaluate(([x, y, z]) => window.__player.teleport(x + 4, y + 0.1, z, 0), pad);
+  await hostHears('^pad\\.boing', () => guest.evaluate(([x, y, z]) => window.__player.teleport(x, y + 1.5, z, 0), pad));
+  await hostHears('^skill\\.overclock', () => guest.evaluate(() => window.__player.skill()));
   check(errors.length === 0, `no console errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);
 } catch (e) {
   check(false, `the script stopped: ${e.message}`);

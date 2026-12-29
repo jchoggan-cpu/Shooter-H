@@ -26,7 +26,7 @@ import type { GearFx } from '../gear/gearRuntime';
 import { useFireInput } from '../../hooks/useFireInput';
 import { useGameStore } from '../../state/gameStore';
 import type { MatchRuntime } from '../match/matchRuntime';
-import { isOut, isTargetable } from '../match/splatState';
+import { isOut, isShielded, isTargetable } from '../match/splatState';
 import { rivalSides } from '../match/teams';
 import type { GameMap } from '../world/mapTypes';
 import type { PlayerEye } from '../player/Player';
@@ -584,7 +584,8 @@ export function PaintSystem({ map, eye, match = null, movers = null }: { map: Ga
       runtime.lastHit.kind = sensor ? (sensor.shield ? 'shield' : 'mine') : person !== undefined ? 'participant' : tmp.surface ? 'surface' : 'collider';
       if (sensor || person !== undefined) {
         if (kind !== SHOT_KIND.balloon) runtime.burst(p, n, color, person !== undefined ? DROPLETS.perSplat : Math.min(6, KIND_DROPS[kind]));
-        if (person !== undefined) playPersonSplat(person === me ? null : p);
+        // (Behind a shield it bounces off: the host's word on it makes that sound.)
+        if (person !== undefined && !isShielded(match!.participants[person].state)) playPersonSplat(person === me ? null : p, person);
         if (kind === SHOT_KIND.balloon) {
           paintGround(p.x, p.y, p.z, owner, balloonDef().splash);
           playBalloonBurst(tmp.hp.set(point.x, point.y, point.z));

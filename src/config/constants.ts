@@ -1096,8 +1096,8 @@ export const NET = {
 /** Sound (src/game/audio/). What each sound is and how loud it is relative to the others is in the tables there. */
 export const SOUND = {
   /** Master volume for Full and Low (Off plays nothing). */
-  volume: 0.85,
-  lowVolume: 0.3,
+  volume: 1.6,
+  lowVolume: 0.4,
   /** Sounds playing at once at most: computers, and phones and tablets. */
   voices: 30,
   touchVoices: 18,
@@ -1116,6 +1116,8 @@ export const SOUND = {
   silence: 0.012,
   /** A kept-going sound (hose, spin, charge) fades out when nobody keeps it going for this long (s). */
   sustainHold: 0.16,
+  /** A guest's own splat on somebody and the host's word on the same paint come within this long (s). */
+  sameHit: 0.5,
   /** Someone hit again within this long (s) says nothing new. */
   hitVoiceGap: 0.75,
   /** Footsteps: metres per step standing still-ish, more per m/s of speed; and slower than `minSpeed` makes none. */
@@ -1131,4 +1133,9 @@ export const SOUND = {
   feetRange: 22,
   /** Someone else taking off faster than this (m/s) from a bounce pad was thrown by it. */
   padTakeoff: 9.5,
+  /** ...if they were not rising at all within this long before (s): their speed arrives blended between poses. */
+  padMemory: 0.2,
+  /** Sounds being made at once in the background worker; without an answer for `workerPatience` s it is given up on. */
+  workerJobs: 2,
+  workerPatience: 8,
 } as const;

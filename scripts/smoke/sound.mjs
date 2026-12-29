@@ -57,7 +57,7 @@ try {
   await page.locator('[aria-label="Sound"] button', { hasText: 'Full' }).click();
   await page.waitForFunction(() => window.__sound.state().ready, null, { timeout: 60000 });
   const s = await run(() => window.__sound.state());
-  check(s.state === 'running', `audio runs after a click; ${s.renderMs} ms to render everything`);
+  check(s.state === 'running' && s.by === 'worker', `audio runs after a click; ${s.renderMs} ms to render everything, by: ${s.by}`);
   const busy = await run(() => {
     const list = [{ id: 'balloon.burst', at: 0.1 }, { id: 'mine.pop', at: 0.12 }, { id: 'skill.stomp', at: 0.1 }];
     for (let k = 0; k < 8; k++) for (let n = 0; n < 8; n++) list.push({ id: ['shot.starter', 'shot.pump', 'shot.buzz', 'splat.hard'][k % 4], at: 0.05 + n * 0.14 + k * 0.011 });
@@ -65,7 +65,10 @@ try {
     return window.__sound.rehearse(list, 1.6);
   });
   const one = await run(() => window.__sound.rehearse([{ id: 'shot.starter', at: 0.05 }], 0.4));
-  check(busy.peak < 1 && busy.rms > 0.08, `a whole fight at once peaks at ${busy.peak} (loudness ${busy.rms}); one own shot at ${one.peak}`);
+  check(busy.peak < 0.985 && busy.rms > 0.08, `a whole fight at once: ${JSON.stringify(busy)}`);
+  check(one.peak > 0.7 && one.low > 0.25, `one own shot fills the range with weight under it: ${JSON.stringify(one)}`);
+  const bursts = await run(() => window.__sound.rehearse(Array.from({ length: 20 }, () => ({ id: 'balloon.burst', at: 0.05 })), 1.4));
+  check(bursts.peak < 0.985, `20 balloon bursts at the very same moment do not clip: ${JSON.stringify(bursts)}`);
 
   // (Behind the start screen nobody's feet are heard: Practice proper.)
   await page.locator('[data-mode="practice"]').click();
@@ -113,6 +116,31 @@ try {
   check(!!(await heard('^shot\\.starter$')) && !!(await heard('^splat\\.')), `the starter: ${JSON.stringify(await counts())}`);
   await run(() => window.__paint.reload());
   check(!!(await heard('^reload\\.start')) && !!(await heard('^reload\\.done')), 'a refill pours and snaps shut');
+
+  // A held hose when the tab goes away: no more frames come, only the event (headless pages can't really hide).
+  await run(() => (window.__gear.give('hoseSprayer'), window.__paint.fire(100)));
+  await page.waitForFunction(() => window.__sound.state().sustained.length, null, { timeout: 20000, polling: 30 });
+  const drone = await run(async () => {
+    const raf = window.requestAnimationFrame;
+    window.requestAnimationFrame = () => 0;
+    const held = window.__sound.state().sustained;
+    Object.defineProperty(document, 'hidden', { get: () => true, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await new Promise((f) => setTimeout(f, 600));
+    const left = window.__sound.state().sustained;
+    delete document.hidden;
+    window.requestAnimationFrame = raf;
+    return { held, left };
+  });
+  check(drone.held.length > 0 && drone.left.length === 0, `a hidden tab lets go of the hose: ${JSON.stringify(drone)}`);
+  // (Drawing stopped with the stubbed frames: start over.)
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForFunction(() => window.__sound && window.__player, null, { timeout: 120000 });
+  await page.locator('[aria-label="Sound"] button', { hasText: 'Full' }).click();
+  await page.waitForFunction(() => window.__sound.state().ready, null, { timeout: 60000 });
+  await page.locator('[data-mode="practice"]').click();
+  await page.waitForTimeout(1500);
+  await run(() => window.__player.fakeLock());
 
   // Every character's skill.
   for (const [id, skill] of [['whiskers', 'pounce'], ['bigBonk', 'stomp'], ['pip', 'superJump'], ['glub', 'bubbleShield'], ['zappy', 'overclock'], ['bloop', 'bouncePad'], ['waddles', 'bellySlide']]) {

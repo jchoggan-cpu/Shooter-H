@@ -1,13 +1,15 @@
 import { SOUND } from '../../config/constants';
-import { renderTake, SOUND_IDS, soundDef, type SoundId } from './catalog';
+import { RENDER_ORDER, renderTake, soundDef, type SoundId } from './catalog';
 import { SR } from './dsp';
+import type { RenderedTake, RenderJob } from './renderWorker';
 import { levelGain, pickSlot, pickTake, placeSound, type Listener, type Placed, type Playing, type SoundLevel } from './mixing';
 
 /**
  * Plays the game's sounds. Nothing exists until `unlock()` runs inside a tap, click or key press (browsers allow no
  * sound before; iOS Safari counts only touchend and click, and plays nothing with the ring / silent switch on silent).
- * Then every sound is rendered once from its recipe, a few milliseconds at a time between frames; one asked for before
- * its turn is skipped and moved to the front.
+ * Then every sound is rendered once from its recipe in a background worker (or, where one can't start, a take at a time
+ * between frames), the common ones first; one asked for before its turn is skipped and moved to the front. With the sound
+ * Off nothing is rendered until it is turned on.
  *
  * Each sound runs through its own level, a filter that dulls it with distance and a left / right pan, into one bus
  * with a compressor and a limiter, so a whole team firing gets dense, never distorted. Only node types Safari 14.1 has.
@@ -55,31 +57,56 @@ export interface PlayedSound {
   state: 'played' | 'far' | 'busy' | 'notReady' | 'locked' | 'off';
 }
 
-/** The bus: everything → compressor (glue) → master volume → limiter → `out`. */
+/**
+ * The safety net after the limiter: straight up to 0.8 of full scale, then bending over, never past 0.98. (A wave shaper
+ * maps -1..1, so what goes in is halved first and the curve is drawn for twice that.)
+ */
+export function ceilingCurve(points = 4097): Float32Array<ArrayBuffer> {
+  const curve = new Float32Array(points);
+  for (let i = 0; i < points; i++) {
+    const v = 2 * ((2 * i) / (points - 1) - 1);
+    const a = Math.abs(v);
+    curve[i] = Math.sign(v) * (a < 0.8 ? a : 0.8 + 0.18 * Math.tanh((a - 0.8) / 0.18));
+  }
+  return curve;
+}
+
+/**
+ * The bus: everything → a little more bass → compressor (glue) → master volume → limiter → ceiling → `out`. Loud on
+ * purpose: one blaster nearly fills the range, and the limiter makes room when a whole team fires.
+ */
 export function buildBus(ctx: BaseAudioContext, out: AudioNode, volume: number): { bus: GainNode; master: GainNode } {
   const bus = ctx.createGain();
+  const weight = ctx.createBiquadFilter();
+  weight.type = 'lowshelf';
+  weight.frequency.value = 130;
+  weight.gain.value = 3;
   const glue = ctx.createDynamicsCompressor();
-  glue.threshold.value = -16;
+  glue.threshold.value = -14;
   glue.knee.value = 12;
-  glue.ratio.value = 3;
-  glue.attack.value = 0.004;
+  glue.ratio.value = 2.5;
+  glue.attack.value = 0.006;
   glue.release.value = 0.16;
   const master = ctx.createGain();
   master.gain.value = volume;
   const limit = ctx.createDynamicsCompressor();
-  limit.threshold.value = -5;
+  limit.threshold.value = -3;
   limit.knee.value = 0;
   limit.ratio.value = 20;
   limit.attack.value = 0.001;
   limit.release.value = 0.09;
-  // Browsers add their own make-up level to a compressor (about 2.8 dB here): taken off again, with a little room.
+  // Browsers add their own make-up level to a compressor (about 1.7 dB here): taken off again, and halved for the curve.
   const trim = ctx.createGain();
-  trim.gain.value = 0.7;
-  bus.connect(glue);
+  trim.gain.value = 0.85 / 2;
+  const ceiling = ctx.createWaveShaper();
+  ceiling.curve = ceilingCurve();
+  bus.connect(weight);
+  weight.connect(glue);
   glue.connect(master);
   master.connect(limit);
   limit.connect(trim);
-  trim.connect(out);
+  trim.connect(ceiling);
+  ceiling.connect(out);
   return { bus, master };
 }
 
@@ -91,7 +118,13 @@ export class SoundEngine {
   private slots: Slot[] = [];
   private readonly buffers = new Map<SoundId, (AudioBuffer | undefined)[]>();
   private readonly queue: SoundId[] = [];
-  private rendering = false;
+  /** Takes of the first queued sounds handed out so far, and the ones being made. */
+  private readonly handed = new Map<SoundId, number>();
+  private jobs: RenderJob[] = [];
+  /** The worker; null: not tried yet, 'none': it can't run here. */
+  private worker: Worker | 'none' | null = null;
+  private patience: ReturnType<typeof setTimeout> | undefined;
+  private slicing = false;
   private readonly lastTake = new Map<SoundId, number>();
   private readonly sustained = new Map<string, Sustained>();
   private readonly placed: Placed = { gain: 0, pan: 0, lowpass: Infinity };
@@ -116,8 +149,11 @@ export class SoundEngine {
       this.bus = bus;
       this.master = master;
       this.slots = Array.from({ length: voices }, () => ({ active: false, priority: 0, gain: 0, started: 0, source: null, out: null, serial: 0, nodes: [] }));
-      this.queue.push(...SOUND_IDS);
-      this.renderSoon();
+      this.queue.push(...RENDER_ORDER);
+      this.render();
+      // No frames come from a hidden page to let go of a held hose: do it here.
+      document.addEventListener('visibilitychange', () => document.hidden && this.releaseAll());
+      window.addEventListener('pagehide', () => this.releaseAll());
     }
     const ctx = this.ctx;
     // 'interrupted' is iOS Safari's state after a phone call or the app going to the background.
@@ -132,30 +168,100 @@ export class SoundEngine {
     }
   }
 
-  /** Renders queued sounds between frames: at most a few milliseconds at a time. */
-  private renderSoon(): void {
-    if (this.rendering || !this.queue.length) return;
-    this.rendering = true;
-    setTimeout(() => {
-      this.rendering = false;
-      const t0 = performance.now();
-      while (this.queue.length && performance.now() - t0 < 4) this.renderNext();
-      this.renderMs += performance.now() - t0;
-      this.renderSoon();
-    }, 12);
+  /** Gets on with the queue: in the worker if there is one, else between frames. */
+  private render(): void {
+    if (!this.ctx || this.level === 'off' || !this.queue.length) return;
+    if (this.worker === null) this.startWorker();
+    if (this.worker === 'none') return this.renderSlice();
+    while (this.jobs.length < SOUND.workerJobs) {
+      const job = this.nextJob();
+      if (!job) break;
+      this.jobs.push(job);
+      this.worker!.postMessage(job);
+    }
+    this.waitForWorker();
   }
-  private renderNext(): void {
-    const id = this.queue[0];
+  /** The next take nobody is making yet. */
+  private nextJob(): RenderJob | null {
+    for (const id of this.queue) {
+      const take = this.handed.get(id) ?? 0;
+      if (take >= soundDef(id).takes) continue;
+      this.handed.set(id, take + 1);
+      return { id, take };
+    }
+    return null;
+  }
+  private keep(id: SoundId, take: number, data: Float32Array): void {
     let list = this.buffers.get(id);
     if (!list) this.buffers.set(id, (list = []));
-    const def = soundDef(id);
-    if (list.length < def.takes) {
-      const data = renderTake(id, list.length);
-      const buffer = this.ctx!.createBuffer(1, data.length, SR);
-      buffer.getChannelData(0).set(data);
-      list.push(buffer);
+    const buffer = this.ctx!.createBuffer(1, data.length, SR);
+    buffer.getChannelData(0).set(data);
+    list[take] = buffer;
+    if (list.length < soundDef(id).takes || list.includes(undefined)) return;
+    this.queue.splice(this.queue.indexOf(id), 1);
+    if (this.queue.length || typeof this.worker !== 'object') return;
+    // All done: the worker's memory goes back.
+    this.worker?.terminate();
+  }
+
+  private startWorker(): void {
+    this.worker = 'none';
+    if (typeof Worker === 'undefined') return;
+    try {
+      const w = new Worker(new URL('./renderWorker.ts', import.meta.url), { type: 'module' });
+      w.onmessage = (e: MessageEvent<RenderedTake>) => {
+        if (this.worker !== w) return;
+        const { id, take, data, ms } = e.data;
+        this.renderMs += ms;
+        this.jobs = this.jobs.filter((j) => j.id !== id || j.take !== take);
+        this.keep(id, take, data);
+        clearTimeout(this.patience);
+        this.render();
+      };
+      w.onerror = (e) => {
+        e.preventDefault?.();
+        this.dropWorker(w);
+      };
+      w.onmessageerror = () => this.dropWorker(w);
+      this.worker = w;
+    } catch {
+      // Not allowed here (an old browser, a strict page): rendered between frames instead.
     }
-    if (list.length >= def.takes) this.queue.shift();
+  }
+  private waitForWorker(): void {
+    clearTimeout(this.patience);
+    const w = this.worker;
+    if (!this.jobs.length || !w || w === 'none') return;
+    this.patience = setTimeout(() => this.dropWorker(w), SOUND.workerPatience * 1000);
+  }
+  /** The worker failed or never answered: what it was making is made here, with the rest. */
+  private dropWorker(w: Worker): void {
+    if (this.worker !== w) return;
+    clearTimeout(this.patience);
+    w.terminate();
+    this.worker = 'none';
+    // (Takes come back in order, so what is missing is the last ones handed out.)
+    for (const j of this.jobs) this.handed.set(j.id, Math.min(j.take, this.handed.get(j.id) ?? 0));
+    this.jobs = [];
+    this.render();
+  }
+
+  /** Without a worker: one or a few takes between frames, until about 4 ms have gone. */
+  private renderSlice(): void {
+    if (this.slicing) return;
+    this.slicing = true;
+    setTimeout(() => {
+      this.slicing = false;
+      if (this.level === 'off') return;
+      const t0 = performance.now();
+      do {
+        const job = this.nextJob();
+        if (!job) break;
+        this.keep(job.id, job.take, renderTake(job.id, job.take));
+      } while (performance.now() - t0 < 4);
+      this.renderMs += performance.now() - t0;
+      this.render();
+    }, 12);
   }
 
   /** Whether every sound is rendered. */
@@ -168,6 +274,8 @@ export class SoundEngine {
 
   setLevel(level: SoundLevel): void {
     this.level = level;
+    if (level === 'off') this.releaseAll();
+    else this.render();
     if (this.master && this.ctx) this.master.gain.setTargetAtTime(levelGain(level), this.ctx.currentTime, 0.03);
   }
 
@@ -194,7 +302,7 @@ export class SoundEngine {
     if (p.gain < SOUND.silence) return this.note(id, p.gain, p.pan, own, 'far');
     if (!ctx || !this.bus || ctx.state !== 'running') return this.note(id, p.gain, p.pan, own, 'locked');
     const takes = this.buffers.get(id);
-    if (!takes?.length) {
+    if (!takes?.[0]) {
       const at = this.queue.indexOf(id);
       if (at > 0) this.queue.unshift(...this.queue.splice(at, 1));
       return this.note(id, p.gain, p.pan, own, 'notReady');
@@ -203,7 +311,7 @@ export class SoundEngine {
     if (k < 0) return this.note(id, p.gain, p.pan, own, 'busy');
     const slot = this.slots[k];
     if (slot.active) this.cut(slot);
-    const take = pickTake(takes.length, this.lastTake.get(id) ?? -1, Math.random());
+    const take = pickTake(madeSoFar(takes), this.lastTake.get(id) ?? -1, Math.random());
     this.lastTake.set(id, take);
 
     const at = ctx.currentTime + (o?.delay ?? 0);
@@ -283,7 +391,8 @@ export class SoundEngine {
     } else placeSound(p, this.listener, o!.x!, o!.y ?? 0, o!.z ?? 0, def);
     p.gain *= o?.gain ?? 1;
     let s = this.sustained.get(key);
-    if (this.level === 'off' || !ctx || !this.bus || ctx.state !== 'running') return false;
+    // (A last frame may still run just after the page was hidden: it must not start anything again.)
+    if (this.level === 'off' || !ctx || !this.bus || ctx.state !== 'running' || document.hidden) return false;
     const t = ctx.currentTime;
     if (s && s.id !== id) {
       this.release(s);
@@ -345,12 +454,19 @@ export class SoundEngine {
     });
   }
 
+  /** Lets go of every kept-going sound at once (the page hidden, the scene gone, the sound turned off). */
+  releaseAll(): void {
+    this.sustained.forEach((s) => this.release(s));
+    this.sustained.clear();
+  }
+
   /** For the test hooks. */
   inspect() {
     return {
       state: this.ctx?.state ?? 'none',
       ready: this.ready,
       waiting: this.queue.length,
+      by: this.worker === null ? 'nothing yet' : this.worker === 'none' ? 'slices' : 'worker',
       renderMs: Math.round(this.renderMs),
       level: this.level,
       active: this.slots.filter((s) => s.active).length,
@@ -358,6 +474,13 @@ export class SoundEngine {
       counts: { ...this.counts },
     };
   }
+}
+
+/** Takes ready from the first on (with two made at once a later one may be done sooner). */
+function madeSoFar(takes: readonly (AudioBuffer | undefined)[]): number {
+  let n = 0;
+  while (n < takes.length && takes[n]) n++;
+  return n;
 }
 
 export const sounds = new SoundEngine();

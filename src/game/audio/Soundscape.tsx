@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Vector3 } from 'three';
 import { SKILL_TUNING, SOUND } from '../../config/constants';
@@ -13,6 +13,7 @@ import type { MatchRuntime } from '../match/matchRuntime';
 import { isOut } from '../match/splatState';
 import type { PlayerEye } from '../player/Player';
 import type { GameMap } from '../world/mapTypes';
+import { excuseBounce, freshBounce, stepBounce, type BounceWatch } from './bounceWatch';
 import { castMember, type CastMember } from './cast';
 import { sounds } from './engine';
 import { freshFeet, stepFeet, type Feet } from './feet';
@@ -25,12 +26,13 @@ interface Heard {
   feet: Feet;
   held: GearId | null;
   special: Special;
-  vy: number;
+  /** Others only: whether a pad has just thrown them up. */
+  bounce: BounceWatch;
   ground: SurfaceKind;
   /** In the air after a pounce: the landing is on four paws. */
   pounced: boolean;
 }
-const fresh = (): Heard => ({ feet: freshFeet(), held: null, special: 'none', vy: 0, ground: 'concrete', pounced: false });
+const fresh = (): Heard => ({ feet: freshFeet(), held: null, special: 'none', bounce: freshBounce(), ground: 'concrete', pounced: false });
 
 /** Head height, roughly: where blasters and voices are. */
 const CHEST = 1.2;
@@ -54,6 +56,9 @@ export function Soundscape({ map, match, eye, gear }: { map: GameMap; match: Mat
     [match],
   );
 
+  // A hose or a charge must not drone on when the round's scene goes away.
+  useEffect(() => () => sounds.releaseAll(), []);
+
   /** One person's frame. `at` null: this device's own player. */
   const listen = (h: Heard, who: CastMember, x: number, y: number, z: number, vy: number, grounded: boolean, crouched: boolean, special: Special, held: GearId, out: boolean, at: Spot, dt: number) => {
     // A blaster switched. (Losing it by being painted out is no switch.)
@@ -63,20 +68,24 @@ export function Soundscape({ map, match, eye, gear }: { map: GameMap; match: Mat
     }
     const skill: SkillId | null = who.speaker === 'bot' ? null : getCharacter(who.speaker).skill;
     const now: Special = out ? 'none' : special;
+    // Painted out in mid-pounce: no four-pawed landing when they are back.
+    if (out) h.pounced = false;
     if (now !== h.special) {
       h.special = now;
       if (now === 'pounce') h.pounced = true;
+      // A Super Jump leaves the ground as fast as a pad throws; a pad's own first bounce is in the skill's sound.
+      if (now === 'hover') excuseBounce(h.bounce, 1);
+      else if (skill === 'bouncePad' && now === 'cast') excuseBounce(h.bounce, 0.6);
       if (skill && now !== 'none') playSkill(skill, at);
       // Whiskers' landing says it all by itself (below); a paint-out cuts a skill short without its ending.
       else if (skill && !out && skill !== 'pounce') playSkillEnd(skill, at);
     }
     // Someone else thrown up by a pad (this device's own player tells its bounces itself, in Player.tsx).
-    if (at && vy > SOUND.padTakeoff && h.vy < 2) {
+    if (at && stepBounce(h.bounce, vy, dt) && !out) {
       const pad = map.bouncePads?.find((p) => Math.hypot(x - p.position[0], z - p.position[2]) < p.radius + 1.2);
       if (pad) playBoing(at, pad.launch);
       else if (match?.skillShows.some((s) => s.kind === 'pad' && Math.hypot(x - s.x, z - s.z) < SKILL_TUNING.padRadius + 1.2)) playSmallBoing(at);
     }
-    h.vy = vy;
     const r = stepFeet(h.feet, x, z, vy, grounded, crouched, now === 'slide' || out, who.size, dt);
     if (r.event === 'none' || out) return;
     if (r.event === 'jump') {
@@ -122,7 +131,7 @@ export function Soundscape({ map, match, eye, gear }: { map: GameMap; match: Mat
       // Out of earshot: only skills (louder) and what they hold are followed, not their feet.
       if (far > SOUND.feetRange && k.special === h.special) {
         h.held = held;
-        h.vy = k.vy;
+        stepBounce(h.bounce, k.vy, dt);
         h.feet.known = false;
         continue;
       }

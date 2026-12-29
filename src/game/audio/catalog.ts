@@ -7,10 +7,17 @@ import { STEP_SOUNDS } from './stepSounds';
 import { VOICE_SOUNDS } from './voiceSounds';
 import { WEAPON_SOUNDS } from './weaponSounds';
 
-/** Every sound in the game by name, in the order they are rendered after the first tap (what a round needs first). */
+/** Every sound in the game by name. */
 export const SOUNDS = { ...WEAPON_SOUNDS, ...SPLAT_SOUNDS, ...VOICE_SOUNDS, ...SKILL_SOUNDS, ...EVENT_SOUNDS, ...STEP_SOUNDS };
 export type SoundId = keyof typeof SOUNDS;
 export const SOUND_IDS = Object.keys(SOUNDS) as SoundId[];
+/** What a round's first seconds need, in the order they are rendered after the first tap; everything else follows. */
+const FIRST: readonly RegExp[] = [/^switch\.splatShot/, /^shot\.starter/, /^splat\./, /^step\..*\.hard/, /^voice\..*\.hit/, /^shot\./, /^voice\./, /^balloon\./, /^step\./];
+const rank = (id: SoundId) => {
+  const i = FIRST.findIndex((r) => r.test(id));
+  return i < 0 ? FIRST.length : i;
+};
+export const RENDER_ORDER: readonly SoundId[] = [...SOUND_IDS].sort((a, b) => rank(a) - rank(b));
 export const soundDef = (id: SoundId): SoundDef => SOUNDS[id];
 
 /** The loudness every take is brought to. */

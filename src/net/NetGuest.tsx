@@ -66,7 +66,7 @@ export function NetGuest({ match, runtime, paintGround }: { match: MatchRuntime;
       case 'hit': {
         const p = st.point.set(ev.x, ev.y, ev.z);
         if (ev.r === 'shielded') {
-          playDeflect(ev.v === me ? null : p);
+          playDeflect(ev.v === me ? null : p, ev.v);
           runtime.burst(p, st.point.clone().set(-ev.dx, 0.4, -ev.dz).normalize(), '#ffffff', 5, 1.6);
           return;
         }

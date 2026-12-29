@@ -1,6 +1,7 @@
 import type { CarouselDef } from './detail/carousel';
 import type { EscalatorDef } from './detail/escalator';
 import type { PropDef } from './detail/propTypes';
+import type { CullDef } from './detail/seen';
 
 /**
  * Maps are plain data: a list of primitive solids plus a theme. Keeping them as data means a new
@@ -574,6 +575,8 @@ export interface MapDetailDef {
   props: PropDef[];
   escalators?: EscalatorDef[];
   carousels?: CarouselDef[];
+  /** What hides groups from the camera, so they are not drawn at all. */
+  cull?: CullDef;
 }
 
 export const hasCollider = (s: Solid) => s.role === 'boundary' || (s.collider ?? s.role !== 'decor');

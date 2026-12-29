@@ -10,7 +10,8 @@ import { paintAtlas } from './atlasPaint';
 import { CAROUSEL, carouselAngle, carouselBob, carouselFence, carouselProxy, carouselRider, carouselTurning, RIDERS, type CarouselDef } from './carousel';
 import { detailMaterial, detailUniforms, FX_BOB, FX_BOB_STEPS } from './detailMaterial';
 import { escalatorKit, stepsKit, stepSize, stepTravel, type EscalatorDef } from './escalator';
-import { Pool } from './geoKit';
+import { Pool, type DetailLevel, type Kit } from './geoKit';
+import { couldSee, type CullDef } from './seen';
 
 /** Hidden meshes only describe shapes to paint and sight rays; this never draws. */
 const unseen = new MeshBasicMaterial();
@@ -20,10 +21,16 @@ const surface = (geometry: BufferGeometry, matrices: Matrix4[]): InstancedMesh =
   return mesh;
 };
 
+const shifted = (p: Pool, m: Matrix4): Pool => {
+  const out = new Pool();
+  out.append(p, m);
+  return out;
+};
+
 interface Built {
   root: Group;
-  /** Merged props with their bounds and how many index entries are always drawn. */
-  chunks: { mesh: Mesh; box: Box3; base: number; all: number }[];
+  /** Merged props with their bounds: the full model for close up, a lighter one from afar (the same on the low tier). */
+  chunks: { near: Mesh; far: Mesh; box: Box3; room?: CullDef['rooms'][string] }[];
   turning: { group: Group; def: CarouselDef }[];
   steps: { def: EscalatorDef; travel: { value: number } }[];
   surfaces: { mesh: InstancedMesh; motion: SurfaceMotion | null }[];
@@ -60,8 +67,10 @@ export function MapDetail({ map, detail, movers, tier }: { map: GameMap; detail:
     const { near, far } = DETAIL.tiers[tier];
     for (const c of built.chunks) {
       const d = c.box.distanceToPoint(camera.position);
-      c.mesh.visible = d < far;
-      c.mesh.geometry.setDrawRange(0, d < near ? c.all : c.base);
+      const shown = d < far && (!detail.cull || couldSee(camera.position, c.box, detail.cull, c.room));
+      const close = d < near;
+      c.near.visible = shown && (close || c.far === c.near);
+      if (c.far !== c.near) c.far.visible = shown && !close;
     }
   });
 
@@ -85,6 +94,9 @@ function build(detail: MapDetailDef, tier: QualityTier): Built {
   const solid = own(detailMaterial(atlas));
   const glass = own(detailMaterial(atlas, { glass: true, grime: 0.25 }));
   const { groups, models } = assemble(detail.props, q.level);
+  // From afar everything is drawn as the next tier down builds it.
+  const below = q.level > 0 ? ((q.level - 1) as DetailLevel) : null;
+  const afar = below === null ? null : new Map(assemble(detail.props, below).groups.map((g) => [g.id, g.solid]));
   const out: Built = {
     root,
     chunks: [],
@@ -106,12 +118,13 @@ function build(detail: MapDetailDef, tier: QualityTier): Built {
     parent.add(mesh);
     return mesh;
   };
-  const chunk = (pool: Pool, shadow = false) => {
+  /** A group drawn in full near the camera and from its lighter version further away. */
+  const chunk = (pool: Pool, light: Pool | null, shadow = false, id = '', parent = root, bounds?: Box3, material = solid) => {
     if (!pool.vertices) return;
-    const mesh = add(pool, solid, shadow);
-    mesh.matrixAutoUpdate = false;
-    mesh.geometry.computeBoundingBox();
-    out.chunks.push({ mesh, box: mesh.geometry.boundingBox!.clone(), base: pool.base.length, all: pool.base.length + pool.fine.length });
+    const near = add(pool, material, shadow, parent);
+    near.geometry.computeBoundingBox();
+    const thin = light?.afar();
+    out.chunks.push({ near, far: thin?.vertices ? add(thin, material, shadow, parent) : near, box: bounds ?? near.geometry.boundingBox!.clone(), room: detail.cull?.rooms[id] });
   };
   const paintable = (pool: Pool, matrices: Matrix4[], motion: SurfaceMotion | null = null) => {
     if (pool.base.length) out.surfaces.push({ mesh: surface(keep(pool.proxy()), matrices), motion });
@@ -119,7 +132,7 @@ function build(detail: MapDetailDef, tier: QualityTier): Built {
 
   const panes = new Map<number, Pool>();
   for (const g of groups) {
-    chunk(g.solid, g.shadow);
+    chunk(g.solid, afar?.get(g.id) ?? null, g.shadow && q.shadows, g.id);
     if (!g.glass.vertices) continue;
     const storey = Math.floor((g.glass.pos[1] + 0.5) / 5);
     if (!panes.has(storey)) panes.set(storey, new Pool());
@@ -134,9 +147,7 @@ function build(detail: MapDetailDef, tier: QualityTier): Built {
   for (const def of detail.carousels ?? []) {
     const at = placeMatrix(def.position);
     const fence = carouselFence(q.level).solid;
-    const moved = new Pool();
-    moved.append(fence, at);
-    chunk(moved, q.shadows);
+    chunk(shifted(fence, at), below === null ? null : shifted(carouselFence(below).solid, at), q.shadows);
     paintable(fence, [at]);
     const group = new Group();
     group.position.set(...def.position);
@@ -145,12 +156,13 @@ function build(detail: MapDetailDef, tier: QualityTier): Built {
     const reach = new Box3();
     reach.min.set(def.position[0] - CAROUSEL.radius, def.position[1], def.position[2] - CAROUSEL.radius);
     reach.max.set(def.position[0] + CAROUSEL.radius, def.position[1] + CAROUSEL.height, def.position[2] + CAROUSEL.radius);
-    const near = (mesh: Mesh, pool: Pool) => out.chunks.push({ mesh, box: reach, base: pool.base.length, all: pool.base.length + pool.fine.length });
-    const platform = carouselTurning(q.level).solid;
-    near(add(platform, solid, q.shadows, group), platform);
+    chunk(carouselTurning(q.level).solid, below === null ? null : carouselTurning(below).solid, q.shadows, '', group, reach);
     const kits = RIDERS.map((_, i) => carouselRider(q.level, i));
-    const herd = new Pool();
-    for (const k of kits) herd.append(k.solid, new Matrix4());
+    const herd = (k: Kit[]) => {
+      const all = new Pool();
+      for (const r of k) all.append(r.solid, new Matrix4());
+      return all;
+    };
     const bob = own(
       detailMaterial(atlas, {
         vertex: {
@@ -160,7 +172,7 @@ function build(detail: MapDetailDef, tier: QualityTier): Built {
         },
       }),
     );
-    near(add(herd, bob, q.shadows, group), herd);
+    chunk(herd(kits), below === null ? null : herd(RIDERS.map((_, i) => carouselRider(below, i))), q.shadows, '', group, reach, bob);
 
     const spin = new Matrix4();
     const base = new Matrix4().makeTranslation(...def.position);
@@ -182,9 +194,7 @@ function build(detail: MapDetailDef, tier: QualityTier): Built {
   for (const def of detail.escalators ?? []) {
     const at = placeMatrix(def.position, def.dir > 0 ? 0 : Math.PI);
     const frame = escalatorKit(def, q.level).solid;
-    const moved = new Pool();
-    moved.append(frame, at);
-    chunk(moved);
+    chunk(shifted(frame, at), below === null ? null : shifted(escalatorKit(def, below).solid, at));
     paintable(frame, [at]);
     const [dx, dy] = stepSize(def);
     const travel = { value: 0 };

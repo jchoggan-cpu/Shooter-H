@@ -1013,13 +1013,13 @@ export const QUALITY = {
 
 /**
  * Detailed map props (map.detail, src/game/world/detail/) by quality tier: how finely they are built (`level`, taken
- * when the map loads), how near the camera must be for shelf goods and small trims to be drawn (m) and for a group to be drawn at all (`far`), the picture
+ * when the map loads), how near the camera must be for its full model with all shelf goods to be drawn instead of the next tier down's (m) and for a group to be drawn at all (`far`), the picture
  * sheet's size (pixels), and whether the carousel casts a shadow.
  */
 export const DETAIL = {
   tiers: {
-    high: { level: 2, near: 20, far: 60, atlas: 2048, shadows: true },
-    medium: { level: 1, near: 11, far: 34, atlas: 1024, shadows: false },
+    high: { level: 2, near: 14, far: 60, atlas: 2048, shadows: true },
+    medium: { level: 1, near: 9, far: 34, atlas: 1024, shadows: false },
     low: { level: 0, near: 0, far: 28, atlas: 1024, shadows: false },
   },
 } as const;

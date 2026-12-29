@@ -3,6 +3,7 @@ import { GAMES } from '../detail/atlas';
 import type { CarouselDef } from '../detail/carousel';
 import type { EscalatorDef } from '../detail/escalator';
 import type { PropDef } from '../detail/propTypes';
+import type { CullDef } from '../detail/seen';
 import { moverCycle } from '../movers';
 import type { EffectDef, GameMap, MaterialDef, MoverDef, PickupSpot, PointLightDef, Rect, Solid, SpawnPoint, TargetDef, Vec3 } from '../mapTypes';
 
@@ -156,7 +157,7 @@ function halves(build: () => Solid[]): Solid[] {
         yaw: FACES_X.has(p.kind) ? Math.PI - yaw : -yaw,
         color: swap(p.color),
         color2: swap(p.color2),
-        text: p.text === STORE_NAMES.pink ? STORE_NAMES.teal : p.text,
+        text: p.text === STORE_NAMES.pink ? STORE_NAMES.teal : p.text === 'ad0' ? 'ad1' : p.text,
       },
     );
   }
@@ -342,7 +343,7 @@ function underRamp(id: string, x: number, z: number, width: number, run: number,
     const b = sign * run * t1;
     const c = (a + b) / 2;
     const len = Math.abs(b - a) - 0.02;
-    out.push(boxAt(`${id}${i}`, 'prop', 'rampSide', alongX ? x + c : x, alongX ? z : z + c, alongX ? [len, h, width] : [width, h, len], base));
+    out.push(boxAt(`${id}${i}`, 'prop', 'plain', alongX ? x + c : x, alongX ? z : z + c, alongX ? [len, h, width] : [width, h, len], base));
   }
   return out;
 }
@@ -612,11 +613,18 @@ function interior(slot: ShopSlot): Solid[] {
   };
   /** The whole room's floor. */
   const floor = (kind: 'floor' | 'carpet', o: Partial<PropDef> = {}) => prop(kind, 0, D / 2 + 0.15, { size: [slot.width - 0.36, 0, D - 0.02], ...o });
+  /** Panelled walls in the shop's own colours: the back and both sides (`back` false where a door is). */
+  const walls = (color: string, color2: string, back = true) => {
+    const h = top - 0.02;
+    if (back) prop('wallDress', 0, D + 0.15, { size: [slot.width - 0.32, h, 0], color, color2 });
+    for (const s of [-1, 1]) prop('wallDress', s * (slot.width / 2 - 0.17), D / 2 + 0.15, { size: [D - 0.04, h, 0], color, color2 }, 0, (-s * slot.dir * Math.PI) / -2);
+  };
   const lamps = (us: number[], v: number, drop: number, color: string, out_ = -1) => us.forEach((u, i) => prop('pendant', u, v, { size: [0, drop, 0], color, variant: i === out_ ? 1 : 0 }, top));
 
   switch (slot.theme) {
     case 'pets':
       floor('floor', { color: '#2f3a3c', color2: '#7c8a84' });
+      walls('#33504e', '#7a8a5a');
       // Fish tanks on stands: head-high, glowing water.
       for (const [i, u] of [-6.5, -0.5].entries()) {
         solidBox(`tank${i}`, u, 3.6, [3, 1.64, 0.9]);
@@ -631,6 +639,7 @@ function interior(slot: ShopSlot): Solid[] {
       break;
     case 'icecream':
       floor('floor', { color: '#6a3a48', color2: '#b0a490' });
+      walls('#8a5a68', '#c0a890');
       counter('counter', 0, D - 2, 9, { color: '#8a4a62' });
       prop('tubs', -0.7, D - 2.02, { size: [6.8, 0, 0] }, 1.15);
       prop('menuBoard', 0, onWall(0.1), { size: [4.4, 1.7, 0], text: 'icecream' }, 2.7);
@@ -644,6 +653,7 @@ function interior(slot: ShopSlot): Solid[] {
       break;
     case 'shoes':
       floor('floor', { style: 'planks', color: '#33241a' });
+      walls('#5a4a3a', '#9a6a3a');
       shelf('rack1', -3.5, 3, 7, 1.3, 0.6, 'shoes');
       shelf('rack2', 3.5, 6, 7, 1.3, 0.6, 'shoes');
       for (let i = 0; i < 3; i++) {
@@ -657,6 +667,7 @@ function interior(slot: ShopSlot): Solid[] {
       break;
     case 'candy':
       floor('floor', { color: '#8a4a62', color2: '#c0b098' });
+      walls('#6a3a58', '#c08aa0');
       for (const [i, u] of [-7, 0, 7].entries()) {
         solidCyl(`pop${i}`, u, 2.2, 0.1, 1.85);
         out.push(hidden({ ...cyl(`pop${i}-disc`, 'prop', 'plain', u, 2.2, 0.55, 0.18, 2.26), rotation: [Math.PI / 2, 0, 0] }));
@@ -675,6 +686,7 @@ function interior(slot: ShopSlot): Solid[] {
       break;
     case 'books':
       floor('floor', { style: 'planks', color: '#2c2018' });
+      walls('#3a4a38', '#8a6a3a', false);
       for (const [i, u] of [-6, 6].entries()) {
         shelf(`case${i}`, u, 2.3, 5, 2.0, 0.6, 'books');
         shelf(`caseB${i}`, u, 4.8, 5, 2.0, 0.6, 'books');
@@ -691,6 +703,7 @@ function interior(slot: ShopSlot): Solid[] {
       break;
     case 'pretzels':
       floor('floor', { color: '#4a3628', color2: '#a08c6c' });
+      walls('#6a4a30', '#b08a50');
       counter('counter', 0, D - 1.6, 8, { style: 'glass', color: '#6b4428', color2: 'bread' });
       prop('menuBoard', 2.6, onWall(0.1), { size: [3.4, 1.5, 0], text: 'pretzels' }, 2.6);
       prop('pretzel', -2.4, onWall(0.24), { size: [1.7, 0, 0] }, 1.75);
@@ -700,6 +713,7 @@ function interior(slot: ShopSlot): Solid[] {
       break;
     case 'toys':
       floor('floor', { color: '#34506a', color2: '#a08a52' });
+      walls('#3a5570', '#c0923a');
       // The giant teddy bear, sitting in the middle.
       out.push(hidden(ball('teddy-body', 'prop', 'plain', 0, 5.5, 1.2, 1.2)));
       out.push(hidden(ball('teddy-head', 'prop', 'plain', 0, 5.5, 0.85, 3.0)));
@@ -725,6 +739,7 @@ function interior(slot: ShopSlot): Solid[] {
       break;
     case 'sports':
       floor('floor', { style: 'planks', color: '#3a2818' });
+      walls('#3a5a44', '#a0a08a');
       shelf('balls', -5, 3, 6, 1.4, 0.6, 'balls');
       out.push(hidden(ball('bigball', 'prop', 'plain', 5, 3, 1.0, 1.0)));
       prop('bigBall', 5, 3, { size: [1, 0, 0], style: 'hoop' });
@@ -740,6 +755,7 @@ function interior(slot: ShopSlot): Solid[] {
       break;
     case 'music':
       floor('floor', { color: '#241c2c', color2: '#5a4a66' });
+      walls('#3a2c48', '#8a5aa8');
       // Drum kit on a little stage, a piano, speakers, guitars and crates of records.
       out.push(box('stage', 'prop', 'stage', 4, D - 2.2, [7, 0.35, 3.4]));
       solidCyl('drums', 4, D - 2.1, 0.95, 0.95, 0.35);
@@ -758,6 +774,7 @@ function interior(slot: ShopSlot): Solid[] {
       break;
     case 'clothes':
       floor('floor', { style: 'planks', color: '#33241a' });
+      walls('#6a4252', '#b08a6a');
       for (const [i, v] of [2.6, 5.4].entries()) {
         solidBox(`rack${i}`, -4, v, [5, 1.58, 0.5]);
         prop('rail', -4, v, { size: [5, 1.58, 0], variant: i });
@@ -781,6 +798,7 @@ function interior(slot: ShopSlot): Solid[] {
       break;
     case 'gadgets':
       floor('floor', { color: '#25292e', color2: '#4a5056' });
+      walls('#34424c', '#5a98b0');
       for (const [i, [u, v]] of [[-5, 3], [5, 3], [0, 6]].entries()) {
         solidBox(`table${i}`, u, v, [3, 0.95, 1.4]);
         prop('gadgetTable', u, v, { size: [3, 0.95, 1.4], variant: i });
@@ -791,6 +809,7 @@ function interior(slot: ShopSlot): Solid[] {
       break;
     case 'bakery':
       floor('floor', { color: '#5a3a2a', color2: '#b8a88a' });
+      walls('#7a5a40', '#c0a070');
       counter('counter', 0, D - 1.8, 10, { style: 'glass', color: '#7a5030', color2: 'bread' });
       prop('cakes', -0.7, D - 1.8, { size: [8.4, 0, 0] }, 1.15);
       prop('menuBoard', 0, onWall(0.1), { size: [4.4, 1.7, 0], text: 'bakery' }, 2.7);
@@ -804,6 +823,7 @@ function interior(slot: ShopSlot): Solid[] {
       break;
     case 'arcade': {
       floor('carpet');
+      walls('#1f1a3a', '#e058c0');
       const cabinet = (id: string, kind: string, u: number, v: number, size: Vec3, o: Partial<PropDef> = {}, turn = 0) => {
         const across = Math.abs(Math.sin(turn)) > 0.5;
         solidBox(id, u, v, across ? [size[2], size[1], size[0]] : size);
@@ -833,6 +853,7 @@ function interior(slot: ShopSlot): Solid[] {
     }
     case 'cinema':
       floor('carpet');
+      walls('#5a1f2c', '#b08a3e');
       // Ticket counter, the giant popcorn machine, queue ropes and posters.
       counter('tickets', 0, D - 1.8, 7, { color: '#6a2434' });
       prop('register', -2.9, D - 1.8, {}, 1.15);
@@ -849,6 +870,7 @@ function interior(slot: ShopSlot): Solid[] {
       break;
     case 'ballpit': {
       floor('floor', { color: '#2f4a5a', color2: '#7a8a7a' });
+      walls('#2f5a70', '#c0a040');
       // Low padded walls round a pit full of balls (you wade through them: no colliders inside).
       const [u0, u1, v0, v1] = [-5.5, 5.5, 2, D - 1.5];
       const mid = (v0 + v1) / 2;
@@ -899,20 +921,22 @@ const cafeSolids = (id: string, x: number, z: number, y: number): Solid[] => [
   hidden(cylinderAt(`${id}-c2`, 'prop', 'plain', x - 0.95, z, 0.22, 0.45, y)),
 ];
 
+/** The shop rows: their floor, the way in, and the front and back walls (centre lines). */
+const SHOP_ROWS: { key: keyof typeof SHOPS; y: number; dir: 1 | -1; front: number; back: number; open?: boolean }[] = [
+  { key: 'f1North', y: FLOORS[0], dir: -1, front: -FRONT_Z, back: -BZ },
+  { key: 'f1South', y: FLOORS[0], dir: 1, front: FRONT_Z, back: HALL_WALL_Z - 0.2 },
+  { key: 'f2North', y: FLOORS[1], dir: -1, front: -FRONT_Z, back: -BZ },
+  { key: 'f2South', y: FLOORS[1], dir: 1, front: FRONT_Z, back: BZ },
+  { key: 'f3North', y: FLOORS[2], dir: -1, front: -FRONT_Z, back: -BZ },
+  { key: 'f3South', y: FLOORS[2], dir: 1, front: FRONT_Z, back: BZ, open: true },
+];
+
 /** Every shop row, west (pink) to east (teal). */
 function shops(): Solid[] {
   const out: Solid[] = [];
   const xs = [(-STORE_X + 0.2 - DIVIDER_X) / 2, 0, (STORE_X - 0.2 + DIVIDER_X) / 2];
   const widths = [STORE_X - 0.2 - DIVIDER_X, DIVIDER_X * 2, STORE_X - 0.2 - DIVIDER_X];
-  const rows: { key: keyof typeof SHOPS; y: number; dir: 1 | -1; front: number; back: number; open?: boolean }[] = [
-    { key: 'f1North', y: FLOORS[0], dir: -1, front: -FRONT_Z, back: -BZ },
-    { key: 'f1South', y: FLOORS[0], dir: 1, front: FRONT_Z, back: HALL_WALL_Z - 0.2 },
-    { key: 'f2North', y: FLOORS[1], dir: -1, front: -FRONT_Z, back: -BZ },
-    { key: 'f2South', y: FLOORS[1], dir: 1, front: FRONT_Z, back: BZ },
-    { key: 'f3North', y: FLOORS[2], dir: -1, front: -FRONT_Z, back: -BZ },
-    { key: 'f3South', y: FLOORS[2], dir: 1, front: FRONT_Z, back: BZ, open: true },
-  ];
-  for (const row of rows) {
+  for (const row of SHOP_ROWS) {
     const top = row.y + (row.y === FLOORS[2] ? ROOF_Y - FLOORS[2] : 5 - SLAB_T);
     const depth = Math.abs(row.back - row.front) - 0.15;
     SHOPS[row.key].forEach((s, i) => {
@@ -987,7 +1011,8 @@ function storeHalf(): Solid[] {
   ] as const) {
     out.push(ramp(`store-${n}`, 'rampFloor', r.x, r.z, 2.0, run, 5, r.dir, r.base));
     // (no step slats: the ramp's anti-skid tiles show it is a ramp, not an escalator)
-    out.push(...underRamp(`store-${n}-under`, r.x, r.z, 2.2, run, 5, r.dir, r.base, 5));
+    out.push(...underRamp(`store-${n}-under`, r.x, r.z, 2.2, run, 5, r.dir, r.base, 5).map(hidden));
+    put('rampSkirt', 'store-ramps', r.x, r.base, r.z, r.dir === '-z' ? Math.PI / 2 : -Math.PI / 2, { size: [run, 5, 2.2], color: PINK });
   }
   // Balustrades: r1's open (east) side, r2's east side; handrails on top.
   out.push(alongRamp('store-r1-bal', 'cover', 'glass', -37.45, r1.z, 0.08, run, 5, r1.dir, r1.base, 1.0, 0.5));
@@ -1206,7 +1231,6 @@ const PALETTE: Record<string, MaterialDef> = {
   skyGlass: { color: '#7f8d99', roughness: 0.2, opacity: 0.22 },
   chrome: { color: '#9a9c9d', roughness: 0.42, metalness: 0.75, wear: { color: '#4a3527', amount: 0.55, scale: 0.7, roughness: 0.3 } },
   darkMetal: { color: '#2e2d31', roughness: 0.55, metalness: 0.5 },
-  rampSide: { color: '#8f8f8d', metalness: 0.45, texture: { set: 'rusty_metal_02', tile: 1.6 }, wear: { color: '#1d1a18', amount: 0.4, streaks: 0.4 } },
   rampFloor: { color: '#8d8587', roughness: 0.75, texture: { set: 'anti_skid_tiles', tile: 1.2, normalScale: 0.8 }, wear: { color: '#1d1a1a', amount: 0.4 } },
   carpetPink: { color: '#65333f', roughness: 1, wear: { color: '#2b1a20', amount: 0.6, scale: 1.8, grain: 0.7 } },
   ceilLight: { color: '#d8d2bd', emissive: '#ffe9bf', emissiveIntensity: 0.75, wear: { color: '#6b5c3c', amount: 0.5, scale: 1.5 } },
@@ -1287,6 +1311,18 @@ const ffaSpawns: SpawnPoint[] = [
   { id: 'ffa-11', position: [18.5, 0, -18.5], yaw: 2.36 },
 ];
 
+/** What the floors and shop fronts hide (drawing only). */
+const seeThrough = (floor: Rect[]): Rect[] => [[-ATRIUM_HALF_X - ATRIUM_R, -ATRIUM_R, ATRIUM_HALF_X + ATRIUM_R, ATRIUM_R], ...withMirror(floor)];
+const cull: CullDef = {
+  slabs: [
+    { y: FLOORS[1] - SLAB_T / 2, holes: seeThrough([escHoleF2, rampHoleF2]) },
+    { y: FLOORS[2] - SLAB_T / 2, holes: seeThrough([escHoleF3, rampHoleF3]) },
+  ],
+  rooms: Object.fromEntries(
+    SHOP_ROWS.filter((r) => !r.open).flatMap((r) => SHOPS[r.key].map((s) => [shopId(r.key, s.name), { z: r.front, dir: r.dir, floor: r.y }])),
+  ),
+};
+
 export const mallMap: GameMap = {
   id: 'mall',
   name: 'Starlight Mall',
@@ -1316,5 +1352,5 @@ export const mallMap: GameMap = {
   ffaSpawns,
   flags: { pink: [-35.5, 5, 0], teal: [35.5, 5, 0] },
   movers: [elevator('pink'), elevator('teal')],
-  detail: { props, escalators, carousels },
+  detail: { props, escalators, carousels, cull },
 };

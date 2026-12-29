@@ -23,11 +23,11 @@ function tubes(k: Kit, text: string, h: number, x: number, y: number, z: number,
   l.strokes.forEach((st, i) => {
     // Facing -z, x runs the other way.
     // Phones bend the tube with every other point of each curve.
-    const kept = k.level === 2 || st.length < 6 ? st : st.filter((_, j) => j % 2 === 0 || j === st.length - 1);
+    const kept = k.level === 2 || st.length < 6 ? st : st.filter((_, j) => j % (k.level === 0 ? 3 : 2) === 0 || j === st.length - 1);
     const path = kept.map(([a, b]): P3 => [x + (l.width / 2 - a) * s, y + b * s, z]);
     if (path.length === 2) path.splice(1, 0, [(path[0][0] + path[1][0]) / 2, (path[0][1] + path[1][1]) / 2, z]);
     const out = o.dead === i;
-    k.look(out ? { c: '#4a4442', r: 0.35 } : { c, r: 0.3, e: o.e ?? 4.2, fx: o.dead === i + 1 ? FX.flicker : 0 }).tube(path, (o.r ?? 0.026) * Math.max(0.7, s), k.level === 2 ? 5 : 3);
+    k.look(out ? { c: '#4a4442', r: 0.35 } : { c, r: 0.3, e: o.e ?? 4.2, fx: o.dead === i + 1 ? FX.flicker : 0 }).tube(path, (o.r ?? 0.026) * Math.max(0.7, s), k.level === 2 ? 4 : 3);
   });
   return l.width * s;
 }
@@ -41,7 +41,7 @@ function tubes(k: Kit, text: string, h: number, x: number, y: number, z: number,
 const sign: PropBuilder = (k, p) => {
   const [w] = p.size!;
   // The light it throws on the wall and the air round it.
-  if (p.style !== 'lightbox') halo(k, w + 1.5, 2.3, 0, 0.5, -0.24, p.color ?? '#e0508a', p.style === 'channel' ? 0.1 : 0.17);
+  if (p.style !== 'lightbox') halo(k, w + 1.8, 2.4, 0, 0.5, p.style === 'bulbs' ? -0.125 : p.style === 'channel' ? -0.012 : -0.105, p.color ?? '#e0508a', 0.11);
   const c = p.color ?? '#e0508a';
   const c2 = p.color2 ?? '#58c0d8';
   const text = p.text ?? '';
@@ -85,7 +85,7 @@ const sign: PropBuilder = (k, p) => {
       k.look({ c: '#4a1c22', r: 0.5 }).extrude([[-w / 2, 0], [w / 2, 0], [w / 2, 0.72], [w * 0.3, 0.8], [w * 0.2, 1.02], [-w * 0.2, 1.02], [-w * 0.3, 0.8], [-w / 2, 0.72]], -0.12, 0);
       k.look({ c: BRASS, r: 0.35, m: 0.7 }).tube(([[-w / 2, 0], [w / 2, 0], [w / 2, 0.72], [w * 0.3, 0.8], [w * 0.2, 1.02], [-w * 0.2, 1.02], [-w * 0.3, 0.8], [-w / 2, 0.72]] as P2[]).map(([x, y]): P3 => [x, y, -0.12]), 0.03, 5, true);
       tubes(k, text, 0.42, 0, 0.22, -0.18, c, false, { r: 0.032, dead, max: w - 0.9 });
-      const n = Math.round(w / 0.24);
+      const n = Math.round(w / (k.level === 0 ? 0.48 : 0.24));
       for (let i = 0; i <= n; i++) for (const y of [0.08, 0.7]) k.look({ c: '#ffd890', e: 3.42, fx: FX.chase + ((i + (y > 0.5 ? 2 : 0)) % 4) }).gem(0.028, -w / 2 + 0.09 + (i * (w - 0.18)) / n, y, -0.14);
     }
   }
@@ -123,6 +123,54 @@ const menuBoard: PropBuilder = (k, p) => {
   const [w, h] = p.size!;
   k.look({ c: '#2a2422', r: 0.5 }).box(w + 0.12, h + 0.12, 0.1, 0, 0, 0, 0.03);
   k.look({ c: '#fff', r: 0.4, e: 0.8, uv: tile(`menu-${p.text}`) }).panel(w, h, 0, 0, -0.053);
+};
+
+/**
+ * A shop wall's dressing, `size` w x h, facing -z from the wall at the origin: skirting, panelled wainscot, dado rail,
+ * painted wall with picture rail and a moulded cornice. A dark `color` with a bright `color2` lights the rail (arcade).
+ */
+const wallDress: PropBuilder = (k, p) => {
+  const [w, h] = p.size!;
+  const c = p.color ?? '#5a4a40';
+  const c2 = p.color2 ?? '#a08050';
+  const lit = c2 === '#e058c0';
+  const run = (o: readonly P2[], y: number, look: { c: string; r?: number; m?: number; e?: number }) =>
+    k.look(look).at(0, y, 0, () => k.extrude(o, -w / 2, w / 2, true), 0, PI / 2);
+  k.look({ c, r: 0.85 }).panel(w, h, 0, h / 2, -0.012);
+  run([[0, 0], [0.05, 0], [0.05, 0.12], [0.02, 0.17], [0, 0.17]], 0, { c: WOOD, r: 0.6 });
+  run([[0, 0], [0.03, 0], [0.06, 0.03], [0.06, 0.06], [0, 0.08]], 1.05, { c: WOOD, r: 0.5 });
+  run([[0, 0], [0.03, 0], [0.04, 0.03], [0, 0.05]], 2.62, lit ? { c: c2, e: 2.6 } : { c: c2, r: 0.5 });
+  run([[0, 0], [0.04, 0], [0.06, 0.05], [0.14, 0.12], [0.15, 0.17], [0, 0.17]], h - 0.17, { c: '#a09684', r: 0.7 });
+  const n = Math.max(2, Math.round(w / 1.25));
+  k.look({ c: WOOD, r: 0.6 }).panel(w, 0.9, 0, 0.6, -0.024);
+  for (let i = 0; i < n; i++) {
+    const [pw, x] = [w / n, -w / 2 + ((i + 0.5) * w) / n];
+    k.look({ c: '#4a3222', r: 0.55 }).panel(pw - 0.26, 0.6, x, 0.61, -0.027);
+    // The panel's bevelled frame catches the light along its lower edge.
+    k.fine(() => k.look({ c: '#8a6242', r: 0.5 }).block(pw - 0.26, 0.018, 0.022, x, 0.3, -0.03, 0).block(0.018, 0.6, 0.022, x - pw / 2 + 0.13, 0.31, -0.03, 0));
+  }
+  // Stripes of a wallpaper long out of date.
+  const m = Math.round(w / 0.55);
+  k.look({ c: c2, r: 0.85 });
+  if (!lit) for (let i = 0; i < m; i++) k.panel(0.07, 1.48, -w / 2 + ((i + 0.5) * w) / m, 1.88, -0.0135);
+};
+
+/** The cladding under a ramp climbing toward +x from the origin, `size` run x rise x width: panelled wedge sides. */
+const rampSkirt: PropBuilder = (k, p) => {
+  const [run, rise, w] = p.size!;
+  const m = rise / run;
+  for (const s of [-1, 1]) {
+    const [a, b] = [s * (w / 2 - 0.04), (s * w) / 2].sort((x, y) => x - y);
+    k.look({ c: '#6f6a66', r: 0.5, m: 0.3 }).extrude([[0, 0], [0.62, 0], [run, rise - 0.42], [run, rise - 0.03]], a, b, false, [run * 0.6, rise * 0.55]);
+    const n = 5;
+    for (let i = 0; i < n; i++) {
+      const [x0, x1] = [0.62 + ((run - 0.62) * i) / n, 0.62 + ((run - 0.62) * (i + 1)) / n];
+      const y = (x: number) => Math.max(0.02, (x - 0.62) * ((rise - 0.42) / (run - 0.62)));
+      k.look({ c: i % 2 ? (p.color ?? '#5a4a46') : '#4a423e', r: 0.7 }).extrude([[x0 + 0.02, 0], [x1 - 0.02, 0], [x1 - 0.02, y(x1)], [x0 + 0.02, y(x0)]], s > 0 ? a - 0.01 : a, s > 0 ? b : b + 0.01);
+    }
+    k.look({ c: BRASS, m: 0.7, r: 0.35 }).tube([[0.62, 0, (s * w) / 2], [run, (run - 0.62) * m * ((rise - 0.42) / (run - 0.62) / m), (s * w) / 2]], 0.02, 5);
+  }
+  k.look({ c: '#4a423e', r: 0.7 }).box(0.03, rise - 0.42, w, run - 0.02, (rise - 0.42) / 2, 0, 0);
 };
 
 /** A striped shop awning `size` w x drop x reach, high edge on the wall at the origin, reaching out along -z. */
@@ -176,7 +224,9 @@ const shopfront: PropBuilder = (k, p) => {
     k.look({ c, r: 0.5 }).tube([[x - 1.5, 1.0, z - 0.01], [x - 1.5, 2.8, z - 0.01], [x + 1.5, 2.8, z - 0.01], [x + 1.5, 1.0, z - 0.01]], 0.05, 6);
     // Panels under the window, tiled in relief.
     for (let i = 0; i < 4; i++) k.look({ c, r: 0.5 }).box(0.62, 0.52, 0.05, x - 1.05 + i * 0.7, 0.55, z - 0.015, 0.02);
-    for (let i = 0; i < 4; i++) k.look({ c: trim, r: 0.4, m: 0.5 }).tube(roundRect(0.46, 0.36, 0.03, 1, x - 1.05 + i * 0.7, 0.55).map(([a, b]): P3 => [a, b, z - 0.042]), 0.008, 3, true);
+    k.fine(() => {
+      for (let i = 0; i < 4; i++) k.look({ c: trim, r: 0.4, m: 0.5 }).tube(roundRect(0.46, 0.36, 0.03, 1, x - 1.05 + i * 0.7, 0.55).map(([a, b]): P3 => [a, b, z - 0.042]), 0.008, 3, true);
+    });
   }
 };
 
@@ -197,6 +247,13 @@ const pillar: PropBuilder = (k, p) => {
   if (p.color2) k.look({ c: p.color2, e: 3.04 }).ring(r * 1.14, 0.022, 0, h - 0.66, 0, 24, 5);
 };
 
+/** A railing's turned post (a plain rod on the low tier). */
+const post = (k: Kit, h: number, x: number, z: number) => {
+  k.look({ c: '#6a6660', m: 0.65, r: 0.4 });
+  if (k.level === 0) k.tube([[x, 0, z], [x, h, z]], 0.028, 5);
+  else k.lathe([[0.05, 0], [0.05, 0.05], [0.024, 0.09], [0.024, h - 0.1], [0.036, h - 0.06], [0.036, h]], 8, x, 0, z);
+};
+
 /**
  * Railing dress along x, `size` length x height: turned posts, a round top rail and a foot rail (the glass stays the
  * map's own). `style` 'low' leaves the top rail out (a stair's handrail runs there).
@@ -206,7 +263,7 @@ const rails: PropBuilder = (k, p) => {
   const n = Math.max(1, Math.round(w / 1.6));
   k.look({ c: p.color ?? '#a08a5a', m: 0.7, r: 0.35 }).tube([[-w / 2, h + 0.03, 0], [w / 2, h + 0.03, 0]], 0.042, 7);
   k.look({ c: '#4a4846', m: 0.6, r: 0.45 }).box(w, 0.05, 0.14, 0, 0.025, 0, 0.015);
-  for (let i = 0; i <= n; i++) k.look({ c: '#6a6660', m: 0.65, r: 0.4 }).lathe([[0.05, 0], [0.05, 0.05], [0.024, 0.09], [0.024, h - 0.1], [0.036, h - 0.06], [0.036, h]], 8, -w / 2 + (i * w) / n, 0, 0);
+  for (let i = 0; i <= n; i++) post(k, h, -w / 2 + (i * w) / n, 0);
 };
 
 /** A sloping handrail beside a ramp climbing toward +x from the origin, `size` run x rise: round rail on brackets, foot rail. */
@@ -226,7 +283,7 @@ const railsRound: PropBuilder = (k, p) => {
   const pts = at(6);
   k.look({ c: p.color ?? '#a08a5a', m: 0.7, r: 0.35 }).tube(pts.flatMap((a, i): P3[] => (i === 6 ? [[Math.cos(a) * r, h + 0.03, Math.sin(a) * r]] : [0, 0.5].map((t): P3 => [(Math.cos(a) * (1 - t) + Math.cos(pts[i + 1]) * t) * r, h + 0.03, (Math.sin(a) * (1 - t) + Math.sin(pts[i + 1]) * t) * r]))), 0.042, 7);
   k.look({ c: '#4a4846', m: 0.6, r: 0.45 }).tube(pts.map((a): P3 => [Math.cos(a) * r, 0.03, Math.sin(a) * r]), 0.045, 5);
-  for (const a of pts) k.look({ c: '#6a6660', m: 0.65, r: 0.4 }).lathe([[0.05, 0], [0.05, 0.05], [0.024, 0.09], [0.024, h - 0.1], [0.036, h - 0.06], [0.036, h]], 8, Math.cos(a) * r, 0, Math.sin(a) * r);
+  for (const a of pts) post(k, h, Math.cos(a) * r, Math.sin(a) * r);
 };
 
 /** Slab edge moulding along x (`size` length x drop): a stepped fascia under the walkway's lip, facing -z. */
@@ -346,4 +403,4 @@ const giantFood: PropBuilder = (k, p) => {
   }
 };
 
-export const BUILD_PROPS = { sign, blade, banner, menuBoard, awning, shopfront, pillar, rails, slopeRail, railsRound, fascia, fasciaRound, pendant, downlight, exitSign, liftDoor, coffers, sheen, stallArch, giantFood } satisfies Record<string, PropBuilder>;
+export const BUILD_PROPS = { sign, blade, banner, menuBoard, wallDress, rampSkirt, awning, shopfront, pillar, rails, slopeRail, railsRound, fascia, fasciaRound, pendant, downlight, exitSign, liftDoor, coffers, sheen, stallArch, giantFood } satisfies Record<string, PropBuilder>;

@@ -36,7 +36,7 @@ export const FX = { none: 0, strip: 1, flicker: 2, chase: 10, chaseSteps: 32 } a
 
 export const PLAIN: Look = { c: '#ffffff', r: 0.7, m: 0, e: 0, a: 1, fx: 0 };
 
-/** Growable vertex pool with two index lists: always drawn, and close-up only. */
+/** Growable vertex pool with two index lists: always drawn (and met by paint), and close-up only. */
 export class Pool {
   pos: number[] = [];
   nor: number[] = [];
@@ -77,7 +77,30 @@ export class Pool {
     for (const v of o.fine) this.fine.push(v + at);
   }
 
-  /** The pool as a compact buffer geometry; the index holds the always-drawn triangles first, then the close-up ones. */
+  /** Only the always-drawn triangles, without the vertices nothing else needs: the version seen from afar. */
+  afar(): Pool {
+    const out = new Pool();
+    const to = new Map<number, number>();
+    for (const v of this.base) {
+      let at = to.get(v);
+      if (at === undefined) {
+        to.set(v, (at = out.vertices));
+        for (let k = 0; k < 3; k++) {
+          out.pos.push(this.pos[v * 3 + k]);
+          out.nor.push(this.nor[v * 3 + k]);
+        }
+        out.uv.push(this.uv[v * 2], this.uv[v * 2 + 1]);
+        for (let k = 0; k < 4; k++) {
+          out.col.push(this.col[v * 4 + k]);
+          out.surf.push(this.surf[v * 4 + k]);
+        }
+      }
+      out.base.push(at);
+    }
+    return out;
+  }
+
+  /** The pool as a compact buffer geometry, close-up parts included. */
   geometry(): BufferGeometry {
     const g = new BufferGeometry();
     const n = this.vertices;
@@ -178,7 +201,7 @@ export class Kit {
 
   /** Round segments for this tier. */
   seg(n: number): number {
-    return Math.max(5, Math.round(n * (this.level === 2 ? 1 : this.level === 1 ? 0.75 : 0.55)));
+    return Math.max(5, Math.round(n * [0.45, 0.62, 1][this.level]));
   }
 
   private get pool() {
@@ -353,7 +376,7 @@ export class Kit {
 
   /** A round tube along a path; `r` may change along it (function of 0..1). `closed` joins the ends. */
   tube(path: readonly P3[], r: number | ((t: number) => number), seg = 6, closed = false): this {
-    const n = Math.max(3, this.level === 0 ? seg - 2 : seg);
+    const n = Math.max(3, [Math.min(4, seg - 2), Math.min(5, seg - 1), seg][this.level]);
     const pts = path.map((p) => new Vector3(...p));
     const count = pts.length;
     if (count < 2) return this;

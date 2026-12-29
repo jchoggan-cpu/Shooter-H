@@ -167,7 +167,7 @@ describe('Starlight Mall furniture', () => {
   it('draws nothing for a hidden collider without a prop near it', () => {
     const at = mallMap.detail!.props.map((p) => p.position);
     const ring = mallMap.detail!.carousels![0].position;
-    const lonely = mallMap.solids.filter((s) => s.invisible && s.role !== 'ground' && !/esc-|carousel/.test(s.id) && !at.some((p) => Math.hypot(p[0] - s.position[0], p[2] - s.position[2]) < 2 && Math.abs(p[1] - s.position[1]) < 3.5));
+    const lonely = mallMap.solids.filter((s) => s.invisible && s.role !== 'ground' && !/esc-|carousel|store-r\d-under/.test(s.id) && !at.some((p) => Math.hypot(p[0] - s.position[0], p[2] - s.position[2]) < 2 && Math.abs(p[1] - s.position[1]) < 3.5));
     expect(lonely.map((s) => s.id)).toEqual([]);
     expect(mallMap.solids.find((s) => s.id === 'carousel')!.position[0]).toBe(ring[0]);
   });

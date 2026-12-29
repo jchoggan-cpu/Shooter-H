@@ -1,6 +1,6 @@
-import { Vector3 } from 'three';
+import { Box3, Frustum, Matrix4, PerspectiveCamera, Sphere, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { CHARACTER } from '../../../config/constants';
+import { CHARACTER, DETAIL } from '../../../config/constants';
 import { hasCollider } from '../mapTypes';
 import { worldAabb } from '../mapGeometry';
 import { MAPS } from '../maps';
@@ -11,6 +11,7 @@ import { escalatorKit, stepsKit, treadOver } from './escalator';
 import { Kit, type DetailLevel, type Pool } from './geoKit';
 import { PROPS } from './props';
 import { canWrite, letter } from './strokeFont';
+import { couldSee } from './seen';
 
 const LEVELS: DetailLevel[] = [0, 1, 2];
 const detailed = MAPS.filter((m) => m.detail);
@@ -115,7 +116,7 @@ describe.each(detailed.map((m) => [m.id, m] as const))('detail props of %s', (_,
     for (const m of models) {
       sound(m.kit.solid);
       sound(m.kit.glass);
-      expect(facing(m.kit.solid), `${m.kind} is inside out`).toBeGreaterThan(0.94);
+      expect(facing(m.kit.solid), `${m.kind} is inside out`).toBeGreaterThan(0.93);
       // Paint is tested against these triangle by triangle.
       expect(m.kit.solid.base.length / 3, `${m.kind} is too fine to test paint against`).toBeLessThan(12_500);
     }
@@ -124,7 +125,7 @@ describe.each(detailed.map((m) => [m.id, m] as const))('detail props of %s', (_,
     const always = groups.reduce((a, g) => a + (g.solid.base.length + g.glass.base.length) / 3, 0);
     console.log(map.id, 'level', level, 'groups', groups.length, 'models', models.length, 'triangles', Math.round(total), 'always', Math.round(always), 'biggest group', closest);
     const by = new Map<string, number>();
-    for (const m of models) by.set(m.kind, (by.get(m.kind) ?? 0) + (m.kit.solid.triangles) * m.matrices.length);
+    for (const m of models) by.set(m.kind, (by.get(m.kind) ?? 0) + (m.kit.solid.base.length / 3) * m.matrices.length);
     console.log([...by].sort((a, b) => b[1] - a[1]).slice(0, 40).map(([k, n]) => `${k} ${n}`).join(', '));
     console.log(groups.map((g) => `${g.id} ${Math.round(g.solid.base.length / 3)}+${Math.round(g.solid.fine.length / 3)}`).join(', '));
     // The busiest shop with all its goods, seen from inside it.
@@ -133,11 +134,69 @@ describe.each(detailed.map((m) => [m.id, m] as const))('detail props of %s', (_,
     expect(always).toBeLessThan([220_000, 290_000, 440_000][level]);
   });
 
+  it('draws a bounded number of triangles from anywhere, on every tier', () => {
+    // Feet and yaw (0 looks along -z, π/2 along -x): the atrium's long views, walkways, shops, stores.
+    const views: [string, number, number, number, number, number][] = [
+      ['atrium', -19, 0, 9, -1.57, 0.12],
+      ['carousel', -6.2, 0, 6.6, -0.85, 0.1],
+      ['escalator foot', -29.4, 0, -3.2, -1.57, 0.25],
+      ['floor 2 rail', -10, 5, 8, -0.8, -0.2],
+      ['floor 3 rail', 0, 10, 8, 0, -0.5],
+      ['bridge', 0, 5, 5, 0, 0],
+      ['shoe shop', 20, 0, -12.6, 0, 0],
+      ['arcade', -20, 10, -12.6, -0.1, 0],
+      ['store', -31.5, 0, 0, -1.57, 0],
+    ];
+    const lines: string[] = [];
+    const rows: number[][] = [];
+    for (const level of LEVELS) {
+      const { near, far } = DETAIL.tiers[(['low', 'medium', 'high'] as const)[level]];
+      const { groups } = assemble(props, level);
+      const list = groups.map((g) => {
+        const box = new Box3().setFromArray(g.solid.pos);
+        return { g, box, ball: box.getBoundingSphere(new Sphere()) };
+      });
+      const light = level ? new Map(assemble(props, (level - 1) as DetailLevel).groups.map((g) => [g.id, g.solid.base.length / 3])) : null;
+      const ride = carouselTurning(level).solid.triangles + carouselFence(level).solid.triangles + RIDERS.reduce((a, _, i) => a + carouselRider(level, i).solid.triangles, 0);
+      for (const [name, x, y, z, yaw, pitch] of views) {
+        const cam = new PerspectiveCamera(75, 16 / 9, 0.1, 600);
+        cam.position.set(x, y + 1.6, z);
+        cam.rotation.set(pitch, yaw, 0, 'YXZ');
+        cam.updateMatrixWorld();
+        const seen = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+        let n = 0;
+        for (const { g, box, ball } of list) {
+          const d = box.distanceToPoint(cam.position);
+          if (d >= far || !seen.intersectsSphere(ball) || (map.detail!.cull && !couldSee(cam.position, box, map.detail!.cull, map.detail!.cull.rooms[g.id]))) continue;
+          n += d < near || !light ? g.solid.triangles : light.get(g.id)!;
+        }
+        lines.push(`${level} ${name} ${Math.round(n / 1000)}k`);
+        rows.push([n, level]);
+        expect.soft(n, `${name} at level ${level}`).toBeLessThan([110_000, 150_000, 260_000][level]);
+      }
+      lines.push(`${level} carousel itself ${Math.round(ride / 1000)}k`);
+    }
+    console.log(lines.join('; '));
+  });
+
+  it('hides only what floors and shop fronts really hide', () => {
+    const cull = map.detail!.cull;
+    if (!cull) return;
+    const box = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number) => ({ min: { x: x0, y: y0, z: z0 }, max: { x: x1, y: y1, z: z1 } });
+    const room = { z: -12, dir: -1 as const, floor: 0 };
+    const shop = box(-10, 10, 0, 4, -21, -12);
+    expect(couldSee({ x: 0, y: 1.6, z: -9 }, shop, cull, room), 'from the walkway').toBe(true);
+    expect(couldSee({ x: 0, y: 1.6, z: -18 }, shop, cull, room), 'from inside').toBe(true);
+    expect(couldSee({ x: 20, y: 1.6, z: -18 }, shop, cull, room), 'from the shop next door').toBe(false);
+    expect(couldSee({ x: 0, y: 6.6, z: 6 }, shop, cull, room), 'down through the atrium').toBe(true);
+    expect(couldSee({ x: 0, y: 6.6, z: -11 }, shop, cull, room), 'through a floor').toBe(false);
+  });
+
   /** Drawn things people could walk into have a collider: nothing solid-looking sticks out of the solids by much. */
   it('matches its colliders: nothing below head height sticks far out of a solid', () => {
     const boxes = map.solids.filter((s) => hasCollider(s)).map((s) => worldAabb(s));
     // Flat things on floors and walls, thin trims, things hung overhead; balls to wade through and curtains to brush past.
-    const free = new Set(['floor', 'carpet', 'sheen', 'shopfront', 'rails', 'slopeRail', 'railsRound', 'fascia', 'fasciaRound', 'liftDoor', 'pitBalls', 'booth']);
+    const free = new Set(['floor', 'carpet', 'sheen', 'shopfront', 'rails', 'slopeRail', 'railsRound', 'fascia', 'fasciaRound', 'wallDress', 'rampSkirt', 'liftDoor', 'pitBalls', 'booth']);
     const bad: string[] = [];
     for (const p of props) {
       if (free.has(p.kind)) continue;

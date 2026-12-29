@@ -1,6 +1,6 @@
 import { tile } from './atlas';
 import { BELT_SPEED, FX_BELT_DOWN, FX_BELT_UP } from './detailMaterial';
-import { arc, FX, Kit, type DetailLevel, type P2, type P3 } from './geoKit';
+import { arc, Kit, type DetailLevel, type P2, type P3 } from './geoKit';
 import { STEEL } from './propTypes';
 import type { Vec3 } from '../mapTypes';
 
@@ -123,12 +123,15 @@ export function escalatorKit(d: EscalatorDef, level: DetailLevel): Kit {
     k.look({ c: '#ffffff', r: 0.45, m: 0.5, uv: tile('comb') }).at(x, y + 0.012, 0, () => k.flat(d.width, 0.6), 0, turn);
     k.look({ c: STEEL, m: 0.8, r: 0.35 }).box(0.03, 0.02, d.width, x + (x < 0 ? -0.3 : 0.3), y + 0.006, 0, 0);
   }
-  // Green and red lamps say which way it runs.
+  // Newel ends: a rounded steel plate inside each loop of handrail, with a lamp that says which way it runs.
   const good = d.travel === 'up';
-  for (const s of [-1, 1]) {
-    k.look({ c: good ? '#6aff9a' : '#ff5a4a', e: 3.42 }).ball(0.03, 0.03, 0.02, 0.0, 0.42, s * (w + 0.0), 7);
-    k.look({ c: good ? '#ff5a4a' : '#6aff9a', e: 3.42, fx: FX.none }).ball(0.03, 0.03, 0.02, R, H + 0.42, s * (w + 0.0), 7);
-  }
+  for (const s of [-1, 1])
+    for (const [x, y, end, ok] of [[0.02, 0.7, -1, good], [R - 0.02, H + 0.7, 1, !good]] as const) {
+      const z = s * (w + 0.07);
+      const half = end < 0 ? arc(x, y, 0.27, PI * 1.5, PI * 0.5, 8) : arc(x, y, 0.27, PI * 0.5, -PI * 0.5, 8);
+      k.look({ c: '#7a7e83', m: 0.65, r: 0.38 }).extrude(end < 0 ? [...half].reverse() : [...half].reverse(), z - 0.03, z + 0.03, true, [x + end * 0.1, y]);
+      k.look({ c: ok ? '#4ae07a' : '#e0483a', e: 3.4 }).ball(0.035, 0.035, 0.012, x + end * 0.12, y, z - s * 0.034, 8, 4);
+    }
   return k;
 }
 const PI = Math.PI;

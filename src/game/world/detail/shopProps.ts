@@ -1,3 +1,4 @@
+import { CatmullRomCurve3, Vector3 } from 'three';
 import { part, tile } from './atlas';
 import { blobPool, limb, lump, type Blob } from './blobs';
 import { arc, FX, roundRect, type Kit, type P2, type P3 } from './geoKit';
@@ -199,7 +200,7 @@ const cafe: PropBuilder = (k, p) => {
   const c = p.color ?? '#8a3a36';
   k.look({ c: '#2c2c30', r: 0.45, m: 0.5 }).lathe([[0.3, 0], [0.3, 0.02], [0.06, 0.06], [0.035, 0.12], [0.035, 0.66], [0.09, 0.74], [0.09, 0.74]], 12);
   k.look({ c: p.color2 ?? '#a39c90', r: 0.35 }).lathe([[0, 0.735], [0.52, 0.735], [0.555, 0.75], [0.555, 0.77], [0.54, 0.78], [0.54, 0.78], [0, 0.78]], 20);
-  k.look({ c: STEEL, m: 0.8, r: 0.35 }).ring(0.555, 0.012, 0, 0.758, 0, 20, 4);
+  k.fine(() => k.look({ c: STEEL, m: 0.8, r: 0.35 }).ring(0.555, 0.012, 0, 0.758, 0, 20, 4));
   for (const s of [-1, 1])
     k.at(s * 0.95, 0, 0, () => {
       k.look({ c, r: 0.65 }).lathe([[0, 0.41], [0.2, 0.41], [0.22, 0.43], [0.21, 0.455], [0.12, 0.45], [0, 0.445]], 14);
@@ -292,11 +293,12 @@ const mannequin: PropBuilder = (k, p) => {
   const v = p.variant ?? 0;
   const top = p.color ?? '#a8406a';
   const legs = ['#2f3648', '#6a5a48', '#3a3a3e'][v % 3];
-  const cell = [0.08, 0.064, 0.044][k.level];
+  const cell = [0.1, 0.074, 0.052][k.level];
   const key = `${v % 2}|${top}|${legs}|${cell}`;
   if (!figures.has(key)) figures.set(key, blobPool(mannequinBlob(v % 2, CREAM, top, legs), cell));
   k.look({ c: '#5a5c60', m: 0.7, r: 0.35 }).lathe([[0.24, 0], [0.24, 0.015], [0.2, 0.025], [0, 0.03]], 16);
   k.at(0, 0.025, 0, () => k.stamp(figures.get(key)!));
+  if (v % 3 !== 1) k.look({ c: top, r: 0.9 }).lathe([[0.19, 0.86], [0.178, 0.93], [0.13, 1.06]], 16);
   if (v % 3 === 1) k.look({ c: top, r: 0.9 }).lathe([[0.27, 0.56], [0.25, 0.6], [0.2, 0.85], [0.135, 1.02]], 16);
   if (v % 3 === 2) hat(k, 0, 1.77, 0, '#4a3428', 0.95);
   k.fine(() => {
@@ -322,7 +324,7 @@ const rail: PropBuilder = (k, p) => {
   for (const x of xs) k.tube([[x, h, 0], [x, 0.12, 0]], 0.018, 6).tube([[x, 0.09, -0.24], [x, 0.12, 0], [x, 0.09, 0.24]], 0.018, 5);
   k.look({ c: INK, r: 0.6 });
   for (const x of xs) for (const s of [-1, 1]) k.ball(0.035, 0.035, 0.035, x, 0.036, s * 0.24, 6);
-  const step = k.level === 2 ? 0.115 : k.level === 1 ? 0.16 : 0.26;
+  const step = [0.4, 0.2, 0.125][k.level];
   const n = Math.floor((w - 0.3) / step);
   const v = p.variant ?? 0;
   for (let i = 0; i < n; i++) if (pick(i, v + 3) > 0.12) garment(k, -w / 2 + 0.15 + i * step, h - 0.01, oneOf([...GOODS, '#3a4250', '#d8cfb8', '#5a4a6a'], Math.floor(i / 3), v), 0.85 + 0.42 * pick(Math.floor(i / 4), v), i + v);
@@ -537,16 +539,14 @@ const readingTable: PropBuilder = (k, p) => {
 /** Big twisted pretzel sign piece, standing up, about 1 m tall (`size[0]` scales). */
 const pretzel: PropBuilder = (k, p) => {
   const s = p.size?.[0] ?? 1;
-  const path: P3[] = Array.from({ length: 34 }, (_, i) => {
-    const t = (i / 33) * 2 - 1;
-    const a = t * PI * 1.28;
-    // Two lobes crossing in the middle, the ends resting on the bottom loop.
-    return [Math.sin(a) * (0.44 + 0.02 * Math.cos(a * 2)) * s * (Math.abs(t) > 0.72 ? 1 - (Math.abs(t) - 0.72) * 1.1 : 1), (0.5 - Math.cos(a) * 0.4 + (Math.abs(t) > 0.6 ? -(Math.abs(t) - 0.6) * 0.5 : 0)) * s, (t > 0 ? 1 : -1) * 0.05 * s * Math.max(0, Math.abs(t) - 0.5) * 2];
-  });
+  // One rope: from one end over the crossing, round a lobe, along the bottom, round the other lobe and back over.
+  const half: P3[] = [[0, 0.02, 0], [0.24, 0.06, 0], [0.44, 0.26, 0], [0.5, 0.52, 0], [0.4, 0.78, 0], [0.22, 0.82, 0], [0.09, 0.66, 0.02], [0, 0.48, 0.05], [-0.1, 0.32, 0.03], [-0.24, 0.1, -0.05]];
+  const knots = [...half.slice(1).reverse(), ...half.map(([x, y, z]): P3 => [-x, y, -z])].map(([x, y, z]) => new Vector3(x * s, y * s, z * s));
+  const path = new CatmullRomCurve3(knots).getPoints(k.level === 2 ? 56 : 34).map((v): P3 => [v.x, v.y, v.z]);
   k.look({ c: '#9a5a26', r: 0.4 }).tube(path, (t) => (0.062 + 0.02 * Math.sin(t * PI)) * s, 9);
   k.fine(() => {
     for (let i = 0; i < 24; i++) {
-      const q = path[4 + ((i * 7) % 26)];
+      const q = path[3 + ((i * 7) % (path.length - 6))];
       k.look({ c: '#f0ece0', r: 0.5 }).box(0.03 * s, 0.03 * s, 0.03 * s, q[0] + (pick(i) - 0.5) * 0.08 * s, q[1] + (pick(i, 1) - 0.5) * 0.08 * s, q[2] - 0.072 * s, 0.006);
     }
   });
@@ -982,8 +982,10 @@ const kiosk: PropBuilder = (k, p) => {
   const [a, b] = [p.color ?? '#8a3034', '#d8ccb0'];
   const v = p.variant ?? 0;
   k.look({ c: ['#3f5a4a', '#5a3a2a', '#34495e', '#6a4a58'][v % 4], r: 0.55 }).block(2.36, 0.78, 1.14, 0, 0.3, 0, 0.03);
-  for (const s of [1, -1])
-    for (let i = 0; i < 3; i++) k.look({ c: b, r: 0.6 }).at(-0.76 + i * 0.76, 0.7, s * -0.576, () => k.tube(roundRect(0.62, 0.52, 0.06, 2).map(([x, y]): P3 => [x, y, 0]), 0.012, 4, true));
+  k.fine(() => {
+    for (const s of [1, -1])
+      for (let i = 0; i < 3; i++) k.look({ c: b, r: 0.6 }).at(-0.76 + i * 0.76, 0.7, s * -0.576, () => k.tube(roundRect(0.62, 0.52, 0.06, 2).map(([x, y]): P3 => [x, y, 0]), 0.012, 4, true));
+  });
   k.look({ c: WOOD, r: 0.6 }).block(2.5, 0.06, 1.3, 0, 1.08, 0, 0.02);
   for (const s of [-1, 1])
     k.at(-0.7, 0.32, s * 0.6, () => {

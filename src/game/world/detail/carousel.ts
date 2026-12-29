@@ -166,23 +166,24 @@ const CLOTHS: [string, string][] = [
 /** One painted animal with its saddle and harness; the pole runs up through the origin. */
 export function rider(k: Kit, kind: Rider, v: number) {
   const [coat, mane] = HORSES[v % HORSES.length];
-  const cell = k.level === 2 ? 0.042 : k.level === 1 ? 0.06 : 0.082;
+  const cell = [0.09, 0.074, 0.045][k.level];
   k.stamp(blobPool(kind === 'horse' ? horse(coat, mane) : kind === 'rabbit' ? RABBIT : kind === 'fox' ? FOX : SEAHORSE, cell));
   const [cloth, trim] = CLOTHS[v % CLOTHS.length];
   const r = { horse: 0.2, rabbit: 0.215, fox: 0.172, seahorse: 0.193 }[kind];
   const cy = 0.02;
   // Saddle cloth hugging the back, scalloped at the sides, with a gilt hem.
+  const [ni, nj] = k.level === 2 ? [10, 6] : [8, 3];
   const wrap = (z0: number, z1: number, rad: number, a0: number, wave: number) =>
-    Array.from({ length: 7 }, (_, j) =>
-      Array.from({ length: 11 }, (_, i): P3 => {
-        const a = a0 + ((PI - 2 * a0) * i) / 10;
-        const edge = i === 0 || i === 10 ? wave * Math.abs(Math.sin((j / 6) * PI * 2)) : 0;
-        return [Math.cos(a) * rad, cy + Math.sin(a) * rad - edge, z0 + ((z1 - z0) * j) / 6];
+    Array.from({ length: nj + 1 }, (_, j) =>
+      Array.from({ length: ni + 1 }, (_, i): P3 => {
+        const a = a0 + ((PI - 2 * a0) * i) / ni;
+        const edge = i === 0 || i === ni ? wave * Math.abs(Math.sin((j / nj) * PI * 2)) : 0;
+        return [Math.cos(a) * rad, cy + Math.sin(a) * rad - edge, z0 + ((z1 - z0) * j) / nj];
       }),
     );
-  k.look({ c: cloth, r: 0.55 }).sheet(wrap(-0.2, 0.22, r + 0.014, -0.42, 0.05));
+  k.look({ c: cloth, r: 0.55 }).sheet(wrap(-0.2, 0.22, r + 0.014, -0.42, 0.05), k.level === 2);
   k.look({ c: trim, r: 0.35, m: 0.5 });
-  for (const z of [-0.2, 0.22]) k.tube(arc(0, cy, r + 0.018, -0.42, PI + 0.42, 14).map(([x, y]): P3 => [x, y, z]), 0.012, 4);
+  for (const z of [-0.2, 0.22]) k.tube(arc(0, cy, r + 0.018, -0.42, PI + 0.42, k.level === 2 ? 14 : 8).map(([x, y]): P3 => [x, y, z]), 0.012, 4);
   // Seat, pommel and cantle.
   k.look({ c: '#5a2f22', r: 0.4 }).ball(0.14, 0.05, 0.17, 0, cy + r + 0.03, 0.01, 12, 6);
   k.at(0, cy + r + 0.05, 0.15, () => k.ball(0.13, 0.085, 0.035, 0, 0, 0, 11, 6), 0.25).ball(0.05, 0.075, 0.04, 0, cy + r + 0.055, -0.14, 8, 6);
@@ -224,7 +225,7 @@ export const RIDERS: { r: number; a: number; kind: Rider; v: number; h: number }
 /** A twisted brass pole from y0 to y1 at (x, z). */
 function twist(k: Kit, x: number, z: number, y0: number, y1: number) {
   k.look({ c: '#c79a48', m: 0.8, r: 0.28 }).cyl(0.026, 0.026, y1 - y0, x, y0, z, 7, false);
-  const n = k.level === 2 ? 36 : k.level === 1 ? 22 : 0;
+  const n = k.level === 2 ? 36 : k.level === 1 ? 18 : 0;
   if (!n) return;
   for (const p of [0, PI])
     k.tube(Array.from({ length: n + 1 }, (_, i): P3 => {
@@ -245,10 +246,12 @@ export function carouselTurning(level: DetailLevel): Kit {
   k.look({ c: '#7a5634', r: 0.5 }).lathe([[R, T], [2.45, T]], 48).look({ c: '#5f4028', r: 0.5 }).lathe([[2.45, T], [1.3, T]], 40).look({ c: '#7a5634', r: 0.5 }).lathe([[1.3, T], [0.9, T]], 30);
   k.look({ c: '#4a3020', r: 0.7 });
   for (let i = 0; i < 36; i++) k.at(0, T + 0.002, 0, () => k.flat(0.018, R - 1.0, 0, 0, -(R + 1.0) / 2), 0, (i / 36) * PI * 2);
-  k.look({ c: BRASS, m: 0.7, r: 0.35 }).ring(R, 0.03, 0, T - 0.02, 0, 60, 6).ring(2.45, 0.012, 0, T, 0, 48, 4);
+  k.look({ c: BRASS, m: 0.7, r: 0.35 }).ring(R, 0.03, 0, T - 0.02, 0, 54, 5);
   k.look({ c: '#6e1f30', r: 0.45 }).lathe([[R - 0.04, 0.05], [R - 0.04, T - 0.04]], 48);
   // Skirt swags of gold.
-  for (let i = 0; i < 24; i++) k.at(0, 0, 0, () => k.look({ c: '#c79a48', m: 0.6, r: 0.35 }).tube([-0.46, -0.24, 0, 0.24, 0.46].map((x): P3 => [x, 0.27 - 0.12 * Math.cos((x / 0.46) * PI * 0.5), -Math.sqrt((R - 0.03) ** 2 - x * x)]), 0.014, 4), 0, (i / 24) * PI * 2);
+  k.fine(() => {
+    for (let i = 0; i < 24; i++) k.at(0, 0, 0, () => k.look({ c: '#c79a48', m: 0.6, r: 0.35 }).tube([-0.46, -0.24, 0, 0.24, 0.46].map((x): P3 => [x, 0.27 - 0.12 * Math.cos((x / 0.46) * PI * 0.5), -Math.sqrt((R - 0.03) ** 2 - x * x)]), 0.014, 4), 0, (i / 24) * PI * 2);
+  });
   for (let i = 0; i < 36; i++) bulb(k, Math.cos((i / 36) * PI * 2) * (R + 0.005), 0.26, Math.sin((i / 36) * PI * 2) * (R + 0.005), i, 0.03);
 
   // Centre: mirrors and painted scenes between gilt columns, over a stepped base.
@@ -279,7 +282,7 @@ export function carouselTurning(level: DetailLevel): Kit {
   // Rounding boards: twelve scalloped cartouches with a painting each.
   const w = 2 * 4.14 * Math.tan(PI / N);
   const lobe: P2[] = [];
-  const m = 14;
+  const m = level === 2 ? 14 : 8;
   for (let i = 0; i <= m; i++) {
     const t = i / m - 0.5;
     lobe.push([t * w, 3.2 - 0.3 * Math.cos(t * PI) ** 0.7 - 0.05 * Math.cos(t * PI * 6)]);
@@ -293,9 +296,9 @@ export function carouselTurning(level: DetailLevel): Kit {
       const z = -4.14;
       k.look({ c: i % 2 ? '#b8c8c4' : '#dccfb2', r: 0.55 }).extrude(lobe, z, z + 0.05, true, [0, 3.36]);
       k.look({ c: '#c79a48', m: 0.65, r: 0.35 }).tube(lobe.map(([x, y]): P3 => [x, y, z]), 0.026, 5, true);
-      k.look({ c: '#fff', r: 0.5, e: 0.22, uv: tile(`scene${i % 4}`) }).extrude(arc(0, 3.33, 0.52, 0, PI * 2, 20, 0.25).slice(0, -1), z - 0.012, z);
+      k.look({ c: '#fff', r: 0.5, e: 0.22, uv: tile(`scene${i % 4}`) }).extrude(arc(0, 3.33, 0.52, 0, PI * 2, level === 2 ? 20 : 12, 0.25).slice(0, -1), z - 0.012, z);
       k.panel(0.72, 0.36, 0, 3.33, z - 0.014);
-      k.look({ c: '#c79a48', m: 0.65, r: 0.35 }).tube(arc(0, 3.33, 0.52, 0, PI * 2, 20, 0.25).slice(0, -1).map(([x, y]): P3 => [x, y, z - 0.014]), 0.02, 4, true);
+      k.look({ c: '#c79a48', m: 0.65, r: 0.35 }).tube(arc(0, 3.33, 0.52, 0, PI * 2, level === 2 ? 20 : 12, 0.25).slice(0, -1).map(([x, y]): P3 => [x, y, z - 0.014]), 0.02, 4, true);
       k.fine(() => {
         // Scrolls either side of the painting.
         for (const s of [-1, 1]) for (const q of [-1, 1]) k.tube(Array.from({ length: 10 }, (_, j): P3 => [s * (0.8 + Math.cos(j * 0.62) * (0.13 - j * 0.011)), 3.33 + q * (0.09 + Math.sin(j * 0.62) * (0.1 - j * 0.009)), z - 0.012]), 0.012, 4);
@@ -343,8 +346,8 @@ export function carouselFence(level: DetailLevel): Kit {
   const k = new Kit(level);
   const R = CAROUSEL.radius - 0.06;
   k.look({ c: '#3a302a', r: 0.7 }).lathe([[R + 0.06, 0], [R + 0.06, 0.06], [R - 0.08, 0.06], [R - 0.08, 0]], 60);
-  k.look({ c: '#b08a44', m: 0.75, r: 0.33 }).ring(R, 0.032, 0, 0.92, 0, 60, 6).ring(R, 0.018, 0, 0.2, 0, 60, 4);
-  const posts = 20;
+  k.look({ c: '#b08a44', m: 0.75, r: 0.33 }).ring(R, 0.032, 0, 0.92, 0, 54, 6).ring(R, 0.018, 0, 0.2, 0, 54, 4);
+  const posts = level === 2 ? 20 : 16;
   for (let i = 0; i < posts; i++) {
     const a = (i / posts) * PI * 2;
     k.look({ c: '#b08a44', m: 0.75, r: 0.33 }).lathe([[0.055, 0.04], [0.055, 0.09], [0.028, 0.13], [0.028, 0.8], [0.042, 0.86], [0.03, 0.94], [0.055, 1.0], [0.04, 1.05], [0, 1.07]], 8, Math.cos(a) * R, 0, Math.sin(a) * R);

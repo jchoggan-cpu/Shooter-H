@@ -32,13 +32,13 @@ interface Tris {
   piece: Int32Array;
 }
 
-/** The solid figure in the rest pose, split into connected pieces; the mannequin itself is piece 0. */
-function figure(kit: CharacterKit, look: BuiltLook): Tris {
+/** The solid figure in the rest pose (or at the start of clip `pose`), split into connected pieces; the mannequin itself is piece 0. */
+function figure(kit: CharacterKit, look: BuiltLook, pose?: string): Tris {
   const v: number[] = [];
   const index: number[] = [];
   for (const [g, from, count] of [[look.body, look.hairIndexCount, look.solidIndexCount] as const, ...look.extras.filter((e) => e.material !== 'glass').map((e) => [e.geometry, 0, e.geometry.index!.count] as const)]) {
     const base = v.length / 3;
-    for (const x of restVertices(kit, look, g)) v.push(x);
+    for (const x of restVertices(kit, look, g, pose)) v.push(x);
     for (let k = from; k < from + count; k++) index.push(g.index!.getX(k) + base);
   }
   const n = v.length / 3;
@@ -120,10 +120,12 @@ describe('costumes on the real rig', () => {
       expect(hovering(figure(kit, buildLook(kit, spec)))).toEqual([]);
     });
 
-    it(`${name}: straps lie on the body`, async () => {
+    // Standing, walking and running too: legs apart, arms down (in the rest pose the legs nearly touch, which hides a
+    // band stretched between them).
+    it.each(['rest', 'Idle', 'Walk', 'Sprint'])(`${name}: straps lie on the body, %s`, async (pose) => {
       const kit = await kitPromise;
       const look = buildLook(kit, spec);
-      const f = figure(kit, look);
+      const f = figure(kit, look, pose === 'rest' ? undefined : pose);
       const strapVertex = new Set<number>();
       for (const [from, count] of look.straps) for (let i = from; i < from + count; i++) strapVertex.add(i);
       const S = 0.02;

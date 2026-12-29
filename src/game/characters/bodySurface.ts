@@ -11,6 +11,8 @@ type V3 = readonly [number, number, number];
 export interface Spot {
   p: V3;
   n: V3;
+  /** The body region under it, when it came from the body. */
+  region?: Region;
 }
 
 /** Height of the slices vertices are filed under (m). */
@@ -40,16 +42,19 @@ export class BodySurface {
     }
   }
 
-  /** The outermost place a ray from `from` along the unit vector `dir` leaves the given regions (no further than `within`), or null. */
-  outermost(from: V3, dir: V3, regions: readonly Region[], within = Infinity): Spot | null {
+  /** The outermost place a ray from `from` along the unit vector `dir` leaves the given regions, or null; `side` 1 or -1 keeps
+   *  to the left or right limb (a leg's rays must not find the other leg). */
+  outermost(from: V3, dir: V3, regions: readonly Region[], side = 0): Spot | null {
     const want = new Set(regions.map((r) => REGIONS.indexOf(r)));
     const { pos, index } = this;
     const [ox, oy, oz] = from;
     const [dx, dy, dz] = dir;
     let far = 0;
+    let region: Region = regions[0];
     let n: V3 = [dx, dy, dz];
     for (let k = 0; k < index.length; k += 3) {
       if (dy === 0 && (oy < this.span[(k / 3) * 2] || oy > this.span[(k / 3) * 2 + 1])) continue;
+      if (side && pos[index[k] * 3] * side < 0) continue;
       if (!want.has(this.region[index[k]])) continue;
       const a = index[k] * 3;
       const b = index[k + 1] * 3;
@@ -76,19 +81,20 @@ export class BodySurface {
       const v = (dx * qx + dy * qy + dz * qz) / det;
       if (v < 0 || u + v > 1) continue;
       const t = (e2x * qx + e2y * qy + e2z * qz) / det;
-      if (t <= far || t > within) continue;
+      if (t <= far) continue;
       far = t;
+      region = REGIONS[this.region[index[k]]];
       const nx = e1y * e2z - e1z * e2y;
       const ny = e1z * e2x - e1x * e2z;
       const nz = e1x * e2y - e1y * e2x;
       const l = Math.hypot(nx, ny, nz) * Math.sign(nx * dx + ny * dy + nz * dz) || 1;
       n = [nx / l, ny / l, nz / l];
     }
-    return far > 0 ? { p: [ox + dx * far, oy + dy * far, oz + dz * far], n } : null;
+    return far > 0 ? { p: [ox + dx * far, oy + dy * far, oz + dz * far], n, region } : null;
   }
 
-  /** The body vertex nearest to (x, y, z). */
-  nearest(x: number, y: number, z: number): number {
+  /** The body vertex nearest to (x, y, z) among those `may` allows. */
+  nearest(x: number, y: number, z: number, may: (i: number) => boolean): number {
     let best = 0;
     let bestD = Infinity;
     const mid = Math.floor(y / BAND);
@@ -96,7 +102,7 @@ export class BodySurface {
       for (const b of r ? [mid - r, mid + r] : [mid])
         for (const i of this.bands.get(b) ?? []) {
           const d = (this.pos[i * 3] - x) ** 2 + (this.pos[i * 3 + 1] - y) ** 2 + (this.pos[i * 3 + 2] - z) ** 2;
-          if (d < bestD) {
+          if (d < bestD && may(i)) {
             bestD = d;
             best = i;
           }
@@ -121,8 +127,9 @@ export function smoothSpots(spots: readonly Spot[], closed: boolean, times = 2):
   return cur;
 }
 
-/** Gives `geo` the skin weights of the body under it: per vertex, or (`rigid`) all those under its middle. */
-export function skinLike(geo: BufferGeometry, body: BodySurface, skinIndex: { getComponent(i: number, k: number): number }, skinWeight: { getComponent(i: number, k: number): number }, rigid: boolean): void {
+/** Gives `geo` the skin weights of the body under it: per vertex, or (`rigid`) all those under its middle; `may`
+ *  says which vertices count (a strap on the chest must not follow the arm beside it). */
+export function skinLike(geo: BufferGeometry, body: BodySurface, skinIndex: { getComponent(i: number, k: number): number }, skinWeight: { getComponent(i: number, k: number): number }, rigid: boolean, may: (i: number) => boolean): void {
   const p = geo.getAttribute('position');
   const si = new Uint16Array(p.count * 4);
   const sw = new Float32Array(p.count * 4);
@@ -130,10 +137,10 @@ export function skinLike(geo: BufferGeometry, body: BodySurface, skinIndex: { ge
   if (rigid) {
     geo.computeBoundingBox();
     const { min, max } = geo.boundingBox!;
-    mid = body.nearest((min.x + max.x) / 2, (min.y + max.y) / 2, (min.z + max.z) / 2);
+    mid = body.nearest((min.x + max.x) / 2, (min.y + max.y) / 2, (min.z + max.z) / 2, may);
   }
   for (let i = 0; i < p.count; i++) {
-    const v = rigid ? mid : body.nearest(p.getX(i), p.getY(i), p.getZ(i));
+    const v = rigid ? mid : body.nearest(p.getX(i), p.getY(i), p.getZ(i), may);
     for (let k = 0; k < 4; k++) {
       si[i * 4 + k] = skinIndex.getComponent(v, k);
       sw[i * 4 + k] = skinWeight.getComponent(v, k);

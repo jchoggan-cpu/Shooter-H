@@ -211,7 +211,7 @@ sGap = false;
     float fade = smoothstep( 0.46, 0.74, blotch * 0.75 + d.b * 0.25 );
     float grey = dot( col, vec3( 0.3, 0.5, 0.2 ) );
     col *= ( 1.0 + twill * 0.16 ) * mix( 0.7, 1.1, big.r );
-    col = mix( col, mix( vec3( grey ), diffuseColor.rgb, 0.45 ) * 1.5 + 0.09, fade * 0.62 );
+    col = mix( col, mix( vec3( grey ), diffuseColor.rgb, 0.45 ) * 1.5 + 0.09, fade * 0.4 );
     float side = smoothstep( 0.62, 0.8, w.x );
     float seam = lineAt( p.z, 0.004, px ) * side;
     float thread = ( lineAt( abs( p.z ) - 0.014, 0.0022, px ) * side ) * step( 0.35, fract( p.y / 0.018 ) );
@@ -228,9 +228,9 @@ sGap = false;
     float stitch = sin( fract( row ) * 3.14159 ) * ( 1.0 - pow( a, 5.0 ) );
     float yarn = fract( sin( dot( floor( vec2( uv.x / 0.036, row ) ), vec2( 12.99, 78.23 ) ) ) * 43758.55 );
     col *= mix( 0.92, mix( 0.5, 1.22, stitch ), mid ) * mix( 0.82, 1.16, blotch ) * mix( 1.0, mix( 0.82, 1.2, yarn ), mid );
-    sHeight = stitch * 0.006 * mid + d.a * 0.0008;
-    sRough = 0.96;
-    sSheen = 0.28;
+    sHeight = stitch * 0.0032 * mid;
+    sRough = 0.98;
+    sSheen = 0.12;
   } else if ( kind == 6 ) {
     // Knitting: columns of little Vs, round the body.
     float u = atan( p.x, p.z + 0.02 ) * 0.3;
@@ -306,12 +306,12 @@ sGap = false;
     // Skin: soft, warmer in places.
     vec2 fc = floor( ( w.z > 0.5 ? p.xy : p.zy ) / 0.026 );
     vec2 fr = fract( sin( vec2( dot( fc, vec2( 12.99, 78.23 ) ), dot( fc, vec2( 39.35, 11.14 ) ) ) ) * 43758.55 );
-    float freckle = ( 1.0 - smoothstep( 0.0035, 0.0055 + px * 0.5, length( ( fract( ( w.z > 0.5 ? p.xy : p.zy ) / 0.026 ) - 0.25 - fr * 0.5 ) * 0.026 ) ) ) * step( 0.62, fr.x ) * mid;
+    float freckle = ( 1.0 - smoothstep( 0.0035, 0.0055 + px * 0.5, length( ( fract( ( w.z > 0.5 ? p.xy : p.zy ) / 0.026 ) - 0.25 - fr * 0.5 ) * 0.026 ) ) ) * step( 0.8, fr.x ) * mid;
     // Freckles and blushes are for warm skin only (not a blue face or paw pads).
     float warm = step( col.b * 1.6, col.r );
     freckle *= warm;
     col *= mix( mix( vec3( 0.86 ), vec3( 1.1, 0.8, 0.72 ), warm ), vec3( 1.1, 1.06, 1.02 ), smoothstep( 0.2, 0.75, blotch ) ) * mix( 0.95, 1.04, d.a );
-    col = mix( col, col * vec3( 0.68, 0.5, 0.4 ), freckle * 0.75 );
+    col = mix( col, col * vec3( 0.68, 0.5, 0.4 ), freckle * 0.6 );
     sHeight = d.a * 0.0005;
     sRough = 0.56 + 0.1 * d.a;
     sSheen = 0.12;

@@ -60,12 +60,13 @@ export interface LookContext {
   part(bone: BoneKey, build: (s: Shapes) => void, material?: MaterialKind): void;
   /**
    * Something worn on the body (a belt, a strap): it bends with the body under it instead of one bone (`rigid`: it
-   * keeps its shape, like a buckle, and moves with the body under its middle).
+   * keeps its shape, like a buckle, and moves with the body under its middle). It follows the trunk only, or with
+   * `limb` the arms and legs of the left (1) or right (-1) side.
    */
-  worn(build: (s: Shapes) => void, opts?: { rigid?: boolean; material?: MaterialKind }): void;
-  /** The outermost body surface from `from` along `dir` (rig space), past any hair there, no further than
-   *  `within` (a leg's rays must not reach the other leg); null where there is none. */
-  skin(from: V3, dir: V3, regions: Region[], within?: number): Spot | null;
+  worn(build: (s: Shapes) => void, opts?: { rigid?: boolean; limb?: number; material?: MaterialKind }): void;
+  /** The outermost body surface from `from` along `dir` (rig space), past any hair there, on one `side` (1 left, -1
+   *  right) if given; null where there is none. */
+  skin(from: V3, dir: V3, regions: Region[], side?: number): Spot | null;
   /** A springy accessory: shapes are placed relative to `pivot` (rig space); returns its index for chains. */
   spring(bone: BoneKey, pivot: V3, build: (s: Shapes) => void, opts?: SpringOpts, material?: MaterialKind): number;
   /** Eyes made of shapes (they blink): shapes relative to `pivot`, which should sit at eye height. */
@@ -264,9 +265,9 @@ function posedRest(kit: CharacterKit, look: Pick<BuiltLook, 'boneRest' | 'scales
   return rest;
 }
 
-/** A look's skinned geometry as it stands in the rest pose (rig space): vertex positions, for tests and measuring. */
-export function restVertices(kit: CharacterKit, look: BuiltLook, g: BufferGeometry): Float32Array {
-  const rest = posedRest(kit, look);
+/** A look's skinned geometry as it stands in the rest pose, or at the start of clip `pose` (rig space): vertex positions, for tests and measuring. */
+export function restVertices(kit: CharacterKit, look: BuiltLook, g: BufferGeometry, pose?: string): Float32Array {
+  const rest = posedRest(kit, look, pose);
   const mats = skinnedOf(kit.gltf.scene).skeleton.bones.map((b, i) => new Matrix4().multiplyMatrices(rest.get(b.name) ?? new Matrix4(), look.boneInverses[i]));
   const pos = g.getAttribute('position');
   const si = g.getAttribute('skinIndex');
@@ -581,22 +582,24 @@ export function buildLook(kit: CharacterKit, spec: LookSpec, blaster?: { paint: 
       build(s);
       const g = s.build();
       if (!g) return;
-      skinLike(g, skinSurface, si, sw, !!opts.rigid);
+      const follow = opts.limb ? new RegExp(`(arm|thigh|shin).*${opts.limb > 0 ? 'L' : 'R'}$`) : /hips|spine/;
+      const follows = skel.bones.map((b) => follow.test(b.name));
+      skinLike(g, skinSurface, si, sw, !!opts.rigid, (i) => follows[dominant[i]]);
       if (!opts.rigid) g.userData.strap = true;
       const kind = opts.material ?? 'toy';
       const list = statics.get(kind) ?? [];
       list.push(g);
       statics.set(kind, list);
     },
-    skin(from, dir, regions, within) {
-      const hit = skinSurface.outermost(from, dir, regions, within);
+    skin(from, dir, regions, side) {
+      const hit = skinSurface.outermost(from, dir, regions, side);
       if (!hit) return null;
       // On hair, sit a good way into it (it parts round a strap) rather than on the skin or on its tips.
-      const r = regions[0];
+      const r = hit.region ?? regions[0];
       const kind = spec.surfaces?.[r];
       const fur = kind === 'fur' || kind === 'tabby' ? (spec.furOf?.[r] ?? spec.fur ?? 0) : 0;
-      const lift = shells > 0 ? fur * 0.75 : 0;
-      return { p: [hit.p[0] + hit.n[0] * lift, hit.p[1] + hit.n[1] * lift, hit.p[2] + hit.n[2] * lift], n: hit.n };
+      const lift = shells > 0 ? fur * 0.9 : 0;
+      return { p: [hit.p[0] + hit.n[0] * lift, hit.p[1] + hit.n[1] * lift, hit.p[2] + hit.n[2] * lift], n: hit.n, region: r };
     },
     spring(bone, pivot, build, opts = {}, material = 'toy') {
       const s = new Shapes();

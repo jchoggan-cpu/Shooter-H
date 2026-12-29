@@ -1129,6 +1129,7 @@ export const downtownMap: GameMap = {
   name: 'Downtown Ruins',
   description: 'Overgrown city streets, collapsed shops and a parking deck.',
   size: SIZE,
+  levels: [{ from: -10, floor: 0 }, { from: 3.2, floor: 4, label: 'Upstairs' }],
   materials: {
     boundary: { color: '#000000' },
     // Photo textures (Poly Haven, CC0) on every large surface; the theme's moss cover grows over them.

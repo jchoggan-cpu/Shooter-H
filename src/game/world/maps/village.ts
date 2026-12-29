@@ -959,6 +959,7 @@ export const villageMap: GameMap = {
   name: 'Mountain Pass',
   description: 'Snowbound longhouse village and frozen creek in a wooded mountain pass.',
   size: SIZE,
+  levels: [{ from: -10, floor: 0 }, { from: 2.4, floor: 3, label: 'Upstairs' }],
   materials: {
     boundary: { color: '#000000' },
     // Ground: trodden snow on the banks, a gravel creek bed with drifts, muddy slush on the paths.

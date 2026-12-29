@@ -8,7 +8,7 @@ import { controlsFeatures } from '../input/controlsMode';
 import { askTiltPermission, recentreTilt, startTilt, tiltCalibrated, useTiltUi } from '../input/tiltInput';
 import { isTap, TapWatch } from '../input/tiltMath';
 import { tiltReadiness } from '../input/tiltStatus';
-import { touchLayout, MODE_BUTTONS, NO_INSETS, type Insets, type TouchButtonId } from '../input/touchLayout';
+import { miniMapSpot, touchLayout, MODE_BUTTONS, NO_INSETS, type Insets, type TouchButtonId } from '../input/touchLayout';
 import { TouchTracker, TRACKER_TUNING } from '../input/touchTracker';
 import { useGameStore } from '../state/gameStore';
 
@@ -203,10 +203,16 @@ export function TouchControls() {
     if (!pause) return;
     const root = document.documentElement.style;
     root.setProperty('--touch-hud-top', `${Math.round(screen.y + pause.y + pause.size / 2 + 8)}px`);
+    const spot = miniMapSpot(screen.w, screen.h, screen.insets, layout);
+    root.setProperty('--mini-size', `${spot.size}px`);
+    root.setProperty('--mini-top', `${Math.round(screen.y + spot.top)}px`);
+    root.setProperty('--mini-right', `${Math.round(spot.right)}px`);
+    root.setProperty('--mini-tank-right', `${Math.round(spot.tankRight)}px`);
+    root.setProperty('--mini-tank-width', `${spot.tankWidth}px`);
     return () => {
-      root.removeProperty('--touch-hud-top');
+      for (const v of ['--mini-tank-right', '--mini-tank-width', '--touch-hud-top', '--mini-size', '--mini-top', '--mini-right']) root.removeProperty(v);
     };
-  }, [layout, screen.y]);
+  }, [layout, screen]);
 
   // The Crouch label mirrors the shared toggle, whoever changed it (a press here, or the release on blur or pause).
   useEffect(() => {

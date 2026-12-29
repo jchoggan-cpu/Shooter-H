@@ -1133,6 +1133,12 @@ export const parkMap: GameMap = {
   swingers,
   ballPits,
   climbs: [...shipClimbs, ...tunnelClimbs],
+  // The mini-map's levels: the tunnels stay a secret (game/minimap/levels.ts).
+  levels: [
+    { from: -100, floor: CAVE_FLOOR, label: 'Tunnels', secret: true },
+    { from: -2, floor: 0 },
+    { from: 2.4, floor: DECK, label: 'Up high' },
+  ],
   underground: { below: -2, floor: CAVE_FLOOR, rects: TUNNELS, lamps },
   flagLimits: MASTS.map((m) => ({ rect: [m.x - NEST.hx - 0.3, -NEST.hz - 0.3, m.x + NEST.hx + 0.3, NEST.hz + 0.3] as Rect, above: DECK + m.nest - 0.4 })),
   clouds: { count: 13, height: [58, 105], distance: [170, 300], size: [60, 120], drift: 1.1, color: '#ffffff', shade: '#9fbbe0', seed: 6 },

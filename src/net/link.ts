@@ -6,6 +6,7 @@ import { InterpBuffer, HostClock } from './interpolation';
 import { PoseClock, PositionHistory, ShotGate, SkillGate } from './hostRules';
 import { PoseGuard, type GuardLimits } from './poseGuard';
 import type { MatchMode } from '../state/gameStore';
+import type { MiniMapOptions } from '../game/minimap/miniMapOptions';
 import type { RoundSettings } from '../game/match/roundSettings';
 import { freshEntity, type ActMsg, type EntityState, type FireMsg, type NetEvent, type RosterMsg, type ShotMsg } from './protocol';
 
@@ -68,6 +69,7 @@ export interface MatchSetup {
   /** The round's game mode (from the lobby options, in the round start). */
   mode: MatchMode;
   settings: RoundSettings;
+  miniMap: MiniMapOptions;
 }
 
 const interpOpts = { maxExtrapolate: NET.maxExtrapolate, maxGap: NET.maxGap };

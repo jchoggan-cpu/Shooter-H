@@ -20,6 +20,7 @@ import { HidePings } from './match/HidePings';
 import { MoverRuntime } from './world/moverRuntime';
 import { MoverCabins } from './world/MoverCabins';
 import { MatchRuntime, navGridFor } from './match/matchRuntime';
+import { MiniMapFeed } from './minimap/MiniMapFeed';
 import { exposeMatchTestHooks, exposeQualityTestHooks } from './player/testHooks';
 import { getCharacter, playerHitsToOut } from './characters/characters';
 import { FrameWatch, tierBelow, tierSettings } from '../input/quality';
@@ -124,6 +125,7 @@ export function Game() {
             {match?.spectator ? <Spectator match={match} /> : <Player key={`${sceneKey}-${spawn.id}-${characterId}`} spawn={spawn} eye={eye} match={match} map={map} movers={movers} />}
             {/* The blaster, paintballs, splats, targets and bots: paintballs ray-cast this physics world. */}
             <PaintSystem key={`${sceneKey}-${characterId}`} map={map} eye={eye} match={match} movers={movers} />
+            {!match?.spectator && <MiniMapFeed key={`${sceneKey}-mini-map`} map={map} match={match} eye={eye} />}
             {match && <MatchDirector key={`${sceneKey}-director`} match={match} />}
             {match?.flags && <FlagWorld key={`${sceneKey}-flags`} match={match} />}
             {match?.hide && <HidePings key={`${sceneKey}-pings`} match={match} />}

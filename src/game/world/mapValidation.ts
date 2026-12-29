@@ -15,6 +15,7 @@ import { climbProblems } from './climb';
 import { ballPitProblems } from './ballPit';
 import { swingerProblems } from './swingers';
 import { undergroundProblems } from './tunnels';
+import { levelProblems } from '../minimap/levels';
 import { isKitKind } from './kitShapes';
 import { isTextureSet } from './textures';
 
@@ -234,7 +235,7 @@ export function validateMap(map: GameMap): string[] {
   if (map.ffaSpawns) for (const problem of ffaSpawnProblems(map, map.ffaSpawns)) err(problem);
   for (const problem of bouncePadProblems(map)) err(problem);
   for (const problem of moverProblems(map)) err(problem);
-  for (const problem of [...climbProblems(map), ...ballPitProblems(map), ...swingerProblems(map), ...undergroundProblems(map)]) err(problem);
+  for (const problem of [...climbProblems(map), ...ballPitProblems(map), ...swingerProblems(map), ...undergroundProblems(map), ...levelProblems(map)]) err(problem);
   (map.kit ?? []).forEach((p, i) => {
     if (!isKitKind(p.kind) || (p.low && p.low !== 'none' && !isKitKind(p.low))) err(`kit[${i}] has unknown shape "${p.kind}"`);
     if (!map.materials[p.material]) err(`kit[${i}] uses unknown material "${p.material}"`);

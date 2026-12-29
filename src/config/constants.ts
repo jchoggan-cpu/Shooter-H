@@ -1181,7 +1181,7 @@ export const NET = {
   /** WebSocket path on the same port as the game. */
   path: '/net',
   /** Bumped when messages change shape: an old page and a new host refuse each other politely. */
-  version: 5,
+  version: 6,
   /** Everyone in one game, the host included (two teams of four). */
   maxPlayers: 8,
   /** Longest name a player can pick (characters). */
@@ -1400,4 +1400,42 @@ export const SOUND = {
   /** The Test sound button: seconds until the second sound, and until the answer is shown. */
   testSecond: 0.55,
   testAnswer: 1.3,
+} as const;
+
+/** The mini-map in the corner (src/game/minimap/, src/ui/MiniMap.tsx). Heights in m above the level's floor. */
+export const MINIMAP = {
+  /** Metres from one side of the map to the other, and how often it is drawn (Hz). */
+  span: 52,
+  rate: 20,
+  /** Going down, a level lasts this far under its start (m), so ramps don't flicker. */
+  levelSlack: 0.8,
+  /** What counts as underfoot, up to this far above the feet (m). */
+  standSlack: 0.35,
+  labelMax: 10,
+  /** Floors this far under the level's own still belong to it (a stream bed, a ball pit). */
+  sunk: 1.3,
+  /** Up to `clutter` is floor or left out; up to `cover` is drawn thin; walls are cut between `clutter` and `head`. */
+  clutter: 0.5,
+  cover: 1.3,
+  head: 1.8,
+  /** Steeper ground than this (radians) is a wall, not a ramp; pieces smaller than this (m²) are left out. */
+  steepest: 0.9,
+  smallest: 0.12,
+  /** Round things under this (m²) are posts and trunks: a quiet dot. Slopes rising less than `rampRise` m are just ground. */
+  post: 1.2,
+  /** Flat decor at least this big (m²) is drawn as ground: paths, courts, tiles. */
+  carpet: 6,
+  rampRise: 1.3,
+  /** Higher steps are drawn lighter (per m). */
+  heightTint: 0.1,
+  /** Dark rim round the play area (m), and what dims the level below. */
+  margin: 3,
+  dim: 'rgba(27, 20, 48, 0.72)',
+  /** Dots (px at a 150 px map): on the player's level, on another one, and at the rim. */
+  dot: 5,
+  dotFar: 3.4,
+  dotRim: 3.4,
+  triangle: 8.5,
+  /** Size on touch screens (px): share of the short side, and its limits; the smallest beside the buttons. */
+  touch: { share: 0.26, min: 84, max: 150, gap: 8 },
 } as const;

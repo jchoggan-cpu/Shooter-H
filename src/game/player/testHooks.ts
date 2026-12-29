@@ -3,6 +3,8 @@ import { Vector3, type Camera, type DirectionalLight, type Scene, type WebGLRend
 import type { LookAngles } from '../../hooks/lookMath';
 import type { MoveInput } from '../../hooks/useMoveInput';
 import { useGameStore, type MatchMode } from '../../state/gameStore';
+import type { MiniMapOptions } from '../minimap/miniMapOptions';
+import { miniMapScreen } from '../minimap/miniMapScreen';
 import type { RoundSettings } from '../match/roundSettings';
 import { localControls } from '../../input/inputState';
 import { PHYSICS, type QualityTier } from '../../config/constants';
@@ -200,10 +202,11 @@ export function exposeMatchTestHooks(match: MatchRuntime | null): (() => void) |
   if (!enabled) return;
   const store = useGameStore.getState;
   const hooks = {
-    start: (opts: { teamSize?: number; ffaSize?: number; level?: 'rookie' | 'buddy' | 'tricky'; handicap?: number; matchMode?: MatchMode; settings?: Partial<RoundSettings> } = {}) => {
+    start: (opts: { teamSize?: number; ffaSize?: number; level?: 'rookie' | 'buddy' | 'tricky'; handicap?: number; matchMode?: MatchMode; settings?: Partial<RoundSettings>; miniMap?: Partial<MiniMapOptions> } = {}) => {
       const s = store();
       if (opts.matchMode) s.setMatchMode(opts.matchMode);
       if (opts.settings) s.setSettings(store().matchMode, opts.settings);
+      if (opts.miniMap) s.setMiniMap(opts.miniMap);
       if (opts.teamSize) s.setTeamSize(opts.teamSize);
       if (opts.ffaSize) s.setFfaSize(opts.ffaSize);
       if (opts.level) s.setBotLevel(opts.level);
@@ -390,6 +393,11 @@ export function exposeMatchTestHooks(match: MatchRuntime | null): (() => void) |
         colors: [...match.colors],
         hud: store().hide,
       };
+    },
+    /** The mini-map as last drawn: its choice, level, where it is centred and turned, and everyone on it (px from the middle). */
+    miniMap: () => {
+      const f = miniMapScreen.canvas ? miniMapScreen.frame : null;
+      return { round: store().roundMiniMap, mine: store().miniMap, shown: !!f, level: miniMapScreen.level, label: miniMapScreen.label?.textContent ?? '', x: f?.x, z: f?.z, yaw: f?.yaw, color: f?.color, size: f?.size, pxPerM: f?.pxPerM, dots: f ? f.dots.slice(0, f.dotCount).map((d) => ({ ...d })) : [], pads: f ? f.pads.map((p) => ({ ...p })) : [] };
     },
     /** The round's settings as this device plays them. */
     settings: () => (match ? { mode: match.mode, round: store().roundSettings, scoreToWin: match.rules.scoreToWin, duration: match.rules.duration, capturesToWin: match.flagRules.capturesToWin } : null),

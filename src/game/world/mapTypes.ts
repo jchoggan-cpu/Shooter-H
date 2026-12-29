@@ -673,12 +673,28 @@ export interface GameMap {
    * camera down there, and a bot that falls in is put back up. `rects` are the open tunnel floors (x / z).
    */
   underground?: { below: number; floor: number; rects: Rect[]; lamps?: LampDef[] };
+  /** The floors the mini-map shows one at a time, lowest first (see MapLevelDef). Leave out for a map on one level. */
+  levels?: MapLevelDef[];
+  /** What the mini-map outlines as the play area, when that is less than the whole square (a building). */
+  miniMapArea?: Rect;
   /**
    * Detailed procedural props, drawn only (world/detail/): furniture, goods, signs, machines, escalator steps, a turning
    * carousel. What blocks people under a prop is an ordinary solid, usually `invisible: true` (collider only: paint and
    * bots' sight then meet the drawn prop instead).
    */
   detail?: MapDetailDef;
+}
+
+/** One floor of a map as the mini-map knows it (map.levels; game/minimap/). Checked by `levelProblems`. */
+export interface MapLevelDef {
+  /** Standing this high (m) or higher counts as being on it (up to the next one's `from`). */
+  from: number;
+  /** Height of its floor: walls and cover are cut at a person's height above it. */
+  floor: number;
+  /** Shown under the map, e.g. "Floor 2". */
+  label?: string;
+  /** The tunnels: never drawn, hinted at or shown to anyone who isn't down there. */
+  secret?: boolean;
 }
 
 export interface MapDetailDef {

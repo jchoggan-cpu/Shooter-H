@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { TOUCH } from '../config/constants';
-import { boxesOverlap, boxOf, buttonInside, buttonsOverlap, MODE_BUTTONS, touchLayout, type Insets } from './touchLayout';
+import { MINIMAP, TOUCH } from '../config/constants';
+import { boxesOverlap, boxOf, buttonInside, buttonsOverlap, miniMapSpot, MODE_BUTTONS, touchLayout, type Insets } from './touchLayout';
 
 /** Phones and tablets in both orientations, with the iPhone's notch and home bar where they fall. */
 const SCREENS: { name: string; w: number; h: number; insets: Insets }[] = [
@@ -107,4 +107,30 @@ describe('touchLayout', () => {
     expect(boxesOverlap({ left: 0, top: 0, right: 10, bottom: 10 }, { left: 10, top: 0, right: 20, bottom: 10 })).toBe(false);
     expect(boxesOverlap({ left: 0, top: 0, right: 10, bottom: 10 }, { left: 9, top: 9, right: 20, bottom: 20 })).toBe(true);
   });
+});
+
+describe('miniMapSpot', () => {
+  const MORE = [
+    ...SCREENS,
+    { name: 'iPhone 13 portrait in Safari', w: 390, h: 664, insets: { top: 0, right: 0, bottom: 0, left: 0 } },
+    { name: 'iPhone 13 landscape in Safari', w: 750, h: 342, insets: { top: 0, right: 47, bottom: 21, left: 47 } },
+    { name: 'Surface Duo portrait', w: 540, h: 720, insets: { top: 0, right: 0, bottom: 0, left: 0 } },
+    { name: 'Surface Duo spanned', w: 1114, h: 720, insets: { top: 0, right: 0, bottom: 0, left: 0 } },
+    { name: 'small phone landscape', w: 568, h: 320, insets: { top: 0, right: 0, bottom: 0, left: 0 } },
+  ];
+  for (const s of MORE)
+    for (const mode of ['tilt', 'thumbs', 'classic'] as const)
+      it(`${s.name}, ${mode}: top right, on screen, clear of every button and of the crosshair`, () => {
+        const l = touchLayout(s.w, s.h, s.insets, mode);
+        const m = miniMapSpot(s.w, s.h, s.insets, l);
+        const box = { left: s.w - m.right - m.size, right: s.w - m.right, top: m.top, bottom: m.top + m.size };
+        for (const b of l.buttons) expect(boxesOverlap(box, boxOf(b)), b.id).toBe(false);
+        expect(m.size).toBeGreaterThanOrEqual(MINIMAP.touch.min);
+        expect(m.size).toBeLessThanOrEqual(MINIMAP.touch.max);
+        expect(box.top).toBeGreaterThanOrEqual(s.insets.top);
+        expect(box.right).toBeLessThanOrEqual(s.w - s.insets.right);
+        // Right of the middle, above it, and well clear of the crosshair.
+        expect(box.left > s.w / 2 + 24 || box.bottom < s.h / 2 - 24).toBe(true);
+        expect(box.left).toBeGreaterThan(s.w / 2);
+      });
 });

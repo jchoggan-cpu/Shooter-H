@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { GEAR, PHYSICS } from '../../config/constants';
 import type { Side } from '../match/teams';
 import { balloonDef, blasterDef, mineDef, SHOT_KIND, shieldDef } from './gearDefs';
-import { GearRuntime, NOT_IN_LIFT, type GearFx, type GearHost } from './gearRuntime';
+import { NOT_IN_LIFT } from '../world/noGear';
+import { GearRuntime, type GearFx, type GearHost } from './gearRuntime';
 import type { PickupSpotLike } from './pickups';
 import { shieldStops } from './shields';
 
@@ -240,7 +241,7 @@ describe('gear runtime: hits', () => {
 
   it('refuses a mine or a shield over an elevator (noPlace), keeps it, and tells the local player', () => {
     const { g } = setup(['pink', 'teal']);
-    g.noPlace = (x, _z, margin) => Math.abs(x) < 1 + margin;
+    g.noPlace = (x, _y, _z, margin) => (Math.abs(x) < 1 + margin ? NOT_IN_LIFT : null);
     g.give(0, 'splatMine');
     g.setBody(0, 0, 0, 0, 1.7, false);
     const toast = g.toast.serial;

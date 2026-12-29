@@ -1,4 +1,4 @@
-import { NAV } from '../../config/constants';
+import { ESCALATOR, NAV } from '../../config/constants';
 import { cellAt, DIRS, type NavGrid } from './navGrid';
 
 /**
@@ -114,7 +114,9 @@ export class NavSearch {
       for (let d = 0; d < 8; d++) {
         const b = gr.adj[a * 8 + d];
         if (b < 0 || this.closed[b] === gen) continue;
-        const step = (d & 1 ? SQRT2 : 1) * gr.cell + Math.abs(gr.y[b] - gr.y[a]);
+        let step = (d & 1 ? SQRT2 : 1) * gr.cell + Math.abs(gr.y[b] - gr.y[a]);
+        // Against an escalator's steps takes longer (with them counts as plain ground, so `h` never overestimates).
+        if (gr.belt && gr.belt[a] && gr.belt[a] * DIRS[d][0] < 0) step *= ESCALATOR.againstCost;
         const gb = ga + step;
         if (this.seen[b] === gen && gb >= this.g[b]) continue;
         this.seen[b] = gen;

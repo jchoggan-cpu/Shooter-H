@@ -13,6 +13,7 @@ import type { MatchRuntime } from '../match/matchRuntime';
 import { isOut } from '../match/splatState';
 import type { PlayerEye } from '../player/Player';
 import { pitDoors } from '../world/ballPitRuntime';
+import { beltSpeedAt } from '../world/escalatorRide';
 import type { GameMap } from '../world/mapTypes';
 import { swingerEvents } from '../world/swingerEvents';
 import { excuseBounce, freshBounce, stepBounce, type BounceWatch } from './bounceWatch';
@@ -33,8 +34,10 @@ interface Heard {
   ground: SurfaceKind;
   /** In the air after a pounce: the landing is on four paws. */
   pounced: boolean;
+  /** How far an escalator has carried them (m along x): that is no walking. */
+  carried: number;
 }
-const fresh = (): Heard => ({ feet: freshFeet(), held: null, special: 'none', bounce: freshBounce(), ground: 'concrete', pounced: false });
+const fresh = (): Heard => ({ feet: freshFeet(), held: null, special: 'none', bounce: freshBounce(), ground: 'concrete', pounced: false, carried: 0 });
 
 /** Head height, roughly: where blasters and voices are. */
 const CHEST = 1.2;
@@ -100,7 +103,8 @@ export function Soundscape({ map, match, eye, gear }: { map: GameMap; match: Mat
       if (pad) playBoing(at, pad.launch);
       else if (match?.skillShows.some((s) => s.kind === 'pad' && Math.hypot(x - s.x, z - s.z) < SKILL_TUNING.padRadius + 1.2)) playSmallBoing(at);
     }
-    const r = stepFeet(h.feet, x, z, vy, grounded, crouched, now === 'slide' || out, who.size, dt);
+    if (map.detail?.escalators?.length) h.carried += beltSpeedAt(map, x, y, z) * dt;
+    const r = stepFeet(h.feet, x - h.carried, z, vy, grounded, crouched, now === 'slide' || out, who.size, dt);
     if (r.event === 'none' || out) return;
     if (r.event === 'jump') {
       if (now === 'none' && vy < SOUND.padTakeoff) playJump(who.size, at);

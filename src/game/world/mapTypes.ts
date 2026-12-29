@@ -683,6 +683,7 @@ export interface GameMap {
 
 export interface MapDetailDef {
   props: PropDef[];
+  /** Drawn steps that also carry whoever stands on them (escalatorRide.ts); the ramp under each is an ordinary solid. */
   escalators?: EscalatorDef[];
   carousels?: CarouselDef[];
   /** What hides groups from the camera, so they are not drawn at all. */

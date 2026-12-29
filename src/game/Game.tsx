@@ -74,10 +74,10 @@ export function Game() {
     // A new match only when the scene key (match id) or the map changes, not when options change mid-round.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, sceneKey]);
-  // Moving platforms (glass elevators) run on the match clock (the host's on a guest), or their own outside a match.
+  // Moving platforms (glass elevators) and escalators run on the match clock (the host's on a guest), or their own outside a match.
   // A guest's match clock comes from the host once a frame; everywhere else it moves every physics step.
   const movers = useMemo(
-    () => (map.movers?.length ? new MoverRuntime(map, match ? () => match.match.elapsed : undefined, useGameStore.getState().net.role === 'guest' ? MOVERS.clockHold : 0) : null),
+    () => (map.movers?.length || map.detail?.escalators?.length ? new MoverRuntime(map, match ? () => match.match.elapsed : undefined, useGameStore.getState().net.role === 'guest' ? MOVERS.clockHold : 0) : null),
     [map, match],
   );
   const spawn = match ? match.startSpawn(match.me) : map.spawnPoints[spawnIndex % map.spawnPoints.length];
@@ -117,7 +117,7 @@ export function Game() {
             <MapRenderer map={map} />
             {/* Before the player: each step the cabins move first, then the player rides them. */}
             {movers && <MoverCabins map={map} runtime={movers} />}
-            {/* Detailed props, turning carousels and escalator steps: drawn only, on the same clock as the cabins. */}
+            {/* Detailed props, turning carousels and escalator steps (people are carried by moverRuntime.ts), on the same clock as the cabins. */}
             {map.detail && <MapDetail map={map} detail={map.detail} movers={movers} tier={tier} />}
             {/* Keyed by spawn and match so each builds a fresh player there (body, velocity, look). */}
             {/* Step 3b: a host that only runs the game has no player here, only a camera that watches. */}

@@ -29,8 +29,6 @@ import { hitShield, openShield, shieldBlocks, stepShield, type Shield } from './
 import { BlastTally, drySoak, soakHit, splashVictims, type SplashPerson } from './splash';
 import { cancelTrigger, freshTrigger, resetTrigger, stepTrigger, type TriggerStep } from './trigger';
 
-/** The toast when a mine, shield or bounce pad would go down over an elevator. */
-export const NOT_IN_LIFT = 'Not over the elevator!';
 import { seededRandom } from '../characters/botVariants';
 
 /** One player's or bot's gear: what they carry, their trigger and their extra item's cooldown. */
@@ -138,10 +136,11 @@ export class GearRuntime {
   /** Who gets first go at items each step: turns round, so a tie never always goes to the same person. */
   private touchStart = 0;
   /**
-   * Where mines and shields may not be put down (set by the paint system from the map): over an elevator's
-   * footprint, where the cabin would leave them floating in the shaft. (x, z, margin) → refused.
+   * Where mines and shields may not be put down (set by the paint system from the map, world/noGear.ts): over an
+   * elevator, whose cabin would leave them floating in the shaft, and on an escalator's moving steps. Returns why not
+   * (the toast), or null where they may.
    */
-  noPlace: ((x: number, z: number, margin: number) => boolean) | null = null;
+  noPlace: ((x: number, y: number, z: number, margin: number) => string | null) | null = null;
   /** A short toast for the local player (shown like the pickup toast). */
   note(text: string): void {
     this.toast.serial++;
@@ -149,9 +148,9 @@ export class GearRuntime {
     this.hudSerial++;
   }
 
-  /** Something can't go down here (over an elevator): tell the local player why nothing happened. */
-  private refuse(i: number): false {
-    if (i === this.local) this.note(NOT_IN_LIFT);
+  /** Something can't go down here: tell the local player why nothing happened. */
+  private refuse(i: number, why: string): false {
+    if (i === this.local) this.note(why);
     return false;
   }
 
@@ -477,10 +476,14 @@ export class GearRuntime {
     if (!extra || !b || b.out || p.extraCooldown > 0) return false;
     const def = extraDef(extra.id);
     if (def.kind === 'mine' && !canPlaceMine(this.mines, i, def)) return false;
-    if (def.kind === 'mine' && this.noPlace?.(b.x, b.z, GEAR.bodyRadius)) return this.refuse(i);
+    if (def.kind === 'mine') {
+      const no = this.noPlace?.(b.x, b.y, b.z, GEAR.bodyRadius);
+      if (no) return this.refuse(i, no);
+    }
     if (def.kind === 'shield' && this.noPlace) {
       const planted = openShield(-1, i, b.team, b.x, b.y, b.z, yaw, def);
-      if (this.noPlace(b.x, b.z, GEAR.bodyRadius) || this.noPlace(planted.x, planted.z, def.width / 2)) return this.refuse(i);
+      const no = this.noPlace(b.x, b.y, b.z, GEAR.bodyRadius) ?? this.noPlace(planted.x, b.y, planted.z, def.width / 2);
+      if (no) return this.refuse(i, no);
     }
     p.extraCooldown = def.cooldown;
     p.uses++;

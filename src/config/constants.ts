@@ -749,6 +749,26 @@ export const MOVERS = {
   landingLevel: 0.05,
 } as const;
 
+/** Escalators (map.detail.escalators): the steps as drawn and how they carry people (world/escalatorRide.ts). */
+export const ESCALATOR = {
+  /** Speed of the steps and handrails along the floor (m/s); at the mall's 33 degrees that is 1.19 m/s up the slope.
+   *  One number for drawing and carrying, so feet stay on the step they stand on. Crouch-walking (2.6) still beats it. */
+  speed: 1,
+  /** How fast someone who steps on takes up the steps' speed, and how fast they stop once off the end (m/s²): rolling on
+   *  for about 0.4 m, clear of the comb plate and of whoever comes next. */
+  grip: 12,
+  glide: 1.2,
+  /** Feet this far under and over the ramp line count as on the steps (m): a wide character's round foot hovers 0.13. */
+  below: 0.15,
+  above: 0.35,
+  /** The most time one physics step may carry somebody for (s): a corrected clock never throws anyone. */
+  maxCarry: 1 / 15,
+  /** A path against the steps counts as this much longer for the bots. */
+  againstCost: 1.45,
+  /** Mines, shields and Bloop's pad stay this far from the ends of the steps (m). */
+  gearGap: 0.3,
+} as const;
+
 /** Step 2.5 character skills (E): effect strengths. Cooldowns and durations are in characters.ts (SKILLS). */
 export const SKILL_TUNING = {
   /** Pounce: forward and upward launch speed (m/s). */

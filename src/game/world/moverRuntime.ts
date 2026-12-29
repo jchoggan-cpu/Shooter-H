@@ -1,5 +1,6 @@
 import type { RapierRigidBody } from '@react-three/rapier';
 import { CHARACTER, MOVERS, PHYSICS } from '../../config/constants';
+import type { EscalatorDef } from './detail/escalator';
 import type { GameMap, MoverDef } from './mapTypes';
 import { moverExit, moverHeight, platformCarry, type Carry } from './movers';
 
@@ -43,6 +44,10 @@ export interface Gate {
  */
 export class MoverRuntime {
   readonly defs: MoverDef[];
+  /** The map's escalators, which carry people on the same clock (escalatorMove.ts). */
+  readonly escalators: readonly EscalatorDef[];
+  /** How far the runtime's time moved in the latest step (s): 0 while the clock stands still. */
+  advanced = 0;
   readonly prevTop: number[];
   readonly curTop: number[];
   /** Kinematic bodies by mover (MoverCabins.tsx sets and clears them). */
@@ -66,6 +71,7 @@ export class MoverRuntime {
     private readonly holdAfter: number = MOVERS.clockHold,
   ) {
     this.defs = map.movers ?? [];
+    this.escalators = map.detail?.escalators ?? [];
     const c = this.clock();
     if (c !== null) {
       this.time = c;
@@ -102,7 +108,9 @@ export class MoverRuntime {
   prepare(world: WorldLike): void {
     if (this.prepared) return;
     this.prepared = true;
+    const before = this.time;
     this.tick();
+    this.advanced = this.time - before;
     let moved = false;
     this.defs.forEach((d, i) => {
       this.prevTop[i] = this.curTop[i];

@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Color, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, Color, CylinderGeometry, Vector3 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { seededRandom } from './mapBuilders';
 import type { Vec3 } from './mapTypes';
@@ -487,6 +487,9 @@ function streamer(l: number): BufferGeometry {
   return g;
 }
 
+/** The triangle of a house wall under its roof: `w` wide at y = 0, `h` high, `t` thick, in the x-y plane. */
+const gable = (w: number, h: number, t: number) => new ShapeBuilder().add(new CylinderGeometry(1, 1, t, 3, 1).rotateX(Math.PI / 2).rotateZ(Math.PI).translate(0, 0.5, 0), '#ffffff', [0, 0, 0], [0, 0, 0], [w / Math.sqrt(3), h / 1.5, 1]).build();
+
 const cache = new Map<string, BufferGeometry>();
 
 const BUILDERS: Record<string, (n: number[]) => BufferGeometry> = {
@@ -520,6 +523,7 @@ const BUILDERS: Record<string, (n: number[]) => BufferGeometry> = {
   railCap: ([l = 3, h = 0.9]) => railCap(l, h),
   nest: ([hx = 1.35, hz = 1.3, h = 1, gap = 1.4]) => nest(hx, hz, h, gap),
   spar: ([a, b, c, d, r = 0.05]) => spar(a, b, c, d, r),
+  gable: ([w = 2, h = 1, t = 0.1]) => gable(w, h, t),
   streamer: ([l = 2.4]) => streamer(l),
 };
 

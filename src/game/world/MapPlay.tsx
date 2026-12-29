@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
-import { HemisphereLight, type Object3D } from 'three';
+import { DirectionalLight, HemisphereLight, type Object3D } from 'three';
 import { UNDERGROUND } from '../../config/constants';
 import type { MatchRuntime } from '../match/matchRuntime';
 import type { PlayerEye } from '../player/Player';
@@ -25,7 +25,7 @@ export function MapPlay({ map, match, eye, density, onPaint }: { map: GameMap; m
 /** Eyes adjusting: the sky's soft light fades for a camera under the ground, and comes back on the way up. */
 function TunnelLight({ map }: { map: GameMap }) {
   const scene = useThree((s) => s.scene);
-  const state = useRef({ k: 0, sky: null as HemisphereLight | null });
+  const state = useRef({ k: 0, sky: null as HemisphereLight | null, back: null as DirectionalLight | null, backAt: 0 });
   const { below } = map.underground!;
   const { theme } = map;
   const env = theme.environment?.intensity ?? 1;
@@ -40,11 +40,17 @@ function TunnelLight({ map }: { map: GameMap }) {
       s.sky = null;
       scene.traverse((o: Object3D) => {
         if (o instanceof HemisphereLight) s.sky = o;
+        // The soft back light casts no shadow, so nothing would keep it out of the tunnels.
+        else if (o instanceof DirectionalLight && !o.castShadow && !s.back) {
+          s.back = o;
+          s.backAt = o.intensity;
+        }
       });
     }
     const light = 1 - s.k * (1 - UNDERGROUND.light);
     scene.environmentIntensity = env * light;
     if (s.sky) s.sky.intensity = hemi * light;
+    if (s.back) s.back.intensity = s.backAt * (1 - s.k * 0.92);
   });
   // A camera left underground (a map switch) must not leave the next scene dim.
   useEffect(

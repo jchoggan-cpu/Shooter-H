@@ -359,7 +359,7 @@ function ground(): Solid[] {
     slab('cave-floor', 'ground', 'caveFloor', [-half, -half, half, half], CAVE_FLOOR, 1),
     ...tunnelWalls('cave-wall', 'caveWall', TUNNELS, CAVE_FLOOR, CAVE_ROOF),
     // A rough earth roof over the tunnels (the lawn's underside is what holds), open at the shafts and trapdoors.
-    ...TUNNELS.flatMap((r, i) => slabsAround(r, [...HOLES.filter((h) => h !== PIT && h[2] - h[0] < 3), TRAP, mirrorRect(TRAP)].filter((h) => h[0] < r[2] && h[2] > r[0] && h[1] < r[3] && h[3] > r[1])).map((q, k) => slab(`cave-roof${i}-${k}`, 'decor', 'caveRoof', q, CAVE_ROOF, 0.04))),
+    ...TUNNELS.flatMap((r, i) => slabsAround(r, [...HOLES.filter((h) => h !== PIT && h[2] - h[0] < 3), TRAP, mirrorRect(TRAP)].filter((h) => h[0] < r[2] && h[2] > r[0] && h[1] < r[3] && h[3] > r[1])).map((q, k) => slab(`cave-roof${i}-${k}`, 'decor', 'caveRoof', q, CAVE_ROOF, 0.16))),
   ];
 }
 
@@ -414,13 +414,17 @@ function wayOuts(): Solid[] {
     out.push(boxAt(`house-window${s}`, 'decor', 'porthole', hx + 0.2, hz + s * (w + 0.01), [0.8, 0.7, 0.05], 1.0));
     out.push(boxAt(`house-sill${s}`, 'decor', 'white', hx + 0.2, hz + s * (w + 0.05), [1.0, 0.08, 0.16], 0.92), boxAt(`house-mull${s}`, 'decor', 'white', hx + 0.2, hz + s * (w + 0.03), [0.06, 0.74, 0.06], 0.98));
   }
-  for (const e of [-1, 1]) out.push({ id: `house-gable${e}`, role: 'decor', castShadow: true, shape: 'box', material: 'houseWall', position: [hx + (e > 0 ? w - 0.02 : -1.0), 2.36, hz], size: [0.1, 1.55, 1.55], rotation: [Math.PI / 4, 0, 0] });
+  // White corner boards and door posts.
+  for (const s of [-1, 1]) {
+    for (const x of [hx - 1.02, hx + w]) out.push(boxAt(`house-corner${s}${x}`, 'decor', 'white', x, hz + s * (w - 0.04), [0.2, 2.36, 0.2], 0, { castShadow: true }));
+    out.push(boxAt(`house-doorpost${s}`, 'decor', 'white', hx + w + 0.02, hz + s * 0.77, [0.18, 2.1, 0.1]));
+  }
   out.push(boxAt('house-lintel', 'decor', 'white', hx + w + 0.02, hz, [0.16, 0.14, 1.6], 2.06));
   out.push(disc('house-rug', 'rug', hx + 0.17, hz, 1.1, 0.045), disc('house-rug-ring', 'white', hx + 0.17, hz, 1.22, 0.03));
   return out;
 }
 
-const LAMP_WARM = '#ffb45c';
+const LAMP_WARM = '#ffd09a';
 /** Lanterns, glowing toadstools and crystals underground: spots on the south side (and centre), with their light. */
 const LAMPS_SOUTH: LampDef[] = [
   { position: [36.6, -2.2, 20.2], color: LAMP_WARM, reach: 6 },
@@ -472,7 +476,7 @@ function undergroundLooks(): KitPieceDef[] {
     out.push({ kind: `ladder:1.2:${(PIT_FLOOR - y).toFixed(2)}`, material: 'pitProp', position: [TRAP[2] - 0.05, y, (s * (TRAP[1] + TRAP[3])) / 2], yaw: Math.PI / 2, ...quiet });
     for (const [x, z] of [STUMP, HOUSE]) out.push({ kind: `ladder:1.2:${-y}`, material: 'pitProp', position: [x + SHAFT - 0.06, y, s * z], yaw: Math.PI / 2, ...quiet });
     // Above ground: the stump and the leaves over its hole, toadstools and bushes round both.
-    out.push({ kind: 'stump:1.35:1.6:1.6', material: 'trunk', position: [STUMP[0] + STUMP_SHIFT, 0, s * STUMP[1]] }, { kind: 'leafCover:1.25', material: 'cloth', position: [STUMP[0] + 0.25, 0, s * STUMP[1]], castShadow: false });
+    out.push({ kind: 'stump:1.35:1.6:1.6', material: 'trunk', position: [STUMP[0] + STUMP_SHIFT, 0, s * STUMP[1]] }, { kind: 'gable:2.8:0.98:0.12', material: 'houseWall', position: [HOUSE[0] - 1.02, 2.36, s * HOUSE[1]], yaw: Math.PI / 2 }, { kind: 'gable:2.8:0.98:0.12', material: 'houseWall', position: [HOUSE[0] + 1.45, 2.36, s * HOUSE[1]], yaw: Math.PI / 2 }, { kind: 'leafCover:1.25', material: 'cloth', position: [STUMP[0] + 0.25, 0, s * STUMP[1]], castShadow: false });
     for (const [x, z, k, t] of [[37.7, 27.6, 1.2, 0], [38.2, 24, 1, 1], [40.4, 28.6, 1.1, 2], [8.0, 21.9, 0.9, 1], [8.1, 18.1, 0.85, 2]]) out.push({ kind: 'bush', material: 'leaf', position: [x, 0, s * z], scale: k, yaw: x * 3, tint: LEAVES[t] });
   }
   // The caves: crystals under the sandbox, toadstools under the bow.
@@ -994,15 +998,15 @@ export const parkMap: GameMap = {
     boundary: { color: '#000000' },
     meadow: { color: '#6f9c46', roughness: 1, wear: { color: '#8f8f46', amount: 0.7, scale: 11, grain: 0.3 } },
     // Under the lawn: earth walls, a trodden floor, timber props; `lamps` lights them from the lanterns.
-    caveWall: { color: '#8a6d52', texture: { set: 'rock_wall_02', tile: 2.6, normalScale: 1.8 }, wear: { color: '#3c2c24', amount: 0.6, scale: 1.7, streaks: 0.35 }, lamps: true },
-    caveFloor: { color: '#a08468', texture: { set: 'stony_dirt_path', tile: 2.4, normalScale: 1.5 }, wear: { color: '#46352a', amount: 0.5, scale: 1.9, roughness: -0.3 }, lamps: true },
+    caveWall: { color: '#a08a74', texture: { set: 'rock_wall_02', tile: 2.6, normalScale: 1.8 }, wear: { color: '#3c2c24', amount: 0.6, scale: 1.7, streaks: 0.35 }, lamps: true },
+    caveFloor: { color: '#ac9880', texture: { set: 'stony_dirt_path', tile: 2.4, normalScale: 1.5 }, wear: { color: '#46352a', amount: 0.5, scale: 1.9, roughness: -0.3 }, lamps: true },
     caveRoof: { color: '#6e5642', texture: { set: 'stony_dirt_path', tile: 2, normalScale: 1.8 }, wear: { color: '#2e221c', amount: 0.6, scale: 1.4 }, lamps: true },
     caveRock: { color: '#9a8470', texture: { set: 'rock_wall_02', tile: 1.4, normalScale: 1 }, wear: { color: '#4a3a30', amount: 0.5, scale: 0.7 }, lamps: true },
     pitProp: { color: '#c79a68', texture: { set: 'weathered_planks', tile: 1.1 }, lamps: true },
     root: { color: '#7a5a40', wear: { color: '#4a3426', amount: 0.5, scale: 0.3 }, lamps: true },
     stem: { color: '#e8e0cf', wear: { color: '#a89a80', amount: 0.4, scale: 0.2 }, lamps: true },
-    glowCap: { color: '#2fb8a0', emissive: '#3fe0bd', emissiveIntensity: 0.75, roughness: 0.5 },
-    crystal: { color: '#b8c8ff', emissive: '#5a6cff', emissiveIntensity: 0.5, roughness: 0.15 },
+    glowCap: { color: '#4fd8bc', emissive: '#2fd0ac', emissiveIntensity: 0.32, roughness: 0.5, wear: { color: '#d8fff0', amount: 0.8, scale: 0.16 }, lamps: true },
+    crystal: { color: '#c8d6ff', emissive: '#4a5cd8', emissiveIntensity: 0.22, roughness: 0.15, wear: { color: '#6f80ff', amount: 0.6, scale: 0.35 }, lamps: true },
     lampGlow: { color: '#ffd9a0', emissive: '#ffb04a', emissiveIntensity: 2.2 },
     iron: { color: '#5c6068', roughness: 0.55, metalness: 0.4, wear: { color: '#6b4a38', amount: 0.6, scale: 0.4 } },
     // The ball pits.
@@ -1037,7 +1041,7 @@ export const parkMap: GameMap = {
     pinkBucket: { color: '#ff4fa3', roughness: 0.5 },
     tealBucket: { color: '#16b8b0', roughness: 0.5 },
     // The ship: purple hull, yellow trim, warm planks.
-    hull: { color: '#7d4fb4', texture: { set: 'weathered_planks', tile: 1.6, normalScale: 1.3, reliefOnly: true }, wear: { color: '#53306a', amount: 0.55, scale: 1.6, streaks: 0.45 } },
+    hull: { color: '#9253a6', texture: { set: 'weathered_planks', tile: 1.6, normalScale: 1.3, reliefOnly: true }, wear: { color: '#5f3560', amount: 0.55, scale: 1.6, streaks: 0.45 } },
     trim: { color: '#d9a92f', texture: { set: 'weathered_planks', tile: 1.2, normalScale: 1, reliefOnly: true }, wear: { color: '#8a6426', amount: 0.6, scale: 1.1, streaks: 0.45 } },
     deck: { color: '#e8b98a', texture: { set: 'wooden_rough_planks', tile: 2.2 } },
     plank: { color: '#f0c49a', texture: { set: 'weathered_planks', tile: 1.4 } },
@@ -1048,8 +1052,8 @@ export const parkMap: GameMap = {
     chest: { color: '#b8733c', texture: { set: 'weathered_planks', tile: 0.8 } },
     // Neutral pennants (no team colour on the shared ground in the middle).
     flag: { color: '#ffcf3a', roughness: 0.9 },
-    slide: { color: '#b06ad6', roughness: 0.35, wear: { color: '#6a43ad', amount: 0.55, scale: 1.4, roughness: 0.25 } },
-    slideSide: { color: '#8a48b8', roughness: 0.45, wear: { color: '#472a85', amount: 0.5, scale: 1.2 } },
+    slide: { color: '#c077cc', roughness: 0.35, wear: { color: '#6a43ad', amount: 0.55, scale: 1.4, roughness: 0.25 } },
+    slideSide: { color: '#9c50a8', roughness: 0.45, wear: { color: '#472a85', amount: 0.5, scale: 1.2 } },
     tube: { color: '#b07cff', opacity: 0.35, roughness: 0.2 },
     rainbowRed: { color: '#e04444', texture: { set: 'concrete_wall_006', tile: 2, normalScale: 0.6, reliefOnly: true }, wear: { color: '#8f2c2e', amount: 0.5, scale: 1.3, streaks: 0.3 } },
     rainbowOrange: { color: '#e68a2e', texture: { set: 'concrete_wall_006', tile: 2, normalScale: 0.6, reliefOnly: true }, wear: { color: '#9a5822', amount: 0.5, scale: 1.3, streaks: 0.3 } },

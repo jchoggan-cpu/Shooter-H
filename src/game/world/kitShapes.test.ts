@@ -23,6 +23,15 @@ describe('procedural shapes', () => {
     expect(isKitKind('crown:x')).toBe(false);
     expect(isKitKind('nothing')).toBe(false);
   });
+  it('a gable stands on its base, point up', () => {
+    const g = kitGeometry('gable:2.8:0.98:0.12');
+    const p = g.getAttribute('position');
+    const at = [...Array(p.count).keys()].map((i) => [p.getX(i), p.getY(i)]);
+    expect(Math.min(...at.map((v) => v[1]))).toBeCloseTo(0);
+    expect(Math.max(...at.map((v) => v[1]))).toBeCloseTo(0.98);
+    expect(Math.max(...at.filter((v) => v[1] < 0.01).map((v) => v[0]))).toBeCloseTo(1.4);
+    expect(Math.abs(at.find((v) => v[1] > 0.97)![0])).toBeLessThan(0.01);
+  });
   it('nets and ladders are as tall as asked', () => {
     expect(kitSize('net:1.4:7.4').y).toBeCloseTo(7.4, 1);
     expect(kitSize('ladder:0.9:4.2').y).toBeCloseTo(4.2, 1);

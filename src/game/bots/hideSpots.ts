@@ -1,5 +1,5 @@
 import { HIDE } from '../../config/constants';
-import type { NavGrid } from './navGrid';
+import { DIRS, type NavGrid } from './navGrid';
 
 /**
  * Good places to hide, worked out from the nav grid alone (pure): corners and nooks with something solid close by and
@@ -14,6 +14,29 @@ export interface HideSpot {
   score: number;
 }
 
+/**
+ * Whether the way on from node `n` in direction `d` is a ledge: nothing to hide behind there, only a floor further down.
+ * (The cell right on an edge has no node of its own, so the one after it is asked then.)
+ */
+function dropsAway(g: NavGrid, n: number, d: number): boolean {
+  const c = g.cellOf[n];
+  for (let k = 1; k <= 2; k++) {
+    const ix = (c % g.cols) + DIRS[d][0] * k;
+    const iz = Math.floor(c / g.cols) + DIRS[d][1] * k;
+    if (ix < 0 || iz < 0 || ix >= g.cols || iz >= g.rows) return false;
+    const cell = iz * g.cols + ix;
+    if (g.cellStart[cell] === g.cellStart[cell + 1]) continue;
+    let lower = false;
+    for (let m = g.cellStart[cell]; m < g.cellStart[cell + 1]; m++) {
+      const dy = g.y[m] - g.y[n];
+      if (dy > -0.4 && dy < 2) return false; // the same floor behind something, or something to duck behind
+      if (dy <= -0.4) lower = true;
+    }
+    return lower;
+  }
+  return false;
+}
+
 /** How tucked away node `n` is: short views (steps to the first thing in the way, 8 directions) and blocked sides. */
 export function spotScore(g: NavGrid, n: number, look: number = HIDE.spotLook): number {
   let open = 0;
@@ -23,7 +46,10 @@ export function spotScore(g: NavGrid, n: number, look: number = HIDE.spotLook): 
     let k = 0;
     while (k < look) {
       const next = g.adj[at * 8 + d];
-      if (next < 0) break;
+      if (next < 0) {
+        if (dropsAway(g, at, d)) k = look; // seen from all over
+        break;
+      }
       at = next;
       k++;
     }

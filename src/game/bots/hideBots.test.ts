@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { HIDE } from '../../config/constants';
-import { MAPS } from '../world/maps';
+import { getMap, MAPS } from '../world/maps';
+import { boundary, boxAt, groundSlab } from '../world/mapBuilders';
+import type { GameMap, Solid } from '../world/mapTypes';
 import { seededRandom } from '../characters/botVariants';
 import { createMemory } from './botBrain';
 import { freshFlagGoal } from './botFlag';
 import { buildFfaGoals } from './botGoals';
 import { buildNavGrid, nearestNode } from './navGrid';
 import { NavSearch } from './navPath';
-import { chooseSpot, HideSpotFinder, type HideSpot } from './hideSpots';
+import { chooseSpot, HideSpotFinder, spotScore, type HideSpot } from './hideSpots';
 import { freshHider, freshSeeker, hearNoise, lookingAway, noticeTime, noticing, SearchBoard, searchGoal, thinkHider, type HiderInput } from './hideBots';
 
 const grids = MAPS.map((map) => ({ map, grid: buildNavGrid(map) }));
@@ -33,6 +35,23 @@ describe('hiding spots', () => {
     // In more than one part of the map.
     const quarters = new Set(spots.map((s) => `${s.x > 0}${s.z > 0}`));
     expect(quarters.size).toBeGreaterThanOrEqual(3);
+  });
+
+  it('are never up on an open platform: a ledge is no cover', () => {
+    const base = getMap('training');
+    const yard = (solids: Solid[]): GameMap => ({ ...base, size: 40, solids: [groundSlab('g', 40, 'm'), ...boundary(40), ...solids], spawnPoints: [{ id: 'a', position: [15, 0, 15], yaw: 0 }] });
+    const at = (map: GameMap, x: number, y: number, z: number) => {
+      const g = buildNavGrid(map);
+      const n = nearestNode(g, x, y, z, 1);
+      expect(g.reachable[n]).toBe(1);
+      return spotScore(g, n);
+    };
+    const stage = at(yard([boxAt('stage', 'structure', 'm', 0, 0, [5, 0.6, 5]), boxAt('step', 'structure', 'm', 3.5, 0, [2, 0.3, 5])]), 0, 0.6, 0);
+    const open = at(yard([]), 0, 0, 0);
+    const nook = at(yard([boxAt('w1', 'cover', 'm', 0, -2, [5, 2, 1]), boxAt('w2', 'cover', 'm', -2, 0, [1, 2, 5])]), -0.5, 0, -0.5);
+    expect(stage).toBeLessThan(0.2);
+    expect(open).toBeLessThan(0.2);
+    expect(nook).toBeGreaterThan(stage + 0.25);
   });
 
   it('are chosen away from seekers, never past one, and not where someone else hides', () => {

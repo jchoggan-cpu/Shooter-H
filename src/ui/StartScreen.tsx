@@ -348,7 +348,10 @@ export function SoundChoice() {
   const alive = useRef(true);
   // On a short screen the answer would come up below the edge.
   const line = useRef<HTMLParagraphElement>(null);
-  useEffect(() => line.current?.scrollIntoView({ block: 'nearest' }), [report]);
+  // (In braces: newer browsers' scrollIntoView returns a promise, which React would take for a clean-up function.)
+  useEffect(() => {
+    line.current?.scrollIntoView({ block: 'nearest' });
+  }, [report]);
   useEffect(() => {
     alive.current = true;
     return () => {

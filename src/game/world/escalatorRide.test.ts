@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { ESCALATOR, MOVE } from '../../config/constants';
+import { freshFeet, stepFeet } from '../audio/feet';
 import { BELT_SPEED } from './detail/detailMaterial';
 import { stepTravel, type EscalatorDef } from './detail/escalator';
-import { beltSpeed, beltSpeedAt, beltUnder, endRide, freshRide, overBelt, stepRide } from './escalatorRide';
+import { beltSpeed, beltSpeedAt, carriedBy, beltUnder, endRide, freshRide, overBelt, stepRide } from './escalatorRide';
 import { mallMap } from './maps/mall';
 import { NOT_IN_LIFT, NOT_ON_STEPS, noGearAt } from './noGear';
 
@@ -107,6 +108,30 @@ describe('escalators carry people', () => {
       expect(beltSpeedAt(mallMap, x, y, z)).toBe(beltSpeed(d));
     });
     expect(beltUnder(undefined, 0, 0, 0)).toBe(-1);
+  });
+});
+
+describe('footsteps', () => {
+  /** Footsteps in 10 s of somebody moving `moved` m/s with own speed `own` on steps running at `belt`. */
+  const steps = (moved: number, own: number, belt: number) => {
+    const f = freshFeet();
+    let [x, carried, n] = [0, 0, 0];
+    stepFeet(f, 0, 0, 0, true, false, false, 1, 1 / 60);
+    for (let k = 0; k < 600; k++) {
+      x += moved / 60;
+      carried += carriedBy(belt / 60, moved / 60 - own / 60);
+      if (stepFeet(f, x - carried, 0, 0, true, false, false, 1, 1 / 60).event === 'step') n++;
+    }
+    return n;
+  };
+  it('come from walking only: none riding, held up at the end, or away; the usual ones walking either way', () => {
+    for (const b of [1, -1]) {
+      expect(steps(b, 0, b)).toBe(0);
+      expect(steps(0, 0, b)).toBe(0);
+      const walking = steps(5.5, 5.5, 0);
+      expect(steps(5.5 + b, 5.5, b)).toBe(walking);
+      expect(walking).toBeGreaterThan(20);
+    }
   });
 });
 

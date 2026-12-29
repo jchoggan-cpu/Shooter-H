@@ -6,7 +6,7 @@ import { worldAabb } from '../mapGeometry';
 import { MAPS } from '../maps';
 import { ATLAS_SIZE, GAMES, tile, TILES, WHITE_PX } from './atlas';
 import { assemble } from './assemble';
-import { CAROUSEL, carouselAngle, carouselBob, carouselFence, carouselProxy, carouselRider, carouselTurning, RIDERS } from './carousel';
+import { CAROUSEL, carouselAngle, carouselBob, carouselFence, carouselPlace, carouselProxy, carouselRider, carouselTurning, RIDERS } from './carousel';
 import { escalatorKit, stepsKit, treadOver } from './escalator';
 import { Kit, type DetailLevel, type Pool } from './geoKit';
 import { PROPS } from './props';
@@ -254,6 +254,17 @@ describe('carousel', () => {
     for (let i = 0; i < RIDERS.length; i++) for (let t = 0; t < 10; t += 0.3) expect(Math.abs(carouselBob(t, i))).toBeLessThanOrEqual(CAROUSEL.bobBy);
     // Neighbours are never level all the time.
     expect(Math.abs(carouselBob(1, 0) - carouselBob(1, 1))).toBeGreaterThan(0.02);
+  });
+
+  it('carries a splat round with the animal it landed on', () => {
+    const at: [number, number, number] = [0, 0, 1.2];
+    const [t0, t1] = [3, 9.5];
+    // A spot on rider 2's flank, in the platform's own frame.
+    const spot = new Vector3(Math.cos(RIDERS[2].a) * 3.1, 1.2, Math.sin(RIDERS[2].a) * 3.1);
+    const landed = spot.clone().applyMatrix4(carouselPlace(new Matrix4(), at, t0, 2));
+    const ride = carouselPlace(new Matrix4(), at, t1, 2).multiply(carouselPlace(new Matrix4(), at, t0, 2).invert());
+    expect(landed.clone().applyMatrix4(ride).distanceTo(spot.clone().applyMatrix4(carouselPlace(new Matrix4(), at, t1, 2)))).toBeLessThan(1e-6);
+    expect(landed.distanceTo(landed.clone().applyMatrix4(ride))).toBeGreaterThan(3);
   });
 
   it('carries at least three kinds of animals, clear of the deck, the roof and the fence', () => {

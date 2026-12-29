@@ -1071,7 +1071,7 @@ function storeHalf(): Solid[] {
   shelving('f3-shelf', 2, -39.2, 9, 5, 2.0, 0.6, 'books', 4);
   for (const [f, y] of FLOORS.entries()) {
     const top = f === 2 ? ROOF_Y : y + 5 - SLAB_T;
-    for (const z of [-5, 5]) put('banner', `store${f}`, -39.45, y + 2.9, z * 0.62, -Math.PI / 2, { size: [1.5, 2.2, 0], variant: 0, text: 'ad0' });
+    for (const z of [-5, 5]) put('banner', `store${f}`, -39.45, y + 3.35, z * 0.62, -Math.PI / 2, { size: [1.5, 2.2, 0], variant: 0, text: 'ad0' });
     // The back wall, clear of the ramps in the north corner.
     put('wallDress', `store${f}`, -BX, y, (STORE_RAMP_LOW_Z + 0.3 + BZ) / 2, -Math.PI / 2, { size: [BZ - STORE_RAMP_LOW_Z - 0.4, top - y - 0.02, 0], color: '#6a3548', color2: '#b08a5a' });
     for (const z of [-10, 0, 10, 18]) put('downlight', `store${f}`, -32.3, top, z, 0, { variant: z === 10 && f === 1 ? 1 : 0 });

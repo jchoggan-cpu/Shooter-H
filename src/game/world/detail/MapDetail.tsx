@@ -7,7 +7,7 @@ import type { GameMap, MapDetailDef } from '../mapTypes';
 import type { MoverRuntime } from '../moverRuntime';
 import { assemble, placeMatrix } from './assemble';
 import { paintAtlas } from './atlasPaint';
-import { CAROUSEL, carouselAngle, carouselBob, carouselFence, carouselProxy, carouselRider, carouselTurning, RIDERS, type CarouselDef } from './carousel';
+import { CAROUSEL, carouselAngle, carouselFence, carouselPlace, carouselProxy, carouselRider, carouselTurning, RIDERS, type CarouselDef } from './carousel';
 import { detailMaterial, detailUniforms, FX_BOB, FX_BOB_STEPS } from './detailMaterial';
 import { escalatorKit, stepsKit, stepSize, stepTravel, type EscalatorDef } from './escalator';
 import { Pool, type DetailLevel, type Kit } from './geoKit';
@@ -174,18 +174,11 @@ function build(detail: MapDetailDef, tier: QualityTier): Built {
     );
     chunk(herd(kits), below === null ? null : herd(RIDERS.map((_, i) => carouselRider(below, i))), q.shadows, '', group, reach, bob);
 
-    const spin = new Matrix4();
-    const base = new Matrix4().makeTranslation(...def.position);
-    /** Where the platform (slot -1) or a rider is now; both the drawn place and the carried one, as a turn has no end. */
+    /** The platform (slot -1) or a rider: the drawn place is also how far it has been carried, as a turn has no end. */
     const motion = (slot: number): SurfaceMotion => {
-      const carried = (m: Matrix4) => {
-        const t = detailUniforms.detailTime.value;
-        return m
-          .copy(base)
-          .multiply(spin.makeRotationY(carouselAngle(t)))
-          .multiply(spin.makeTranslation(0, slot < 0 ? 0 : carouselBob(t, slot), 0));
-      };
-      return { now: () => detailUniforms.detailTime.value, place: carried, carried };
+      const now = () => detailUniforms.detailTime.value;
+      const at = (m: Matrix4) => carouselPlace(m, def.position, now(), slot);
+      return { now, place: at, carried: at };
     };
     paintable(carouselProxy(q.level).solid, [at], motion(-1));
     kits.forEach((k, i) => paintable(k.solid, [at], motion(i)));

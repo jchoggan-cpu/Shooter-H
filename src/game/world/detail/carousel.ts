@@ -1,3 +1,4 @@
+import { Matrix4 } from 'three';
 import { tile } from './atlas';
 import { blobPool, chain, limb, lump, type Blob } from './blobs';
 import { FX_BOB } from './detailMaterial';
@@ -37,6 +38,15 @@ export const CAROUSEL = {
 export const carouselAngle = (t: number) => ((t / CAROUSEL.turn) % 1) * PI * 2;
 /** How far rider `slot` stands above its middle height at time t (m). The shader's copy is in MapDetail.tsx. */
 export const carouselBob = (t: number, slot: number) => CAROUSEL.bobBy * Math.sin((t / CAROUSEL.bob) * PI * 2 + slot * 2.4);
+
+const spin = new Matrix4();
+/** Writes where the platform (slot -1) or a rider of a carousel at `at` is at time t. */
+export function carouselPlace(out: Matrix4, at: Vec3, t: number, slot: number): Matrix4 {
+  return out
+    .makeTranslation(...at)
+    .multiply(spin.makeRotationY(carouselAngle(t)))
+    .multiply(spin.makeTranslation(0, slot < 0 ? 0 : carouselBob(t, slot), 0));
+}
 
 // ---------------------------------------------------------------------------------------------
 // The riders: facing -z, the pole through their middle

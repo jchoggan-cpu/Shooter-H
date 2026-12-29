@@ -158,8 +158,8 @@ const wallDress: PropBuilder = (k, p) => {
     case 'tiles': {
       k.look({ c: c2, r: 0.18 }).panel(w, 1.75, 0, 1.0, -0.02);
       k.look({ c: '#2a2622', r: 0.9 });
-      for (let y = 0.45; y < 1.8; y += 0.3) k.panel(w, 0.014, 0, y, -0.0215);
-      strips(Math.round(w / 0.6), 0.014, 0.17, 1.86, -0.0215);
+      for (let y = 0.45; y < 1.8; y += 0.3) k.panel(w, k.by(0.02, 0.02, 0.016, 0.014), 0, y, -0.0215);
+      if (k.level > 0) strips(Math.round(w / 0.6), 0.018, 0.17, 1.86, -0.0215);
       k.look({ c, r: 0.25 }).panel(w, 0.14, 0, 1.94, -0.021);
       rail(2.02, { c: '#8a8478', r: 0.4 });
       break;

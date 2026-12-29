@@ -373,7 +373,7 @@ export class Kit {
 
   /** Round segments for this tier. */
   seg(n: number): number {
-    return this.level < 0 ? Math.max(4, Math.min(8, Math.round(n * 0.3))) : Math.max(5, Math.round(n * [0.45, 0.62, 1][this.level]));
+    return this.level < 0 ? Math.max(4, Math.min(14, Math.round(n * 0.3))) : Math.max(5, Math.round(n * [0.45, 0.62, 1][this.level]));
   }
 
   private get pool() {

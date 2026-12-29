@@ -1,7 +1,7 @@
 import { CatmullRomCurve3, Vector3 } from 'three';
 import { part, tile } from './atlas';
 import { blobPool, eyes, limb, lump, nose, onSkin, type Blob } from './blobs';
-import { arc, FX, roundRect, type Kit, type P2, type P3 } from './geoKit';
+import { arc, FX, roundRect, type Kit, type P2, type P3, type UvRect } from './geoKit';
 import { plush } from './arcadeProps';
 import { BRASS, CREAM, GOODS, INK, oneOf, pick, STEEL, WOOD, WOOD_DARK, type PropBuilder } from './propTypes';
 
@@ -54,6 +54,12 @@ const hat = (k: Kit, x: number, y: number, z: number, c: string, s = 1) =>
 const bag = (k: Kit, x: number, y: number, z: number, c: string) => {
   k.look({ c, r: 0.55 }).at(x, y, z, () => k.extrude([[-0.13, 0], [0.13, 0], [0.15, 0.1], [0.11, 0.2], [-0.11, 0.2], [-0.15, 0.1]], -0.05, 0.05, true));
   k.tube(arc(x, y + 0.19, 0.075, 0, PI, 7).map(([a, b]): P3 => [a, b, z]), 0.009, 4);
+};
+
+/** A picture the other way round. */
+const flipped = (id: string): UvRect => {
+  const [a, b, c, d] = tile(id);
+  return [c, b, a, d];
 };
 
 /** Fills one shelf board (length w, clear height h) with a theme's goods. */
@@ -146,8 +152,8 @@ const shelf: PropBuilder = (k, p) => {
       // From afar a painted row of the same goods stands on the board, one picture a bay.
       k.afar(() =>
         k.at(0, 0, 0, () => {
-          k.look({ c: '#ffffff', r: 0.8, uv: tile(`row-${theme}`) });
-          for (let i = 0; i < bays; i++) k.panel((w - 0.05) / bays - 0.05, gap - 0.035, -w / 2 + 0.025 + ((i + 0.5) * (w - 0.05)) / bays, y + 0.03 + (gap - 0.035) / 2, -d / 2 + (both ? 0.09 : 0.12));
+          // Turned about in every other bay, so the same picture hardly shows.
+          for (let i = 0; i < bays; i++) k.look({ c: '#ffffff', r: 0.8, uv: (i + j + seed + (s ? 1 : 0)) % 2 ? flipped(`row-${theme}`) : tile(`row-${theme}`) }).panel((w - 0.05) / bays - 0.05, gap - 0.035, -w / 2 + 0.025 + ((i + 0.5) * (w - 0.05)) / bays, y + 0.03 + (gap - 0.035) / 2, -d / 2 + (both ? 0.09 : 0.12));
         }, 0, s),
       );
       k.fine(() => {

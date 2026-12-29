@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ANIM } from '../../config/constants';
-import { advancePhase, blendedClipSpeed, clipSpeeds, crouchPlayRate, ease, hipTwist, locomotionWeights, playRate, stepBodyYaw } from './locomotion';
+import { advancePhase, blendedClipSpeed, clipSpeeds, crouchPlayRate, ease, hipTwist, locomotionWeights, lookTurn, playRate, shortAngle, stepBodyYaw, waistTwist } from './locomotion';
 
 const sp = clipSpeeds(1);
 const sum = (w: { idle: number; walk: number; jog: number; sprint: number }) => w.idle + w.walk + w.jog + w.sprint;
@@ -93,10 +93,41 @@ describe('hip twist and turning in place', () => {
     expect(s.turning).toBe(false);
   });
 
-  it('follows the aim at once while moving', () => {
+  it('eases round to the aim while moving, never leaving the waist over-turned', () => {
     const s = { yaw: 0, turning: false };
-    stepBodyYaw(s, 1.2, true, 1 / 60);
-    expect(s.yaw).toBe(1.2);
+    stepBodyYaw(s, 0.9, true, 1 / 60);
+    expect(s.yaw).toBeGreaterThan(0);
+    expect(s.yaw).toBeLessThan(0.25);
+    for (let i = 0; i < 60; i++) stepBodyYaw(s, 0.9, true, 1 / 60);
+    expect(s.yaw).toBeCloseTo(0.9, 2);
+    // Half a turn at once, even with the clock standing still: pulled along to within the waist's reach.
+    stepBodyYaw(s, 0.9 + 3, false, 0);
+    expect(Math.abs(shortAngle(3.9 - s.yaw))).toBeCloseTo(ANIM.maxChestTurn);
+  });
+
+  it('does not flip between forwards and backwards when the direction wavers', () => {
+    const out = { twist: 0, reverse: false };
+    let flips = 0;
+    let was = false;
+    for (let i = 0; i < 200; i++) {
+      hipTwist(Math.PI * 0.6 + Math.sin(i) * 0.15, ANIM, out);
+      if (out.reverse !== was) flips++;
+      was = out.reverse;
+    }
+    expect(flips).toBeLessThanOrEqual(1);
+  });
+
+  it('turns the head smoothly toward things, and not at all toward what is right behind', () => {
+    expect(lookTurn(0.5, 1.1)).toBeCloseTo(0.5);
+    expect(lookTurn(1.4, 1.1)).toBeCloseTo(1.1);
+    expect(lookTurn(Math.PI, 1.1)).toBeCloseTo(0);
+    for (let a = -7; a < 7; a += 0.01) expect(Math.abs(lookTurn(a + 0.01, 1.1) - lookTurn(a, 1.1))).toBeLessThan(0.03);
+  });
+
+  it('twists the hips less where the waist would over-turn', () => {
+    expect(waistTwist(0.5, 0)).toBeCloseTo(0.5);
+    expect(waistTwist(1, 0.5) + 0.5).toBeCloseTo(ANIM.maxChestTurn);
+    expect(waistTwist(-1, -0.5) - 0.5).toBeCloseTo(-ANIM.maxChestTurn);
   });
 
   it('eases without overshooting', () => {

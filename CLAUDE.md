@@ -58,7 +58,7 @@ never "kill", "damage", "die").
   live in the `GEAR_DEFS` table (`gearDefs.ts`, balance-tested) and `GEAR` in constants; pickup spots are map data
   (`map.pickups`, checked by `validateMap`).
 - Game modes: a round is played in one match mode (`MatchMode` in `gameStore.ts`: `'splat'` Team Splat, the
-  default, `'flag'` Capture the Flag or `'ffa'` Free-for-All; every mode works on every map), picked on the start screen's mode cards and remembered on the device
+  default, `'flag'` Capture the Flag, `'ffa'` Free-for-All or `'hide'` Hide-and-Seek; every mode works on every map), picked on the start screen's mode cards and remembered on the device
   (`splat-squad:matchMode`, `?matchMode=` for one visit); `startMatch` copies it into `roundMode` (a home Wi-Fi
   round passes the host's mode instead, `startMatch(mode)`), which the HUD (it names the mode under the clock),
   get-ready, pause and results screens read, and `MatchRuntime` takes it as `opts.mode` (its score to win, round
@@ -122,7 +122,67 @@ never "kill", "damage", "die").
   first, and paint-bots fill to `ffaSize` (at most 8); the score event carries every place's points (`pts`, put into
   the guest's store by `applyPoints`), a rejoin is sent the scores at hand-back, and `OverMsg.ranking` carries the
   results. Every pause card (one device, and the home Wi-Fi ones) shows the same `PauseScore` (StartScreen.tsx).
-  `NET.version` is 4 (with `RELAY_VERSION`).
+  `NET.version` is 5 (with `RELAY_VERSION`).
+- **Round settings** (`match/roundSettings.ts`, pure, tested; choices in `ROUND_OPTIONS`, constants): per mode the length
+  (`time`, s) and the score to win (`score`), 0 = no limit / no target, never both 0 (switching one off switches the other back
+  on); Hide-and-Seek has `hide` (time to hide), `time` (to seek, always on) and `seekers`. Defaults are the old numbers. Picked
+  with `RoundChoices` (start screen and host lobby), remembered per mode (`splat-squad:roundSettings`), sent in
+  `LobbyOptionsMsg.settings` and `StartMsg.settings`; every receiver runs `cleanSettings`. The round's own copy is the
+  store's `roundSettings` (HUD, get-ready, results read it, never the constants); `modeRules(mode, settings)` turns 0 into
+  Infinity. No time limit is `timeLeft` Infinity (65535 on the wire, `∞` on the clock).
+- **Hide-and-Seek** (`'hide'`; rules `match/hideState.ts`, numbers `HIDE`): hiding phase (seekers held, `MatchRuntime.held`,
+  screens covered by `SeekerCover`, also behind the pause card), then seeking. The role IS the roster `team` (Pink seeks, Teal
+  hides); `rolesChanged` moves a found hider over, so sides, colours, gear and paint follow; `mayFire`, `hidden`, `showsTag`,
+  `showsBody` answer the rest. One splat finds. Found players carry on from the nearest nav node after `HIDE.foundTime`.
+  The match clock is the phase's clock. Snapshots carry phase (spare bits of the running byte) and seekers (one byte).
+  Noises come from `stepNoises` (`firstNoise`, `noiseGap`) on every device by itself: no messages; more and more often as the
+  time runs down (every 22 s to every 10 s), and in the last third they show the seekers a ring (`HidePings`).
+  Down in a map's tunnels (`underground.below`) a hider is heard and ringed every `HIDE.belowEvery` s through the ground, is
+  told to come up, and after `HIDE.belowTime` s in one go is given away (`giveAway`: found by nobody). Seekers: 8 shots, 3 s refill (also in the
+  host's `ShotGate`). No gear in this mode, no auto-splat (it would give hiders away), no hider names.
+  Away hiders have no shield (else leaving would be a safe spot); a paint-bot taking over stays hidden there.
+- Whose turn it is (`match/hideTurns.ts`): fewest turns first, nobody two rounds running while someone else can; the
+  paint-bots count as one more in the queue. Kept in the host's lobby by device token; on one device while the page is open.
+- Bots (`bots/hideSpots.ts`, `bots/hideBots.ts`): spots scored from the nav grid only, a few hundred nodes a step, cached.
+  Seeker bots share a board of checked places, follow noises roughly, and notice people only after a moment in clear sight.
+- `CharacterRig.repaint` swaps in the same look built in another paint colour.
+- Sounds: `match/hideSounds.ts` (who, and where: a `Spot`) and `audio/hideSoundDefs.ts` (recipes): `hide.noise.<speaker>`, two takes for
+  each character and the paint-bots; keep the wide reach (`near` / `far`): it has to carry half a map with clear left and right. `hide.found` is
+  also played on a guest when only the snapshot tells it (given away by the tunnels). `audio/playgroundSounds.ts`: bell, creak, rope, spring,
+  ratchet (`SWINGER_SOUNDS` by swinger kind, at most one per thing every `SOUND.swingerGap` s) and the trapdoor; `Soundscape.tsx` listens to
+  `swingerEvents` (its own file now) and `pitDoors.onOpen` (lids opened by anybody). No network traffic. All sounds: 129, 321 takes, about 146 s
+  (the test's limit is 150 s).
+- A round on a map with detailed props starts its hiding countdown only when they stand (`matchRunning` / `localLoaded`, sceneGate.ts).
+- `NET.version` and `RELAY_VERSION` are 5.
+- Seekers: at most half the players (`seekersFor`); `playedSettings` is what a round really plays (lobby message, round start):
+  online "No limit" becomes 30 min, and the online lobby offers 30 min instead.
+- The host holds covered guest seekers itself (`guestMoves`), and `reseatSeekers` gives them a new spawn epoch where they waited
+  when the seeking starts. The only seeker being away hands the place to a paint-bot after `HIDE.loneSeekerAway` s (8).
+- "End round" (`EndRoundButton`, two taps; host and one-device pause cards, never a guest's) → `roundControl.end` →
+  `MatchRuntime.endNow`, `endReason: 'host'`. Every pause card shows the round's length and target (`PauseScore`).
+- Hiders are drawn with empty hands (`holdGear('none')`).
+- Seeker bots wade into ball pits (`pitLooks`) and glance into one they pass (`pitBeside`).
+- What a character is made of is a per-vertex attribute, `surf` (kind, fur layer, fur length, drawn size), next to its
+  colour; `characters/surfaces.ts` draws every kind (fur, tabby, metal, bare, cloth, knit, rubber, leather, feather,
+  slime, skin, denim, plastic) in one shader patch from one 256 px tile made in code, so a character with its costume
+  stays one mesh. In `lookSpecs.ts` use `s.as('leather')` before the shapes it applies to (`as('fur', 0.03)`: hair 3 cm
+  long) and `surfaces` / `frontSurfaces` / `fur` / `furOf` for body regions. Patterns are laid out in the rest pose.
+- Fur is hair layers merged into the same mesh (`furLayers` in `looks.ts`; none inside painted faces), so no extra draw
+  calls; how many per graphics tier, and how near the camera must be, is `CHARACTER_DETAIL` in constants (low: none).
+- `Shapes` gives small shapes few triangles by itself; triangle budgets are in `surfaces.test.ts`.
+- `CharacterRig` turns bones on top of the clips' pose. three's mixer writes a bone only when the clips' value changed,
+  so the rig puts the clips' own pose back before every mixer update (`restoreClipPose`). Any new layer that turns a
+  bone must have that bone in `POSED_BONES`, or it spins whenever the pose holds still.
+- The lower body eases round to the aim (`stepBodyYaw`); the chest is never drawn over `ANIM.maxChestTurn` off it. A new
+  rig, a respawn or a jump over `ANIM.snapJump` faces the aim at once.
+- Worn things lie on the body: `c.skin` / `ring` / `overShoulder` find its surface, `c.worn` gives a strap the skin weights under
+  it (`limb`: one leg or arm only; `rigid`: buckles). `costume.test.ts` fails on anything hovering or a strap over 5 cm off.
+- `buildLook` pads hips, knees and wrists inside (`pad`): the mannequin's separate shells gape there (seen in the live game too).
+- Hair follows the tier as it is now and the distance (`RigInput.distance`, `furDistance`), body and springy parts alike, by draw
+  range (`bodyView`: hair, solid, blaster in one index buffer). Shadows are always drawn without hair (`onBeforeShadow`).
+- Blobs find the figure with `solidRay.ts` (no hair, no skinning of every vertex) instead of three's ray cast.
+- In the surface shader the `discard` between hairs comes after the last derivative; keep it there.
+- `CharacterRig.look` is the look as drawn: `repaint` (a found hider) swaps in the same look in another colour, hair and all (tested).
 - Map looks are data too: `theme.cover` / `particles` / `skyBody` / `fog.density`, `map.scatter`, `map.grass`,
   `map.effects` (fire, hologram, lightShaft, screen); all documented in `mapTypes.ts` and checked by
   `validateMap`, including budgets (fire lights count toward the 8 point lights). Check performance with `?stats`.
@@ -233,7 +293,7 @@ never "kill", "damage", "die").
 - Sounds live in `src/game/audio/`, all procedural (no files). `dsp.ts` is pure sample maths (`Mix`: noise, tones, struck
   resonances, drops, bubbles, a formant voice, saturation, early echoes); recipes are tables in `weaponSounds.ts`,
   `splatSounds.ts`, `voiceSounds.ts`, `skillSounds.ts`, `stepSounds.ts`, `eventSounds.ts`, joined in `catalog.ts`
-  (113 sounds, 291 takes, 125 s, about 16 MB of samples, about 1 s of work in Node). `renderTake` levels every take to the
+  (129 sounds, 321 takes, 146 s, about 19 MB of samples, about 1 s of work in Node). `renderTake` levels every take to the
   same perceived loudness, so `gain` in the tables is the whole mix. `engine.ts` has them made in a Web Worker (`renderWorker.ts`) after the
   first tap, common ones first (`RENDER_ORDER`), or a take at a time between frames where a worker can't start; nothing is
   made while the sound is Off. It plays them (distance, low-pass, pan, voice limit with priorities, never the same take twice running) through
@@ -253,7 +313,7 @@ never "kill", "damage", "die").
   `InterpBuffer` at 20 and 30 poses/s, 5 to 120 fps). Pads that launch lower than about 2.3 m are too close to a jump to be heard
   from others (all current ones throw 5 m or more).
 - New gear moment `minePlace` (was `throw`), sent to guests as the same one-off `fx` event. Host and guests must run the
-  same build (hence `NET.version` 4).
+  same build (hence `NET.version` 5).
 - Test hook `__sound` (added to `testHookScan.mjs`). Smoke, by hand: `scripts/smoke/sound.mjs`. Render and measure:
   `SOUND_OUT=<folder> npx vitest run --config scripts/sound/vitest.config.ts`, then `scripts/sound/measure.py <folder>`. The demo as heard: `scripts/sound/demo.mjs`.
 - Detailed props are map data too: `map.detail` (`MapDetailDef` in `mapTypes.ts`; Starlight Mall is the first user), drawn by
@@ -478,6 +538,34 @@ never "kill", "damage", "die").
     check one bot on one map, not that ragdolls never sink anywhere.
   - Big Bonk's 2.0 m capsule is taller than the nav grid's headroom: he can't fit everywhere bots can (no low
     ceilings on the current maps).
+- **Character surfaces and turning:**
+  - `CharacterRig.test.ts`: the real rig at 60 steps a second through what once spun or snapped (frozen clock, steady aim,
+    sideways / backwards walking, setting off, turning across the half-turn seam, looking at something circling behind),
+    teleport, long pause. 10 of its 11 cases fail on the code before the fix.
+  - `getUp.test.ts`: every character tumbling three ways in the real physics engine and getting up without a head or body snapping round
+    (`getUpWay` / `slerpAsIs` keep each bone turning the same way; three's slerp picks the shorter way afresh each frame).
+  - `CharacterRig.test.ts` also: every bone still over 300 frozen updates, hair shed on a live step to low and far away, the blob ray
+    against three's.
+  - `costume.test.ts`: nothing hovers; straps lie on the body at rest, idle, walking and sprinting (every character, three bots).
+  - `surfaces.test.ts`: surface tags, hair only on fur and never in faces, the tile, triangle budgets for every look.
+  - `locomotion.test.ts`: easing round, no flipping between forwards and backwards, head turn, waist limit.
+  - Spinning, person-frames over 720 degrees a second (first ~25 s, from the drawn bones), before -> now (merged with 6227dff):
+    one-device rounds on village 8 -> 0, park 74 -> 3; relay on training as the host sees it 1153 -> 9, as a guest sees it
+    1232 -> 5. Chest against hips reached about 178 degrees before, 81 at most now. What is left: each rig's first drawn frames (it
+    faces the aim at once) and bots turning at their full 400 degrees a second while the hips swing (at most 815).
+  - Triangles per character at high, shadows not counted: 23k (bot) to 81k (Big Bonk), 3-10 draw calls; the joint padding is about 1.4-2k of it.
+  - Frame time with 8 characters 5 m away, village, before the review fixes: high 1136 -> 1164 ms, medium 668 -> 700 ms (+5%).
+  - Nothing automatic proves the surface shader compiles or looks right: judged by eye in screenshots after the merge (everyone
+    from front, three-quarter, side and back; 5 m on park high, mall medium, village low; the eight Free-for-All colours on
+    bots; a bot's tumble and get-up on training at medium). Paint blobs, shield, dizzy stars and the picker were looked at before the
+    review fixes only.
+  - No real phone or GPU. The live step-down shedding hair is unit-tested, not watched in a browser. After it the material
+    keeps its fur variant (a cheap test per pixel), only the hair triangles go.
+  - The tumble was watched for one bot; playable characters tumbling (tails, ears) were not.
+  - Practice was not measured for spinning on its own (it draws the same rig, for the local player only).
+  - Fur edges are cut out pixel by pixel (no blending), so close up they look a little grainy. A small notch can show at the outer hip
+    between thigh and waist from some angles.
+  - The smoke scripts (Team Splat, multiplayer, touch) were not run on this branch.
 - **Gear glue not covered:** nothing automatically proves `GearWorld.tsx` (drawn pickups, drops, mines, shields and
   their Rapier sensor colliders), the gear parts of `PaintSystem.tsx` (hits by shot kind, splashes on the ground, the
   hose push, the Long Drip zoom, Lucky Glob launch and the sputter, cancelling on pause / paint-out / stun), the view
@@ -563,6 +651,9 @@ never "kill", "damage", "die").
   and join screens. `scripts/smoke/online.mjs` (by hand, about 5 minutes; see its header) runs them in Cloudflare's local
   runtime with two games at once, 40-60 ms of lag each way, a dropped host, a dropped guest, a server restart, and
   connections that die silently while the results or START are being sent. Last run: every check passed.
+  - Hide-and-Seek online was played once by a reviewer's script (not in the repo): a host drop while hiding, finds with real paint, two
+    seekers, and the host's connection dying silently as the seeking starts (`hostResumed` hands every loaded guest its place again, or a
+    lost `spawn` leaves them frozen on the host). Not run: three or more people online in this mode, a whole 30 min round.
   - **Not tested:** the real Cloudflare network, real homes' and phones' connections, how fair hits feel at real distances
     (shots are judged at most `NET.online.maxRewind` back), more than two people in an online room, a phone as host going
     to the messages app to send the invite (reasoned about only), the share sheet, the rate limit, running out of the free
@@ -640,6 +731,28 @@ never "kill", "damage", "die").
     ramp under the steps, so they mostly hide.
   - Arcade goods, chairs' backs, curtains and newel ends have no collider of their own (all within 35 cm of one, curtains and pit balls by design).
   - Walking against the steps costs nothing: looks only.
+- **Hide-and-Seek and round settings:**
+  - `team-splat.mjs --mode hide` (two rounds), `--mode settings`; `multiplayer.mjs --only hide`.
+  - Test hooks: `__match.hide()`, `__match.settings()`, `settings` in `__match.start`.
+  - Unit tests cover: settings (ranges, never endless, words), hide rules, noises, close calls, awards, seeker turns, hiding
+    spots on every map, both bot minds, `MatchRuntime` in this mode without a scene, lobby, snapshots, guest results.
+  - Not covered by unit tests: the cover, HUD and steppers, `Bots.tsx` / `Player.tsx` / `PaintSystem.tsx` / net glue of this
+    mode (the smoke scripts run the journey), `CharacterRig.repaint` as drawn, `HidePings` (seen in screenshots).
+  - Balance is judged from a rough offline model (6 players, 3 min, 200 rounds a map; `/home/claude/run/modes/balance.test.ts`, not in the repo)
+    and a few smoke rounds, not playtests: seekers win 31 % (Rookie), 45 % (Buddy), 72 % (Tricky) on average; Training Ground 35 / 42 / 60 %,
+    Starlight Mall 28 / 46 / 85 %, Rainbow Park 40 / 51 / 83 %. `hideLevelOn` makes seeker bots slower to notice on small maps; `HIDE.mapEase`
+    evens out two maps.
+  - Nobody has listened to the new sounds: measured (length, loudness, spectrum), and seen reaching the speakers with left / right in a browser.
+  - Never run: real phones, more than 3 devices, 2-3 starting seekers in a browser, a watching-only host, online play
+    (`online.mjs`) or `hostResumed` in this mode, `--secure`, touch.mjs, the full multiplayer script.
+  - Seeker bots never go down into the tunnels: only the giving-away rule ends a stay there. Hider bots use pits only where a
+    pit's floor scores as a nook (Rainbow Park: 3 places in each).
+  - Two players in the same room can hear each other's speakers; the seeker also hears footsteps while covered.
+  - After merging main (6227dff) and the new sounds: `npm run check` passed (1307 tests); `--mode hide` mall, 6 players 26 ok, 0 FAIL; `--mode settings`
+    16 ok, 0 FAIL; `multiplayer.mjs --only hide` 69 ok, `--only flag` 60 ok, 0 FAIL each. `--mode hide` park passed too, just before the last change
+    (`HIDE.mapEase`, which leaves the park alone).
+  - A sound probe on Rainbow Park (built-in hooks): hiders' noises played with the right loudness and side, found, trapdoor, bell and every playground
+    kind but the ship's wheel (the probe didn't bump it). Characters' own giveaway noises were only rendered and measured: the hiders were bots.
 - **Rendering not covered:** nothing proves the game renders, that maps look right or are fun to play, that the
   physics world runs, or that pointer lock works in a real browser.
   - Nor that any shader compiles and looks right: cover, sway, flames, holograms, grass, light shafts, screens,
@@ -774,7 +887,7 @@ never "kill", "damage", "die").
     round again and the host follows it walking; pause by a guest and resume by the other, the host's window hidden
     (`__net.hostScreen(true)`: "Waiting for the host's screen", a guest's Resume refused) and back, results on all
     three, Play again from a guest. Round 2, host only: unticking the option takes the host off the teams, guest B
-    renamed "Jason" keeps the name, the host takes no place and shows the watching bar, guest A closes its page and
+    renamed "Casey" keeps the name, the host takes no place and shows the watching bar, guest A closes its page and
     a paint-bot takes the place after the away timeout (shortened to 4 s with `__net.awayTimeout`), A opens the page
     again and its device token puts it back into the same place where the bot left it; results, and back to the lobby
     (Play again). Round 3, Capture the Flag, host only (`--only flag` runs just the lobby, this round and "The host

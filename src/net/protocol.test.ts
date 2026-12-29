@@ -108,13 +108,13 @@ describe('bytes', () => {
     expect(() => r.u8()).toThrow(RangeError);
   });
   it('routes frames with a one-byte address', () => {
-    const payload = encodeJson(MSG.pause, { by: 'Piper' });
+    const payload = encodeJson(MSG.pause, { by: 'Sunny' });
     const frame = routed(3, payload);
     expect(frame[0]).toBe(3);
     const { from, payload: back } = unrouted(frame);
     expect(from).toBe(3);
     expect(msgType(back)).toBe(MSG.pause);
-    expect(decodeJson<{ by: string }>(back)).toEqual({ by: 'Piper' });
+    expect(decodeJson<{ by: string }>(back)).toEqual({ by: 'Sunny' });
     expect(msgType(new Uint8Array(0))).toBe(-1);
   });
   it('JSON events round-trip in order', () => {
@@ -337,5 +337,23 @@ describe('event frames', () => {
     expect(frames.every((f) => f.length <= 2000 && f[0] === MSG.events)).toBe(true);
     // In order, none lost.
     expect(frames.flatMap((f) => decodeJson<{ x: number }[]>(f)).map((e) => e.x)).toEqual(many.map((e) => e.x));
+  });
+});
+
+describe('Hide-and-Seek and no time limit in snapshots', () => {
+  it('carry the phase and who seeks in one byte more, and nothing in other modes', () => {
+    const plain = encodeSnapshot({ ...freshSnapshot(), running: true, entities: [entity()] });
+    for (const hidePhase of [1, 2]) {
+      const bytes = encodeSnapshot({ ...freshSnapshot(), running: hidePhase === 2, entities: [entity()], hidePhase, seekers: 0b10000101 });
+      expect(bytes.length).toBe(plain.length + 1);
+      expect(decodeSnapshot(bytes)).toMatchObject({ running: hidePhase === 2, hidePhase, seekers: 0b10000101 });
+    }
+    expect(decodeSnapshot(plain)).toMatchObject({ running: true, hidePhase: 0, seekers: 0 });
+  });
+  it('tell a round without a time limit from a long one', () => {
+    const left = (timeLeft: number) => decodeSnapshot(encodeSnapshot({ ...freshSnapshot(), timeLeft })).timeLeft;
+    expect(left(Infinity)).toBe(Infinity);
+    expect(left(1800)).toBe(1800);
+    expect(left(1e9)).toBeCloseTo(6553.4);
   });
 });

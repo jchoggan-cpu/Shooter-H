@@ -3,10 +3,11 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useRapier, type RapierCollider, type RapierRigidBody } from '@react-three/rapier';
 import { Vector3, type Sprite } from 'three';
 import { ANIM, PHYSICS } from '../config/constants';
+import { useGameStore } from '../state/gameStore';
 import { BotBody } from '../game/bots/BotBody';
 import { botFace, botVariant, characterVariant, nameSeed, type BotVariant } from '../game/characters/botVariants';
 import { restInput, type CharacterRig, type RigInput } from '../game/characters/CharacterRig';
-import { makeBotRig, makeCharacterRig } from '../game/characters/characterRigs';
+import { botLook, characterLook, makeBotRig, makeCharacterRig } from '../game/characters/characterRigs';
 import { getCharacter } from '../game/characters/characters';
 import { endTumble, startTumble, stepTumble } from '../game/characters/ragdollState';
 import { useCharacterKit } from '../game/characters/useCharacterKit';
@@ -61,6 +62,15 @@ export function Puppets({ match, runtime }: { match: MatchRuntime; runtime: Pain
     [match, kit],
   );
   useDeferredDispose(useMemo(() => ({ dispose: () => puppets.forEach((s) => s.rig.dispose()) }), [puppets]));
+  // Hide-and-Seek: someone found wears the seekers' colour from then on.
+  const roles = useGameStore((s) => s.hide?.serial ?? 0);
+  useEffect(() => {
+    if (!roles) return;
+    for (const pp of puppets) {
+      const paint = match.paintColor(pp.index);
+      pp.rig.repaint(pp.p.entry.isPlayer ? characterLook(kit, getCharacter(pp.p.entry.character).id, paint) : botLook(kit, pp.variant, paint), paint);
+    }
+  }, [roles, puppets, match, kit]);
   // Capture the Flag: a flag someone carries hangs on their drawn body (match/FlagWorld.tsx).
   useEffect(() => {
     for (const pp of puppets) pp.p.body = pp.rig.root;
@@ -188,13 +198,14 @@ export function Puppets({ match, runtime }: { match: MatchRuntime; runtime: Pain
       inp.face = botFace({ out, stunned: inp.stunned, sinceSplat: now - pp.splatAt, aiming: inp.aiming });
       const dist = camera.position.distanceTo(inp.feet);
       inp.detail = dist < ANIM.detailDistance ? 0 : dist < ANIM.halfRateDistance ? 1 : dist < ANIM.quarterRateDistance ? 2 : 3;
+      inp.distance = dist;
       inp.lookAt = null;
       inp.groundAt = groundAt;
-      pp.rig.holdGear(e?.held ?? 'splatShot', match.paintColor(p.entry.index));
+      pp.rig.holdGear(match.hidden(p.entry.index) ? 'none' : (e?.held ?? 'splatShot'), match.paintColor(p.entry.index));
       pp.rig.update(inp);
       if (pp.tag) {
         pp.tag.position.set(inp.feet.x, inp.feet.y + pp.variant.height + 0.35, inp.feet.z);
-        pp.tag.visible = !out;
+        pp.tag.visible = !out && match.showsTag(pp.index);
       }
     }
   });

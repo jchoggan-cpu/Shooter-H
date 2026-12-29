@@ -11,7 +11,8 @@
  *          --character whiskers (picked on the start screen: whiskers, bigBonk, pip, glub, zappy, bloop, waddles)
  *          --scale 1 (device pixel ratio for screenshots, e.g. 2)
  *          --mode flag (Capture the Flag instead of Team Splat; see "Capture the Flag checks" below)
- *          --mode ffa (Free-for-All; see "Free-for-All checks" below) --players 6 (Free-for-All: 4, 6 or 8)
+ *          --mode ffa (Free-for-All; see "Free-for-All checks" below) --players 6 (Free-for-All, Hide-and-Seek: 4, 6 or 8)
+ *          --mode hide (Hide-and-Seek) --mode settings (the round's length and target): short journeys of their own
  *
  * Playwright is not a project dependency (nothing in the game needs it). Install it anywhere and point NODE_PATH
  * at that node_modules folder, e.g. `NODE_PATH=$(npm root -g) node scripts/smoke/team-splat.mjs`; it also needs a
@@ -49,6 +50,14 @@
  * scores (points, the player's pill, the leaderboard order); bots take gear and paint each other out on their own
  * during the round (a bot's points above 0 is a soft check); the results screen shows the ranking (podium) with
  * colours, the mode and the Free-for-All awards (Most Paint-Outs, Best Dodger).
+ * Hide-and-Seek checks (--mode hide, a journey of its own, two rounds): the mode card and its steppers; round 1 the player
+ * seeks: the cover hides the map (behind the pause card too), no walking or looking, bots walk to separate spots and keep
+ * still, then the cover goes; the small tank; a bot splatted is found, changes side and colour and searches; the hiders
+ * win on time. Round 2 it is a bot's turn: the player hides (no crosshair, tank or paint, no names of hiders), the
+ * seeker bots search for --seconds (soft: how many places they checked, whom they found), noises come, the player is found
+ * and seeks, everyone found ends it with the seekers winning.
+ * Settings checks (--mode settings): a Team Splat round with a target of 5 ends at 5; one with no target and 2 minutes goes
+ * past 25 and ends on time; one with no time limit shows it; the picks are remembered after a reload.
  * Screenshots of those moments are taken with the match held still (`__match.freeze` / `advance`). It prints the score, paint-outs, each bot's stuck
  * count, path-plan failures and rescues, the nav grid build time and the bot step timings.
  */
@@ -67,7 +76,7 @@ const base = args.url ?? 'http://localhost:5173';
 const shots = args.shots ?? null;
 const character = args.character ?? 'whiskers';
 const scale = Number(args.scale ?? 1);
-const mode = args.mode === 'flag' || args.mode === 'ffa' ? args.mode : 'splat';
+const mode = ['flag', 'ffa', 'hide', 'settings'].includes(args.mode) ? args.mode : 'splat';
 /** Free-for-All: how many people in the round (4, 6 or 8). */
 const ffaSize = Number(args.players ?? 6);
 /** More pixels render slower in SwiftShader: give waits on game time that much longer. */
@@ -689,6 +698,283 @@ async function ffaChecks() {
   await shot('ffa-03-scored');
 }
 
+/** Hide-and-Seek (--mode hide). */
+async function hideJourney() {
+  const g = (f, a) => page.evaluate(f, a);
+  const hide = () => g(() => window.__match.hide());
+  const text = (sel) => g((sel) => document.querySelector(sel)?.textContent ?? '', sel);
+  const begin = async (settings) => {
+    const id = (await state()).elapsed ?? 0;
+    await g((o) => window.__match.start(o), { ffaSize, level, matchMode: 'hide', settings });
+    await page.waitForFunction((id) => window.__match.hide?.()?.phase === 'hide' && window.__match.state().running && (id === 0 || window.__match.state().elapsed < id), id, { timeout: 120000 * slow });
+  };
+  const seekPhase = async () => {
+    await page.waitForFunction(() => window.__match.hide().phase === 'seek', null, { timeout: 240000 * slow });
+    await page.waitForTimeout(500);
+  };
+
+  await g(() => document.querySelector('[data-mode=hide]').click());
+  await page.waitForTimeout(400);
+  const before = await text('[data-setting=time] output');
+  await g(() => document.querySelector('[data-setting=time] button:last-child').click());
+  await page.waitForTimeout(300);
+  check(before === '3 min' && (await text('[data-setting=time] output')) === '5 min' && !!(await page.$('[data-setting=hide]')) && !!(await page.$('[data-setting=seekers]')), `the start screen has the Hide-and-Seek choices (${before} -> ${await text('[data-setting=time] output')})`);
+  await g(() => document.querySelector('[data-testid=round-choices]').scrollIntoView({ block: 'center' }));
+  await shot('hide-00-choices');
+
+  // Round 1: the player seeks.
+  await begin({ hide: 30, time: 120, seekers: 1 });
+  let h = await hide();
+  check(h.starters.length === 1 && h.starters[0] === 0 && h.sides.length === ffaSize, `the player seeks first (seekers ${h.starters.join(', ')} of ${h.sides.length})`);
+  await page.waitForSelector('[data-testid=seeker-cover]', { timeout: 30000 });
+  check((await g(() => document.querySelectorAll('.scoreboard, .crosshair').length)) === 0 && /You're seeking/.test(await text('.seeker-cover')), 'the cover shows with the countdown, and no HUD');
+  await shot('hide-01-cover');
+  const p0 = await g(() => window.__player.state());
+  await g(() => {
+    window.__player.keys({ forward: true });
+    window.__player.look(1.2, 0.3);
+    window.__paint.fire(3);
+  });
+  await waitGame((await state()).elapsed + 2);
+  const p1 = await g(() => window.__player.state());
+  const heldGap = Math.hypot(p1.feet[0] - p0.feet[0], p1.feet[2] - p0.feet[2]);
+  const heldShots = (await g(() => window.__paint.state())).shotsFired;
+  check(heldGap < 0.05 && Math.abs(p1.yaw - 1.2) > 0.01 && heldShots === 0, `a covered seeker cannot walk, look or fire (moved ${heldGap.toFixed(3)} m from ${p0.feet.map((x) => x.toFixed(2))}, yaw ${p0.yaw.toFixed(2)} -> ${p1.yaw.toFixed(2)}, ${heldShots} shots)`);
+  await g(() => window.__player.keys({}));
+  await g(() => window.__match.pause());
+  await page.waitForSelector('.overlay.pause', { timeout: 30000 });
+  check(!!(await page.$('[data-testid=seeker-cover]')) && /Hide-and-Seek/.test(await text('.overlay.pause')), 'pausing does not uncover their eyes');
+  await shot('hide-02-cover-paused');
+  await g(() => window.__match.resume());
+  await seekPhase();
+  check(!(await page.$('[data-testid=seeker-cover]')), 'the cover goes when the seeking begins');
+  await shot('hide-03-seeking');
+  await waitGame((await state()).elapsed + 8);
+  const still = await bots();
+  await waitGame((await state()).elapsed + 4);
+  const later = await bots();
+  const inSpot = still.filter((b, i) => Math.hypot(b.feet[0] - later[i].feet[0], b.feet[2] - later[i].feet[2]) < 0.3).length;
+  check(inSpot >= Math.ceil(still.length * 0.6), `hider bots reached a spot and keep still (${inSpot} of ${still.length})`);
+  let apart = Infinity;
+  later.forEach((a, i) => later.slice(i + 1).forEach((b) => (apart = Math.min(apart, Math.hypot(a.feet[0] - b.feet[0], a.feet[1] - b.feet[1], a.feet[2] - b.feet[2])))));
+  check(apart > 2, `no two hide in the same place (nearest pair ${apart.toFixed(1)} m)`);
+  h = await hide();
+  check(h.tags.every((t, i) => t === h.seekers.includes(i)), "only seekers' names are drawn");
+  if (shots) {
+    // A few hiding bots, seen from 3 m in front of them.
+    await g(() => window.__match.freeze(true));
+    for (const b of later.slice(0, 3)) {
+      await g(([x, y, z, yaw]) => {
+        window.__player.teleport(x - Math.sin(yaw) * 3, y + 0.05, z - Math.cos(yaw) * 3);
+        window.__player.look(yaw + Math.PI, -0.15);
+      }, [...b.feet, b.yaw]);
+      await advance(0.05);
+      await shot(`hide-04-hider-${b.index}`);
+    }
+    await g(() => window.__match.freeze(false));
+  }
+  // Eight shots, then a slow refill (at the sky: a hider may be right in front of the player now).
+  await g(() => window.__player.look(0, 1.4));
+  await page.waitForTimeout(800);
+  await g(() => window.__paint.fire(12));
+  await page.waitForFunction(() => window.__paint.state().refilling || window.__paint.state().shotsFired >= 9, null, { timeout: 120000 * slow });
+  const tank = await g(() => window.__paint.state());
+  check(tank.shotsFired === 8 && tank.refilling, `a seeker has 8 shots, then refills (${tank.shotsFired} fired)`);
+  const target = (await hide()).tags.findIndex((t) => !t);
+  const res = await g((i) => window.__match.splat(i, 0), target);
+  await page.waitForTimeout(800);
+  h = await hide();
+  const s = await state();
+  check(res === 'out' && h.seekers.includes(target) && h.sides[target] === h.sides[0] && h.colors[target] === h.colors[0] && h.finds[0] === 1, `one splat finds bot ${target}, who joins the seekers (${res})`);
+  check(/found/.test(await text('.splat-feed')) && h.hud.hidden === ffaSize - 2 && s.feed.length === 1, `the feed says so and the count drops (${(await text('.splat-feed')).trim()}, ${h.hud.hidden} hidden)`);
+  await shot('hide-05-found-a-bot');
+  await waitGame((await state()).elapsed + 12);
+  const helper = await bot(target);
+  check(helper.status === 'ready' && ['search', 'approach', 'chase'].includes(helper.goal) && !helper.hiding.hidden, `the found bot searches too (${helper.goal})`);
+  await g(() => window.__match.setTimeLeft(1));
+  await page.waitForSelector('.overlay.end', { timeout: 120000 * slow });
+  let end = await text('.overlay.end');
+  check(/The hiders win!/.test(end) && /Still hidden/.test(end) && /Best Hider/.test(end) && /Best Seeker/.test(end) && !/kill|damage|\bdie\b|dead/i.test(end), 'time up with someone hidden: the hiders win, with awards in friendly words');
+  await shot('hide-06-hiders-win');
+
+  // Round 2: a bot's turn; the player hides.
+  await begin({ hide: 15, time: 180, seekers: 1 });
+  h = await hide();
+  check(!h.starters.includes(0), `next round someone else seeks (${h.starters.join(', ')})`);
+  check(!(await page.$('[data-testid=seeker-cover]')) && !(await page.$('.crosshair')) && !(await page.$('.tank')) && !!(await page.$('[data-role=hider]')), 'a hider sees the map, with no crosshair or paint');
+  await shot('hide-07-hiding');
+  const h0 = await g(() => window.__player.state());
+  await g(() => {
+    window.__player.keys({ forward: true });
+    window.__paint.fire(2);
+  });
+  await waitGame((await state()).elapsed + 2);
+  await g(() => window.__player.keys({}));
+  const h1 = await g(() => window.__player.state());
+  check(Math.hypot(h1.feet[0] - h0.feet[0], h1.feet[2] - h0.feet[2]) > 0.5 && (await g(() => window.__paint.state())).shotsFired === 0, 'a hider walks but has no paint');
+  const seekerBot = h.starters[0];
+  const wait0 = (await bot(seekerBot)).feet;
+  await seekPhase();
+  const wait1 = (await bot(seekerBot)).feet;
+  check(Math.hypot(wait1[0] - wait0[0], wait1[2] - wait0[2]) < 1.5, 'the seeker bot waited at its start');
+  await g(() => window.__match.protect(true));
+  const from = (await state()).elapsed;
+  const places = new Set();
+  let walked = 0;
+  let last = wait1;
+  while ((await state()).elapsed < from + seconds && (await hide())?.hud.hidden > 2) {
+    const b = await bot(seekerBot);
+    if (b.hiding.place >= 0) places.add(b.hiding.place);
+    walked += Math.hypot(b.feet[0] - last[0], b.feet[2] - last[2]);
+    last = b.feet;
+    await page.waitForTimeout(1000);
+  }
+  // Held from here: another find or two would end the round before the player's own part.
+  await g(() => window.__match.holdBots(true));
+  h = await hide();
+  const all = await bots();
+  check(walked > seconds * 0.5, `the seeker bot searches the map (${walked.toFixed(0)} m in ${((await state()).elapsed - from).toFixed(0)} s, ${places.size} places)`);
+  soft(h.finds.reduce((a, b) => a + b, 0) > 0, `seeker bots find someone on their own (${h.finds.join(', ')}; still hidden ${h.hud.hidden})`);
+  check(seconds < 45 || h.noises.some((n) => n > 0), `hiders make noises (${h.noises.join(', ')})`);
+  console.log(`      stuck: ${all.map((b) => b.stuck).join(', ')}; plan failures: ${all.map((b) => b.planFails).join(', ')}; rescues: ${all.map((b) => b.rescues).join(', ')}; bot step ${(await state()).botStepMs} ms average, ${(await state()).botStepMaxMs} worst`);
+  await shot('hide-08-hidden-player');
+  await g(() => window.__match.protect(false));
+  await page.waitForFunction(() => window.__match.state().player.shield <= 0, null, { timeout: 60000 * slow });
+  await g((i) => window.__match.splat(0, i), h.seekers[0]);
+  await page.waitForTimeout(700);
+  check(/Found by/.test(await text('.found')) && (await hide()).hud.role === 'seeker', `the player is found (${(await text('.found')).trim()})`);
+  await shot('hide-09-found');
+  await page.waitForFunction(() => window.__match.state().player.status === 'ready', null, { timeout: 120000 * slow });
+  await page.waitForTimeout(800);
+  check(!!(await page.$('.tank')) && !!(await page.$('[data-role=seeker]')), 'and plays on as a seeker, with paint');
+  await shot('hide-10-now-seeking');
+  await g(() => window.__match.holdBots(false));
+  // The last ones, near the end so the pings show.
+  const hiderAt = (await bots()).find((b) => b.hiding.hidden)?.feet;
+  if (hiderAt)
+    await g(([x, , z]) => {
+      const f = window.__player.state().feet;
+      window.__player.look(Math.atan2(f[0] - x, f[2] - z), 0.05);
+    }, hiderAt);
+  await g(() => window.__match.setTimeLeft(29));
+  await page.waitForFunction(() => window.__match.hide()?.pings > 0 || window.__match.state().phase === 'over', null, { timeout: 120000 * slow }).catch(() => {});
+  soft((await hide())?.pings > 0, 'a late noise shows the seekers a ping');
+  await shot('hide-11-ping');
+  await page.waitForFunction(() => {
+    const h = window.__match.hide();
+    if (!h || window.__match.state().phase === 'over') return true;
+    h.tags.forEach((t, i) => !t && window.__match.splat(i, h.seekers[0]));
+    return false;
+  }, null, { timeout: 120000 * slow, polling: 400 });
+  await page.waitForSelector('.overlay.end', { timeout: 60000 });
+  end = await text('.overlay.end');
+  check(/The seekers win!/.test(end) && /Everyone was found!/.test(end), 'everyone found: the seekers win');
+  await shot('hide-12-seekers-win');
+
+  if (map === 'park') {
+    // Down in a tunnel: heard and ringed through the ground, warned, and in the end given away.
+    await begin({ hide: 15, time: 120, seekers: 1 });
+    await begin({ hide: 15, time: 120, seekers: 1 });
+    check((await hide()).hud.role === 'hider', "the player hides in the tunnels' round");
+    await g(() => {
+      window.__match.holdBots(true);
+      window.__match.protect(true);
+      window.__player.teleport(33, -4.1, 0);
+      window.__match.setTimeLeft(1);
+    });
+    await seekPhase();
+    const down = await page.waitForFunction(() => window.__match.hide().below[0] > 8 && window.__match.hide().pings > 0, null, { timeout: 120000 * slow, polling: 100 }).then(() => true, () => false);
+    check(down && (await g(() => window.__player.state())).feet[1] < -3, `a hider in the tunnels rings through the ground early on (${(await hide()).below[0]} s down there)`);
+    await shot('hide-13-tunnel');
+    const jump = (s) => g((s) => window.__match.setTimeLeft(window.__match.state().timeLeft - s), s);
+    await jump(24);
+    check(await page.waitForFunction(() => /They can hear you/.test(document.querySelector('.role-banner')?.textContent ?? ''), null, { timeout: 60000 }).then(() => true, () => false), 'they are told to come up');
+    await shot('hide-14-heard');
+    await jump(20);
+    check(await page.waitForFunction(() => window.__match.hide().hud.role === 'seeker', null, { timeout: 60000 }).then(() => true, () => false), 'and given away in the end: a seeker now');
+  }
+}
+
+/** The round's length and target (--mode settings). */
+async function settingsJourney() {
+  const g = (f, a) => page.evaluate(f, a);
+  const text = (sel) => g((sel) => document.querySelector(sel)?.textContent ?? '', sel);
+  const step = async (id, dir, times) => {
+    for (let i = 0; i < times; i++) {
+      await g(([id, dir]) => document.querySelector(`[data-setting=${id}] button:${dir}-child`).click(), [id, dir]);
+      await page.waitForTimeout(150);
+    }
+  };
+  const start = async () => {
+    await g(() => window.__match.start({ teamSize: 2, level: 'rookie' }));
+    await page.waitForFunction(() => window.__match.state().running && window.__match.state().elapsed < 5, null, { timeout: 120000 * slow });
+    await page.waitForTimeout(500);
+    await g(() => window.__match.holdBots(true));
+  };
+  /** Paints teal bots out through the hooks until Pink has `n` points (or the round is over). */
+  const scoreTo = (n) =>
+    page.waitForFunction((n) => {
+      const s = window.__match.state();
+      if (s.phase === 'over' || s.scores.pink >= n) return true;
+      const p = s.people.findIndex((x, i) => i >= 2 && x.status !== 'out' && x.shield <= 0);
+      if (p >= 0) window.__match.splat(p, 0);
+      return false;
+    }, n, { timeout: 200000 * slow, polling: 100 });
+  await g(() => document.querySelector('[data-mode=splat]').click());
+  await page.waitForTimeout(300);
+  check((await text('[data-setting=time] output')) === '5 min' && (await text('[data-setting=score] output')) === '25', "Team Splat starts from 5 min and 25");
+  await step('score', 'first', 3);
+  await step('time', 'first', 5);
+  check((await text('[data-setting=time] output')) === '2 min' && (await text('[data-setting=score] output')) === '5', 'the steppers go down and stop at the end');
+  await start();
+  check(/first to 5/.test(await text('.scoreboard')) && (await state()).timeLeft < 120, `the HUD shows the target and clock (${await text('.scoreboard')})`);
+  await scoreTo(4);
+  const at4 = await state();
+  check(at4.phase === 'playing' && at4.scores.pink === 4, `the round goes on at ${at4.scores.pink}`);
+  await scoreTo(5);
+  await page.waitForSelector('.overlay.end', { timeout: 60000 });
+  check(/First to 5 paint-outs!/.test(await text('.overlay.end')) && /Pink team wins/.test(await text('.overlay.end')), 'the round ends at the chosen score');
+  await shot('settings-01-score-end');
+  await g(() => window.__match.pause());
+  await g(() => [...document.querySelectorAll('.end-buttons button')].at(-1).click());
+  await page.waitForSelector('[data-setting=score]', { timeout: 60000 });
+  await step('score', 'last', 5);
+  check((await text('[data-setting=score] output')) === 'No target' && /Most paint-outs after 2 min/.test(await text('.round-choices .hint')), `no target: ${await text('.round-choices .hint')}`);
+  await start();
+  check(/most wins/.test(await text('.scoreboard')) && (await g(() => window.__match.settings())).duration === 120, 'the HUD says the most wins');
+  await scoreTo(6);
+  const at6 = await state();
+  check(at6.phase === 'playing' && at6.scores.pink === 6, `no target: the round goes on at ${at6.scores.pink}`);
+  await g(() => window.__match.setTimeLeft(1));
+  await page.waitForSelector('.overlay.end', { timeout: 60000 });
+  check(/Time's up!/.test(await text('.overlay.end')), 'and ends when the time is up');
+  await g(() => window.__match.pause());
+  await g(() => [...document.querySelectorAll('.end-buttons button')].at(-1).click());
+  await page.waitForSelector('[data-setting=time]', { timeout: 60000 });
+  await step('time', 'last', 7);
+  check((await text('[data-setting=time] output')) === 'No limit' && (await text('[data-setting=score] output')) === '25', 'no time limit switches a target back on');
+  await g(() => document.querySelector('[data-testid=round-choices]').scrollIntoView({ block: 'center' }));
+  await shot('settings-02-no-limit');
+  await start();
+  const clock = await text('.scoreboard .clock strong');
+  check(clock === '∞' && (await g(() => window.__match.state().timeLeft)) === Infinity, `no limit shows as ${clock}`);
+  // A round without a limit still ends when whoever runs it says so.
+  await scoreTo(2);
+  await g(() => window.__match.pause());
+  await page.waitForSelector('[data-testid=end-round]', { timeout: 60000 });
+  check(/First to 25 paint-outs wins · no time limit/.test(await text('.overlay.pause .round-line')), `the pause card says what the round is played to (${await text('.overlay.pause .round-line')})`);
+  await shot('settings-03-pause');
+  await g(() => document.querySelector('[data-testid=end-round]').click());
+  await page.waitForTimeout(300);
+  check(!!(await page.$('.overlay.pause')) && /again/.test(await text('[data-testid=end-round]')), 'End round asks once more');
+  await g(() => document.querySelector('[data-testid=end-round]').click());
+  await page.waitForSelector('.overlay.end', { timeout: 60000 });
+  check(/Pink team wins/.test(await text('.overlay.end')) && /Round ended early/.test(await text('.overlay.end')), 'End round shows the results: the leaders win');
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForSelector('[data-setting=time]', { timeout: 60000 });
+  check((await text('[data-setting=time] output')) === 'No limit', 'the picks are remembered after a reload');
+}
+
 const waitGame = (t) => page.waitForFunction((t) => window.__match.state().elapsed >= t, t, { timeout: Math.max(120000, t * 4000) * slow, polling: 250 });
 
 try {
@@ -703,6 +989,11 @@ try {
   await page.waitForFunction(() => window.__match && window.__player && window.__paint, null, { timeout: 60000 });
   await page.waitForTimeout(3000);
   await shot('01-start-screen');
+
+  if (mode === 'hide' || mode === 'settings') {
+    await (mode === 'hide' ? hideJourney() : settingsJourney());
+    throw { journeyDone: true };
+  }
 
   // Pick the character on the start screen (its card), then check the store and the player agree.
   await page.evaluate((id) => document.querySelector(`[data-character=${id}]`)?.click(), character);
@@ -836,7 +1127,7 @@ try {
     check(!/kill|damage|\bdie\b|dead/i.test(r.text), 'the results screen uses friendly words only');
   }
 } catch (e) {
-  check(false, `ran to the end (${e.message.split('\n')[0]})`);
+  if (!e.journeyDone) check(false, `ran to the end (${e.message.split('\n')[0]})`);
 }
 
 check(problems.length === 0, `console clean apart from the two known warnings${problems.length ? `:\n  ${problems.slice(0, 10).join('\n  ')}` : ''}`);

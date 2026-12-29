@@ -5,6 +5,7 @@ import { activeGear } from '../game/gear/inventory';
 import type { MatchRuntime } from '../game/match/matchRuntime';
 import type { PaintRuntime } from '../game/paint/paintRuntime';
 import { isOut } from '../game/match/splatState';
+import { seekerMask } from '../game/match/hideState';
 import { invMessage, invSignature, worldMessage, worldSignature } from './gearSync';
 import { PositionHistory } from './hostRules';
 import { net } from './link';
@@ -74,9 +75,9 @@ export function NetHost({ match, runtime }: { match: MatchRuntime; runtime: Pain
         }
         net.eventsOut.push({ k: 'spawn', i: index, e: p.epoch, x: sp.position[0], y: sp.position[1], z: sp.position[2], yaw: r2(sp.yaw) });
       },
-      finished: (result, stats, flagStats) => {
+      finished: (result, stats, flagStats, hideStats) => {
         flush();
-        session.finished(result, stats, flagStats);
+        session.finished(result, stats, flagStats, hideStats);
       },
       skill: (kind, index, x, y, z, life) => {
         net.eventsOut.push({ k: 'skill', s: kind, i: index, x: r2(x), y: r2(y), z: r2(z), life: r2(life) });
@@ -122,7 +123,8 @@ export function NetHost({ match, runtime }: { match: MatchRuntime; runtime: Pain
       const p = match.participants[d.index];
       if (!p) continue;
       p.look.away = d.connected && d.away;
-      if (p.look.away && p.state.target.status !== 'out') p.state.shield = Math.max(p.state.shield, 0.5);
+      // (Hide-and-Seek has no such shield: a hider who left can still be found, so nobody is safe by leaving.)
+      if (p.look.away && !match.hide && p.state.target.status !== 'out') p.state.shield = Math.max(p.state.shield, 0.5);
     }
   });
 
@@ -182,6 +184,8 @@ export function NetHost({ match, runtime }: { match: MatchRuntime; runtime: Pain
       entityOf(match.participants[i], elapsed, activeGear(gear.people[i].inv), d ? d.connected : true, s.entities[i]);
     }
     flagsOf(match.flags, s.flags);
+    s.hidePhase = !match.hide ? 0 : match.hide.phase === 'hide' ? 1 : 2;
+    s.seekers = match.hide ? seekerMask(match.hide) : 0;
     net.sendGuests(encodeSnapshot(s, st.writer));
   });
   return null;

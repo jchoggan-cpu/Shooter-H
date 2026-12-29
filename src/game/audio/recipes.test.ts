@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { CHARACTERS } from '../characters/characters';
 import { LEVEL, renderTake, SOUND_IDS, soundDef, type SoundId } from './catalog';
 import { at, loudness, rng, SR, Svf } from './dsp';
+import { falloff, placeSound, type Placed } from './mixing';
+import { SWINGER_SOUNDS } from './playgroundSounds';
+import { SOUND } from '../../config/constants';
+import { SWINGER_KINDS } from '../world/swingers';
 import { SPEAKERS } from './voiceSounds';
 
 const length = (d: Float32Array) => {
@@ -125,6 +129,46 @@ describe('voices', () => {
   });
   it('every character has a sound for its own special move', () => {
     for (const c of CHARACTERS) expect(SOUND_IDS, c.id).toContain(`skill.${c.skill}`);
+  });
+});
+
+describe('Hide-and-Seek', () => {
+  it('every character has its own short giveaway noise, starting at once, that is still there half a map away', () => {
+    const heard = new Set<string>();
+    for (const who of SPEAKERS) {
+      const all = takes(`hide.noise.${who}`);
+      expect(all.length, who).toBeGreaterThanOrEqual(2);
+      for (const d of all) {
+        expect(length(d), who).toBeGreaterThan(0.25);
+        expect(length(d), who).toBeLessThan(0.8);
+        // A sharp start and some highs tell left from right; the middle survives the air (about 2800 Hz at 40 m).
+        const top = (v: Float32Array) => v.reduce((a, b) => Math.max(a, Math.abs(b)), 0);
+        expect(top(d.subarray(0, 0.05 * SR)), who).toBeGreaterThan(0.25 * top(d));
+        expect(share(d, 300, 2800), who).toBeGreaterThan(0.4);
+        expect(share(d, 1500, 15000), who).toBeGreaterThan(0.02);
+      }
+      heard.add(Array.from(all[0].subarray(1000, 1040), (v) => v.toFixed(3)).join());
+    }
+    expect(heard.size).toBe(SPEAKERS.length);
+  });
+  it('is placed: left and right differ, and it carries further than any voice', () => {
+    const def = soundDef('hide.noise.pip');
+    const out: Placed = { gain: 0, pan: 0, lowpass: 0 };
+    const me = { x: 0, y: 0, z: 0, yaw: 0 };
+    const right = placeSound(out, me, 40, 0, -5, def).pan;
+    expect(right).toBeGreaterThan(0.6);
+    expect(out.gain).toBeGreaterThan(SOUND.silence * 10);
+    expect(placeSound(out, me, -40, 0, -5, def).pan).toBeCloseTo(-right, 5);
+    expect(falloff(40, def.near, def.far)).toBeGreaterThan(3 * falloff(40, soundDef('voice.pip.out').near, soundDef('voice.pip.out').far));
+  });
+});
+
+describe('the playground', () => {
+  it('everything that moves has a sound; the bell rings on, the creaks are dry', () => {
+    for (const k of Object.keys(SWINGER_KINDS) as (keyof typeof SWINGER_KINDS)[]) expect(SOUND_IDS, k).toContain(SWINGER_SOUNDS[k]);
+    for (const d of takes('play.bell')) expect(length(d)).toBeGreaterThan(0.7);
+    for (const d of takes('play.creak')) expect(length(d)).toBeLessThan(0.75);
+    expect(length(renderTake('play.trapdoor', 0))).toBeGreaterThan(0.6);
   });
 });
 

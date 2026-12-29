@@ -229,7 +229,7 @@ describe('room codes', () => {
 describe('names people see', () => {
   it('online, rude ones become Player and ordinary ones stay', () => {
     for (const n of ['shit', 'sh1t', 'F U C K', 'f.u.c.k', 'b1tch']) expect([n, cleanName(n, true)]).toEqual([n, 'Player']);
-    for (const n of ['Piper', 'Camryn', 'Jason', 'Alex', 'Cassandra', 'Mr Bass', 'Titan', 'Hancock', 'Ana Lee', 'Ana Lopez', 'Shi Tao', 'Analise', 'Dickson', 'J J', 'A B C']) expect(cleanName(n, true)).toBe(n);
+    for (const n of ['Sunny', 'Robin', 'Casey', 'Alex', 'Cassandra', 'Mr Bass', 'Titan', 'Hancock', 'Ana Lee', 'Ana Lopez', 'Shi Tao', 'Analise', 'Dickson', 'J J', 'A B C']) expect(cleanName(n, true)).toBe(n);
   });
   it('at home every name stays as typed', () => {
     expect(cleanName('sh1t')).toBe('sh1t');

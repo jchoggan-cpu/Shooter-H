@@ -30,7 +30,8 @@ export type FlagGoalKind = 'grab' | 'carry' | 'return' | 'stop' | 'escort' | 'de
 
 export interface FlagGoal {
   active: boolean;
-  kind: FlagGoalKind;
+  /** 'search': Hide-and-Seek's next place to check (hideBots.ts) comes the same way. */
+  kind: FlagGoalKind | 'search';
   x: number;
   y: number;
   z: number;

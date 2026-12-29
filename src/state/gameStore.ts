@@ -1,7 +1,9 @@
 import { create } from 'zustand';
-import { CTF, FFA, MATCH, PAINT, type BotLevelId, type QualityTier } from '../config/constants';
+import { FFA, HIDE, MATCH, PAINT, type BotLevelId, type QualityTier } from '../config/constants';
 import { DEFAULT_CHARACTER, getCharacter, isCharacterId, playerHitsToOut, type CharacterId } from '../game/characters/characters';
 import type { MatchWinner } from '../game/match/matchState';
+import { changeSettings, cleanSettings, defaultSettings, playedSettings, settingsLimits, type RoundSettings } from '../game/match/roundSettings';
+import { freshTurns, pickSeekers } from '../game/match/hideTurns';
 import type { TeamId } from '../game/world/mapTypes';
 import { DEFAULT_MAP_ID, getMap } from '../game/world/maps';
 import { onceReady, sceneReady } from '../game/world/sceneGate';
@@ -46,17 +48,18 @@ function initialName(): string {
 export type GameMode = 'team' | 'practice';
 /**
  * The rules a round is played by: `'splat'` Team Splat (paint-outs score for the team, the default), `'flag'` Capture
- * the Flag (captures score) or `'ffa'` Free-for-All (no teams: each paint-out scores for the shooter). Picked on the
- * start screen and remembered on the device; more modes can be added here.
+ * the Flag (captures score), `'ffa'` Free-for-All (no teams: each paint-out scores for the shooter) or `'hide'`
+ * Hide-and-Seek (seekers against hiders; whoever is found becomes a seeker). Picked on the start screen and remembered
+ * on the device; more modes can be added here.
  */
-export type MatchMode = 'splat' | 'flag' | 'ffa';
-export const MATCH_MODES: readonly MatchMode[] = ['splat', 'flag', 'ffa'];
+export type MatchMode = 'splat' | 'flag' | 'ffa' | 'hide';
+export const MATCH_MODES: readonly MatchMode[] = ['splat', 'flag', 'ffa', 'hide'];
 export const isMatchMode = (v: unknown): v is MatchMode => MATCH_MODES.includes(v as MatchMode);
-/** Whether a mode has teams (Free-for-All has none: everyone is on their own). */
 /**
- * A mode's round settings: the score to win, the round length, its name, whether a paint-out scores
- * (`paintOutsScore`) and whether points go to each place instead of a team (`perPlace`). MatchRuntime spreads these
- * into its match rules, so a new mode is one more entry here (plus its own rules file).
+ * A mode's rules: the score to win and the round length (its defaults, or with the round's settings; Infinity: no
+ * target, no limit), its name, whether a paint-out scores (`paintOutsScore`) and whether points go to each place instead
+ * of a team (`perPlace`). MatchRuntime copies these into its match rules, so a new mode is one more entry here (plus its
+ * own rules file).
  */
 export interface ModeRules {
   scoreToWin: number;
@@ -65,12 +68,31 @@ export interface ModeRules {
   paintOutsScore: boolean;
   perPlace: boolean;
 }
-const MODE_RULES: Record<MatchMode, ModeRules> = {
-  splat: { scoreToWin: MATCH.scoreToWin, duration: MATCH.duration, name: 'Team Splat', paintOutsScore: true, perPlace: false },
-  flag: { scoreToWin: CTF.capturesToWin, duration: CTF.duration, name: 'Capture the Flag', paintOutsScore: false, perPlace: false },
-  ffa: { scoreToWin: FFA.scoreToWin, duration: FFA.duration, name: 'Free-for-All', paintOutsScore: true, perPlace: true },
+const MODE_RULES: Record<MatchMode, Pick<ModeRules, 'name' | 'paintOutsScore' | 'perPlace'>> = {
+  splat: { name: 'Team Splat', paintOutsScore: true, perPlace: false },
+  flag: { name: 'Capture the Flag', paintOutsScore: false, perPlace: false },
+  ffa: { name: 'Free-for-All', paintOutsScore: true, perPlace: true },
+  hide: { name: 'Hide-and-Seek', paintOutsScore: false, perPlace: false },
 };
-export const modeRules = (mode: MatchMode): ModeRules => MODE_RULES[mode] ?? MODE_RULES.splat;
+export function modeRules(mode: MatchMode, settings?: RoundSettings): ModeRules {
+  const m = MODE_RULES[mode] ? mode : 'splat';
+  return { ...MODE_RULES[m], ...settingsLimits(settings ?? defaultSettings(m)) };
+}
+
+const SETTINGS_KEY = 'splat-squad:roundSettings';
+/** Each mode's length and target, as last picked on this device. */
+function initialSettings(): Record<MatchMode, RoundSettings> {
+  let saved: Partial<Record<MatchMode, unknown>> = {};
+  try {
+    saved = (JSON.parse(globalThis.localStorage?.getItem(SETTINGS_KEY) ?? '{}') as typeof saved | null) ?? {};
+  } catch {
+    // Storage blocked or garbled: the defaults.
+  }
+  return { splat: cleanSettings('splat', saved.splat), flag: cleanSettings('flag', saved.flag), ffa: cleanSettings('ffa', saved.ffa), hide: cleanSettings('hide', saved.hide) };
+}
+
+/** Hide-and-Seek on one device: whose turn it is to seek, for as long as the page is open. */
+const soloTurns = freshTurns();
 
 /** The match mode saved on this device (`splat-squad:matchMode`), or `?matchMode=` for one visit. */
 function initialMatchMode(): MatchMode {
@@ -151,7 +173,7 @@ export interface BoardRow {
 
 export interface MatchResult {
   winner: MatchWinner;
-  endReason: 'score' | 'time';
+  endReason: 'score' | 'time' | 'host';
   scores: Record<TeamId, number>;
   awards: AwardLine[];
   /** The player's own numbers. */
@@ -162,6 +184,29 @@ export interface MatchResult {
   /** Free-for-All: everyone ranked (best first), and this device's place index in it (-1: only watching). */
   ranking?: RankLine[];
   myIndex?: number;
+  /** Hide-and-Seek: who was still hidden at the end, and this player's own round. */
+  stillHidden?: string[];
+  hideMine?: HideMine;
+}
+
+/** Hide-and-Seek, one player's round: how many they found, how long they stayed hidden (s; -1: started as a seeker). */
+export interface HideMine {
+  finds: number;
+  hiddenFor: number;
+}
+
+/** The Hide-and-Seek HUD (null in other modes): the phase, this player's part, and how many are still hidden. */
+export interface HideHud {
+  phase: 'hide' | 'seek';
+  /** 'watcher': a host that only runs the game. */
+  role: 'hider' | 'seeker' | 'watcher';
+  hidden: number;
+  seekers: number;
+  /** Bumped when anyone's role changes, so names and colours are drawn again; and who seeks, one bit per place. */
+  serial: number;
+  mask: number;
+  /** This hider has been down in the tunnels so long that they had better come up (hideState.ts). */
+  heard: boolean;
 }
 
 /** One flag as the Capture the Flag HUD shows it: at home, carried (by whom), or dropped (whole seconds left). */
@@ -267,6 +312,12 @@ export interface GameState {
   /** The mode of the round being played (set by startMatch from `matchMode`, then by the match itself; a home Wi-Fi
    *  round takes the host's lobby pick). The HUD, get-ready, pause and results screens read this, not `matchMode`. */
   roundMode: MatchMode;
+  /** The round's length and target (the host's in a round together), and this device's own picks per mode. */
+  roundSettings: RoundSettings;
+  settings: Record<MatchMode, RoundSettings>;
+  /** Hide-and-Seek: the places that start as seekers on one device, and what the HUD shows. */
+  startSeekers: number[];
+  hide: HideHud | null;
   /** Capture the Flag only: both flags and the player's part (written on changes). */
   flags: FlagHud;
   /** Free-for-All only: everyone's points, best first (written when they change), and this device's place index. */
@@ -319,7 +370,10 @@ export interface GameState {
   setSkill: (skill: Partial<SkillHud>) => void;
   /** Starts a fresh Team Splat match with the chosen options. */
   /** Starts a team round; `mode`: a home Wi-Fi round's mode (the host's), else this device's `matchMode` on one device. */
-  startMatch: (mode?: MatchMode) => void;
+  startMatch: (mode?: MatchMode, settings?: RoundSettings) => void;
+  /** Changes one mode's length or target (remembered on the device). */
+  setSettings: (mode: MatchMode, change: Partial<RoundSettings>) => void;
+  setHide: (hide: HideHud | null) => void;
   endMatch: (result: MatchResult) => void;
   backToMenu: () => void;
   setScores: (scores: Record<TeamId, number>) => void;
@@ -378,6 +432,10 @@ export const useGameStore = create<GameState>()((set) => ({
   myIndex: 0,
   myPaint: PAINT.color,
   roundMode: 'splat',
+  roundSettings: defaultSettings('splat'),
+  settings: initialSettings(),
+  startSeekers: [],
+  hide: null,
   characterId: startCharacter,
   thirdPerson: false,
   skill: { cooldown: 0, active: false, uses: 0 },
@@ -434,32 +492,52 @@ export const useGameStore = create<GameState>()((set) => ({
   },
   toggleThirdPerson: () => set((s) => ({ thirdPerson: !s.thirdPerson })),
   setSkill: (skill) => set((s) => ({ skill: { ...s.skill, ...skill } })),
-  startMatch: (round) =>
+  setSettings: (mode, change) =>
+    set((s) => {
+      const settings = { ...s.settings, [mode]: changeSettings(mode, s.settings[mode], change) };
+      try {
+        globalThis.localStorage?.setItem(SETTINGS_KEY, JSON.stringify(settings));
+      } catch {
+        // Not saved; it still holds for this visit.
+      }
+      return { settings };
+    }),
+  setHide: (hide) => set({ hide }),
+  startMatch: (round, given) => {
+    const now = useGameStore.getState();
+    // Hide-and-Seek on one device: the next seekers (worked out once per round, never while rendering).
+    const solo = now.net.role === 'solo' && (round ?? now.matchMode) === 'hide';
+    const startSeekers = solo ? pickSeekers(soloTurns, ['me', ...Array.from({ length: now.ffaSize - 1 }, () => null)], now.settings.hide.seekers) : [];
     set((s) => {
       // The round's mode: given (a home Wi-Fi round's, from the host), this device's pick on one device, else the
       // round's mode so far (never this device's own pick on a guest).
       const mode = round ?? (s.net.role === 'solo' ? s.matchMode : s.roundMode);
+      const settings = cleanSettings(mode, given ?? (s.net.role === 'solo' ? playedSettings(mode, s.settings[mode], s.ffaSize) : s.roundSettings));
       return {
       mode: 'team',
       phase: 'playing',
       matchLocked: s.pointerLocked,
       matchId: s.matchId + 1,
       scores: { pink: 0, teal: 0 },
-      clock: modeRules(mode).duration,
+      clock: mode === 'hide' ? settings.hide : modeRules(mode, settings).duration,
       feed: [],
       flags: freshFlagHud(),
       board: [],
       roundMode: mode,
+      roundSettings: settings,
+      startSeekers,
+      hide: null,
       me: freshMe(playerHitsToOut(getCharacter(s.characterId), s.handicap)),
       result: null,
-      paintShots: getCharacter(s.characterId).tankSize,
+      paintShots: mode === 'hide' ? HIDE.tankSize : getCharacter(s.characterId).tankSize,
       refilling: false,
       skill: { cooldown: 0, active: false, uses: s.skill.uses },
       gear: freshGearHud(),
       };
-    }),
+    });
+  },
   endMatch: (result) => set({ phase: 'over', result }),
-  backToMenu: () => set({ phase: 'setup', result: null }),
+  backToMenu: () => set({ phase: 'setup', result: null, hide: null }),
   setScores: (scores) => set({ scores }),
   setClock: (clock) => set({ clock }),
   setFeed: (feed) => set({ feed }),

@@ -5,6 +5,7 @@ import { sceneReady } from '../game/world/sceneGate';
 import { EndScreen } from './EndScreen';
 import { Crosshair, GearCard, SkillBadge, TankMeter } from './HudParts';
 import { PauseScreen, ReadyScreen, StartScreen } from './StartScreen';
+import { SeekerCover } from './HideHud';
 import { TeamHud } from './TeamHud';
 import { TouchControls } from './TouchControls';
 import { HostLeftCard, NetPlaying } from './NetScreens';
@@ -17,6 +18,16 @@ import { useNetUi } from '../net/session';
  * with the touch controls over it on phones and tablets.
  */
 export function Overlay({ onStart }: { onStart: () => void }) {
+  return (
+    <>
+      {/* Hide-and-Seek: under every card and the touch controls, so pausing never uncovers a seeker's eyes. */}
+      <SeekerCover />
+      <Screens onStart={onStart} />
+    </>
+  );
+}
+
+function Screens({ onStart }: { onStart: () => void }) {
   const locked = useGameStore((s) => s.pointerLocked);
   const mode = useGameStore((s) => s.mode);
   const phase = useGameStore((s) => s.phase);

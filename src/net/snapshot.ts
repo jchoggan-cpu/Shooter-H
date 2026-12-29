@@ -183,5 +183,11 @@ export function guestResult(m: OverMsg, me: number): MatchResult {
     result.ranking = m.ranking ?? [];
     result.myIndex = me;
   }
+  if (m.mode === 'hide') {
+    const [finds, hiddenFor] = m.hideStats?.[me] ?? [0, -1];
+    result.mode = 'hide';
+    result.stillHidden = m.stillHidden ?? [];
+    result.hideMine = { finds, hiddenFor };
+  }
   return result;
 }

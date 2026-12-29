@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { TARGETS } from '../config/constants';
+import { HIDE, TARGETS } from '../config/constants';
 import { GEAR_DEFS, type GearId } from '../game/gear/gearDefs';
 import { gearIconUrl } from '../game/gear/gearIcons';
 import { getCharacter, SKILLS } from '../game/characters/characters';
@@ -21,7 +21,7 @@ export function Crosshair() {
 export function TankMeter() {
   const starterShots = useGameStore((s) => s.paintShots);
   const starterRefilling = useGameStore((s) => s.refilling);
-  const tankSize = useGameStore((s) => getCharacter(s.characterId).tankSize);
+  const tankSize = useGameStore((s) => (s.hide ? HIDE.tankSize : getCharacter(s.characterId).tankSize));
   const gear = useGameStore((s) => s.gear);
   const myPaint = useGameStore((s) => s.myPaint);
   const onMain = gear.active === 'main' && !!gear.main;

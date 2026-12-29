@@ -342,6 +342,100 @@ export const FFA = {
   lanes: 5,
 } as const;
 
+/**
+ * What the host (or the one-device player) may pick for a round (match/roundSettings.ts): the length in seconds and the
+ * score to win, 0 for "no limit" / "no target" (never both). A round's settings from another device are kept inside
+ * `minTime`..`maxTime` and 1..`maxScore`. Hide-and-Seek has a time to hide, a time to seek and how many seekers.
+ */
+export const ROUND_OPTIONS = {
+  times: [120, 180, 300, 480, 600, 900, 0] as readonly number[],
+  paintOuts: [5, 10, 15, 25, 40, 0] as readonly number[],
+  captures: [1, 3, 5, 7, 0] as readonly number[],
+  seekTimes: [120, 180, 300, 480] as readonly number[],
+  hideTimes: [15, 30, 45, 60] as readonly number[],
+  seekers: [1, 2, 3] as readonly number[],
+  minTime: 20,
+  /** The longest a round can be set to; online also what "No limit" comes to. */
+  maxTime: 1800,
+  minHide: 5,
+  maxHide: 120,
+  maxScore: 200,
+} as const;
+
+/** Hide-and-Seek (the `'hide'` game mode; rules in match/hideState.ts, bots in bots/hideBots.ts). */
+export const HIDE = {
+  /** Defaults: seconds to hide, seconds to seek, seekers. */
+  hideTime: 30,
+  seekTime: 180,
+  seekers: 1,
+  /** The "Found!" moment before someone found plays on as a seeker (s). */
+  foundTime: 2.5,
+  /** The seekers' paint: a small tank that refills slowly and a calmer rate, so spraying every corner costs time. */
+  tankSize: 8,
+  reloadTime: 3,
+  rateShare: 0.6,
+  /** Hiders make a small noise: the first `noiseFirst` s or more into the seeking (spread by place), then every
+   *  `noiseEvery` s, more and more often, down to every `noiseLate` s at the end (give or take `noiseJitter`). In the last
+   *  `pingShare` of the time (at least `pingLast` s) it also shows the seekers a short ping. */
+  noiseFirst: 14,
+  noiseEvery: 22,
+  noiseLate: 10,
+  noiseJitter: 2,
+  pingShare: 1 / 3,
+  pingLast: 30,
+  pingTime: 1.8,
+  /** Down in a map's tunnels: a noise (with a ping) this often (s), heard through the ground, and after `belowTime` s of
+   *  seeking time in one go down there the tunnels give the hider away: found. A warning comes `belowWarn` s before;
+   *  `belowGrace` s up in the open starts the count over. */
+  belowEvery: 7,
+  belowTime: 45,
+  belowWarn: 15,
+  belowGrace: 4,
+  /** The only seeker's device is gone: a paint-bot takes over after this long (s) instead of `NET.awayTimeout`. */
+  loneSeekerAway: 8,
+  /** A close call: a seeker came within `closeIn` m of a hider and went `closeOut` m away without finding them. */
+  closeIn: 4,
+  closeOut: 8,
+  /** Hiders never start within this distance of the seekers' start (m), when the map has other spots. */
+  startApart: 14,
+  /** Someone found plays on from the nearest walkable spot within this many cells and `foundRise` m of height. */
+  foundRing: 3,
+  foundRise: 1.2,
+  /** How long the role banner stays (s). */
+  bannerTime: 4,
+  /** Hiding spots for bots: how many, how far apart (m), how far a node looks each way (cells), nodes scored a step. */
+  spots: 48,
+  spotApart: 5,
+  spotLook: 12,
+  nodesPerStep: 500,
+  /** More places for seeker bots to check, spread over the whole map. */
+  roamPoints: 24,
+  /** Seeker bots: a place within `checkRadius` m counts as checked. */
+  checkRadius: 3.5,
+  /** ...and one walking this close (m) to a ball pit looks into it. */
+  pitGlance: 2,
+  /** Hider bots: a seeker within `alertRange` m worries them; they move on only after `calmTime` s in a spot. */
+  alertRange: 11,
+  calmTime: 6,
+  /**
+   * Per bot level. Seekers: how far they notice anyone (m), seconds of clear sight it takes (more for someone far or
+   * keeping still), how far they hear noises (m), how often they follow one, how far off they guess it (m), seconds
+   * spent looking round at each place. Hiders: the share of the best spots they pick among (smaller is choosier),
+   * seconds to react when spotted, chance a second to slip away while a seeker nearby looks elsewhere.
+   */
+  /** The levels below are for a map `botsSize` m across; on a smaller one everyone is close by, so seeker bots take longer to
+   *  notice (by the ratio to the power of `smallMap`) and follow fewer noises. */
+  botsSize: 100,
+  smallMap: 1.3,
+  /** Maps whose rounds came out one-sided all the same (offline model): how much more easily than elsewhere seeker bots notice there. */
+  mapEase: { mall: 0.75, training: 1.15 } as Record<string, number>,
+  bots: {
+    rookie: { view: 14, notice: 1.1, hear: 28, follow: 0.6, hearError: 7, lookTime: 3, spotShare: 1, react: 1.4, slip: 0.02 },
+    buddy: { view: 17, notice: 1.08, hear: 28, follow: 0.6, hearError: 6, lookTime: 2.6, spotShare: 0.6, react: 0.8, slip: 0.08 },
+    tricky: { view: 19, notice: 1.06, hear: 32, follow: 0.62, hearError: 5, lookTime: 2.3, spotShare: 0.35, react: 0.4, slip: 0.2 },
+  },
+} as const;
+
 /** Paint-bots: body, movement and thinking. Per-level numbers are in BOT_LEVELS. */
 export const BOTS = {
   /** Capsule radius and total height (m) of a medium bot: a little slimmer and shorter than the player (a chunky
@@ -699,19 +793,30 @@ export const ANIM = {
   crouchPhase: 0,
   /** Locomotion clips never play faster than this (beyond it the feet would blur; a little slide is kinder). */
   maxTimeScale: 2.2,
+  /** How fast the standing loops' weights change (1/s): setting off, stopping and turning on the spot never pop. */
+  gaitFade: 14,
   /** How fast state weights (crouch, air, aim, landing) ease (1/s). */
   fade: 12,
   /** Below this speed (m/s) a character stands; the body then turns in place to follow the aim once it is more than
    *  `turnStart` off (radians), at `turnRate` rad/s, shuffling its feet, until within `turnStop`. */
   standSpeed: 0.25,
-  turnStart: 0.9,
+  turnStart: 0.8,
   turnStop: 0.08,
   turnRate: 7,
   /** Moving sideways the hips turn towards the walk direction by up to this much (radians) while the chest keeps
    *  facing the aim; walking backwards plays the loop in reverse. */
   maxHipTwist: 1.0,
+  /** While moving the lower body eases round to the aim (1/s) at up to this speed (rad/s); the hips' sideways twist
+   *  changes at up to `twistRate`. The chest is never drawn more than `maxChestTurn` off the hips: past that the
+   *  lower body is pulled round with it. */
+  followEase: 12,
+  followRate: 10,
+  twistRate: 7,
+  maxChestTurn: 0.85,
+  /** Moving further than this in one frame (m) is a teleport: the whole body faces the aim at once. */
+  snapJump: 3,
   /** Head look-at limits (radians) and how much of the turn the neck takes (the head takes the rest). */
-  lookYaw: 1.1,
+  lookYaw: 0.7,
   lookPitch: 0.6,
   lookNeckShare: 0.4,
   /** Recoil kick per shot (upper-body lean back, radians) and its recovery (1/s). */
@@ -728,6 +833,17 @@ export const ANIM = {
   detailDistance: 28,
   halfRateDistance: 40,
   quarterRateDistance: 70,
+} as const;
+
+/**
+ * How finely characters are drawn, per graphics tier (characters/surfaces.ts): fur layers above the skin (0: the fur
+ * is only painted on), and whether surface patterns are blended over three directions (else the nearest one).
+ * Beyond `furDistance` (m) from the camera fur layers are not drawn.
+ */
+export const CHARACTER_DETAIL = {
+  high: { shells: 6, blend: true, furDistance: 22 },
+  medium: { shells: 3, blend: false, furDistance: 12 },
+  low: { shells: 0, blend: false, furDistance: 0 },
 } as const;
 
 /** Spring bones: ears, tails, antennas, hats, propellers (characters/springs.ts). */
@@ -1045,7 +1161,7 @@ export const NET = {
   /** WebSocket path on the same port as the game. */
   path: '/net',
   /** Bumped when messages change shape: an old page and a new host refuse each other politely. */
-  version: 4,
+  version: 5,
   /** Everyone in one game, the host included (two teams of four). */
   maxPlayers: 8,
   /** Longest name a player can pick (characters). */
@@ -1227,6 +1343,8 @@ export const SOUND = {
   sameHit: 0.5,
   /** Someone hit again within this long (s) says nothing new. */
   hitVoiceGap: 0.75,
+  /** A swing, bell or spring pushed again within this long (s) makes no new noise. */
+  swingerGap: 0.45,
   /** Footsteps: metres per step standing still-ish, more per m/s of speed; and slower than `minSpeed` makes none. */
   stride: 0.95,
   stridePerSpeed: 0.155,

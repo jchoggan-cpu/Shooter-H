@@ -9,6 +9,8 @@ import {
   type Texture,
 } from 'three';
 import { stylize } from '../paint/stylize';
+import { CHARACTER_DETAIL } from '../../config/constants';
+import { surfaced } from './surfaces';
 import type { BotFace } from './botVariants';
 import type { MaterialKind } from './looks';
 
@@ -17,16 +19,22 @@ import type { MaterialKind } from './looks';
  * vertex colours, so one material serves every accessory). The skinned body uses flat colours per triangle for crisp
  * toy-like seams between the hoodie, the gloves and the shoes.
  */
-const RIM = { rimColor: '#ffe6c4', rimStrength: 0.45, rimPower: 2.6 };
+const RIM = { rimColor: '#ffe6c4', rimStrength: 0.45, rimPower: 2.8 };
 
-let shared: Record<MaterialKind, Material> | null = null;
+type Detail = Parameters<typeof surfaced>[1];
+/** `furry` is `toy` with hair layers, for springy parts that have them. */
+export type PartMaterials = Record<MaterialKind | 'furry', Material>;
+const shared = new Map<Detail, PartMaterials>();
 
-/** The accessory materials (one set per page). */
-export function partMaterials(): Record<MaterialKind, Material> {
-  if (shared) return shared;
-  shared = {
-    toy: stylize(new MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0, side: DoubleSide }), RIM),
-    shiny: stylize(new MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.75, envMapIntensity: 1.4 }), RIM),
+/** The accessory materials (one set per page and level of detail). */
+export function partMaterials(detail: Detail = CHARACTER_DETAIL.low): PartMaterials {
+  const hit = shared.get(detail);
+  if (hit) return hit;
+  const toy = () => stylize(new MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0, side: DoubleSide }), RIM);
+  const set: PartMaterials = {
+    toy: surfaced(toy(), detail),
+    furry: surfaced(toy(), detail, { hair: true }),
+    shiny: surfaced(stylize(new MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.75, envMapIntensity: 1.4 }), RIM), detail),
     eyes: new MeshStandardMaterial({ vertexColors: true, roughness: 0.08, metalness: 0, envMapIntensity: 1.6 }),
     glow: new MeshStandardMaterial({ vertexColors: true, roughness: 0.3, emissive: '#ffffff', emissiveIntensity: 0.45 }),
     glass: stylize(
@@ -35,7 +43,7 @@ export function partMaterials(): Record<MaterialKind, Material> {
     ),
   };
   // The emissive glow follows the vertex colour (a red antenna ball glows red).
-  const glow = shared.glow as MeshStandardMaterial;
+  const glow = set.glow as MeshStandardMaterial;
   glow.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <emissivemap_fragment>',
@@ -43,18 +51,32 @@ export function partMaterials(): Record<MaterialKind, Material> {
     );
   };
   glow.customProgramCacheKey = () => 'char-glow';
-  return shared;
+  // Glass is nearly clear seen straight on and thicker toward its edge.
+  const glass = set.glass as MeshStandardMaterial;
+  const rimmed = glass.onBeforeCompile;
+  glass.onBeforeCompile = (shader, renderer) => {
+    rimmed.call(glass, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      'diffuseColor.a = mix( 0.1, 0.72, pow( 1.0 - clamp( dot( normal, normalize( vViewPosition ) ), 0.0, 1.0 ), 2.0 ) );\n#include <opaque_fragment>',
+    );
+  };
+  const glassKey = glass.customProgramCacheKey();
+  glass.customProgramCacheKey = () => `${glassKey}:edge`;
+  shared.set(detail, set);
+  return set;
 }
 
 /**
  * The skinned body's material: vertex colours shown flat per triangle (crisp seams), multiplied by `tint` (bots use
- * it for a lighter or darker shell). One per character instance, so a tint never leaks to another.
+ * it for a lighter or darker shell). One per character instance, so a tint never leaks to another. `hair`: its
+ * geometry has hair layers.
  */
-export function bodyMaterial(tint = '#ffffff'): MeshStandardMaterial {
-  const m = stylize(new MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0, color: new Color(tint) }), RIM);
-  const stylized = m.onBeforeCompile;
+export function bodyMaterial(tint = '#ffffff', detail: Detail = CHARACTER_DETAIL.low, hair = false): MeshStandardMaterial {
+  const m = surfaced(stylize(new MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0, color: new Color(tint) }), RIM), detail, { hair });
+  const patched = m.onBeforeCompile;
   m.onBeforeCompile = (shader, renderer) => {
-    stylized.call(m, shader, renderer);
+    patched.call(m, shader, renderer);
     const flat = (src: string) => src.replace('#include <color_pars_vertex>', '#if defined( USE_COLOR )\nflat varying vec4 vColor;\n#endif').replace('#include <color_pars_fragment>', '#if defined( USE_COLOR )\nflat varying vec4 vColor;\n#endif');
     shader.vertexShader = flat(shader.vertexShader);
     shader.fragmentShader = flat(shader.fragmentShader);

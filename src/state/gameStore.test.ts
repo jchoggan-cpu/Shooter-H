@@ -199,7 +199,7 @@ describe('game store: match modes', () => {
     expect(modeRules('splat')).toEqual({ scoreToWin: MATCH.scoreToWin, duration: MATCH.duration, name: 'Team Splat', paintOutsScore: true, perPlace: false });
     expect(modeRules('flag')).toEqual({ scoreToWin: CTF.capturesToWin, duration: CTF.duration, name: 'Capture the Flag', paintOutsScore: false, perPlace: false });
     expect(modeRules('ffa')).toEqual({ scoreToWin: FFA.scoreToWin, duration: FFA.duration, name: 'Free-for-All', paintOutsScore: true, perPlace: true });
-    expect(MATCH_MODES).toEqual(['splat', 'flag', 'ffa']);
+    expect(MATCH_MODES).toEqual(['splat', 'flag', 'ffa', 'hide']);
     expect(isMatchMode('flag')).toBe(true);
     expect(isMatchMode('ffa')).toBe(true);
   });

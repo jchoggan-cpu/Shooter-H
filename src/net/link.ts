@@ -1,4 +1,4 @@
-import { NET, PAINT, SKILL_TUNING } from '../config/constants';
+import { HIDE, NET, PAINT, SKILL_TUNING } from '../config/constants';
 import { getCharacter, isCharacterId } from '../game/characters/characters';
 import type { Special } from '../game/characters/CharacterRig';
 import type { GearId } from '../game/gear/gearDefs';
@@ -6,6 +6,7 @@ import { InterpBuffer, HostClock } from './interpolation';
 import { PoseClock, PositionHistory, ShotGate, SkillGate } from './hostRules';
 import { PoseGuard, type GuardLimits } from './poseGuard';
 import type { MatchMode } from '../state/gameStore';
+import type { RoundSettings } from '../game/match/roundSettings';
 import { freshEntity, type ActMsg, type EntityState, type FireMsg, type NetEvent, type RosterMsg, type ShotMsg } from './protocol';
 
 /**
@@ -66,6 +67,7 @@ export interface MatchSetup {
   started: boolean;
   /** The round's game mode (from the lobby options, in the round start). */
   mode: MatchMode;
+  settings: RoundSettings;
 }
 
 const interpOpts = { maxExtrapolate: NET.maxExtrapolate, maxGap: NET.maxGap };
@@ -84,7 +86,7 @@ export class NetLink {
   /** While the host launches paint for a guest's own fire event (that guest already drew it). */
   forGuest = false;
   /** Host: guests' fire events taken, and refused by kind (for the test hooks and the smoke's report). */
-  readonly fireStats = { ok: 0, rate: 0, tank: 0, reach: 0, gear: 0, pause: 0, lastWantMs: 0, lastRewindMs: 0, pads: 0, padsRefused: 0, skillsRefused: 0 };
+  readonly fireStats = { ok: 0, rate: 0, tank: 0, reach: 0, gear: 0, role: 0, pause: 0, lastWantMs: 0, lastRewindMs: 0, pads: 0, padsRefused: 0, skillsRefused: 0 };
   /** While the host launches a guest's shot: how far back (s) its hits are judged (lag compensation). */
   rewind = 0;
   /** The most it rewinds (s): `NET.maxRewind`; the smoke test raises it, as SwiftShader pages answer seconds late. */
@@ -155,7 +157,7 @@ export class NetLink {
   }
 
   /** Host: a drive for each guest's place in the roster. */
-  makeDrives(roster: readonly RosterMsg[], me: number, limits: GuardLimits): void {
+  makeDrives(roster: readonly RosterMsg[], me: number, limits: GuardLimits, mode: MatchMode = 'splat'): void {
     this.drives.clear();
     roster.forEach((r, index) => {
       if (!r.human || index === me) return;
@@ -165,7 +167,7 @@ export class NetLink {
         buffer: new InterpBuffer(NET.bufferSize, interpOpts),
         guard: new PoseGuard(limits),
         clock: new PoseClock(),
-        gate: new ShotGate(gateRules(r.character)),
+        gate: new ShotGate(gateRules(r.character, mode)),
         epoch: 0,
         connected: true,
         away: false,
@@ -209,11 +211,13 @@ export class NetLink {
 }
 
 /** A guest's Paint Popper as its character has it (for the host's fire check). */
-function gateRules(character: string | null) {
+function gateRules(character: string | null, mode: MatchMode) {
   const c = character && isCharacterId(character) ? getCharacter(character) : null;
   // Overclock fires faster for a while: allowed all the time (the check is generous by design).
   const boost = c?.skill === 'overclock' ? SKILL_TUNING.overclockBoost : 1;
-  return { tankSize: c?.tankSize ?? PAINT.tankSize, fireRate: (c?.fireRate ?? PAINT.fireRate) * boost, reloadTime: PAINT.reloadTime };
+  const fireRate = (c?.fireRate ?? PAINT.fireRate) * boost;
+  if (mode === 'hide') return { tankSize: HIDE.tankSize, fireRate: fireRate * HIDE.rateShare, reloadTime: HIDE.reloadTime };
+  return { tankSize: c?.tankSize ?? PAINT.tankSize, fireRate, reloadTime: PAINT.reloadTime };
 }
 
 export const net = new NetLink();

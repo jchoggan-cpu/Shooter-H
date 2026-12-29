@@ -570,7 +570,7 @@ export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {
         const p = c.bone(bone);
         const arm = bone.startsWith('upper');
         const side = bone.endsWith('L') ? 1 : -1;
-        const loop = arm ? ring(c, add(p, side * 0.1, 0, 0), ['upperArm', 'torso'], [0, 1, 0], [0, 0, 1], 18, 0.15) : ring(c, add(p, 0, -0.17, 0), ['thigh'], undefined, undefined, 18, 0.13);
+        const loop = arm ? ring(c, add(p, side * 0.1, 0, 0), ['upperArm', 'torso'], [0, 1, 0], [0, 0, 1], 18, 0.15) : ring(c, add(p, 0, -0.14, 0), ['thigh'], undefined, undefined, 24, 0.13);
         c.worn((s) => s.as('rubber').strap(loop, 0.05, 0.018, '#ff7b29', true));
       }
       // Orange diving gloves with cuffs, heavy navy boots with brass toes.

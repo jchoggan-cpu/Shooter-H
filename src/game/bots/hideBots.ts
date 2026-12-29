@@ -141,7 +141,7 @@ export const lookRoundYaw = (m: SeekerMind, start: number, time: number): number
 
 export interface HiderMind {
   /** The spot it goes to or sits in. */
-  spot: Point | null;
+  spot: (Point & Pick<HideSpot, 'lookX' | 'lookZ'>) | null;
   serial: number;
   /** Since when it has been in its spot (Infinity: still on the way), and since when a seeker has clearly seen it. */
   since: number;
@@ -187,7 +187,7 @@ export function thinkHider(h: HiderMind, m: BotMemory, inp: HiderInput, goals: T
     const i = chooseSpot(inp.spots, inp, near, h.spot ? [...inp.taken, h.spot] : inp.taken, reach, level.spotShare, rand);
     if (i < 0) return false;
     const s = inp.spots[i];
-    h.spot = { x: s.x, y: s.y, z: s.z };
+    h.spot = { ...s };
     h.since = Infinity;
     h.serial = -1;
     return true;
@@ -236,8 +236,13 @@ export function thinkHider(h: HiderMind, m: BotMemory, inp: HiderInput, goals: T
     h.serial = m.goalSerial;
   }
   if (there) {
-    // Keeps an eye on the nearest seeker it can see.
+    // Keeps an eye on the way in, or on the nearest seeker it can see.
     let best = Infinity;
+    if (h.spot.lookX !== undefined && h.spot.lookZ !== undefined) {
+      o.hasLook = true;
+      o.lookX = h.spot.lookX;
+      o.lookZ = h.spot.lookZ;
+    }
     for (const t of inp.threats) {
       const d = Math.hypot(t.x - inp.x, t.z - inp.z);
       if (!t.clear || d >= best) continue;

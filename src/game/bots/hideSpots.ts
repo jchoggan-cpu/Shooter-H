@@ -12,6 +12,9 @@ export interface HideSpot {
   z: number;
   /** 0 (out in the open) .. 1 (tucked away). */
   score: number;
+  /** A point on the most open side, to keep an eye on. */
+  lookX?: number;
+  lookZ?: number;
 }
 
 /**
@@ -60,6 +63,25 @@ export function spotScore(g: NavGrid, n: number, look: number = HIDE.spotLook): 
   return (1 - open / 8) * 0.7 + (Math.min(sides, 5) / 5) * 0.3;
 }
 
+/** The node furthest along the longest straight way out of `n` (up to a few cells). */
+function openSide(g: NavGrid, n: number): number {
+  let best = n;
+  let bestK = 0;
+  for (let d = 0; d < 8; d++) {
+    let at = n;
+    let k = 0;
+    while (k < 6 && g.adj[at * 8 + d] >= 0) {
+      at = g.adj[at * 8 + d];
+      k++;
+    }
+    if (k > bestK) {
+      bestK = k;
+      best = at;
+    }
+  }
+  return best;
+}
+
 export class HideSpotFinder {
   spots: HideSpot[] = [];
   done = false;
@@ -86,7 +108,8 @@ export class HideSpotFinder {
     for (const n of this.nodes) {
       if (this.spots.length >= HIDE.spots) break;
       if (this.spots.some((s) => Math.hypot(s.x - g.x[n], s.z - g.z[n], (s.y - g.y[n]) * 2) < HIDE.spotApart)) continue;
-      this.spots.push({ x: g.x[n], y: g.y[n], z: g.z[n], score: this.scores[n] });
+      const out = openSide(g, n);
+      this.spots.push({ x: g.x[n], y: g.y[n], z: g.z[n], score: this.scores[n], lookX: g.x[out], lookZ: g.z[out] });
     }
     this.nodes.length = 0;
     this.done = true;

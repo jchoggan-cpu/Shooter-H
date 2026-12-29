@@ -30,6 +30,8 @@ describe('hiding spots', () => {
       const n = nearestNode(grid, s.x, s.y, s.z, 0);
       expect(grid.reachable[n]).toBe(1);
       expect(search.find(start, n, path)).toBeGreaterThan(0);
+      // It looks out of the nook, not at the wall.
+      expect(Math.hypot(s.lookX! - s.x, s.lookZ! - s.z)).toBeGreaterThanOrEqual(1);
       for (const o of spots.slice(0, i)) expect(Math.hypot(o.x - s.x, o.z - s.z, (o.y - s.y) * 2)).toBeGreaterThanOrEqual(HIDE.spotApart);
     }
     // In more than one part of the map.

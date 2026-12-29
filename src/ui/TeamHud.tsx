@@ -5,6 +5,8 @@ import { formatClock } from '../game/match/matchState';
 import { TEAM_NAMES } from '../game/match/teams';
 import { modeRules, useGameStore, type FeedLine } from '../state/gameStore';
 import { Crosshair, GearCard, SkillBadge, TankMeter } from './HudParts';
+import { targetLine } from '../game/match/roundSettings';
+import { Found, HideScoreboard, RoleBanner, RoleCard } from './HideHud';
 import { FlagBanner, FlagChips, FlagIcon, FlagPointer } from './FlagHud';
 
 /**
@@ -19,7 +21,9 @@ export function TeamHud({ watching = false }: { watching?: boolean }) {
   const mode = useGameStore((s) => s.roundMode);
   const flag = mode === 'flag';
   const rules = modeRules(mode);
+  const target = useGameStore((s) => targetLine(s.roundSettings));
   if (mode === 'ffa') return <FfaHud watching={watching} />;
+  if (mode === 'hide') return <HideHud watching={watching} />;
   return (
     <div className={flag ? 'hud team-hud flag-mode' : 'hud team-hud'}>
       {!watching && <Crosshair />}
@@ -32,7 +36,8 @@ export function TeamHud({ watching = false }: { watching?: boolean }) {
         <div className="clock">
           <strong>{formatClock(clock)}</strong>
           <span className="clock-mode">
-            {rules.name} · first to {rules.scoreToWin}
+            <span className="clock-mode-name">{rules.name} · </span>
+            {target}
           </span>
         </div>
         <div className="score teal">
@@ -60,6 +65,7 @@ function FfaHud({ watching }: { watching: boolean }) {
   const myIndex = useGameStore((s) => s.myIndex);
   const clock = useGameStore((s) => s.clock);
   const rules = modeRules('ffa');
+  const target = useGameStore((s) => targetLine(s.roundSettings));
   const me = watching ? -1 : myIndex;
   const { mine, other } = boardPills(board, me);
   return (
@@ -70,7 +76,8 @@ function FfaHud({ watching }: { watching: boolean }) {
         <div className="clock">
           <strong>{formatClock(clock)}</strong>
           <span className="clock-mode">
-            {rules.name} · first to {rules.scoreToWin}
+            <span className="clock-mode-name">{rules.name} · </span>
+            {target}
           </span>
         </div>
         <BoardPill row={other} you={false} side="right" />
@@ -87,6 +94,34 @@ function FfaHud({ watching }: { watching: boolean }) {
       </ol>
       <SplatFeed />
       {!watching && <MyHud />}
+    </div>
+  );
+}
+
+/**
+ * Hide-and-Seek HUD: seekers and hidden players either side of the phase's clock, who found whom, this player's part.
+ * Hiders have no crosshair, paint or gear; nothing here says where anyone hides.
+ */
+function HideHud({ watching }: { watching: boolean }) {
+  const seeking = useGameStore((s) => s.hide?.role === 'seeker');
+  const covered = useGameStore((s) => s.hide?.phase === 'hide');
+  const out = useGameStore((s) => s.me.out);
+  // Eyes covered (SeekerCover): not even the names of who does what.
+  if (seeking && covered) return null;
+  return (
+    <div className="hud team-hud hide-mode">
+      {!watching && seeking && !out && <Crosshair />}
+      <HideScoreboard />
+      <SplatFeed />
+      {!watching && (
+        <>
+          <RoleCard />
+          {seeking && <TankMeter />}
+          <SkillBadge />
+          <RoleBanner />
+          {out && <Found by={out.by} color={out.byColor} />}
+        </>
+      )}
     </div>
   );
 }
@@ -155,6 +190,7 @@ function SplatFeed() {
 function FeedText({ f }: { f: FeedLine }) {
   // Each name in its paint colour: the team's, or in Free-for-All the person's own.
   const who = <b style={{ color: f.byColor ?? TEAM_COLORS[f.byTeam] }}>{f.by}</b>;
+  const found = useGameStore((s) => s.roundMode === 'hide');
   const flag = f.flag ? <b style={{ color: TEAM_COLORS[f.flag] }}>{TEAM_NAMES[f.flag]}</b> : null;
   switch (f.kind) {
     case 'grab':
@@ -180,7 +216,7 @@ function FeedText({ f }: { f: FeedLine }) {
     default:
       return (
         <>
-          {who} painted out <b style={{ color: f.victimColor ?? TEAM_COLORS[f.victimTeam] }}>{f.victim}</b>
+          {who} {found ? 'found' : 'painted out'} <b style={{ color: f.victimColor ?? TEAM_COLORS[f.victimTeam] }}>{f.victim}</b>
         </>
       );
   }

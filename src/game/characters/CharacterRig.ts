@@ -260,7 +260,9 @@ export class CharacterRig {
   };
   private raycaster = new Raycaster();
   /** Step 2.6: pickup gear in the right hand (the starter blaster merged into the body is hidden meanwhile). */
-  private held: { pivot: Object3D; mesh: Mesh; geo: BufferGeometry | null; id: ModelId | null; paint: string; full: number };
+  private held: { pivot: Object3D; mesh: Mesh; geo: BufferGeometry | null; id: ModelId | 'none' | null; paint: string; full: number };
+  /** The body as drawn (another one after a `repaint`). */
+  private bodyGeo: BufferGeometry;
 
   constructor(
     readonly kit: CharacterKit,
@@ -268,6 +270,7 @@ export class CharacterRig {
     opts: { scale: number; paint: string; tint?: string; screenColor?: string; shadows?: boolean },
   ) {
     this.scale = opts.scale;
+    this.bodyGeo = look.body;
     this.speeds = clipSpeeds(opts.scale);
     const scene = cloneSkeleton(kit.gltf.scene);
     let skinned: SkinnedMesh | null = null;
@@ -517,11 +520,11 @@ export class CharacterRig {
   }
 
   /**
-   * Step 2.6: what the right hand holds. `null` (or 'splatShot') is the starter merged into the body; any pickup gear
+   * Step 2.6: what the right hand holds. `null` (or 'splatShot') is the starter merged into the body, 'none' empty hands (Hide-and-Seek's hiders); any pickup gear
    * hides that (a per-rig view of the body geometry with a shorter draw range, sharing its buffers) and shows the
    * toy's own merged model in `paint`, moving the muzzle to its barrel.
    */
-  holdGear(id: ModelId | null, paint: string): void {
+  holdGear(id: ModelId | 'none' | null, paint: string): void {
     const h = this.held;
     const want = id === 'splatShot' ? null : id;
     if (want === h.id && (!want || paint === h.paint)) return;
@@ -529,24 +532,51 @@ export class CharacterRig {
     h.paint = paint;
     if (!want) {
       h.mesh.visible = false;
-      this.mesh.geometry = this.look.body;
+      this.mesh.geometry = this.bodyGeo;
       this.muzzle.position.copy(this.look.muzzle.position);
       return;
     }
     if (!h.geo) {
       const g = new BufferGeometry();
-      g.setIndex(this.look.body.index);
-      for (const [name, attr] of Object.entries(this.look.body.attributes)) g.setAttribute(name, attr);
-      g.boundingSphere = this.look.body.boundingSphere;
-      g.boundingBox = this.look.body.boundingBox;
+      g.setIndex(this.bodyGeo.index);
+      for (const [name, attr] of Object.entries(this.bodyGeo.attributes)) g.setAttribute(name, attr);
+      g.boundingSphere = this.bodyGeo.boundingSphere;
+      g.boundingBox = this.bodyGeo.boundingBox;
       g.setDrawRange(0, h.full - this.look.blasterIndexCount);
       h.geo = g;
     }
     this.mesh.geometry = h.geo;
+    if (want === 'none') {
+      h.mesh.visible = false;
+      return;
+    }
     h.mesh.geometry = worldGearGeometry(want, paint);
     h.mesh.visible = true;
     const m = gearParts(want).muzzle;
     this.muzzle.position.set(m[0] + HELD_OFFSET[0], m[1] + HELD_OFFSET[1], m[2] + HELD_OFFSET[2]).applyMatrix4(this.look.blasterLocal);
+  }
+
+  /**
+   * Hide-and-Seek: someone found changes sides mid-round, so their paint colour does too. `look` is the same look built
+   * with the new colour (looks are cached per colour): only geometries with other vertex colours are swapped in.
+   */
+  repaint(look: BuiltLook, paint: string): void {
+    this.bodyGeo = this.mesh.geometry = look.body;
+    // What they hold is put on the new body by the next `holdGear`.
+    this.held.geo?.dispose();
+    this.held.geo = null;
+    this.held.id = null;
+    this.held.mesh.visible = false;
+    look.extras.forEach((e, i) => {
+      if (this.skinnedExtras[i]) this.skinnedExtras[i].geometry = e.geometry;
+    });
+    const drawn = look.parts.filter((p) => p.geometry && !(p.kind === 'face' && p.face));
+    drawn.forEach((p, i) => {
+      if (this.partMeshes[i]) this.partMeshes[i].geometry = p.geometry!;
+    });
+    const bubble = this.bubble.material as MeshStandardMaterial;
+    bubble.color.set(paint);
+    bubble.emissive.set(paint);
   }
 
   /** The muzzle in world space (where paint leaves the blaster). */

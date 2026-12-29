@@ -1,8 +1,10 @@
 import { create } from 'zustand';
-import { NET, PHYSICS, type BotLevelId } from '../config/constants';
+import { HIDE, NET, PHYSICS, type BotLevelId } from '../config/constants';
 import { isCharacterId, type CharacterId } from '../game/characters/characters';
 import { getMap } from '../game/world/maps';
 import { releaseCapture } from '../hooks/usePointerLock';
+import { loneSeeker } from '../game/match/hideState';
+import { cleanSettings, playedSettings, type RoundSettings } from '../game/match/roundSettings';
 import { isMatchMode, useGameStore, type GameMode, type MatchResult, whenSceneReady } from '../state/gameStore';
 import { net } from './link';
 import {
@@ -453,7 +455,7 @@ class Session {
         if (p.host || !p.connected || p.slot < 0 || !guests.includes(p.id)) continue;
         const started = game().net.started;
         // A page that has the round already just carries on.
-        const again: StartMsg = { round: setup.round, mapId: setup.mapId, teamSize: setup.teamSize, level: setup.level as BotLevelId, roster: setup.roster, started, mode: setup.mode };
+        const again: StartMsg = { round: setup.round, mapId: setup.mapId, teamSize: setup.teamSize, level: setup.level as BotLevelId, roster: setup.roster, started, mode: setup.mode, settings: setup.settings };
         if (started && !this.loaded.has(p.id)) this.handBackOnLoad.add(p.id);
         this.sendTo(p.id, encodeJson(MSG.start, again));
         const left = game().net.countdown;
@@ -517,7 +519,7 @@ class Session {
     net.role = 'host';
     net.sendGuests = (b) => this.send(routed(0, b), b[0] === MSG.snapshot);
     const s = game();
-    this.lobby = createLobby({ name: s.playerName || 'Host', character: s.characterId }, { mapId: s.mapId, teamSize: s.teamSize, ffaSize: s.ffaSize, level: s.botLevel, mode: s.matchMode }, ui().online);
+    this.lobby = createLobby({ name: s.playerName || 'Host', character: s.characterId }, { mapId: s.mapId, teamSize: s.teamSize, ffaSize: s.ffaSize, level: s.botLevel, mode: s.matchMode, settings: s.settings[s.matchMode] }, ui().online);
     this.hostHidden = typeof document !== 'undefined' && document.hidden;
     game().setNet({ role: 'host', started: false, pausedBy: null, countdown: null, hostAway: false });
     this.keepMode();
@@ -540,10 +542,13 @@ class Session {
   }
 
   /** Host lobby controls. */
-  setOptions(o: Partial<LobbyOptionsMsg>) {
-    if (!this.lobby) return;
+  setOptions(o: Partial<Omit<LobbyOptionsMsg, 'settings'>> & { settings?: Partial<RoundSettings> }) {
+    if (!this.lobby || this.lobby.phase !== 'lobby') return;
+    // Another mode comes with the length and target last picked for it here.
+    if (isMatchMode(o.mode) && !o.settings) o = { ...o, settings: game().settings[o.mode] };
     setOptions(this.lobby, o);
     const s = game();
+    if (o.settings) s.setSettings(this.lobby.options.mode, this.lobby.options.settings);
     if (o.mapId) s.setMapId(this.lobby.options.mapId);
     s.setTeamSize(this.lobby.options.teamSize);
     s.setFfaSize(this.lobby.options.ffaSize);
@@ -585,11 +590,11 @@ class Session {
     const roster = startRound(lobby);
     // -1 when the host only runs the game: it watches (net/Spectator.tsx) and plays no place.
     const me = lobby.players.find((p) => p.host)!.slot;
-    const msg: StartMsg = { round: ++this.round, mapId: lobby.options.mapId, teamSize: lobby.options.teamSize, level: lobby.options.level, roster, started: false, mode: lobby.options.mode };
+    const msg: StartMsg = { round: ++this.round, mapId: lobby.options.mapId, teamSize: lobby.options.teamSize, level: lobby.options.level, roster, started: false, mode: lobby.options.mode, settings: playedSettings(lobby.options.mode, lobby.options.settings, roster.length, ui().online) };
     setUi({ watching: me < 0, watch: -1 });
     this.setupRound(msg, me);
     const map = getMap(msg.mapId);
-    net.makeDrives(roster, me, { maxSpeed: NET.maxSpeed, teleport: NET.teleport, teleportGrace: NET.teleportGrace, halfX: map.size / 2, halfZ: map.size / 2, minY: -60 });
+    net.makeDrives(roster, me, { maxSpeed: NET.maxSpeed, teleport: NET.teleport, teleportGrace: NET.teleportGrace, halfX: map.size / 2, halfZ: map.size / 2, minY: -60 }, msg.mode);
     for (const d of net.drives.values()) this.heard.set(d.client, now());
     this.lastOver = null;
     this.loaded.clear();
@@ -690,9 +695,9 @@ class Session {
   }
 
   /** The round ended on the host: everyone sees the results. */
-  finished(result: MatchResult, stats: [number, number, number][], flagStats?: [number, number, number][]) {
+  finished(result: MatchResult, stats: [number, number, number][], flagStats?: [number, number, number][], hideStats?: [number, number][]) {
     if (net.role !== 'host') return;
-    const msg: OverMsg = { winner: result.winner, endReason: result.endReason, scores: result.scores, awards: result.awards, stats, mode: result.mode ?? 'splat', ...(flagStats ? { flagStats } : {}), ...(result.ranking ? { ranking: result.ranking } : {}) };
+    const msg: OverMsg = { winner: result.winner, endReason: result.endReason, scores: result.scores, awards: result.awards, stats, mode: result.mode ?? 'splat', ...(flagStats ? { flagStats } : {}), ...(result.ranking ? { ranking: result.ranking } : {}), ...(hideStats ? { hideStats, stillHidden: result.stillHidden ?? [] } : {}) };
     this.lastOver = msg;
     net.sendGuests(encodeJson(MSG.over, msg));
   }
@@ -842,7 +847,7 @@ class Session {
       if (d.connected) d.away = true;
     }
     if (fresh) {
-      const msg: StartMsg = { round: setup.round, mapId: setup.mapId, teamSize: setup.teamSize, level: setup.level as BotLevelId, roster: setup.roster.map((r, i) => (i === p.slot ? { ...r, client: id } : r)), started: true, mode: setup.mode };
+      const msg: StartMsg = { round: setup.round, mapId: setup.mapId, teamSize: setup.teamSize, level: setup.level as BotLevelId, roster: setup.roster.map((r, i) => (i === p.slot ? { ...r, client: id } : r)), started: true, mode: setup.mode, settings: setup.settings };
       setup.roster = msg.roster;
       this.loaded.delete(id);
       this.handBackOnLoad.add(id);
@@ -994,6 +999,8 @@ class Session {
       switch (msgType(bytes)) {
         case MSG.lobby: {
           const m = decodeJson<LobbyMsg>(bytes);
+          if (!isMatchMode(m.options.mode)) m.options.mode = 'splat';
+          m.options.settings = cleanSettings(m.options.mode, m.options.settings);
           setUi({ lobby: m });
           if (m.phase === 'lobby' && net.setup) this.leaveRound();
           if (m.options.mapId !== game().mapId && game().phase === 'setup') game().setMapId(m.options.mapId);
@@ -1083,7 +1090,8 @@ class Session {
   private setupRound(m: StartMsg, me: number) {
     net.resetRound();
     const mode = isMatchMode(m.mode) ? m.mode : 'splat';
-    net.setup = { round: m.round, mapId: m.mapId, teamSize: m.teamSize, level: m.level, roster: m.roster, me, started: m.started, mode };
+    const settings = cleanSettings(mode, m.settings);
+    net.setup = { round: m.round, mapId: m.mapId, teamSize: m.teamSize, level: m.level, roster: m.roster, me, started: m.started, mode, settings };
     const s = game();
     s.setMapId(m.mapId);
     s.setTeamSize(m.teamSize);
@@ -1091,7 +1099,7 @@ class Session {
     if (s.mode !== 'team') s.setMode('team');
     game().setNet({ started: false, pausedBy: null, countdown: null });
     // The round's mode is the host's, never this device's own start-screen pick (it shows on get-ready at once).
-    game().startMatch(mode);
+    game().startMatch(mode, settings);
   }
 
   private overAsGuest(m: OverMsg) {
@@ -1201,7 +1209,7 @@ class Session {
       for (const p of [...this.lobby.players]) {
         if (p.host || !p.connected || this.lobby.phase === 'lobby' || p.slot < 0) continue;
         const since = this.awaySince.get(p.id);
-        if (p.away && since !== undefined && t - since > this.awayTimeout) {
+        if (p.away && since !== undefined && t - since > this.awayLimit(p.slot)) {
           this.guestGone(p.id);
           continue;
         }
@@ -1230,6 +1238,17 @@ class Session {
         this.tryReconnect();
       }
     }
+  }
+
+  /** How long the guest in place `slot` may be away before a paint-bot plays it: nobody waits a minute for
+   *  Hide-and-Seek's only seeker (their device still gets the place back later). */
+  private awayLimit(slot: number): number {
+    const h = net.setup?.mode === 'hide' && !game().net.pausedBy ? game().hide : null;
+    const here = (i: number) => {
+      const d = net.drives.get(i);
+      return !d || !d.connected || !d.away;
+    };
+    return h && loneSeeker(h.mask, slot, here) ? Math.min(HIDE.loneSeekerAway, this.awayTimeout) : this.awayTimeout;
   }
 
   /** Leaves the game (Leave / Stop hosting / Back to the start screen). */
@@ -1321,7 +1340,10 @@ if (__SPLAT_TESTHOOKS__ && typeof window !== 'undefined' && new URLSearchParams(
     again: () => session.playAgain(),
     leave: () => session.leave(),
     away: (on: boolean) => session.setAway(on),
-    options: (o: Partial<LobbyOptionsMsg>) => session.setOptions(o),
+    /** A fire message sent as it is (guest), past this page's own rules: straight ahead of `from`. */
+    rawFire: (from: [number, number, number], dir: [number, number, number]) =>
+      net.fire?.({ gear: 'splatShot', lucky: false, charge: 0, seed: 1, ox: from[0], oy: from[1], oz: from[2], dx: dir[0], dy: dir[1], dz: dir[2] }),
+    options: (o: Parameters<typeof session.setOptions>[0]) => session.setOptions(o),
     hostPlays: (on: boolean) => session.setHostPlays(on),
     drop: () => session.dropConnection(),
     awayTimeout: (s: number) => (session.awayTimeout = s),

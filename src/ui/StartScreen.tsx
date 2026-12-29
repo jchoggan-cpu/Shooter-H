@@ -6,6 +6,7 @@ import { formatClock } from '../game/match/matchState';
 import { MAPS } from '../game/world/maps';
 import { modeRules, useGameStore, type GameMode, type MatchMode } from '../state/gameStore';
 import { CharacterPicker } from './CharacterPicker';
+import { EndRoundButton, HideHelp, RoundChoices, RoundLine } from './RoundChoices';
 import type { TouchPref } from '../input/touchMode';
 import { CONTROLS_LABEL, CONTROLS_MODES, type ControlsMode } from '../input/controlsMode';
 import { findSecureUrl, readTiltEnv, setTiltFix, tiltChosen, useTiltUi } from '../input/tiltInput';
@@ -22,11 +23,12 @@ const CharacterLineup = lazy(() => import('./CharacterPreview').then((m) => ({ d
 const lineupParam = new URLSearchParams(globalThis.location?.search ?? '').get('lineup');
 const showLineup = lineupParam !== null;
 
-/** The mode cards: a round in one of its match modes (Team Splat, Capture the Flag, Free-for-All), or Practice. */
+/** The mode cards: a round in one of its match modes (Team Splat, Capture the Flag, Free-for-All, Hide-and-Seek), or Practice. */
 export const MODES: { id: string; mode: GameMode; matchMode?: MatchMode; name: string; blurb: string }[] = [
-  { id: 'splat', mode: 'team', matchMode: 'splat', name: 'Team Splat', blurb: `Pink vs Teal with paint-bots. First team to ${MATCH.scoreToWin} paint-outs wins!` },
-  { id: 'flag', mode: 'team', matchMode: 'flag', name: 'Capture the Flag', blurb: `Grab the other team's flag and bring it home. ${CTF.capturesToWin} captures win!` },
-  { id: 'ffa', mode: 'team', matchMode: 'ffa', name: 'Free-for-All', blurb: `Everyone for themselves! First to ${FFA.scoreToWin} paint-outs wins.` },
+  { id: 'splat', mode: 'team', matchMode: 'splat', name: 'Team Splat', blurb: 'Pink vs Teal with paint-bots. Paint out the other team to score!' },
+  { id: 'flag', mode: 'team', matchMode: 'flag', name: 'Capture the Flag', blurb: "Grab the other team's flag and bring it home." },
+  { id: 'ffa', mode: 'team', matchMode: 'ffa', name: 'Free-for-All', blurb: 'Everyone for themselves! Every paint-out is a point.' },
+  { id: 'hide', mode: 'team', matchMode: 'hide', name: 'Hide-and-Seek', blurb: 'Find a good spot before the seekers look! Found? Now you seek too.' },
   { id: 'practice', mode: 'practice', name: 'Practice', blurb: 'Pop balloons and paint the practice buddies at your own pace.' },
 ];
 
@@ -45,7 +47,7 @@ export function FlagHelp({ short = false }: { short?: boolean }) {
         <b>Grab:</b> walk into the other team's flag. No button needed!
       </li>
       <li>
-        <b>Capture:</b> carry it to your own base pad while your own flag is at home. {CTF.capturesToWin} captures win.
+        <b>Capture:</b> carry it to your own base pad while your own flag is at home.
       </li>
       <li>
         <b>Painted out?</b> You drop the flag. Walk into your own dropped flag to send it home, or it goes home by
@@ -63,8 +65,7 @@ export function FfaHelp({ short = false }: { short?: boolean }) {
   if (short)
     return (
       <p className="hint flag-help ffa-help">
-        No teams: everyone is on their own, each with their own paint colour. Paint someone out to score a point. First
-        to {FFA.scoreToWin} wins!
+        No teams: everyone is on their own, each with their own paint colour. Paint someone out to score a point.
       </p>
     );
   return (
@@ -73,8 +74,7 @@ export function FfaHelp({ short = false }: { short?: boolean }) {
         <b>No teams:</b> everyone is on their own, and everyone has their own paint colour.
       </li>
       <li>
-        <b>Score:</b> paint someone out to get a point. First to {FFA.scoreToWin} points wins, or the most points when
-        the time runs out.
+        <b>Score:</b> paint someone out to get a point.
       </li>
       <li>
         <b>Painted out?</b> You come back somewhere far from everyone, with a moment of shield.
@@ -84,6 +84,13 @@ export function FfaHelp({ short = false }: { short?: boolean }) {
       </li>
     </ul>
   );
+}
+
+/** The picked mode in a line or two, where it needs one (lobbies, get-ready cards). */
+export function ModeHelp({ mode }: { mode: MatchMode }) {
+  if (mode === 'flag') return <FlagHelp short />;
+  if (mode === 'ffa') return <FfaHelp short />;
+  return mode === 'hide' ? <HideHelp short /> : null;
 }
 
 export const HANDICAP_LABEL: Record<number, string> = { 2: '2 (Dad mode)', 3: '3', 4: '4 (Kid mode)' };
@@ -112,6 +119,7 @@ export function StartScreen({ onStart }: { onStart: () => void }) {
   const mapId = useGameStore((s) => s.mapId);
   const mode = useGameStore((s) => s.mode);
   const matchMode = useGameStore((s) => s.matchMode);
+  const settings = useGameStore((s) => s.settings[s.matchMode]);
   const teamSize = useGameStore((s) => s.teamSize);
   const ffaSize = useGameStore((s) => s.ffaSize);
   const botLevel = useGameStore((s) => s.botLevel);
@@ -165,6 +173,7 @@ export function StartScreen({ onStart }: { onStart: () => void }) {
             );
           })}
         </div>
+        {mode === 'team' && <RoundChoices mode={matchMode} settings={settings} players={ffaSize} onChange={(c) => store().setSettings(matchMode, c)} />}
         {showLineup && (
           <div className="lineup-stage">
             <Suspense fallback={null}>
@@ -190,7 +199,7 @@ export function StartScreen({ onStart }: { onStart: () => void }) {
         </div>
         {mode === 'team' && (
           <div className="team-options">
-            {matchMode === 'ffa' ? (
+            {matchMode === 'ffa' || matchMode === 'hide' ? (
               <Choice label="Players (you and paint-bots)" options={FFA.sizes.map((n) => ({ id: n, name: `${n} players` }))} value={ffaSize} onPick={(n) => store().setFfaSize(n)} />
             ) : (
               <Choice label="Teams" options={MATCH.teamSizes.map((n) => ({ id: n, name: `${n} vs ${n}` }))} value={teamSize} onPick={(n) => store().setTeamSize(n)} />
@@ -201,12 +210,12 @@ export function StartScreen({ onStart }: { onStart: () => void }) {
               value={botLevel}
               onPick={(id) => store().setBotLevel(id)}
             />
-            <Choice
+            {matchMode !== 'hide' && <Choice
               label="Splats to paint you out"
               options={MATCH.handicaps.map((n) => ({ id: n, name: HANDICAP_LABEL[n] ?? String(n) }))}
               value={handicap}
               onPick={(n) => store().setHandicap(n)}
-            />
+            />}
           </div>
         )}
         <Choice<TouchPref>
@@ -222,6 +231,7 @@ export function StartScreen({ onStart }: { onStart: () => void }) {
         <SoundChoice />
         {mode === 'team' && matchMode === 'flag' && <FlagHelp />}
         {mode === 'team' && matchMode === 'ffa' && <FfaHelp />}
+        {mode === 'team' && matchMode === 'hide' && <HideHelp />}
         {touch && <ControlsChoice />}
         {touch ? <TouchHelp /> : <KeyboardHelp />}
       </div>
@@ -356,7 +366,7 @@ function TouchHelp() {
         <li>
           {autoSplat ? (
             <>
-              <b>Auto-splat:</b> in rounds with paint-bots, paint shoots by itself while the crosshair is on someone from the other team (in Free-for-All, anyone else). The small{' '}
+              <b>Auto-splat:</b> in rounds with paint-bots, paint shoots by itself while the crosshair is on someone from the other team (in Free-for-All, anyone else; never in Hide-and-Seek). The small{' '}
               <b>Splat!</b> button shoots too.
             </>
           ) : (
@@ -380,7 +390,7 @@ function TouchHelp() {
       <li>
         {controls === 'thumbs' && autoSplat ? (
           <>
-            <b>Auto-splat:</b> in rounds with paint-bots, paint shoots by itself while the crosshair is on someone from the other team (in Free-for-All, anyone else). <b>Splat!</b> shoots too (slide it to aim).
+            <b>Auto-splat:</b> in rounds with paint-bots, paint shoots by itself while the crosshair is on someone from the other team (in Free-for-All, anyone else; never in Hide-and-Seek). <b>Splat!</b> shoots too (slide it to aim).
           </>
         ) : (
           <>
@@ -411,6 +421,7 @@ export function PauseScreen({ onResume }: { onResume: () => void }) {
       <button type="button" className="play" onClick={onResume}>
         Resume
       </button>
+      <EndRoundButton />
       <button type="button" className="secondary" onClick={() => useGameStore.getState().backToMenu()}>
         Back to menu
       </button>
@@ -430,8 +441,8 @@ export function ReadyScreen({ onStart }: { onStart: () => void }) {
     <div className="overlay pause">
       <h1>Get ready!</h1>
       <p className="round-mode">{modeRules(roundMode).name}</p>
-      {roundMode === 'flag' && <FlagHelp short />}
-      {roundMode === 'ffa' && <FfaHelp short />}
+      <RoundLine />
+      <ModeHelp mode={roundMode} />
       <button type="button" className="play" onClick={onStart}>
         {touch ? 'Tap to start' : 'Click to start'}
       </button>
@@ -443,16 +454,34 @@ export function ReadyScreen({ onStart }: { onStart: () => void }) {
   );
 }
 
-/** Free-for-All on the pause screen: your place and points, the clock, and the leader (or who is chasing you). */
 /**
  * The score on every pause card (this one, and the home Wi-Fi cards in NetScreens.tsx): Pink against Teal with the
- * clock, or in Free-for-All your place and the leader (or whoever is next to you).
+ * clock, or in Free-for-All your place and the leader (or whoever is next to you), and what the round is played to
+ * (a phone held upright has no room for that while playing).
  */
 export function PauseScore() {
+  return (
+    <>
+      <PauseNumbers />
+      <RoundLine />
+    </>
+  );
+}
+
+function PauseNumbers() {
   const scores = useGameStore((s) => s.scores);
   const clock = useGameStore((s) => s.clock);
   const roundMode = useGameStore((s) => s.roundMode);
+  const hide = useGameStore((s) => s.hide);
   if (roundMode === 'ffa') return <FfaPauseScore clock={clock} />;
+  if (hide)
+    return (
+      <div className="pause-score">
+        <span className="team-pink">Seekers {hide.seekers}</span>
+        <span className="pause-clock">{formatClock(clock)}</span>
+        <span className="team-teal">{hide.hidden} Hidden</span>
+      </div>
+    );
   return (
     <div className="pause-score">
       <span className="team-pink">Pink {scores.pink}</span>

@@ -1269,7 +1269,8 @@ body {
     transform: translateX(-50%) scale(0.76);
   }
   .touch-mode .scoreboard .score span,
-  .touch-mode .scoreboard .clock span {
+  .touch-mode .hide-board .clock .clock-mode,
+  .touch-mode .scoreboard .clock .clock-mode-name {
     display: none;
   }
   .touch-mode .hud-card.me .me-label {
@@ -2456,5 +2457,220 @@ ul.flag-help {
 @media (max-width: 1100px) {
   html:not(.touch-mode) .ffa-mode .splat-feed {
     top: 104px;
+  }
+}
+
+/* Round settings (RoundChoices.tsx): the game's length and the score to win, as − value + rows. */
+.round-choices {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem 1.6rem;
+  /* (In a column a flex-basis would be a height.) */
+  width: 100%;
+  flex: 0 0 auto;
+}
+
+.round-choices .hint {
+  flex-basis: 100%;
+  margin: 0;
+  text-align: center;
+}
+
+.stepper {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.stepper-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.stepper output {
+  min-width: 5.6rem;
+  text-align: center;
+  font-size: 1.1rem;
+  font-weight: 800;
+}
+
+.stepper button {
+  width: 44px;
+  height: 40px;
+  padding: 0;
+  font: inherit;
+  font-size: 1.4rem;
+  font-weight: 800;
+  line-height: 1;
+  color: #0b1a10;
+  background: #14e0c8;
+  border: 0;
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.stepper button:disabled {
+  color: rgba(255, 255, 255, 0.45);
+  background: rgba(255, 255, 255, 0.12);
+  cursor: default;
+}
+
+.round-line {
+  margin: 0;
+  font-weight: 700;
+  text-align: center;
+}
+
+/* Hide-and-Seek (HideHud.tsx). */
+.seeker-cover {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: calc(16px + var(--sat, 0px)) calc(16px + var(--sar, 0px)) calc(16px + var(--sab, 0px)) calc(16px + var(--sal, 0px));
+  box-sizing: border-box;
+  text-align: center;
+  color: #fff;
+  background: radial-gradient(circle at 50% 42%, #57206f 0, #2b1246 55%, #180a2c 100%);
+}
+
+/* A card over the cover (paused, "Jump back in"): only the card's own words. */
+.seeker-cover ~ .overlay {
+  background: radial-gradient(circle at 50% 42%, #57206f 0, #2b1246 55%, #180a2c 100%);
+}
+
+.seeker-cover p {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.seeker-cover .seeker-cover-role {
+  font-size: clamp(1.6rem, 6vw, 2.6rem);
+  font-weight: 900;
+  color: #ff7fbe;
+}
+
+.seeker-cover-clock {
+  font-size: clamp(5rem, 30vmin, 11rem);
+  font-weight: 900;
+  line-height: 1;
+  color: #ffe14d;
+}
+
+.seeker-cover .seeker-cover-tip {
+  max-width: 30rem;
+  min-height: 2.6em;
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+.role-banner {
+  position: absolute;
+  z-index: 2;
+  top: 24%;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 10px 26px;
+  border-radius: 22px;
+  border: 3px solid #fff;
+  background: rgba(10, 160, 145, 0.92);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.25);
+  white-space: nowrap;
+  animation: flag-banner-in 0.3s ease-out;
+}
+
+.role-banner.seeker {
+  background: rgba(226, 32, 128, 0.92);
+}
+
+.role-banner strong {
+  font-size: 1.7rem;
+  font-weight: 900;
+}
+
+.role-banner span {
+  font-weight: 700;
+}
+
+/* Low screens (phones on their side): clear of the crosshair and the "Drag here to look" hint. */
+@media (max-height: 500px) {
+  .role-banner {
+    top: 62px;
+    padding: 5px 20px;
+    border-radius: 16px;
+  }
+  .role-banner strong {
+    font-size: 1.25rem;
+  }
+  .role-banner span {
+    font-size: 0.85rem;
+  }
+}
+
+/* A seeker with their eyes covered has only Pause to press. */
+.touch-layer.covered .touch-stick-home,
+.touch-layer.covered .touch-stick,
+.touch-layer.covered .touch-look-hint,
+.touch-layer.out .touch-look-hint {
+  display: none;
+}
+
+.hud-card.role-card {
+  border-left: 6px solid #14e0c8;
+}
+
+.hud-card.role-card.seeker {
+  border-left-color: #ff2d95;
+}
+
+.found-next {
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.still-hidden {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+@media (max-width: 600px) {
+  /* Portrait phones: the words fit beside Pause (the numbers' colours say the same). */
+  .touch-mode .hide-board {
+    transform: translateX(-52%) scale(0.76);
+  }
+  .touch-mode .hide-board .score {
+    flex-direction: column;
+    gap: 1px;
+    padding: 3px 12px;
+    border-radius: 16px;
+  }
+  .touch-mode .hide-board .score span {
+    display: block;
+    order: 2;
+    font-size: 0.7rem;
+  }
+  .touch-mode .hide-board .score strong {
+    font-size: 1.5rem;
+  }
+  .role-banner {
+    padding: 8px 16px;
+  }
+  .role-banner strong {
+    font-size: 1.3rem;
+  }
+  .role-banner span {
+    font-size: 0.85rem;
   }
 }

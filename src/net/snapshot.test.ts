@@ -192,3 +192,11 @@ describe('Free-for-All on a guest', () => {
     expect(guestResult({ ...over, mode: 'splat' }, 0).ranking).toBeUndefined();
   });
 });
+
+describe("a guest's Hide-and-Seek results", () => {
+  it('are its own place, with who stayed hidden', () => {
+    const over = { winner: 'teal', endReason: 'time', scores: { pink: 1, teal: 2 }, awards: [], stats: [[1, 0, 4], [0, 1, 0], [0, 0, 0]], mode: 'hide', stillHidden: ['Pip', 'Bo'], hideStats: [[1, -1], [0, 42], [0, 180]] } as unknown as Parameters<typeof guestResult>[0];
+    expect(guestResult(over, 1)).toMatchObject({ mode: 'hide', stillHidden: ['Pip', 'Bo'], hideMine: { finds: 0, hiddenFor: 42 } });
+    expect(guestResult(over, -1).hideMine).toEqual({ finds: 0, hiddenFor: -1 });
+  });
+});

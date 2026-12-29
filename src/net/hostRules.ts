@@ -9,6 +9,7 @@
  * - Lag compensation: `PositionHistory` (where everyone was, about the last second of match time), `rewindFor`
  *   (how far to look back for a guest's shot) and `segmentHitsCapsule` (a paint segment against a body there).
  */
+import type { InterpBuffer, MotionSample } from './interpolation';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Pose times
@@ -287,4 +288,16 @@ export class SkillGate {
   clear(): void {
     this.last.clear();
   }
+}
+
+/**
+ * Where a guest's poses put it at `t` (into `out`), or false for "stays where it is": no poses yet, or `held` (a
+ * Hide-and-Seek seeker while the others hide), when what arrives is thrown away so nothing of it counts later either.
+ */
+export function guestMoves(held: boolean, buffer: InterpBuffer, t: number, out: MotionSample): boolean {
+  if (held) {
+    buffer.clear();
+    return false;
+  }
+  return buffer.sample(t, out) !== 'empty';
 }

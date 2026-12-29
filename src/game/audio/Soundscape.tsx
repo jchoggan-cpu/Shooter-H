@@ -12,12 +12,14 @@ import { activeGear } from '../gear/inventory';
 import type { MatchRuntime } from '../match/matchRuntime';
 import { isOut } from '../match/splatState';
 import type { PlayerEye } from '../player/Player';
+import { pitDoors } from '../world/ballPitRuntime';
 import type { GameMap } from '../world/mapTypes';
+import { swingerEvents } from '../world/swingerEvents';
 import { excuseBounce, freshBounce, stepBounce, type BounceWatch } from './bounceWatch';
 import { castMember, type CastMember } from './cast';
 import { sounds } from './engine';
 import { freshFeet, stepFeet, type Feet } from './feet';
-import { playBoing, playJump, playLanding, playSkill, playSkillEnd, playSmallBoing, playStep, playSwitch, type Spot } from './gameSounds';
+import { playBoing, playJump, playLanding, playSkill, playSkillEnd, playSmallBoing, playStep, playSwinger, playSwitch, playTrapdoor, type Spot } from './gameSounds';
 import { groundKindAt } from './ground';
 import type { SurfaceKind } from './surfaceKinds';
 
@@ -58,6 +60,18 @@ export function Soundscape({ map, match, eye, gear }: { map: GameMap; match: Mat
 
   // A hose or a charge must not drone on when the round's scene goes away.
   useEffect(() => () => sounds.releaseAll(), []);
+
+  // The playground's bells, chains and springs, and a trapdoor swinging open.
+  useEffect(() => {
+    const at = { x: 0, y: 0, z: 0 };
+    const place = (x: number, y: number, z: number) => Object.assign(at, { x, y, z });
+    swingerEvents.listener = (index, kind, x, y, z, strength) => playSwinger(index, kind, place(x, y, z), strength);
+    pitDoors.onOpen = (own, x, y, z) => playTrapdoor(own ? null : place(x, y, z));
+    return () => {
+      swingerEvents.listener = null;
+      pitDoors.onOpen = null;
+    };
+  }, []);
 
   /** One person's frame. `at` null: this device's own player. */
   const listen = (h: Heard, who: CastMember, x: number, y: number, z: number, vy: number, grounded: boolean, crouched: boolean, special: Special, held: GearId, out: boolean, at: Spot, dt: number) => {

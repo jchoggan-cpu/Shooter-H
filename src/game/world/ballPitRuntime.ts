@@ -10,6 +10,8 @@ export const pitDoors = {
   charge: 0,
   open: 0,
   at: -1,
+  /** A lid began to swing open at (x, y, z), under this device's own player (`own`) or somebody else: Soundscape.tsx listens. */
+  onOpen: null as ((own: boolean, x: number, y: number, z: number) => void) | null,
 };
 
 /** Balls laid out over a pit's surface: a jittered honeycomb, the same on every device. */

@@ -237,7 +237,7 @@ Safari (or Chrome / Edge). Paint-bots fill any empty places. Up to 8 people.
 4. **Before the phones join**, decide whether the PC plays too. **Play on this computer too** (ticked at first)
    means the PC is a player as well. Untick it if you only want to run the game from the PC and play on your
    phone: the PC then takes no place, shows the round from above or follows a player (arrow keys switch who), and
-   your phone can use your own name. (If a phone already joined with the PC's name, it gets a number, "Jason 2";
+   your phone can use your own name. (If a phone already joined with the PC's name, it gets a number, "Casey 2";
    unticking gives it the plain name back, and anyone can change their name in the lobby on their phone.)
 5. On each iPhone or iPad: make sure it is on the **same Wi-Fi** as the PC. Then either:
    - open the **Camera** app and point it at the QR code, and tap the yellow link that appears: the game opens
@@ -283,7 +283,7 @@ During the round:
   tilting.
 - **Change the controls** on the pause screen (**II**): Tilt, Thumbs or Classic, and Auto-splat On / Off.
 
-- **Anyone can pause**: Esc on a computer, or **II** on a phone. Everybody's game stops and shows "Paused by Piper";
+- **Anyone can pause**: Esc on a computer, or **II** on a phone. Everybody's game stops and shows "Paused by Sunny";
   **anyone** can press **Resume for everyone**.
 - When the round ends, everyone sees the results. **Play again** (anyone) takes everyone back to the lobby with the
   same people, ready for the next round.

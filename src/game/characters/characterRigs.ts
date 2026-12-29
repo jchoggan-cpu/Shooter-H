@@ -13,6 +13,10 @@ export function makeCharacterRig(kit: CharacterKit, id: CharacterId, paint: stri
   return new CharacterRig(kit, look, { scale: def.scale, paint, screenColor: '#7df9ff', shadows: opts.shadows });
 }
 
+/** The look of a playable character, or of a paint-bot, in another paint colour (for `CharacterRig.repaint`). */
+export const characterLook = (kit: CharacterKit, id: CharacterId, paint: string) => buildLook(kit, CHARACTER_LOOKS[getCharacter(id).id], { paint, shapes: blasterShapes });
+export const botLook = (kit: CharacterKit, v: BotVariant, paint: string) => buildLook(kit, botLookSpec(v, paint), { paint, shapes: blasterShapes });
+
 /** A paint-bot's rig: the bot body family in its paint colour (its team's, or in Free-for-All its own), varied by its variant. */
 export function makeBotRig(kit: CharacterKit, v: BotVariant, paint: string): CharacterRig {
   const look = buildLook(kit, botLookSpec(v, paint), { paint, shapes: blasterShapes });

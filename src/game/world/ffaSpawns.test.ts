@@ -116,13 +116,13 @@ describe('Free-for-All spawn spots', () => {
 
   it('starts place 0 on a spot picked by a seed that every device works out the same from the roster and round', () => {
     const spots = grid();
-    const names = ['Jason', 'Camryn', 'Piper', 'Noodle'];
+    const names = ['Casey', 'Robin', 'Sunny', 'Noodle'];
     // The same roster and round: the same seed and start spots (a guest works out its own start).
     expect(ffaStartSeed(names, 3)).toBe(ffaStartSeed([...names], 3));
     expect(ffaStartSpots(spots, 4, ffaStartSeed(names, 3)).map((s) => s.id)).toEqual(ffaStartSpots(spots, 4, ffaStartSeed(names, 3)).map((s) => s.id));
     // Another round or line-up moves it; over many rounds place 0 starts on every spot, not always the same one.
     expect(ffaStartSeed(names, 4)).not.toBe(ffaStartSeed(names, 3));
-    expect(ffaStartSeed(['Camryn', 'Jason', 'Piper', 'Noodle'], 3)).not.toBe(ffaStartSeed(names, 3));
+    expect(ffaStartSeed(['Robin', 'Casey', 'Sunny', 'Noodle'], 3)).not.toBe(ffaStartSeed(names, 3));
     const firsts = new Set<string>();
     for (let round = 0; round < 200; round++) firsts.add(ffaStartSpots(spots, 4, ffaStartSeed(names, round))[0].id);
     expect(firsts.size).toBe(spots.length);

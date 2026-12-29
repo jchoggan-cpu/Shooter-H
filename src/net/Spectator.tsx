@@ -8,7 +8,7 @@ import { paintSurfaces } from '../game/paint/paintSurfaces';
 import { useNetUi } from './session';
 
 /**
- * Step 3b: the host's screen when it only runs the game (Jason hosts on the PC and plays on his iPhone). No player
+ * Step 3b: the host's screen when it only runs the game (Casey hosts on the PC and plays on his iPhone). No player
  * here: the camera circles the whole map slowly, or follows one player or bot from behind (the watch bar's buttons,
  * or the arrow keys, pick who).
  */
@@ -34,7 +34,8 @@ export function Spectator({ match }: { match: MatchRuntime }) {
   useFrame((_, rawDt) => {
     const dt = Math.min(rawDt, 0.1);
     const watch = useNetUi.getState().watch;
-    const p = watch >= 0 ? match.participants[watch] : undefined;
+    // Hide-and-Seek: never who is still hidden (the screen may stand where the seekers see it).
+    const p = watch >= 0 && !match.hidden(watch) ? match.participants[watch] : undefined;
     const size = match.map.size;
     if (p) {
       // Behind and above whoever is followed, looking where they look.

@@ -63,7 +63,7 @@ export interface MatchState {
   over: boolean;
   winner: MatchWinner | null;
   /** Why it ended: a team (or in Free-for-All someone) reached the score, or the timer ran out. */
-  endReason: 'score' | 'time' | null;
+  endReason: 'score' | 'time' | 'host' | null;
 }
 
 export function createMatch(participants: number, rules: MatchRules): MatchState {
@@ -96,6 +96,14 @@ export function tickMatch(m: MatchState, dt: number): boolean {
   m.winner = leader(m.scores);
   m.endReason = 'time';
   return true;
+}
+
+/** The host ends the round before its time: whoever leads wins (Free-for-All ranks its places instead). */
+export function endByHost(m: MatchState): void {
+  if (m.over) return;
+  m.over = true;
+  m.winner = leader(m.scores);
+  m.endReason = 'host';
 }
 
 /** A paintball from `shooter` left a splat somewhere (a wall, the floor, a player). */
@@ -266,6 +274,7 @@ export function plural(n: number, one: string, many: string): string {
 
 /** "3:07" for the HUD timer. */
 export function formatClock(seconds: number): string {
+  if (seconds === Infinity) return '∞'; // no time limit
   const s = Math.max(0, Math.ceil(seconds - 1e-9));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }

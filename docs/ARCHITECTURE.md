@@ -749,7 +749,7 @@ constants holds every rate, delay and timeout).
   dev server, and `npm run host -- --testhooks`, which builds a separate copy into dist-testhooks/ for the
   multiplayer smoke script. A normal `npm run host` build has no hooks.
 - **Host only.** "Play on this computer too" (on by default) in the host's lobby: off, the PC takes no roster place
-  and no name (an iPhone may then be "Jason" too) and watches (Spectator.tsx: an orbit view or following a player,
+  and no name (an iPhone may then be "Casey" too) and watches (Spectator.tsx: an orbit view or following a player,
   arrows to switch; the watch bar keeps Pause and Stop hosting). `MatchRuntime` then has `me = -1` and a watcher
   participant that is never in the roster.
 - **Why the host's tab is authoritative.** The host already runs the whole simulation (bots, gear, paint, match
@@ -801,7 +801,7 @@ constants holds every rate, delay and timeout).
   team size (never fewer places than people) and bot level. Play gives everyone a roster place (people first, then
   paint-bots with names nobody has), everyone loads, and a 3-2-1 countdown starts on all devices together.
 - **Pause by anyone.** Esc or the touch Pause button asks the host; the round stops for everyone with
-  "Paused by Piper"; anyone's Resume carries on (`pauseRule`). Game-made releases of the controls (results, a
+  "Paused by Sunny"; anyone's Resume carries on (`pauseRule`). Game-made releases of the controls (results, a
   touch / mouse switch) are marked quiet (`releaseCapture({ quiet: true })`) and do not pause.
 - **Leaving and coming back.** Each device makes a random reconnect token once (localStorage, a memory fallback
   if storage is refused; no secure-context APIs, as the game is served over plain http on the LAN) and joins with

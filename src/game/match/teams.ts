@@ -88,6 +88,15 @@ export function buildFfaRoster(
   return out;
 }
 
+/**
+ * Hide-and-Seek line-up: like Free-for-All `size` in all, the player at place 0. `team` is the role: Pink seeks, Teal
+ * hides, and MatchRuntime moves whoever is found over to Pink (so every question about sides and colours follows).
+ */
+export function buildHideRoster(size: number, seekers: readonly number[], opts: Parameters<typeof buildFfaRoster>[1], rand: () => number = Math.random): RosterEntry[] {
+  return buildFfaRoster(size, opts, rand).map((e) => ({ ...e, team: hideTeam(seekers.includes(e.index)) }));
+}
+export const hideTeam = (seeker: boolean): TeamId => (seeker ? 'pink' : 'teal');
+
 // ---------------------------------------------------------------------------------------------------------------
 // Sides: the one place that decides who is against whom and whose paint is which colour. Every "is this the other
 // team?" question in the game (paint hits, balloon splashes, mines, one-sided shields, stomps, auto-splat, bots'

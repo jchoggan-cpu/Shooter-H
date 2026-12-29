@@ -6,6 +6,7 @@ import type { GearId } from '../game/gear/gearDefs';
 import type { FlagEventKind, FlagStatus } from '../game/match/flagState';
 import type { TeamId } from '../game/world/mapTypes';
 import type { MatchMode } from '../state/gameStore';
+import type { RoundSettings } from '../game/match/roundSettings';
 
 /**
  * Step 3b: every message between the relay, the host's browser and the guests, defined once.
@@ -26,6 +27,9 @@ import type { MatchMode } from '../state/gameStore';
  * carrier, where it is, its return timer) rides in every snapshot (9 bytes a flag), so a guest that missed something
  * (a reconnect, a late join) is right again within one snapshot; what happened to a flag (grab, capture, return, drop,
  * home) also goes as an ordered event for the sounds, and the flag feed lines travel with the score event.
+ *
+ * Hide-and-Seek: the round start's roster says who seeks first (Pink); the phase and who seeks now ride in every snapshot
+ * (one byte more, with `timeLeft` the phase's clock), so a guest that missed something is right again within one.
  */
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -121,10 +125,12 @@ export interface LobbyOptionsMsg {
   mapId: string;
   teamSize: number;
   level: BotLevelId;
-  /** The game mode the next round is played in (Team Splat, Capture the Flag or Free-for-All). */
+  /** The game mode the next round is played in. */
   mode: MatchMode;
-  /** Free-for-All: players in all (people plus paint-bots, FFA.sizes; never fewer than the people). */
+  /** Free-for-All and Hide-and-Seek: players in all (people plus paint-bots, FFA.sizes; never fewer than the people). */
   ffaSize: number;
+  /** That mode's length and target (receivers check them with `cleanSettings`). */
+  settings: RoundSettings;
 }
 
 export interface LobbyMsg {
@@ -153,8 +159,9 @@ export interface StartMsg {
   roster: RosterMsg[];
   /** Late (re)join: the round is already under way, no countdown. */
   started: boolean;
-  /** The round's game mode. */
+  /** The round's game mode, and its length and target. */
   mode: MatchMode;
+  settings: RoundSettings;
 }
 
 export interface CountdownMsg {
@@ -170,7 +177,7 @@ export interface PauseMsg {
 
 export interface OverMsg {
   winner: 'pink' | 'teal' | 'tie';
-  endReason: 'score' | 'time';
+  endReason: 'score' | 'time' | 'host';
   scores: Record<TeamId, number>;
   awards: { title: string; detail: string; name: string | null; team: TeamId | null; color: string | null; value: number }[];
   /** Per roster index: paint-outs, times painted out, splats placed. */
@@ -180,6 +187,9 @@ export interface OverMsg {
   flagStats?: [number, number, number][];
   /** Free-for-All: everyone ranked by the host, best first (place, index, name, colour, points, paint-outs, times out). */
   ranking?: { place: number; index: number; name: string; color: string; points: number; paintOuts: number; timesOut: number }[];
+  /** Hide-and-Seek: who was still hidden, and per roster index: found, seconds hidden (-1: started as a seeker). */
+  stillHidden?: string[];
+  hideStats?: [number, number][];
 }
 
 export interface NoticeMsg {
@@ -546,10 +556,13 @@ export interface Snapshot {
   entities: EntityState[];
   /** Capture the Flag: both flags (pink, teal); empty in Team Splat. */
   flags: FlagWire[];
+  /** Hide-and-Seek: 0 not that mode, 1 hiding, 2 seeking; and one bit per roster index that is a seeker now. */
+  hidePhase?: number;
+  seekers?: number;
 }
 
 export const freshFlagWire = (): FlagWire => ({ status: 'home', carrier: -1, x: 0, y: 0, z: 0, returnIn: 0 });
-export const freshSnapshot = (): Snapshot => ({ seq: 0, time: 0, timeLeft: 0, pink: 0, teal: 0, running: false, entities: [], flags: [] });
+export const freshSnapshot = (): Snapshot => ({ seq: 0, time: 0, timeLeft: 0, pink: 0, teal: 0, running: false, entities: [], flags: [], hidePhase: 0, seekers: 0 });
 
 export const freshEntity = (): EntityState => ({
   x: 0,
@@ -653,20 +666,25 @@ function readFlag(r: ByteReader, f: FlagWire): FlagWire {
   return f;
 }
 
+/** `timeLeft` on the wire for a round with no time limit. */
+const NO_LIMIT = 0xffff;
+
 export function encodeSnapshot(s: Snapshot, w: ByteWriter = new ByteWriter()): Uint8Array {
   w.reset();
   w.u8(MSG.snapshot);
   w.u16(s.seq);
   w.f32(s.time);
-  w.u16(clampInt(s.timeLeft * 10, 0, 65535));
+  w.u16(s.timeLeft === Infinity ? NO_LIMIT : clampInt(s.timeLeft * 10, 0, NO_LIMIT - 1));
   w.u8(clampInt(s.pink, 0, 255));
   w.u8(clampInt(s.teal, 0, 255));
-  w.u8(s.running ? 1 : 0);
+  // Bit 0: running; bits 1-2: Hide-and-Seek's phase (then its seekers follow at the end).
+  w.u8((s.running ? 1 : 0) | ((s.hidePhase ?? 0) << 1));
   w.u8(s.entities.length);
   for (const e of s.entities) writeEntity(w, e);
   const nf = Math.min(2, s.flags.length);
   w.u8(nf);
   for (let i = 0; i < nf; i++) writeFlag(w, s.flags[i]);
+  if (s.hidePhase) w.u8(s.seekers ?? 0);
   return w.done();
 }
 
@@ -677,10 +695,13 @@ export function decodeSnapshot(bytes: Uint8Array, into?: Snapshot): Snapshot {
   const s = into ?? freshSnapshot();
   s.seq = r.u16();
   s.time = r.f32();
-  s.timeLeft = r.u16() / 10;
+  const left = r.u16();
+  s.timeLeft = left === NO_LIMIT ? Infinity : left / 10;
   s.pink = r.u8();
   s.teal = r.u8();
-  s.running = (r.u8() & 1) === 1;
+  const bits = r.u8();
+  s.running = (bits & 1) === 1;
+  s.hidePhase = (bits >> 1) & 3;
   const n = r.u8();
   while (s.entities.length < n) s.entities.push(freshEntity());
   s.entities.length = n;
@@ -689,6 +710,7 @@ export function decodeSnapshot(bytes: Uint8Array, into?: Snapshot): Snapshot {
   while (s.flags.length < nf) s.flags.push(freshFlagWire());
   s.flags.length = nf;
   for (let i = 0; i < nf; i++) readFlag(r, s.flags[i]);
+  s.seekers = s.hidePhase ? r.u8() : 0;
   return s;
 }
 

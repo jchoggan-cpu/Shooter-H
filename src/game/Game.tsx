@@ -16,6 +16,7 @@ import { newPlayerEye, Player, SpawnView, type PlayerEye } from './player/Player
 import { PaintSystem } from './paint/PaintSystem';
 import { MatchDirector } from './match/MatchDirector';
 import { FlagWorld } from './match/FlagWorld';
+import { HidePings } from './match/HidePings';
 import { MoverRuntime } from './world/moverRuntime';
 import { MoverCabins } from './world/MoverCabins';
 import { MatchRuntime, navGridFor } from './match/matchRuntime';
@@ -59,7 +60,7 @@ export function Game() {
   const sceneKey = teamScene ? `match-${matchId}` : `${mode}-menu`;
   const match = useMemo(() => {
     if (!teamScene) return null;
-    const { teamSize, ffaSize, botLevel, handicap, characterId, quality: q, net: netState, roundMode } = useGameStore.getState();
+    const { teamSize, ffaSize, botLevel, handicap, characterId, quality: q, net: netState, roundMode, roundSettings, startSeekers } = useGameStore.getState();
     const ragdollCap = tierSettings(q, useGameStore.getState().lowFx).ragdolls;
     // Step 3b: a home Wi-Fi round uses the host's line-up (the host's lobby), this device playing its own place.
     const setup = net.setup;
@@ -67,9 +68,9 @@ export function Game() {
     if (netState.role !== 'solo' && setup && setup.mapId === map.id) {
       const roster = rosterEntries(setup.roster);
       const mine = roster[setup.me];
-      return new MatchRuntime(map, { teamSize: setup.teamSize, level: botLevel, playerHits: mine?.hitsToOut ?? MATCH.hitsToOut, ragdollCap, roster, me: setup.me, authority: netState.role === 'host', mode: setup.mode, round: setup.round });
+      return new MatchRuntime(map, { teamSize: setup.teamSize, level: botLevel, playerHits: mine?.hitsToOut ?? MATCH.hitsToOut, ragdollCap, roster, me: setup.me, authority: netState.role === 'host', mode: setup.mode, round: setup.round, settings: setup.settings });
     }
-    return new MatchRuntime(map, { teamSize, ffaSize, level: botLevel, playerHits: playerHitsToOut(getCharacter(characterId), handicap), ragdollCap, mode: roundMode });
+    return new MatchRuntime(map, { teamSize, ffaSize, level: botLevel, playerHits: playerHitsToOut(getCharacter(characterId), handicap), ragdollCap, mode: roundMode, settings: roundSettings, seekers: startSeekers, round: matchId });
     // A new match only when the scene key (match id) or the map changes, not when options change mid-round.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, sceneKey]);
@@ -125,6 +126,7 @@ export function Game() {
             <PaintSystem key={`${sceneKey}-${characterId}`} map={map} eye={eye} match={match} movers={movers} />
             {match && <MatchDirector key={`${sceneKey}-director`} match={match} />}
             {match?.flags && <FlagWorld key={`${sceneKey}-flags`} match={match} />}
+            {match?.hide && <HidePings key={`${sceneKey}-pings`} match={match} />}
           </Physics>
         </Suspense>
         {/* Decorations load their own models; they have no colliders, so they live outside the physics world. */}

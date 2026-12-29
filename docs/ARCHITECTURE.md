@@ -495,7 +495,7 @@ so none dominates.
   The extras' worth (splats swung per pickup) is worked out from their own numbers (`extraValue`: a lob's hit
   chance at 12 m from its speed, people caught by its splash radius, uses a fight leaves time for by cooldown; a
   mine's chance to be spotted by arm time, and whether its splash still reaches someone who runs from the trigger
-  radius during the pop delay; a shield's blocked paint by duration and health): balloons 2.36, mine 1.33, shield
+  radius during the pop delay; a shield's blocked paint by duration and health): balloons 2.35, mine 1.33, shield
   1.83, all kept within 1–2.5 (a 10 m splash fails the test).
 - **Arena pickups** (`map.pickups`, `world/pickupPlacement.ts`, checked by `validateMap`): at least item count + 2
   spots per map, inside the bounds, on a walkable surface, clear of solids, 9 m from every spawn and 6 m from each

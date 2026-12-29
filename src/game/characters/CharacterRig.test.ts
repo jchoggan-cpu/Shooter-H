@@ -1,11 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { Quaternion, Vector3 } from 'three';
+import { Quaternion, Raycaster, Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { characterKit, type CharacterKit } from './characterKit';
 import { makeBotRig, makeCharacterRig } from './characterRigs';
 import { botVariant } from './botVariants';
+import { useGameStore } from '../../state/gameStore';
+import { raySolid } from './solidRay';
 import { restInput, type CharacterRig, type RigInput } from './CharacterRig';
 
 /** A canvas that draws nothing: the faces are painted on one, which node does not have. */
@@ -123,6 +125,61 @@ describe('nobody spins (the real rig, 60 frames a second)', () => {
     const before = read();
     rig.update({ ...restInput(), dt: 1 / 60, yaw: 2.5, feet: new Vector3(20, 0, 0) });
     read().forEach((y, k) => expect(Math.abs(wrap(y - before[k] - 2.5))).toBeLessThan(0.2));
+  });
+
+  it('holds every bone still with the clock frozen, on uneven ground and looking aside', () => {
+    for (const rig of [makeCharacterRig(kit, 'whiskers'), makeBotRig(kit, botVariant(3), '#ff2d95')]) {
+      const inp = { ...restInput(), dt: 1 / 60, yaw: 0.6, pitch: 0.3, lookAt: new Vector3(3, 1, -2), groundAt: (x: number) => (x > 0 ? 0.12 : 0) };
+      for (let i = 0; i < 40; i++) {
+        inp.yaw = 0.6 + i * 0.02;
+        if (i === 20) rig.hit(new Vector3(0, 1, 0), 0, 0, 1, '#14e0c8', 0);
+        rig.update(inp);
+      }
+      inp.dt = 0;
+      rig.update(inp);
+      const all = rig.mesh.skeleton.bones;
+      const before = all.map((b) => [...b.quaternion.toArray(), ...b.position.toArray()] as number[]);
+      for (let i = 0; i < 300; i++) rig.update(inp);
+      all.forEach((b, k) => [...b.quaternion.toArray(), ...b.position.toArray()].forEach((x, j) => expect(Math.abs((x as number) - before[k][j]), b.name).toBeLessThan(1e-4)));
+    }
+  });
+
+  it('draws no hair on the low tier or far away, following the tier as it changes', () => {
+    const store = useGameStore;
+    store.getState().setQuality('medium');
+    const rig = makeCharacterRig(kit, 'whiskers');
+    const drawn = () => rig.mesh.geometry.drawRange;
+    const { hairIndexCount: hair, solidIndexCount: solid, blasterIndexCount: blaster } = rig.look;
+    expect(hair).toBeGreaterThan(0);
+    rig.update({ ...restInput(), distance: 3 });
+    expect(drawn()).toEqual({ start: 0, count: hair + solid + blaster });
+    rig.holdGear('longDrip', '#ff2d95');
+    expect(drawn()).toEqual({ start: 0, count: hair + solid });
+    rig.update({ ...restInput(), distance: 30 });
+    expect(drawn()).toEqual({ start: hair, count: solid });
+    rig.update({ ...restInput(), distance: 3 });
+    store.getState().setQuality('low');
+    rig.update({ ...restInput(), distance: 3 });
+    expect(drawn()).toEqual({ start: hair, count: solid });
+    rig.holdGear(null, '#ff2d95');
+    expect(drawn()).toEqual({ start: hair, count: solid + blaster });
+  });
+
+  it('finds where paint meets the figure like three does, without skinning it', () => {
+    const rig = makeCharacterRig(kit, 'pip');
+    const inp = { ...restInput(), dt: 1 / 60 };
+    for (let i = 0; i < 30; i++) rig.update(inp);
+    rig.root.updateMatrixWorld(true);
+    const ray = new Raycaster();
+    const dir = new Vector3(0, 0, 1);
+    for (const [x, y] of [[0, 0.95], [0.05, 0.6], [-0.06, 0.45], [0.08, 0.25]]) {
+      const from = new Vector3(x, y, -2);
+      ray.set(from, dir);
+      const slow = ray.intersectObject(rig.mesh, false)[0];
+      const quick = raySolid(rig.mesh, from, dir, 5);
+      expect(!!quick).toBe(!!slow);
+      if (slow && quick) expect(Math.abs(slow.distance - quick.t)).toBeLessThan(0.03);
+    }
   });
 
   it('keeps its pose while paused, however long', () => {

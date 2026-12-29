@@ -3,6 +3,7 @@ import {
   BufferAttribute,
   BufferGeometry,
   CapsuleGeometry,
+  CatmullRomCurve3,
   Color,
   ConeGeometry,
   CylinderGeometry,
@@ -12,10 +13,12 @@ import {
   Quaternion,
   SphereGeometry,
   TorusGeometry,
+  TubeGeometry,
   Vector3,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { smoothSpots, type Spot } from './bodySurface';
 import { surfaceId, type Surface } from './surfaces';
 
 /**
@@ -111,6 +114,52 @@ export class Shapes {
 
   box(w: number, h: number, d: number, round: number, color: string, place: Place = {}): this {
     return this.add(Math.max(w, h, d) < 0.05 || Math.min(w, h, d) < 0.013 ? new BoxGeometry(w, h, d) : new RoundedBoxGeometry(w, h, d, Math.max(w, h, d) < 0.12 ? 1 : 2, round), color, place);
+  }
+
+  /** A flat strap along `spots`, its back on them, `width` across and standing `thick` off; `closed` makes a belt. */
+  strap(spots: readonly Spot[], width: number, thick: number, color: string, closed = false): this {
+    const path = smoothSpots(spots, closed);
+    const n = path.length;
+    const pos: number[] = [];
+    const nor: number[] = [];
+    const idx: number[] = [];
+    const t = new Vector3();
+    const up = new Vector3();
+    const side = new Vector3();
+    const v = new Vector3();
+    // Across the strap: left edge, left shoulder, right shoulder, right edge (doubled, so its edges stay crisp).
+    const profile: [number, number, number, number][] = [[-1, 0, -1, 0], [-1, 0.8, -1, 0], [-1, 0.8, -0.35, 1], [-0.8, 1, 0, 1], [0.8, 1, 0, 1], [1, 0.8, 0.35, 1], [1, 0.8, 1, 0], [1, 0, 1, 0]];
+    for (let i = 0; i < n + (closed ? 1 : 0); i++) {
+      const s0 = path[i % n];
+      const a = path[closed ? (i - 1 + n) % n : Math.max(0, i - 1)].p;
+      const b = path[closed ? (i + 1) % n : Math.min(n - 1, i + 1)].p;
+      t.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize();
+      up.set(...(s0.n as [number, number, number])).addScaledVector(t, -t.dot(up)).normalize();
+      side.crossVectors(t, up);
+      for (const [across, out, ns, nu] of profile) {
+        v.set(...(s0.p as [number, number, number])).addScaledVector(side, (across * width) / 2).addScaledVector(up, out * thick - 0.004);
+        pos.push(v.x, v.y, v.z);
+        v.set(0, 0, 0).addScaledVector(side, ns).addScaledVector(up, nu).normalize();
+        nor.push(v.x, v.y, v.z);
+      }
+    }
+    const w = profile.length;
+    for (let i = 0; i < (closed ? n : n - 1); i++)
+      for (let k = 0; k < w - 1; k++) {
+        if (k === 1 || k === 5) continue; // the doubled corners
+        const a = i * w + k;
+        idx.push(a, a + 1, a + w, a + 1, a + w + 1, a + w);
+      }
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+    g.setAttribute('normal', new BufferAttribute(new Float32Array(nor), 3));
+    g.setIndex(idx);
+    return this.add(g, color);
+  }
+
+  /** A round tube through `points` (a hose). */
+  tube(points: readonly V3[], r: number, color: string, seg = 14): this {
+    return this.add(new TubeGeometry(new CatmullRomCurve3(points.map((q) => new Vector3(...q))), seg, r, 8), color);
   }
 
   star(r: number, color: string, place: Place = {}): this {

@@ -19,6 +19,7 @@ import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.j
 import { BONES, REGIONS, type BoneKey, type CharacterKit, type Region } from './characterKit';
 import type { FaceStyle } from './faceStyle';
 import { Shapes } from './shapes';
+import { BodySurface, skinLike, type Spot } from './bodySurface';
 import { isFurry, surfaceId, type Surface } from './surfaces';
 
 /**
@@ -57,6 +58,14 @@ export interface LookContext {
   bone(bone: BoneKey): V3;
   /** A rigid accessory moving with a bone; shapes are placed in rig space (rest pose, metres, facing +z). */
   part(bone: BoneKey, build: (s: Shapes) => void, material?: MaterialKind): void;
+  /**
+   * Something worn on the body (a belt, a strap): it bends with the body under it instead of one bone (`rigid`: it
+   * keeps its shape, like a buckle, and moves with the body under its middle).
+   */
+  worn(build: (s: Shapes) => void, opts?: { rigid?: boolean; material?: MaterialKind }): void;
+  /** The outermost body surface from `from` along `dir` (rig space), past any hair there, no further than
+   *  `within` (a leg's rays must not reach the other leg); null where there is none. */
+  skin(from: V3, dir: V3, regions: Region[], within?: number): Spot | null;
   /** A springy accessory: shapes are placed relative to `pivot` (rig space); returns its index for chains. */
   spring(bone: BoneKey, pivot: V3, build: (s: Shapes) => void, opts?: SpringOpts, material?: MaterialKind): number;
   /** Eyes made of shapes (they blink): shapes relative to `pivot`, which should sit at eye height. */
@@ -104,6 +113,9 @@ export interface LookSpec {
   /** How long the hair on furry body regions stands (m); shorter in places with `furOf`. */
   fur?: number;
   furOf?: Partial<Record<Region, number>>;
+  /** Body regions nothing is drawn of: inside mittens and boots, whose fingers and toes would poke out. The
+   *  mannequin's own head is never drawn (every look has its big one). */
+  hidden?: Region[];
   /** How much darker the mannequin's joint pieces are (1 = same colour, the default: no visible seams). */
   jointShade?: number;
   /** Puffs regions up along their normals (m, rest pose). */
@@ -165,8 +177,12 @@ export interface BuiltLook {
    *  and how many indices at the end of `body` are the starter blaster (hidden while holding pickup gear). */
   blasterLocal: Matrix4;
   blasterIndexCount: number;
-  /** How many indices at the start of `body` are the solid figure, before the hair layers and the blaster. */
+  /** The index buffer of `body` holds the hair layers, then the solid figure, then the blaster: how many indices the
+   *  first two are. `bodyView` draws it without the first or the last. */
+  hairIndexCount: number;
   solidIndexCount: number;
+  /** Vertex ranges (start, count) of the straps worn on the body, for the test that they lie on it. */
+  straps: [number, number][];
 }
 
 /** Where paint leaves the blaster in its own frame (barrel along +z). */
@@ -246,6 +262,27 @@ function posedRest(kit: CharacterKit, look: Pick<BuiltLook, 'boneRest' | 'scales
   const rest = new Map<string, Matrix4>();
   for (const [name, b] of bones) rest.set(name, new Matrix4().multiplyMatrices(inv, b.matrixWorld));
   return rest;
+}
+
+/** A look's skinned geometry as it stands in the rest pose (rig space): vertex positions, for tests and measuring. */
+export function restVertices(kit: CharacterKit, look: BuiltLook, g: BufferGeometry): Float32Array {
+  const rest = posedRest(kit, look);
+  const mats = skinnedOf(kit.gltf.scene).skeleton.bones.map((b, i) => new Matrix4().multiplyMatrices(rest.get(b.name) ?? new Matrix4(), look.boneInverses[i]));
+  const pos = g.getAttribute('position');
+  const si = g.getAttribute('skinIndex');
+  const sw = g.getAttribute('skinWeight');
+  const out = new Float32Array(pos.count * 3);
+  const v = new Vector3();
+  const sum = new Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    sum.set(0, 0, 0);
+    for (let k = 0; k < 4; k++) {
+      const w = sw.getComponent(i, k);
+      if (w > 0) sum.addScaledVector(v.fromBufferAttribute(pos, i).applyMatrix4(mats[si.getComponent(i, k)]), w);
+    }
+    sum.toArray(out, i * 3);
+  }
+  return out;
 }
 
 /** Per bone: the length factor of the link to it from its parent, and its own segment's scale (across, along). */
@@ -455,7 +492,16 @@ export function buildLook(kit: CharacterKit, spec: LookSpec, blaster?: { paint: 
   }
   const bodyBase = new BufferGeometry();
   bodyBase.setAttribute('surf', new BufferAttribute(surf, 4));
-  bodyBase.setIndex(base.index);
+  const hidden = new Set((spec.hidden ?? []).map((r) => REGIONS.indexOf(r)));
+  const headBoneIdx = index.get(BONES.head);
+  const unseen = (i: number) => hidden.has(kit.region[i]) || dominant[i] === headBoneIdx;
+  const shown: number[] = [];
+  for (let k = 0; k < base.index!.count; k += 3) {
+    const t3 = [base.index!.getX(k), base.index!.getX(k + 1), base.index!.getX(k + 2)];
+    if (!t3.every(unseen)) shown.push(...t3);
+  }
+  const skinSurface = new BodySurface(pos, shown, kit.region);
+  bodyBase.setIndex(new BufferAttribute(new Uint32Array(shown), 1));
   bodyBase.setAttribute('position', new BufferAttribute(pos, 3));
   bodyBase.setAttribute('normal', new BufferAttribute(nrm, 3));
   bodyBase.setAttribute('skinIndex', base.getAttribute('skinIndex'));
@@ -530,6 +576,28 @@ export function buildLook(kit: CharacterKit, spec: LookSpec, blaster?: { paint: 
       topOf(g);
       if (g) addStatic(BONES[bone], g, material);
     },
+    worn(build, opts = {}) {
+      const s = new Shapes();
+      build(s);
+      const g = s.build();
+      if (!g) return;
+      skinLike(g, skinSurface, si, sw, !!opts.rigid);
+      if (!opts.rigid) g.userData.strap = true;
+      const kind = opts.material ?? 'toy';
+      const list = statics.get(kind) ?? [];
+      list.push(g);
+      statics.set(kind, list);
+    },
+    skin(from, dir, regions, within) {
+      const hit = skinSurface.outermost(from, dir, regions, within);
+      if (!hit) return null;
+      // On hair, sit a good way into it (it parts round a strap) rather than on the skin or on its tips.
+      const r = regions[0];
+      const kind = spec.surfaces?.[r];
+      const fur = kind === 'fur' || kind === 'tabby' ? (spec.furOf?.[r] ?? spec.fur ?? 0) : 0;
+      const lift = shells > 0 ? fur * 0.75 : 0;
+      return { p: [hit.p[0] + hit.n[0] * lift, hit.p[1] + hit.n[1] * lift, hit.p[2] + hit.n[2] * lift], n: hit.n };
+    },
     spring(bone, pivot, build, opts = {}, material = 'toy') {
       const s = new Shapes();
       build(s);
@@ -592,10 +660,19 @@ export function buildLook(kit: CharacterKit, spec: LookSpec, blaster?: { paint: 
   const toyParts = statics.get('toy') ?? [];
   const bodyLists = [bodyBase, ...toyParts.map((g) => matchAttributes(g))];
   const solidIndexCount = bodyLists.reduce((sum, g) => sum + g.index!.count, 0) - blasterIndexCount;
-  // Fur layers go before the blaster, which must stay at the end (it is hidden by drawing fewer triangles).
+  // The hair layers go first and the blaster stays last, so either can be left out by drawing part of the buffer.
+  let hairIndexCount = 0;
   if (shells > 0) {
     const furry = bodyLists.slice(0, blasterIndexCount ? -1 : undefined).flatMap((g) => furLayers(g, shells, bald) ?? []);
-    bodyLists.splice(blasterIndexCount ? -1 : bodyLists.length, 0, ...furry);
+    bodyLists.unshift(...furry);
+    hairIndexCount = furry.reduce((sum, g) => sum + g.index!.count, 0);
+  }
+  const straps: [number, number][] = [];
+  let vertex = 0;
+  for (const g of bodyLists) {
+    const count = g.getAttribute('position').count;
+    if (g.userData.strap) straps.push([vertex, count]);
+    vertex += count;
   }
   const body = mergeGeometries(bodyLists, false);
   if (!body) throw new Error(`look ${spec.id}: body did not merge`);
@@ -632,7 +709,9 @@ export function buildLook(kit: CharacterKit, spec: LookSpec, blaster?: { paint: 
     muzzleAim: new Vector3().setFromMatrixPosition(new Matrix4().copy(hand).multiply(muzzleLocal)),
     blasterLocal,
     blasterIndexCount,
+    hairIndexCount,
     solidIndexCount,
+    straps,
   };
   cache.set(key, look);
   return look;
@@ -714,14 +793,43 @@ export function furLayers(g: BufferGeometry, shells: number, faces: readonly Bal
   return out;
 }
 
+/** A view of part of a geometry's index buffer, sharing all its buffers. */
+function part(g: BufferGeometry, start: number, count: number): BufferGeometry {
+  const v = new BufferGeometry();
+  v.setIndex(g.index);
+  for (const [name, a] of Object.entries(g.attributes)) v.setAttribute(name, a);
+  v.boundingSphere = g.boundingSphere;
+  v.boundingBox = g.boundingBox;
+  v.setDrawRange(start, count);
+  return v;
+}
+
+const views = new WeakMap<BuiltLook, Map<number, BufferGeometry>>();
+
+/** The body as drawn with or without its hair layers and its starter blaster (made once per look, shared). */
+export function bodyView(look: BuiltLook, hair: boolean, blaster: boolean): BufferGeometry {
+  let own = views.get(look);
+  if (!own) views.set(look, (own = new Map()));
+  const showHair = hair && look.hairIndexCount > 0;
+  const key = (showHair ? 1 : 0) + (blaster ? 2 : 0);
+  let v = own.get(key);
+  if (!v) {
+    const start = showHair ? 0 : look.hairIndexCount;
+    v = part(look.body, start, look.hairIndexCount + look.solidIndexCount + (blaster ? look.blasterIndexCount : 0) - start);
+    own.set(key, v);
+  }
+  return v;
+}
+
 /** A geometry with its own hair merged in (springy parts: ears, tails). */
 function withShells(g: BufferGeometry | null, shells: number): BufferGeometry | null {
   const fur = g && furLayers(g, shells);
   if (!g || !fur) return g;
-  const merged = mergeGeometries([g, fur], false);
+  const merged = mergeGeometries([fur, g], false);
   if (!merged) throw new Error('fur did not merge');
   merged.computeBoundingSphere();
-  merged.userData.furry = true;
+  // The same buffers without the hair, for when it is not drawn.
+  merged.userData.bald = part(merged, fur.index!.count, g.index!.count);
   return merged;
 }
 

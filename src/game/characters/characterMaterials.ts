@@ -10,7 +10,7 @@ import {
 } from 'three';
 import { stylize } from '../paint/stylize';
 import { CHARACTER_DETAIL } from '../../config/constants';
-import { surfaced, type ShellUniform } from './surfaces';
+import { surfaced } from './surfaces';
 import type { BotFace } from './botVariants';
 import type { MaterialKind } from './looks';
 
@@ -33,7 +33,7 @@ export function partMaterials(detail: Detail = CHARACTER_DETAIL.low): PartMateri
   const toy = () => stylize(new MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0, side: DoubleSide }), RIM);
   const set: PartMaterials = {
     toy: surfaced(toy(), detail),
-    furry: surfaced(toy(), detail, { shells: { value: 1 } }),
+    furry: surfaced(toy(), detail, { hair: true }),
     shiny: surfaced(stylize(new MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.75, envMapIntensity: 1.4 }), RIM), detail),
     eyes: new MeshStandardMaterial({ vertexColors: true, roughness: 0.08, metalness: 0, envMapIntensity: 1.6 }),
     glow: new MeshStandardMaterial({ vertexColors: true, roughness: 0.3, emissive: '#ffffff', emissiveIntensity: 0.45 }),
@@ -69,11 +69,11 @@ export function partMaterials(detail: Detail = CHARACTER_DETAIL.low): PartMateri
 
 /**
  * The skinned body's material: vertex colours shown flat per triangle (crisp seams), multiplied by `tint` (bots use
- * it for a lighter or darker shell). One per character instance, so a tint (and `shells`, how much of its fur is
- * drawn) never leaks to another.
+ * it for a lighter or darker shell). One per character instance, so a tint never leaks to another. `hair`: its
+ * geometry has hair layers.
  */
-export function bodyMaterial(tint = '#ffffff', detail: Detail = CHARACTER_DETAIL.low, shells?: ShellUniform): MeshStandardMaterial {
-  const m = surfaced(stylize(new MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0, color: new Color(tint) }), RIM), detail, { shells });
+export function bodyMaterial(tint = '#ffffff', detail: Detail = CHARACTER_DETAIL.low, hair = false): MeshStandardMaterial {
+  const m = surfaced(stylize(new MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0, color: new Color(tint) }), RIM), detail, { hair });
   const patched = m.onBeforeCompile;
   m.onBeforeCompile = (shader, renderer) => {
     patched.call(m, shader, renderer);

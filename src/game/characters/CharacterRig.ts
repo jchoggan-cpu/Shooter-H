@@ -21,14 +21,15 @@ import {
 } from 'three';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { ANIM, CHARACTER_DETAIL, SPRING, type QualityTier } from '../../config/constants';
-import type { ShellUniform } from './surfaces';
+import { useGameStore } from '../../state/gameStore';
+import { raySolid } from './solidRay';
 import type { BotFace } from './botVariants';
 import { blobMaterial, bodyMaterial, bubbleMaterial, partMaterials, screenMaterial, showFace, type PartMaterials } from './characterMaterials';
 import { BONES, type BoneKey, type CharacterKit } from './characterKit';
 import { applyTwoBone, newTwoBoneResult, solveTwoBone } from './ik';
 import { advancePhase, clipSpeeds, crouchPlayRate, ease, easeLimited, hipTwist, locomotionWeights, lookTurn, playRate, shortAngle, stepBodyYaw, waistTwist, type LocoWeights } from './locomotion';
 import { faceMaterial, showFaceCell } from './faceDecals';
-import { applyLookPose, lookClips, type BuiltLook, type BuiltPart } from './looks';
+import { applyLookPose, bodyView, lookClips, type BuiltLook, type BuiltPart } from './looks';
 import { gearParts, HELD_OFFSET, worldGearGeometry, type ModelId } from '../gear/gearModels';
 import { idleTumble, tumblePoseWeight, type Tumble } from './ragdollState';
 import { kickSway, leanFromAcceleration, restSpring, stepSpring, stepSway, toCharacterFrame, type Spring2 } from './springs';
@@ -250,9 +251,10 @@ export class CharacterRig {
   private faces: Texture[] = [];
   private blinking = false;
   private mats: PartMaterials;
-  /** Fur layers drawn (1 all, 0 none) and how near the camera has to be for them (m). */
-  private shells: ShellUniform = { value: 1 };
-  private furDistance: number;
+  /** Whether the hair layers are drawn now (near the camera, and the graphics tier has them). */
+  private hair = true;
+  /** Springy parts with hair, and their geometry with and without it. */
+  private furryParts: { mesh: Mesh; full: BufferGeometry; bald: BufferGeometry }[] = [];
   private shadows: boolean;
   private shadowsOn = true;
   private skinnedExtras: SkinnedMesh[] = [];
@@ -278,8 +280,9 @@ export class CharacterRig {
     newShin: new Quaternion(),
   };
   private raycaster = new Raycaster();
+  private blobFrom = new Vector3();
   /** Step 2.6: pickup gear in the right hand (the starter blaster merged into the body is hidden meanwhile). */
-  private held: { pivot: Object3D; mesh: Mesh; geo: BufferGeometry | null; id: ModelId | null; paint: string; full: number };
+  private held: { pivot: Object3D; mesh: Mesh; id: ModelId | null; paint: string };
 
   constructor(
     readonly kit: CharacterKit,
@@ -305,8 +308,7 @@ export class CharacterRig {
     if (!skinned) throw new Error('rig has no skinned mesh');
     this.mesh = skinned;
     const detail = CHARACTER_DETAIL[opts.quality ?? 'low'];
-    this.furDistance = detail.furDistance;
-    const bodyMat = bodyMaterial(opts.tint, detail, detail.shells > 0 ? this.shells : undefined);
+    const bodyMat = bodyMaterial(opts.tint, detail, look.hairIndexCount > 0);
     this.ownMaterials.push(bodyMat);
     // The look's proportions: new rest positions and inverse bind matrices, big hands / feet / head.
     applyLookPose(scene, look);
@@ -370,11 +372,16 @@ export class CharacterRig {
         this.ownMaterials.push(material);
         this.ownGeometries.push(map);
       } else if (part.geometry) {
-        const m = new Mesh(part.geometry, part.material === 'toy' && part.geometry.userData.furry ? mats.furry : mats[part.material]);
+        const m = new Mesh(part.geometry, part.material === 'toy' && part.geometry.userData.bald ? mats.furry : mats[part.material]);
         m.castShadow = part.material !== 'glass' && this.shadows;
         if (part.material === 'glass') m.renderOrder = 2;
         g.add(m);
         this.partMeshes.push(m);
+        const bald = part.geometry.userData.bald as BufferGeometry | undefined;
+        if (bald) {
+          this.furryParts.push({ mesh: m, full: part.geometry, bald });
+          this.baldShadow(m, () => bald);
+        }
       }
       if (part.kind === 'spring')
         this.springs.push({ group: g, base: part.quaternion.clone(), baseScale: part.scale.clone(), spring: restSpring(), opts: part.spring ?? {}, prev: new Vector3(), vel: new Vector3(), spin: 0, ready: false });
@@ -409,7 +416,9 @@ export class CharacterRig {
     heldMesh.position.set(...HELD_OFFSET);
     pivot.add(heldMesh);
     this.bones.handR.add(pivot);
-    this.held = { pivot, mesh: heldMesh, geo: null, id: null, paint: '', full: look.body.index?.count ?? 0 };
+    this.held = { pivot, mesh: heldMesh, id: null, paint: '' };
+    this.showBody();
+    this.baldShadow(this.mesh, () => bodyView(look, false, !this.held.id));
 
     // Dizzy stars and the shield bubble.
     starGeometry ??= new OctahedronGeometry(0.06, 0);
@@ -498,20 +507,17 @@ export class CharacterRig {
     const dir = tmpV.set(dirX, dirY, dirZ);
     if (dir.lengthSq() < 1e-8) dir.set(0, 0, -1);
     dir.normalize();
-    this.raycaster.set(tmpV2.copy(point).addScaledVector(dir, -0.8), dir);
-    this.raycaster.far = 1.6;
-    const targets: Object3D[] = [this.mesh];
-    this.body.traverse((o) => {
-      if ((o as Mesh).isMesh && o !== this.mesh && o !== this.bubble && !this.blobs.includes(o as Mesh) && o.parent !== this.stars) targets.push(o);
-    });
-    // Against the solid figure only: the hair layers would cost several times as much for the same answer.
-    const body = this.mesh.geometry;
-    const { start, count } = body.drawRange;
-    body.setDrawRange(0, this.look.solidIndexCount);
-    const hits = this.raycaster.intersectObjects(targets, false);
-    body.setDrawRange(start, count);
-    const hitPoint = hits.length ? hits[0].point : point;
-    const normal = hits.length && hits[0].face ? hits[0].face.normal.clone().transformDirection(hits[0].object.matrixWorld) : dir.clone().negate();
+    const from = this.blobFrom.copy(point).addScaledVector(dir, -0.8);
+    // The body and its costume (skinned) by the cheap ray, then the springy parts, screens and held gear.
+    let hit = raySolid(this.mesh, from, dir, 1.6, this.look.hairIndexCount, this.look.solidIndexCount);
+    for (const m of this.skinnedExtras) hit = raySolid(m, from, dir, hit?.t ?? 1.6) ?? hit;
+    this.raycaster.set(from, dir);
+    this.raycaster.far = hit?.t ?? 1.6;
+    for (const f of this.furryParts) f.mesh.geometry = f.bald;
+    const near = this.raycaster.intersectObjects(this.held.id ? [...this.partMeshes, this.held.mesh] : this.partMeshes, false)[0];
+    if (this.hair) for (const f of this.furryParts) f.mesh.geometry = f.full;
+    const hitPoint = near ? near.point : hit ? hit.point : point;
+    const normal = near?.face ? near.face.normal.clone().transformDirection(near.object.matrixWorld) : hit ? hit.normal : dir.clone().negate();
     // Nearest bone to stick to.
     let best: Bone = this.bones.spine2;
     let bestD = Infinity;
@@ -574,24 +580,32 @@ export class CharacterRig {
     h.paint = paint;
     if (!want) {
       h.mesh.visible = false;
-      this.mesh.geometry = this.look.body;
+      this.showBody();
       this.muzzle.position.copy(this.look.muzzle.position);
       return;
     }
-    if (!h.geo) {
-      const g = new BufferGeometry();
-      g.setIndex(this.look.body.index);
-      for (const [name, attr] of Object.entries(this.look.body.attributes)) g.setAttribute(name, attr);
-      g.boundingSphere = this.look.body.boundingSphere;
-      g.boundingBox = this.look.body.boundingBox;
-      g.setDrawRange(0, h.full - this.look.blasterIndexCount);
-      h.geo = g;
-    }
-    this.mesh.geometry = h.geo;
+    this.showBody();
     h.mesh.geometry = worldGearGeometry(want, paint);
     h.mesh.visible = true;
     const m = gearParts(want).muzzle;
     this.muzzle.position.set(m[0] + HELD_OFFSET[0], m[1] + HELD_OFFSET[1], m[2] + HELD_OFFSET[2]).applyMatrix4(this.look.blasterLocal);
+  }
+
+  /** Draws the body with its hair layers or not, and with the starter blaster unless pickup gear is in hand. */
+  private showBody(): void {
+    this.mesh.geometry = bodyView(this.look, this.hair, !this.held.id);
+  }
+
+  /** Shadows are cast by the solid figure: hair layers would only cost their triangles again. */
+  private baldShadow(mesh: Mesh, bald: () => BufferGeometry): void {
+    let range = mesh.geometry.drawRange;
+    mesh.onBeforeShadow = (_r, _o, _c, _s, geometry) => {
+      range = geometry.drawRange;
+      geometry.drawRange = bald().drawRange;
+    };
+    mesh.onAfterShadow = (_r, _o, _c, _s, geometry) => {
+      geometry.drawRange = range;
+    };
   }
 
   /** The muzzle in world space (where paint leaves the blaster). */
@@ -903,7 +917,13 @@ export class CharacterRig {
       for (const map of this.faces) showFaceCell(map, inp.face, blinking);
     }
     // Shadows only near the camera; culling off while a ragdoll may carry the body outside its bounds.
-    this.shells.value = (inp.distance ?? 0) < this.furDistance ? 1 : 0;
+    // Hair only near the camera, by the graphics tier as it is now (a phone may step down in the middle of a round).
+    const hair = (inp.distance ?? 0) < CHARACTER_DETAIL[useGameStore.getState().quality].furDistance;
+    if (hair !== this.hair) {
+      this.hair = hair;
+      this.showBody();
+      for (const f of this.furryParts) f.mesh.geometry = hair ? f.full : f.bald;
+    }
     const shadowsOn = this.shadows && inp.detail <= 1;
     if (shadowsOn !== this.shadowsOn) {
       this.shadowsOn = shadowsOn;

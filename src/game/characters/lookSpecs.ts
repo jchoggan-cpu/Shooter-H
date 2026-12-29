@@ -2,6 +2,8 @@ import type { BotVariant } from './botVariants';
 import type { CharacterId } from './characters';
 import type { LookContext, LookSpec, Proportions } from './looks';
 import type { Shapes } from './shapes';
+import type { Spot } from './bodySurface';
+import type { Region } from './characterKit';
 import type { Surface } from './surfaces';
 import { HELD_OFFSET, worldGearGeometry } from '../gear/gearModels';
 
@@ -26,6 +28,42 @@ function headCenter(c: LookContext, r: number, lift = 0.62, forward = 0.02): V3 
   const hb = c.bone('head');
   return [0, hb[1] + r * lift, hb[2] + forward];
 }
+
+/** The body's outline in the plane of `u` and `v` round `center`: what a belt, a sock or an arm band runs along. */
+function ring(c: LookContext, center: V3, regions: Region[], u: V3 = [0, 0, 1], v: V3 = [1, 0, 0], n = 26, within?: number): Spot[] {
+  const out: Spot[] = [];
+  for (let i = 0; i < n; i++) {
+    const t = (i / n) * PI * 2;
+    const [a, b] = [Math.cos(t), Math.sin(t)];
+    const s = c.skin(center, [u[0] * a + v[0] * b, u[1] * a + v[1] * b, u[2] * a + v[2] * b], regions, within);
+    if (s) out.push(s);
+  }
+  return out;
+}
+
+/** The waist at height `y`, and where on it something at `angle` (0 = the front, towards its left) sits. */
+const waist = (c: LookContext, y: number) => ring(c, [0, y, c.bone('hips')[2]], ['belly', 'thigh', 'torso']);
+const TORSO: Region[] = ['torso', 'belly'];
+/** The front of the body at (x, y): what badges, buckles and panels sit on. */
+const front = (c: LookContext, x: number, y: number): Spot => c.skin([x, y, c.bone('spine2')[2]], [0, 0, 1], TORSO) ?? { p: [x, y, 0.2], n: [0, 0, 1] };
+/** The waist straight out at `angle` from the front. */
+const hip = (c: LookContext, angle: number, y: number): Spot => c.skin([0, y, c.bone('hips')[2]], [Math.sin(angle), 0, Math.cos(angle)], ['belly', 'thigh', 'torso']) ?? { p: [0, y, 0.2], n: [0, 0, 1] };
+/** A spot moved `d` off the surface. */
+const off = (s: Spot, d: number): V3 => [s.p[0] + s.n[0] * d, s.p[1] + s.n[1] * d, s.p[2] + s.n[2] * d];
+
+/** Down the back, over the shoulder and down the front at `x`, both ends at height `y` (tucked in a belt). */
+function overShoulder(c: LookContext, x: number, y: number, n = 30): Spot[] {
+  const mid: V3 = [x, c.bone('spine3')[1] - 0.06, c.bone('spine2')[2]];
+  const reach = Math.atan2(mid[1] - y, 0.2);
+  const out: Spot[] = [];
+  for (let i = 0; i < n; i++) {
+    const t = -reach + (i / (n - 1)) * (PI + 2 * reach);
+    const s = c.skin(mid, [0, Math.sin(t), Math.cos(t)], TORSO);
+    if (s && s.p[1] >= y - 0.02) out.push(s);
+  }
+  return out;
+}
+const shift = (spots: Spot[], dx: number): Spot[] => spots.map((s) => ({ p: [s.p[0] + dx, s.p[1], s.p[2]] as V3, n: s.n }));
 
 /** Round mittens over the hands (with a thumb), an optional cuff, and optional paw beans. */
 function mittens(c: LookContext, color: string, opts: { cuff?: string; size?: number; beans?: string; thumb?: string; of?: Surface; fur?: number; cuffOf?: Surface; claws?: string; seam?: string } = {}) {
@@ -71,7 +109,7 @@ function boots(c: LookContext, color: string, opts: { sole?: string; toe?: strin
       s.as(opts.toeOf ?? 'rubber');
       if (opts.toe) s.sphere(w * 0.52, opts.toe, { at: [x, 0.075, f[2] + 0.05 + l * 0.32], scale: [1, 0.62, 0.9] });
       s.as('cloth');
-      if (opts.lace) for (const k of [0, 1, 2]) s.capsule(0.012, w * 0.45, opts.lace, { at: [x, h * 0.75 + 0.035 - k * 0.025, f[2] + 0.11 + k * 0.045], rot: [0, 0, PI / 2] });
+      if (opts.lace) for (const k of [0, 1, 2]) s.capsule(0.012, w * 0.35, opts.lace, { at: [x, h + 0.037 - k * k * 0.003, f[2] + 0.1 + k * 0.03], rot: [0, 0, PI / 2] });
       s.as('bare');
       if (opts.bolts) for (const k of [-0.28, 0, 0.28]) for (const e of SIDES) s.sphere(0.014, opts.bolts, { at: [x + e * w * 0.5, 0.075, f[2] + 0.05 + k * l] }, [7, 5]);
       s.as(opts.cuffOf ?? 'knit', opts.cuffFur);
@@ -101,8 +139,9 @@ export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {
       shin: '#fff1dc',
       foot: '#ffffff',
     },
-    surfaces: { torso: 'cloth', belly: 'cloth', upperArm: 'cloth', forearm: 'cloth', thigh: 'denim', shin: 'fur', foot: 'leather' },
+    surfaces: { torso: 'wool', belly: 'wool', upperArm: 'wool', forearm: 'wool', thigh: 'denim', shin: 'fur' },
     fur: 0.012,
+    hidden: ['hand', 'foot'],
     body: { ...CHUNKY, chest: 1.26 },
     inflate: { torso: 0.035, belly: 0.04, upperArm: 0.03, forearm: 0.035, thigh: 0.03 },
     scales: { handL: 1.25, handR: 1.25, footL: 1.5, footR: 1.5, head: 0.5 },
@@ -147,7 +186,7 @@ export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {
         );
       // The chunky hoodie: a fat rolled hood round the neck and down the back, drawstrings, a front pocket.
       c.part('spine3', (s) => {
-        s.as('cloth');
+        s.as('wool');
         s.torus(0.2, 0.085, '#6a4be8', { at: add(n, 0, 0.0, -0.02), rot: [PI / 2 - 0.2, 0, 0], scale: [1.1, 1, 1] }, PI * 2, [10, 24]);
         s.shell(0.27, '#6a4be8', [PI * 0.15, PI * 0.7], [0.5, 1.4], { at: add(n, 0, 0.12, -0.12), rot: [0, PI, 0], scale: [1, 1, 0.8] });
         for (const side of SIDES) {
@@ -166,13 +205,13 @@ export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {
       });
       // Shorts waistband, hoodie cuffs, paw mittens with pink beans, sneakers.
       const hp = c.bone('hips');
-      c.part('hips', (s) => s.as('denim').torus(0.2, 0.04, '#0fa894', { at: add(hp, 0, -0.03, 0.01), rot: [PI / 2, 0, 0], scale: [1.12, 0.85, 1] }, PI * 2, [8, 26]));
+      c.worn((s) => s.as('denim').strap(waist(c, hp[1] - 0.03), 0.07, 0.018, '#0fa894', true));
       // Striped socks: pink rings round each shin.
       for (const bone of ['shinL', 'shinR'] as const) {
         const k = c.bone(bone);
-        c.part(bone, (s) => {
+        c.worn((s) => {
           s.as('knit');
-          for (const dy of [-0.08, -0.16, -0.24]) s.torus(0.078, 0.022, '#ff5d8f', { at: add(k, 0, dy, 0.005), rot: [PI / 2, 0, 0] }, PI * 2, [6, 18]);
+          for (const dy of [-0.08, -0.15, -0.22]) s.strap(ring(c, add(k, 0, dy, 0), ['shin'], undefined, undefined, 18, 0.15), 0.036, 0.014, '#ff5d8f', true);
         });
       }
       mittens(c, '#fff1dc', { cuff: '#6a4be8', beans: '#ff8fab', size: 0.09, of: 'fur', fur: 0.014, claws: '#fffaf0' });
@@ -212,8 +251,9 @@ export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {
     },
     front: { belly: '#a9d6ff', torso: '#c3e3ff' },
     patterns: [{ kind: 'spots', regions: ['torso', 'belly', 'upperArm', 'thigh', 'shin', 'forearm'], color: ['#cfe6fb', '#f4faff'], size: 0.05, density: 0.55 }],
-    surfaces: { torso: 'fur', belly: 'fur', upperArm: 'fur', forearm: 'fur', thigh: 'fur', shin: 'fur', foot: 'leather' },
+    surfaces: { torso: 'fur', belly: 'fur', upperArm: 'fur', forearm: 'fur', thigh: 'fur', shin: 'fur' },
     fur: 0.04,
+    hidden: ['hand', 'foot'],
     furOf: { torso: 0.022, belly: 0.018 },
     body: { ...CHUNKY, legs: 0.68, chest: 1.42, hips: 1.3, armThick: 1.65, legThick: 1.6, arms: 0.86 },
     inflate: { torso: 0.05, belly: 0.06, upperArm: 0.03, forearm: 0.04, thigh: 0.03, shin: 0.02 },
@@ -268,31 +308,44 @@ export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {
           for (let k = 0; k < 4; k++) s.cone(0.06, 0.15, '#e3f2ff', { at: add(s3, side * (0.2 + k * 0.05), 0.2 - k * 0.04, -0.06 + k * 0.03), rot: [0, 0, -side * (0.6 + k * 0.3)] });
         }
         s.torus(0.22, 0.07, '#f4faff', { at: add(n, 0, -0.02, 0.0), rot: [PI / 2 - 0.15, 0, 0], scale: [1.15, 1, 1] }, PI * 2, [10, 24]);
-        // Harness straps over both shoulders, crossing on the chest at a badge.
-        s.as('leather');
-        for (const side of SIDES) {
-          s.box(0.075, 0.46, 0.03, 0.012, '#9a5b34', { at: add(s3, side * 0.14, -0.12, 0.262), rot: [0.12, 0, side * 0.1] });
-          s.box(0.075, 0.44, 0.03, 0.012, '#9a5b34', { at: add(s3, side * 0.14, -0.1, -0.28), rot: [-0.12, 0, side * 0.1] });
-          for (let k = 0; k < 7; k++) for (const e of SIDES) s.capsule(0.004, 0.02, '#e8c79a', { at: add(s3, side * (0.14 - (k - 3) * 0.006) + e * 0.03, -0.12 + (k - 3) * 0.06, 0.279 + (k - 3) * 0.007), rot: [0.12, 0, side * 0.1] });
-          s.as('bare').cylinder(0.035, 0.035, 0.02, '#ffc300', { at: add(s3, side * 0.15, -0.02, 0.288), rot: [PI / 2 - 0.12, 0, 0] });
-          s.sphere(0.014, '#b8860b', { at: add(s3, side * 0.15, -0.02, 0.3) }, [8, 6]);
-          s.as('leather');
-        }
-        s.box(0.32, 0.07, 0.03, 0.012, '#9a5b34', { at: add(s3, 0, -0.2, 0.272), rot: [0.12, 0, 0] });
-        s.as('bare').cylinder(0.07, 0.07, 0.03, '#ffc300', { at: add(s3, 0, -0.2, 0.292), rot: [PI / 2 - 0.12, 0, 0] });
-        s.torus(0.066, 0.009, '#ffe07a', { at: add(s3, 0, -0.2, 0.309), rot: [-0.12, 0, 0] }, PI * 2, [6, 24]);
-        s.star(0.05, '#e84855', { at: add(s3, 0, -0.2, 0.312), scale: [1, 1, 0.4] });
       });
-      c.part('hips', (s) => {
-        s.as('leather').torus(0.25, 0.05, '#9a5b34', { at: add(hp, 0, 0.04, 0.055), rot: [PI / 2, 0, 0], scale: [1.08, 0.92, 1] }, PI * 2, [8, 28]);
-        s.as('bare').box(0.14, 0.11, 0.04, 0.02, '#ffc300', { at: add(hp, 0, 0.04, 0.315) });
-        for (const a of [-1.15, -0.75, 0.75, 1.15]) s.sphere(0.016, '#ffc300', { at: add(hp, Math.sin(a) * 0.335, 0.04, Math.cos(a) * 0.315) }, [8, 6]);
-        s.as('leather');
+      // Harness: straps from the belt up the back, over the shoulders and down the front, with pale stitching.
+      const beltY = hp[1] + 0.04;
+      for (const side of SIDES) {
+        const path = overShoulder(c, side * 0.14, beltY);
+        c.worn((s) => {
+          s.as('leather').strap(path, 0.08, 0.018, '#9a5b34');
+          s.as('cloth');
+          for (const e of SIDES) s.strap(shift(path, e * 0.03), 0.006, 0.0215, '#e8c79a');
+        });
+        const b = front(c, side * 0.14, s3[1] - 0.02);
+        c.worn((s) => {
+          s.as('bare').cylinder(0.036, 0.036, 0.02, '#ffc300', { at: off(b, 0.022), rot: [PI / 2, 0, 0] });
+          s.sphere(0.014, '#b8860b', { at: off(b, 0.034) }, [8, 6]);
+        }, { rigid: true });
+      }
+      const chestY = s3[1] - 0.17;
+      c.worn((s) => s.as('leather').strap([-0.15, -0.1, -0.05, 0, 0.05, 0.1, 0.15].map((x) => front(c, x, chestY)), 0.07, 0.016, '#9a5b34'));
+      const badge = front(c, 0, chestY);
+      c.worn((s) => {
+        s.as('bare').cylinder(0.07, 0.07, 0.03, '#ffc300', { at: off(badge, 0.02), rot: [PI / 2, 0, 0] });
+        s.torus(0.066, 0.009, '#ffe07a', { at: off(badge, 0.035) }, PI * 2, [6, 24]);
+        s.star(0.05, '#e84855', { at: off(badge, 0.036), scale: [1, 1, 0.4] });
+      }, { rigid: true });
+      c.worn((s) => s.as('leather').strap(waist(c, beltY), 0.095, 0.028, '#9a5b34', true));
+      const bk = hip(c, 0, beltY);
+      c.worn((s) => {
+        s.as('bare').box(0.14, 0.11, 0.04, 0.02, '#ffc300', { at: off(bk, 0.03) });
+        s.as('leather').box(0.07, 0.05, 0.03, 0.01, '#9a5b34', { at: off(bk, 0.048) });
+      }, { rigid: true });
+      c.worn((s) => {
+        s.as('bare');
+        for (const a of [-1.15, -0.75, 1.2, 1.6, -1.6]) s.sphere(0.016, '#ffc300', { at: off(hip(c, a, beltY), 0.026) }, [8, 6]);
         // A pouch on the belt.
-        s.box(0.1, 0.12, 0.07, 0.025, '#7d4526', { at: add(hp, 0.2, -0.03, 0.27), rot: [0, 0.6, 0] });
-        s.box(0.108, 0.05, 0.078, 0.02, '#9a5b34', { at: add(hp, 0.2, 0.01, 0.272), rot: [0, 0.6, 0] });
-        s.box(0.07, 0.05, 0.03, 0.01, '#9a5b34', { at: add(hp, 0, 0.04, 0.335) });
-      });
+        const at = hip(c, 0.72, beltY);
+        s.as('leather').box(0.1, 0.12, 0.08, 0.025, '#7d4526', { at: add(off(at, 0.035), 0, -0.05, 0), rot: [0, 0.72, 0] });
+        s.box(0.108, 0.05, 0.088, 0.02, '#9a5b34', { at: add(off(at, 0.037), 0, -0.01, 0), rot: [0, 0.72, 0] });
+      }, { rigid: true });
       for (const [bone, sx] of [['thighL', 1], ['thighR', -1]] as const) {
         const t = c.bone(bone);
         c.part(bone, (s) => {
@@ -325,6 +378,7 @@ export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {
     ],
     surfaces: { head: 'skin', torso: 'cloth', belly: 'denim', upperArm: 'cloth', forearm: 'skin', hand: 'skin', thigh: 'denim', shin: 'skin', foot: 'leather' },
     frontSurfaces: { torso: 'denim' },
+    hidden: ['hand', 'foot'],
     body: { ...CHUNKY, legs: 0.7, torso: 0.76, arms: 0.78, chest: 1.18 },
     inflate: { torso: 0.03, belly: 0.04, upperArm: 0.025, forearm: 0.02, thigh: 0.035, shin: 0.02 },
     scales: { handL: 1.2, handR: 1.2, footL: 1.5, footR: 1.5, head: 0.5 },
@@ -351,7 +405,7 @@ export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {
         const cols = ['#ff3b3b', '#ffd23f', '#2f7cff', '#38b000'];
         cols.forEach((col, i) => s.shell(R * 1.05, col, [i * (PI / 2), PI / 2], [0, 0.95], { at: add(H, 0, 0.02, 0) }));
         // Piping along the cap's seams, and eyelets.
-        for (let i = 0; i < 2; i++) s.torus(R * 1.055, 0.008, '#fff3d6', { at: add(H, 0, 0.02, 0), rot: [0, i * (PI / 2), 0] }, PI, [5, 30]);
+        for (let i = 0; i < 2; i++) s.torus(R * 1.055, 0.008, '#fff3d6', { at: add(H, 0, 0.02, 0), rot: [0, i * (PI / 2), PI / 2 - 0.94] }, 1.88, [5, 22]);
         for (let i = 0; i < 4; i++) s.torus(0.013, 0.005, '#fff3d6', { at: add(H, Math.sin((i + 0.5) * (PI / 2)) * R * 0.62, 0.02 + R * 0.86, Math.cos((i + 0.5) * (PI / 2)) * R * 0.62), rot: [-0.9, (i + 0.5) * (PI / 2), 0] }, PI * 2, [4, 10]);
         s.cylinder(0.27, 0.27, 0.03, '#ff3b3b', { at: add(H, 0, R * 0.55, R * 0.72), rot: [0.3, 0, 0], scale: [1, 1, 0.72] });
         s.sphere(0.045, '#ffd23f', { at: add(H, 0, R * 1.07, 0) });
@@ -385,17 +439,22 @@ export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {
         s.as('plastic');
         s.star(0.025, '#ffd23f', { at: add(s2, 0, 0.065, 0.215), scale: [1, 1, 0.4] });
       });
-      c.part('spine3', (s) => {
-        for (const side of SIDES) {
-          s.as('denim').box(0.065, 0.36, 0.03, 0.012, '#2f7cff', { at: add(s3, side * 0.1, 0.02, 0.19), rot: [-0.15, 0, 0] });
-          s.box(0.065, 0.32, 0.03, 0.012, '#2f7cff', { at: add(s3, side * 0.1, 0.0, -0.17), rot: [0.15, 0, 0] });
-          s.as('bare').cylinder(0.03, 0.03, 0.02, '#ffd23f', { at: add(s3, side * 0.1, -0.08, 0.21), rot: [PI / 2, 0, 0] });
-        }
-      });
-      for (const [bone, sx] of [['shinL', 1], ['shinR', -1]] as const) {
-        const k = c.bone(bone);
-        c.part(bone, (s) => s.as('denim').torus(0.085, 0.03, '#1d5fd6', { at: add(k, 0, -0.03, 0.0), rot: [PI / 2, 0, 0] }, PI * 2, [6, 18]));
-        void sx;
+      for (const side of SIDES) {
+        const path = overShoulder(c, side * 0.1, s2[1] + 0.05);
+        c.worn((s) => {
+          s.as('denim').strap(path, 0.066, 0.016, '#2f7cff');
+          s.as('cloth');
+          for (const e of SIDES) s.strap(shift(path, e * 0.024), 0.005, 0.019, '#ffd98a');
+        });
+        c.part('spine3', (s) => s.as('bare').cylinder(0.03, 0.03, 0.02, '#ffd23f', { at: off(front(c, side * 0.1, s3[1] - 0.05), 0.022), rot: [PI / 2, 0, 0] }));
+      }
+      // Turned-up hems with a row of stitching.
+      for (const bone of ['shinL', 'shinR'] as const) {
+        const hem = ring(c, add(c.bone(bone), 0, -0.03, 0), ['shin', 'thigh'], undefined, undefined, 20, 0.15);
+        c.worn((s) => {
+          s.as('denim').strap(hem, 0.06, 0.024, '#1d5fd6', true);
+          s.as('cloth').strap(hem, 0.006, 0.027, '#ffd98a', true);
+        });
       }
       // A little green backpack.
       c.part('spine2', (s) => {
@@ -429,7 +488,8 @@ export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {
       foot: '#22314f',
     },
     front: { belly: '#27a3a3' },
-    surfaces: { head: 'rubber', torso: 'rubber', belly: 'rubber', upperArm: 'rubber', forearm: 'rubber', hand: 'rubber', thigh: 'rubber', shin: 'rubber', foot: 'rubber' },
+    surfaces: { head: 'rubber', torso: 'rubber', belly: 'rubber', upperArm: 'rubber', forearm: 'rubber', hand: 'rubber', thigh: 'rubber', shin: 'rubber' },
+    hidden: ['hand', 'foot'],
     body: { ...CHUNKY, chest: 1.32, armThick: 1.5, legThick: 1.5 },
     inflate: { torso: 0.05, belly: 0.06, upperArm: 0.035, forearm: 0.04, thigh: 0.035, shin: 0.04 },
     scales: { handL: 1.3, handR: 1.3, footL: 1.55, footR: 1.55, head: 0.5 },
@@ -439,6 +499,8 @@ export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {
       const n = c.bone('neck');
       const s3 = c.bone('spine3');
       c.head(H, R);
+      // How much further out than authored the chest is where the panel sits.
+      const zp = front(c, 0, s3[1] - 0.12).p[2] - s3[2] - 0.24;
       // Brass helmet collar with rivets, a chest panel with dials, the air tanks and a hose.
       c.part(
         'spine3',
@@ -450,15 +512,15 @@ export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {
             s.cylinder(0.02, 0.022, 0.022, '#fff0b3', { at: add(n, Math.sin(a) * 0.295, -0.06, Math.cos(a) * 0.295), rot: [PI / 2, 0, -a] }, 6);
           }
           // Brass guard ribs over the dome from the sides and back, meeting at the valve (the face stays clear).
-          s.torus(R * 1.015, 0.012, '#c98f1e', { at: H }, PI, [6, 30]);
-          s.torus(R * 1.015, 0.012, '#c98f1e', { at: H, rot: [0, PI / 2, 0] }, PI / 2, [6, 18]);
+          s.torus(R * 1.015, 0.012, '#c98f1e', { at: H, rot: [0, 0, -0.56] }, PI + 1.12, [6, 36]);
+          s.torus(R * 1.015, 0.012, '#c98f1e', { at: H, rot: [0, PI / 2, -0.56] }, PI / 2 + 0.56, [6, 22]);
           s.torus(R * 0.86, 0.018, '#e0a526', { at: add(H, 0, -R * 0.53, 0), rot: [PI / 2, 0, 0] }, PI * 2, [6, 36]);
-          s.box(0.24, 0.16, 0.05, 0.03, '#e0a526', { at: add(s3, 0, -0.12, 0.250) });
-          for (const ex of SIDES) for (const ey of SIDES) s.sphere(0.01, '#fff0b3', { at: add(s3, ex * 0.1, -0.12 + ey * 0.06, 0.276) }, [7, 5]);
-          s.torus(0.042, 0.009, '#fff0b3', { at: add(s3, -0.055, -0.11, 0.290) }, PI * 2, [6, 18]);
+          s.box(0.24, 0.16, 0.12, 0.03, '#e0a526', { at: add(s3, 0, -0.12, 0.215 + zp) });
+          for (const ex of SIDES) for (const ey of SIDES) s.sphere(0.01, '#fff0b3', { at: add(s3, ex * 0.1, -0.12 + ey * 0.06, 0.276 + zp) }, [7, 5]);
+          s.torus(0.042, 0.009, '#fff0b3', { at: add(s3, -0.055, -0.11, 0.29 + zp) }, PI * 2, [6, 18]);
           // A little valve wheel.
-          s.torus(0.03, 0.008, '#e84855', { at: add(s3, 0.06, -0.12, 0.300) }, PI * 2, [6, 16]);
-          for (const k of [0, 1]) s.box(0.055, 0.009, 0.008, 0.003, '#e84855', { at: add(s3, 0.06, -0.12, 0.300), rot: [0, 0, (k * PI) / 2] });
+          s.torus(0.03, 0.008, '#e84855', { at: add(s3, 0.06, -0.12, 0.3 + zp) }, PI * 2, [6, 16]);
+          for (const k of [0, 1]) s.box(0.055, 0.009, 0.008, 0.003, '#e84855', { at: add(s3, 0.06, -0.12, 0.3 + zp), rot: [0, 0, (k * PI) / 2] });
         },
         'shiny',
       );
@@ -470,14 +532,14 @@ export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {
           s.as('rubber');
           s.cylinder(0.04, 0.04, 0.05, '#22314f', { at: add(s3, side * 0.1, 0.1, -0.26) });
         }
-        s.torus(0.16, 0.025, '#22314f', { at: add(n, 0, 0.12, -0.2), rot: [0, PI / 2, 0] }, PI, [6, 16]);
-        s.as('plastic').cylinder(0.038, 0.038, 0.03, '#ffffff', { at: add(s3, -0.055, -0.11, 0.279), rot: [PI / 2, 0, 0] });
-        s.box(0.006, 0.03, 0.004, 0.002, '#e84855', { at: add(s3, -0.05, -0.102, 0.296), rot: [0, 0, -0.5] });
-        for (let k = 0; k < 5; k++) s.box(0.004, 0.009, 0.004, 0.001, '#22314f', { at: add(s3, -0.055 + Math.sin(k * 0.6 - 1.2) * 0.028, -0.11 + Math.cos(k * 0.6 - 1.2) * 0.028, 0.296), rot: [0, 0, -(k * 0.6 - 1.2)] });
-        // Shoulder straps and a weight belt's lead blocks are heavy rubber.
-        s.as('leather');
-        for (const side of SIDES) s.box(0.06, 0.34, 0.03, 0.012, '#22314f', { at: add(s3, side * 0.17, -0.1, 0.2), rot: [0.12, 0, side * 0.12] });
+        // A hose from each tank's valve up into the back of the collar.
+        for (const side of SIDES) s.tube([add(s3, side * 0.1, 0.11, -0.26), add(s3, side * 0.105, 0.17, -0.3), [side * 0.085, n[1] - 0.02, n[2] - 0.32], [side * 0.05, n[1] + 0.01, n[2] - 0.25]], 0.022, '#22314f');
+        s.as('plastic').cylinder(0.038, 0.038, 0.03, '#ffffff', { at: add(s3, -0.055, -0.11, 0.279 + zp), rot: [PI / 2, 0, 0] });
+        s.box(0.006, 0.03, 0.004, 0.002, '#e84855', { at: add(s3, -0.05, -0.102, 0.296 + zp), rot: [0, 0, -0.5] });
+        for (let k = 0; k < 5; k++) s.box(0.004, 0.009, 0.004, 0.001, '#22314f', { at: add(s3, -0.055 + Math.sin(k * 0.6 - 1.2) * 0.028, -0.11 + Math.cos(k * 0.6 - 1.2) * 0.028, 0.296 + zp), rot: [0, 0, -(k * 0.6 - 1.2)] });
       });
+      const beltY = c.bone('hips')[1] + 0.02;
+      for (const side of SIDES) c.worn((s) => s.as('leather').strap(overShoulder(c, side * 0.14, beltY), 0.06, 0.016, '#22314f'));
       // The goldfish captain inside the dome: body, fins and a little captain's hat.
       const F = add(H, 0, -0.02, 0.02);
       const FR = 0.2;
@@ -508,17 +570,15 @@ export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {
         const p = c.bone(bone);
         const arm = bone.startsWith('upper');
         const side = bone.endsWith('L') ? 1 : -1;
-        c.part(bone, (s) => s.as('rubber').torus(arm ? 0.085 : 0.11, 0.028, '#ff7b29', { at: arm ? add(p, side * 0.1, 0, 0) : add(p, 0, -0.1, 0), rot: arm ? [0, PI / 2, 0] : [PI / 2, 0, 0] }, PI * 2, [6, 20]));
+        const loop = arm ? ring(c, add(p, side * 0.1, 0, 0), ['upperArm', 'torso'], [0, 1, 0], [0, 0, 1], 18, 0.15) : ring(c, add(p, 0, -0.17, 0), ['thigh'], undefined, undefined, 18, 0.13);
+        c.worn((s) => s.as('rubber').strap(loop, 0.05, 0.018, '#ff7b29', true));
       }
       // Orange diving gloves with cuffs, heavy navy boots with brass toes.
       mittens(c, '#ff7b29', { size: 0.095, cuff: '#e0a526', of: 'rubber', cuffOf: 'bare', seam: '#c95a12' });
       boots(c, '#22314f', { sole: '#121a2c', toe: '#e0a526', height: 0.19, width: 0.23, length: 0.36, cuff: '#e0a526', of: 'rubber', toeOf: 'bare', cuffOf: 'bare', bolts: '#fff0b3' });
-      const hb = c.bone('hips');
-      c.part('hips', (s) => {
-        s.as('leather').torus(0.23, 0.035, '#22314f', { at: add(hb, 0, 0.02, 0.05), rot: [PI / 2, 0, 0], scale: [1.04, 0.88, 1] }, PI * 2, [8, 28]);
-        s.as('bare').box(0.09, 0.08, 0.03, 0.015, '#e0a526', { at: add(hb, 0, 0.02, 0.275) });
-        for (const x of [-0.13, 0.13]) s.box(0.075, 0.085, 0.045, 0.012, '#8a94a6', { at: add(hb, x, 0.02, 0.25), rot: [0, x * 3.2, 0] });
-      });
+      c.worn((s) => s.as('leather').strap(waist(c, beltY), 0.07, 0.02, '#22314f', true));
+      for (const [t, w, col] of [[0, 0.09, '#e0a526'], [-0.62, 0.07, '#8a94a6'], [0.62, 0.07, '#8a94a6']] as const)
+        c.worn((s) => s.as('bare').box(w, 0.085, 0.05, 0.014, col, { at: off(hip(c, t, beltY), 0.02), rot: [0, t, 0] }), { rigid: true });
     },
   },
 
@@ -535,7 +595,8 @@ export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {
       shin: '#eef2f7',
       foot: '#ffbe0b',
     },
-    surfaces: { head: 'metal', torso: 'metal', belly: 'rubber', upperArm: 'metal', forearm: 'metal', hand: 'metal', thigh: 'metal', shin: 'metal', foot: 'metal' },
+    surfaces: { head: 'metal', torso: 'metal', belly: 'rubber', upperArm: 'metal', forearm: 'metal', hand: 'metal', thigh: 'metal', shin: 'metal' },
+    hidden: ['hand', 'foot'],
     body: { ...CHUNKY, chest: 1.3, armThick: 1.45, legThick: 1.45 },
     inflate: { torso: 0.04, belly: 0.03, upperArm: 0.03, forearm: 0.035, thigh: 0.03, shin: 0.035 },
     scales: { handL: 1.3, handR: 1.3, footL: 1.5, footR: 1.5, head: 0.5 },
@@ -583,10 +644,9 @@ export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {
         s.box(0.08, 0.2, 0.03, 0.02, '#ff4d6d', { at: add(s3, 0.07, -0.08, -0.28) });
       });
       c.part('spine3', (s) => s.sphere(0.06, '#7df9ff', { at: add(s3, 0, -0.08, 0.215), scale: [1, 1, 0.55] }), 'glow');
-      c.part('hips', (s) => s.as('rubber').torus(0.2, 0.045, '#141833', { at: add(hp, 0, 0.02, 0.045), rot: [PI / 2, 0, 0], scale: [1.08, 0.9, 1] }, PI * 2, [8, 26]));
-      c.part('hips', (s) => {
-        for (const x of [-0.1, 0, 0.1]) s.sphere(0.024, x === 0 ? '#ffbe0b' : '#ff4d6d', { at: add(hp, x, 0.025, 0.262 - Math.abs(x) * 0.25) });
-      }, 'glow');
+      const beltY = hp[1] + 0.02;
+      c.worn((s) => s.as('rubber').strap(waist(c, beltY), 0.075, 0.024, '#141833', true));
+      for (const t of [-0.5, 0, 0.5]) c.worn((s) => s.sphere(0.024, t === 0 ? '#ffbe0b' : '#ff4d6d', { at: off(hip(c, t, beltY), 0.022) }), { rigid: true, material: 'glow' });
       for (const bone of ['shinL', 'shinR'] as const) {
         const k = c.bone(bone);
         c.part(bone, (s) => {
@@ -621,7 +681,8 @@ export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {
       foot: '#7a4b2a',
     },
     patterns: [{ kind: 'spots', regions: ['torso', 'belly', 'upperArm'], color: ['#ffd166', '#06d6a0', '#ffffff', '#7b5cff'], size: 0.045, density: 0.7 }],
-    surfaces: { head: 'slime', torso: 'cloth', belly: 'cloth', upperArm: 'cloth', forearm: 'slime', hand: 'cloth', thigh: 'denim', shin: 'slime', foot: 'leather' },
+    surfaces: { head: 'slime', torso: 'cloth', belly: 'cloth', upperArm: 'cloth', forearm: 'slime', hand: 'cloth', thigh: 'denim', shin: 'slime' },
+    hidden: ['hand', 'foot'],
     body: { ...CHUNKY, legs: 0.7, torso: 0.8, chest: 1.26 },
     inflate: { torso: 0.04, belly: 0.06, upperArm: 0.03, forearm: 0.025, thigh: 0.04, shin: 0.02 },
     scales: { handL: 1.25, handR: 1.25, footL: 1.5, footR: 1.5, head: 0.5 },
@@ -669,24 +730,27 @@ export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {
         badges.forEach((col, i) => {
           const x = i < 3 ? 0.16 + (i % 2) * 0.05 : -0.17;
           const y = -0.06 - i * 0.055 + (i >= 3 ? 0.12 : 0);
-          s.cylinder(0.04, 0.04, 0.02, '#ffffff', { at: add(s3, x, y, 0.22), rot: [PI / 2 - 0.2, 0, 0] });
-          s.cylinder(0.03, 0.03, 0.022, col, { at: add(s3, x, y, 0.226), rot: [PI / 2 - 0.2, 0, 0] });
+          const at = front(c, x * 0.45, s3[1] + y);
+          s.cylinder(0.036, 0.036, 0.024, '#ffffff', { at: off(at, 0.004), rot: [PI / 2, 0, 0] });
+          s.cylinder(0.027, 0.027, 0.026, col, { at: off(at, 0.008), rot: [PI / 2, 0, 0] });
         });
-        for (const side of SIDES) {
-          s.as('leather').box(0.06, 0.4, 0.03, 0.012, '#4f6d3a', { at: add(s3, side * 0.15, -0.06, 0.205), rot: [-0.12, 0, side * 0.08] });
-          s.as('bare').box(0.06, 0.06, 0.035, 0.012, '#c9a227', { at: add(s3, side * 0.15, -0.2, 0.22) });
-        }
       });
+      for (const side of SIDES) {
+        c.worn((s) => s.as('leather').strap(overShoulder(c, side * 0.15, s2[1] - 0.02), 0.06, 0.018, '#4f6d3a'));
+        c.worn((s) => s.as('bare').box(0.07, 0.05, 0.03, 0.01, '#c9a227', { at: off(front(c, side * 0.15, s2[1] + 0.05), 0.012) }), { rigid: true });
+      }
       c.part('spine2', (s) => {
         // A bedroll on top, a tin mug and buckled straps.
         s.as('knit').capsule(0.06, 0.24, '#d9534f', { at: add(s2, 0, 0.335, -0.24), rot: [0, 0, PI / 2] });
         s.as('leather');
         for (const e of SIDES) {
-          s.box(0.03, 0.3, 0.012, 0.005, '#7a4b2a', { at: add(s2, e * 0.085, 0.16, -0.35) });
+          // Down over the flap and the pocket, tucked in at both ends.
+          const down: [number, number][] = [[0.33, -0.302], [0.285, -0.318], [0.255, -0.342], [0.2, -0.346], [0.145, -0.342], [0.115, -0.312], [0.085, -0.312], [0.05, -0.338], [0, -0.341], [-0.045, -0.336], [-0.065, -0.305]];
+          s.strap(down.map(([y, z]) => ({ p: add(s2, e * 0.085, y, z), n: [0, 0, -1] as V3 })), 0.032, 0.012, '#7a4b2a');
           s.torus(0.063, 0.01, '#7a4b2a', { at: add(s2, e * 0.085, 0.335, -0.24), rot: [0, PI / 2, 0] }, PI * 2, [5, 16]);
         }
         s.as('bare');
-        for (const e of SIDES) s.box(0.042, 0.032, 0.014, 0.005, '#c9a227', { at: add(s2, e * 0.085, 0.12, -0.355) });
+        for (const e of SIDES) s.box(0.042, 0.032, 0.014, 0.005, '#c9a227', { at: add(s2, e * 0.085, 0.17, -0.354) });
         s.cylinder(0.04, 0.036, 0.07, '#aab4c3', { at: add(s2, 0.2, 0.05, -0.24) }, 14);
         s.torus(0.022, 0.006, '#aab4c3', { at: add(s2, 0.248, 0.05, -0.24) }, PI * 2, [5, 12]);
         s.as('cloth').box(0.34, 0.36, 0.16, 0.07, '#6b8f47', { at: add(s2, 0, 0.12, -0.23) });
@@ -753,7 +817,7 @@ export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {
       }, { stiffness: 50, damping: 4, gain: 0.04, limit: 0.8, droop: 0.1 });
       // A big round white tummy.
       const sp1 = c.bone('spine1');
-      c.part('spine1', (s) => s.as('fur', 0.012).sphere(0.27, '#f7f9fc', { at: add(sp1, 0, 0.0, 0.13), scale: [1.05, 1.35, 0.8] }, [28, 20]));
+      c.part('spine1', (s) => s.as('fur', 0.012).sphere(0.27, '#f7f9fc', { at: add(sp1, 0, 0.0, 0.175), scale: [1.0, 1.3, 0.6] }, [28, 20]));
       // Little tail and webbed orange feet.
       const hp = c.bone('hips');
       c.part('hips', (s) => {
@@ -788,7 +852,8 @@ export function botLookSpec(v: BotVariant, paint: string): LookSpec {
   return {
     id: `bot:${paint}:${v.hat}:${v.antenna}:${v.backpack}:${v.goggles ? 1 : 0}`,
     palette: { head: shell, torso: tc, belly: tc, upperArm: shell, forearm: tc, hand: dark, thigh: shell, shin: tc, foot: dark },
-    surfaces: { head: 'metal', torso: 'metal', belly: 'metal', upperArm: 'metal', forearm: 'metal', hand: 'rubber', thigh: 'metal', shin: 'metal', foot: 'rubber' },
+    surfaces: { head: 'metal', torso: 'metal', belly: 'metal', upperArm: 'metal', forearm: 'metal', hand: 'rubber', thigh: 'metal', shin: 'metal' },
+    hidden: ['hand', 'foot'],
     body: { ...CHUNKY, legs: 0.66, torso: 0.78, chest: 1.3, armThick: 1.45, legThick: 1.45 },
     inflate: { torso: 0.04, belly: 0.05, upperArm: 0.03, forearm: 0.04, shin: 0.035, thigh: 0.03 },
     scales: { handL: 1.25, handR: 1.25, footL: 1.5, footR: 1.5, head: 0.5 },
@@ -815,7 +880,16 @@ export function botLookSpec(v: BotVariant, paint: string): LookSpec {
           s.as('bare').cylinder(0.045, 0.045, 0.03, '#ffd166', { at: add(H, side * R * 1.15, 0, 0), rot: [0, 0, PI / 2] });
         }
         if (v.goggles) {
-          s.as('leather').torus(R * 1.04, 0.022, dark, { at: add(H, 0, R * 0.42, 0), rot: [PI / 2 + 0.2, 0, 0] }, PI * 2, [6, 30]);
+          // The strap lies on the shell, rising from the back of the head to the lenses.
+          const band: Spot[] = Array.from({ length: 30 }, (_, i) => {
+            const t = (i / 30) * PI * 2;
+            const up = 0.42 + 0.22 * Math.cos(t);
+            const flat = Math.sqrt(1 - up * up);
+            const d: V3 = [flat * Math.sin(t) * 1.08, up * 0.96, flat * Math.cos(t)];
+            const l = Math.hypot(...d);
+            return { p: add(H, d[0] * R, d[1] * R, d[2] * R), n: [d[0] / l, d[1] / l, d[2] / l] };
+          });
+          s.as('leather').strap(band, 0.045, 0.012, dark, true);
           for (const side of SIDES) s.cylinder(0.065, 0.065, 0.05, '#59d0ff', { at: add(H, side * 0.09, R * 0.6, R * 0.68), rot: [PI / 2 - 0.7, 0, 0] });
         }
         if (v.hat === 'bucket') {
@@ -889,17 +963,16 @@ export function botLookSpec(v: BotVariant, paint: string): LookSpec {
       // Rubber gaiters over the knee seams.
       for (const bone of ['shinL', 'shinR'] as const) {
         const k = c.bone(bone);
-        c.part(bone, (s) => {
+        c.worn((s) => {
           s.as('rubber');
-          for (const dy of [0.02, -0.02]) s.torus(0.084, 0.024, dark, { at: add(k, 0, dy, 0.005), rot: [PI / 2, 0, 0] }, PI * 2, [6, 18]);
+          for (const dy of [0.022, -0.022]) s.strap(ring(c, add(k, 0, dy, 0), ['shin', 'thigh'], undefined, undefined, 18, 0.15), 0.046, 0.02, dark, true);
         });
       }
       // A belt over the waist seam.
       const hp = c.bone('hips');
-      c.part('hips', (s) => {
-        s.as('rubber').torus(0.21, 0.05, dark, { at: add(hp, 0, 0.03, 0.045), rot: [PI / 2, 0, 0], scale: [1.06, 0.88, 1] }, PI * 2, [8, 26]);
-        s.as('bare').box(0.1, 0.08, 0.04, 0.02, '#ffd166', { at: add(hp, 0, 0.03, 0.265) });
-      });
+      const beltY = hp[1] + 0.03;
+      c.worn((s) => s.as('rubber').strap(waist(c, beltY), 0.08, 0.026, dark, true));
+      c.worn((s) => s.as('bare').box(0.1, 0.085, 0.04, 0.02, '#ffd166', { at: off(hip(c, 0, beltY), 0.022) }), { rigid: true });
       mittens(c, tc, { size: 0.09, cuff: shell, of: 'metal', cuffOf: 'metal', seam: dark });
       boots(c, dark, { sole: '#1a1d30', toe: tc, height: 0.16, width: 0.22, of: 'rubber', toeOf: 'metal', bolts: '#aab4c3' });
     },

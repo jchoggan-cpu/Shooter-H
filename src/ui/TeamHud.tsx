@@ -36,7 +36,8 @@ export function TeamHud({ watching = false }: { watching?: boolean }) {
         <div className="clock">
           <strong>{formatClock(clock)}</strong>
           <span className="clock-mode">
-            {rules.name} · {target}
+            <span className="clock-mode-name">{rules.name} · </span>
+            {target}
           </span>
         </div>
         <div className="score teal">
@@ -75,7 +76,8 @@ function FfaHud({ watching }: { watching: boolean }) {
         <div className="clock">
           <strong>{formatClock(clock)}</strong>
           <span className="clock-mode">
-            {rules.name} · {target}
+            <span className="clock-mode-name">{rules.name} · </span>
+            {target}
           </span>
         </div>
         <BoardPill row={other} you={false} side="right" />

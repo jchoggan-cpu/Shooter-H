@@ -239,6 +239,7 @@ function HostLobby() {
                 </button>
               ))}
             </div>
+            <RoundChoices mode={o.mode} settings={o.settings} players={o.ffaSize} online={online} onChange={(settings) => session.setOptions({ settings })} />
             <ModeHelp mode={o.mode} />
             <div className="map-picker" role="radiogroup" aria-label="Map">
               {MAPS.map((m) => (
@@ -260,7 +261,6 @@ function HostLobby() {
                 value={o.level as BotLevelId}
                 onPick={(id) => session.setOptions({ level: id })}
               />
-              <RoundChoices mode={o.mode} settings={o.settings} onChange={(settings) => session.setOptions({ settings })} />
             </div>
           </>
         )}

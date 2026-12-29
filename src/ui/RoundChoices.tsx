@@ -1,5 +1,8 @@
+import { useState } from 'react';
 import { HIDE, ROUND_OPTIONS } from '../config/constants';
 import { scoreOptions, settingsLine, timeName, type RoundSettings } from '../game/match/roundSettings';
+import { seekersFor } from '../game/match/hideTurns';
+import { roundControl } from '../game/match/roundControl';
 import { useGameStore, type MatchMode } from '../state/gameStore';
 
 /** One setting with − and + buttons either side of its value: a row that fits any phone. */
@@ -24,26 +27,45 @@ function Stepper({ id, label, options, value, name, onPick }: { id: string; labe
   );
 }
 
-/** The host's (or the one-device player's) choices for a round of `mode`: how long, and what it takes to win. */
-export function RoundChoices({ mode, settings, onChange }: { mode: MatchMode; settings: RoundSettings; onChange: (change: Partial<RoundSettings>) => void }) {
+/**
+ * The host's (or the one-device player's) choices for a round of `mode`: how long, and what it takes to win. `players`:
+ * how many will play (at most half can seek); `online`: no round without an end there.
+ */
+export function RoundChoices({ mode, settings, players, online = false, onChange }: { mode: MatchMode; settings: RoundSettings; players: number; online?: boolean; onChange: (change: Partial<RoundSettings>) => void }) {
   if (mode === 'hide')
     return (
       <div className="round-choices" data-testid="round-choices">
         <Stepper id="hide" label="Time to hide" options={ROUND_OPTIONS.hideTimes} value={settings.hide} name={timeName} onPick={(hide) => onChange({ hide })} />
         <Stepper id="time" label="Time to seek" options={ROUND_OPTIONS.seekTimes} value={settings.time} name={timeName} onPick={(time) => onChange({ time })} />
-        <Stepper id="seekers" label="Seekers" options={ROUND_OPTIONS.seekers} value={settings.seekers} name={String} onPick={(seekers) => onChange({ seekers })} />
+        <Stepper id="seekers" label="Seekers" options={ROUND_OPTIONS.seekers.filter((n) => n <= seekersFor(n, players))} value={seekersFor(settings.seekers, players)} name={String} onPick={(seekers) => onChange({ seekers })} />
       </div>
     );
   return (
     <div className="round-choices" data-testid="round-choices">
-      <Stepper id="time" label="Game length" options={ROUND_OPTIONS.times} value={settings.time} name={timeName} onPick={(time) => onChange({ time })} />
+      <Stepper id="time" label="Game length" options={online ? ROUND_OPTIONS.times.map((n) => n || ROUND_OPTIONS.maxTime) : ROUND_OPTIONS.times} value={settings.time} name={timeName} onPick={(time) => onChange({ time })} />
       <Stepper id="score" label={mode === 'flag' ? 'Captures to win' : 'Paint-outs to win'} options={scoreOptions(mode)} value={settings.score} name={(n) => (n ? String(n) : 'No target')} onPick={(score) => onChange({ score })} />
       <p className="hint">{settingsLine(mode, settings)}</p>
     </div>
   );
 }
 
-/** The round's length and target on the get-ready cards. */
+/**
+ * On the pause cards of whoever runs the round (never a guest): shows the results now, for everyone. Two taps, so a
+ * slip of the finger doesn't end everybody's game.
+ */
+export function EndRoundButton() {
+  const guest = useGameStore((s) => s.net.role === 'guest');
+  const everyone = useGameStore((s) => s.net.role === 'host');
+  const [sure, setSure] = useState(false);
+  if (guest) return null;
+  return (
+    <button type="button" className="secondary" data-testid="end-round" onClick={() => (sure ? roundControl.end?.() : setSure(true))}>
+      {sure ? `Tap again: results now${everyone ? ' for everyone' : ''}` : 'End round'}
+    </button>
+  );
+}
+
+/** The round's length and target on the get-ready and pause cards. */
 export function RoundLine() {
   const mode = useGameStore((s) => s.roundMode);
   const settings = useGameStore((s) => s.roundSettings);

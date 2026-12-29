@@ -108,13 +108,13 @@ describe('bytes', () => {
     expect(() => r.u8()).toThrow(RangeError);
   });
   it('routes frames with a one-byte address', () => {
-    const payload = encodeJson(MSG.pause, { by: 'Piper' });
+    const payload = encodeJson(MSG.pause, { by: 'Sunny' });
     const frame = routed(3, payload);
     expect(frame[0]).toBe(3);
     const { from, payload: back } = unrouted(frame);
     expect(from).toBe(3);
     expect(msgType(back)).toBe(MSG.pause);
-    expect(decodeJson<{ by: string }>(back)).toEqual({ by: 'Piper' });
+    expect(decodeJson<{ by: string }>(back)).toEqual({ by: 'Sunny' });
     expect(msgType(new Uint8Array(0))).toBe(-1);
   });
   it('JSON events round-trip in order', () => {

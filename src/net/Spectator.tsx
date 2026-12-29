@@ -8,7 +8,7 @@ import { paintSurfaces } from '../game/paint/paintSurfaces';
 import { useNetUi } from './session';
 
 /**
- * Step 3b: the host's screen when it only runs the game (Jason hosts on the PC and plays on his iPhone). No player
+ * Step 3b: the host's screen when it only runs the game (Casey hosts on the PC and plays on his iPhone). No player
  * here: the camera circles the whole map slowly, or follows one player or bot from behind (the watch bar's buttons,
  * or the arrow keys, pick who).
  */

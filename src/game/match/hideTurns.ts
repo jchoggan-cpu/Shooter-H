@@ -12,9 +12,12 @@ export interface TurnBook {
 
 export const freshTurns = (): TurnBook => ({ round: 0, people: new Map(), bots: 0 });
 
+/** How many seekers a round of `players` starts with when `wanted` are asked for: never more than half of them. */
+export const seekersFor = (wanted: number, players: number): number => Math.max(0, Math.min(Math.round(wanted), Math.max(1, Math.floor(players / 2)), players - 1));
+
 /**
  * The seekers of the next round as indices into `places` (a person's key, or null for a paint-bot), and notes them
- * down. At least one place always hides.
+ * down. At most half the places seek.
  */
 export function pickSeekers(book: TurnBook, places: readonly (string | null)[], wanted: number, rand: () => number = Math.random): number[] {
   const round = ++book.round;
@@ -26,7 +29,7 @@ export function pickSeekers(book: TurnBook, places: readonly (string | null)[], 
 
   const bots = places.flatMap((k, i) => (k === null ? [i] : []));
   const picked: number[] = [];
-  const total = Math.max(0, Math.min(Math.round(wanted), places.length - 1));
+  const total = seekersFor(wanted, places.length);
   while (picked.length < total) {
     const free = places.flatMap((k, i) => (k !== null && !picked.includes(i) ? [i] : []));
     const rested = free.filter((i) => book.people.get(places[i]!)!.last < round - 1);

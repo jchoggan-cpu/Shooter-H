@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HIDE } from '../../config/constants';
-import { createHide, hiddenFor, hiddenLeft, hideAwards, isHeld, markFound, maySplat, mirrorHide, giveAway, pingsFrom, seekerMask, stepCloseCalls, stepHide, stepNoises, type HideState } from './hideState';
+import { loneSeeker, createHide, hiddenFor, hiddenLeft, hideAwards, isHeld, markFound, maySplat, mirrorHide, giveAway, pingsFrom, seekerMask, stepCloseCalls, stepHide, stepNoises, type HideState } from './hideState';
 
 const RULES = { hideTime: 30, seekTime: 180 };
 const clock = () => ({ timeLeft: RULES.hideTime, elapsed: 0 });
@@ -190,5 +190,14 @@ describe('hide-and-seek rules', () => {
     ]);
     const none = createHide(3, [0], RULES);
     expect(hideAwards(none).map((a) => a.winner)).toEqual([-1, -1, -1]);
+  });
+});
+
+describe('the only seeker', () => {
+  it('is one with no other seeker around', () => {
+    expect(loneSeeker(0b0010, 1, () => true)).toBe(true);
+    expect(loneSeeker(0b0110, 1, () => true)).toBe(false);
+    expect(loneSeeker(0b0110, 1, (i) => i !== 2)).toBe(true);
+    expect(loneSeeker(0b0110, 0, () => false)).toBe(false);
   });
 });

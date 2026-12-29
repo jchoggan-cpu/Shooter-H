@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { GATE_BURST, nearBody, pausedFire, PoseClock, PositionHistory, rewindFor, segmentHitsCapsule, ShotGate, SkillGate, type PastBody } from './hostRules';
+import { InterpBuffer, freshSample } from './interpolation';
+import { GATE_BURST, guestMoves, nearBody, pausedFire, PoseClock, PositionHistory, rewindFor, segmentHitsCapsule, ShotGate, SkillGate, type PastBody } from './hostRules';
 
 describe('PoseClock', () => {
   it('measures the time between poses on the guest clock, whatever the network did', () => {
@@ -138,5 +139,21 @@ describe('SkillGate', () => {
     expect(g.take(1, 'stomp', 'stomp', 9, 10)).toBe(true);
     g.clear();
     expect(g.take(1, 'stomp', 'stomp', 0.5, 10)).toBe(true);
+  });
+});
+
+describe('a guest seeker with their eyes covered', () => {
+  const pose = (t: number, x: number) => ({ ...freshSample(), t, x });
+  it('stays put whatever their page sends, and none of it counts once they may go', () => {
+    const buffer = new InterpBuffer(16, { maxExtrapolate: 0.1, maxGap: 1 });
+    const out = freshSample();
+    buffer.push(pose(1, 5));
+    buffer.push(pose(1.1, 9));
+    expect(guestMoves(true, buffer, 1.05, out)).toBe(false);
+    expect([out.x, buffer.size]).toEqual([0, 0]);
+    expect(guestMoves(false, buffer, 1.05, out)).toBe(false);
+    buffer.push(pose(2, 3));
+    expect(guestMoves(false, buffer, 2, out)).toBe(true);
+    expect(out.x).toBe(3);
   });
 });

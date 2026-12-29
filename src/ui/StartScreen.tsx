@@ -6,7 +6,7 @@ import { formatClock } from '../game/match/matchState';
 import { MAPS } from '../game/world/maps';
 import { modeRules, useGameStore, type GameMode, type MatchMode } from '../state/gameStore';
 import { CharacterPicker } from './CharacterPicker';
-import { HideHelp, RoundChoices, RoundLine } from './RoundChoices';
+import { EndRoundButton, HideHelp, RoundChoices, RoundLine } from './RoundChoices';
 import type { TouchPref } from '../input/touchMode';
 import { CONTROLS_LABEL, CONTROLS_MODES, type ControlsMode } from '../input/controlsMode';
 import { findSecureUrl, readTiltEnv, setTiltFix, tiltChosen, useTiltUi } from '../input/tiltInput';
@@ -173,6 +173,7 @@ export function StartScreen({ onStart }: { onStart: () => void }) {
             );
           })}
         </div>
+        {mode === 'team' && <RoundChoices mode={matchMode} settings={settings} players={ffaSize} onChange={(c) => store().setSettings(matchMode, c)} />}
         {showLineup && (
           <div className="lineup-stage">
             <Suspense fallback={null}>
@@ -215,7 +216,6 @@ export function StartScreen({ onStart }: { onStart: () => void }) {
               value={handicap}
               onPick={(n) => store().setHandicap(n)}
             />}
-            <RoundChoices mode={matchMode} settings={settings} onChange={(c) => store().setSettings(matchMode, c)} />
           </div>
         )}
         <Choice<TouchPref>
@@ -421,6 +421,7 @@ export function PauseScreen({ onResume }: { onResume: () => void }) {
       <button type="button" className="play" onClick={onResume}>
         Resume
       </button>
+      <EndRoundButton />
       <button type="button" className="secondary" onClick={() => useGameStore.getState().backToMenu()}>
         Back to menu
       </button>
@@ -453,12 +454,21 @@ export function ReadyScreen({ onStart }: { onStart: () => void }) {
   );
 }
 
-/** Free-for-All on the pause screen: your place and points, the clock, and the leader (or who is chasing you). */
 /**
  * The score on every pause card (this one, and the home Wi-Fi cards in NetScreens.tsx): Pink against Teal with the
- * clock, or in Free-for-All your place and the leader (or whoever is next to you).
+ * clock, or in Free-for-All your place and the leader (or whoever is next to you), and what the round is played to
+ * (a phone held upright has no room for that while playing).
  */
 export function PauseScore() {
+  return (
+    <>
+      <PauseNumbers />
+      <RoundLine />
+    </>
+  );
+}
+
+function PauseNumbers() {
   const scores = useGameStore((s) => s.scores);
   const clock = useGameStore((s) => s.clock);
   const roundMode = useGameStore((s) => s.roundMode);

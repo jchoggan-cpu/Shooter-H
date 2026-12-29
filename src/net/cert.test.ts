@@ -25,9 +25,9 @@ describe('secure address: names on the certificate', () => {
         { address: '172.24.80.1', likely: false }, // WSL: changes at every restart
         { address: '192.168.1.23', likely: true },
       ],
-      'Jasons-Laptop',
+      'Caseys-Laptop',
     );
-    expect(names.dns).toEqual(['localhost', 'jasons-laptop']);
+    expect(names.dns).toEqual(['localhost', 'caseys-laptop']);
     expect(names.ips).toEqual(['127.0.0.1', '192.168.1.23', '192.168.137.1']);
   });
   it('a strange computer name or address is left out; plain strings are all taken', () => {
@@ -58,11 +58,11 @@ describe('secure address: when to make a new certificate', () => {
 });
 
 describe('secure address: the certificate itself', () => {
-  const names = { dns: ['localhost', 'jasons-laptop'], ips: ['127.0.0.1', '192.168.1.23'] };
+  const names = { dns: ['localhost', 'caseys-laptop'], ips: ['127.0.0.1', '192.168.1.23'] };
   it("is a self-signed server certificate naming every address, valid for CERT_DAYS in all, within Apple's cap", () => {
     const c = makeCert(names, NOW);
     const x = new X509Certificate(c.cert);
-    expect(x.subjectAltName).toBe('DNS:localhost, DNS:jasons-laptop, IP Address:127.0.0.1, IP Address:192.168.1.23');
+    expect(x.subjectAltName).toBe('DNS:localhost, DNS:caseys-laptop, IP Address:127.0.0.1, IP Address:192.168.1.23');
     expect(x.verify(x.publicKey)).toBe(true); // signed by its own key
     expect(x.checkPrivateKey(createPrivateKey(c.key))).toBe(true); // and the key goes with it
     const from = new Date(x.validFrom).getTime();

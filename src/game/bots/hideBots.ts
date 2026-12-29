@@ -14,7 +14,14 @@ import { chooseSpot, type HideSpot } from './hideSpots';
  * A hider bot walks to a tucked-away spot and keeps still. When a seeker comes close but looks elsewhere it may
  * slip away; when one has clearly seen it, it runs for another spot.
  */
-export type HideBotLevel = (typeof HIDE.bots)[BotLevelId];
+export type HideBotLevel = { readonly [K in keyof (typeof HIDE.bots)[BotLevelId]]: number };
+
+/** Bot level `id` on a map `size` m across: a small map would be far too easy to search otherwise. */
+export function hideLevelOn(id: BotLevelId, size: number): HideBotLevel {
+  const l = HIDE.bots[id];
+  const k = (HIDE.botsSize / size) ** HIDE.smallMap;
+  return { ...l, notice: l.notice * k, follow: l.follow / Math.max(1, k) };
+}
 
 interface Point {
   x: number;

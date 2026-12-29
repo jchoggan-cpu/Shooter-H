@@ -5,7 +5,7 @@ import { BOT_NAMES, type RosterEntry, type TeamId } from '../game/match/teams';
 import { isMatchMode } from '../state/gameStore';
 import { freshTurns, pickSeekers, type TurnBook } from '../game/match/hideTurns';
 import { hideTeam } from '../game/match/teams';
-import { changeSettings, cleanSettings, defaultSettings, type RoundSettings } from '../game/match/roundSettings';
+import { changeSettings, cleanSettings, defaultSettings, playedSettings, type RoundSettings } from '../game/match/roundSettings';
 import type { LobbyMsg, LobbyOptionsMsg, LobbyPlayerMsg, RosterMsg } from './protocol';
 
 /**
@@ -18,7 +18,7 @@ import type { LobbyMsg, LobbyOptionsMsg, LobbyPlayerMsg, RosterMsg } from './pro
  *   someone already in takes that place again (same team and, in a round, the same character in the match), even
  *   from a new connection; a name alone never does (a new person with the same name gets a number added). A new
  *   player goes to the team with fewer people (Pink on a tie). At most `NET.maxPlayers` people.
- * - The host may only run the game (`plays` false: Jason hosts on the PC and plays on his iPhone): then it takes no
+ * - The host may only run the game (`plays` false: Casey hosts on the PC and plays on his iPhone): then it takes no
  *   team place, no roster place, and its name is free for someone else.
  * - Leaving: in the lobby a guest's place goes; during a round it stays (still and shielded while "away", then a
  *   paint-bot plays it) so they can come back. Back in the lobby after the round, places nobody came back to are
@@ -121,7 +121,7 @@ export function createLobby(host: { name: string; character: CharacterId }, opti
 }
 
 /**
- * "Play on this computer too" on or off. Off: the host takes no place (its name is free for a guest, e.g. Jason on
+ * "Play on this computer too" on or off. Off: the host takes no place (its name is free for a guest, e.g. Casey on
  * his iPhone). On again: back on the team with fewer people, with a number added if its name was taken meanwhile.
  */
 export function setHostPlays(lobby: Lobby, on: boolean): void {
@@ -133,7 +133,7 @@ export function setHostPlays(lobby: Lobby, on: boolean): void {
     host.team = autoTeam(others);
   }
   host.plays = on;
-  // Off: a guest given a number because of the host's name ("Jason 2") gets the name it asked for back.
+  // Off: a guest given a number because of the host's name ("Casey 2") gets the name it asked for back.
   if (!on) for (const p of lobby.players) if (!p.host) giveAskedName(lobby, p);
   lobby.options.teamSize = fitTeamSize(lobby);
   lobby.options.ffaSize = fitFfaSize(lobby);
@@ -340,7 +340,7 @@ export function rosterEntries(roster: readonly RosterMsg[]): RosterEntry[] {
 
 export function lobbyMessage(lobby: Lobby): LobbyMsg {
   // Never the tokens: another device could take someone's place with one.
-  return { phase: lobby.phase, options: { ...lobby.options, settings: { ...lobby.options.settings } }, players: lobby.players.map(({ token: _token, asked: _asked, ...p }) => ({ ...p })) };
+  return { phase: lobby.phase, options: { ...lobby.options, settings: playedSettings(lobby.options.mode, lobby.options.settings, lobby.options.ffaSize, lobby.online) }, players: lobby.players.map(({ token: _token, asked: _asked, ...p }) => ({ ...p })) };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -348,7 +348,7 @@ export function lobbyMessage(lobby: Lobby): LobbyMsg {
 // ---------------------------------------------------------------------------------------------------------------
 
 export interface PauseState {
-  /** Who paused (shown as "Paused by Piper"), or null while playing. */
+  /** Who paused (shown as "Paused by Sunny"), or null while playing. */
   by: string | null;
 }
 

@@ -9,7 +9,7 @@ import { freshFlagGoal } from './botFlag';
 import { buildFfaGoals } from './botGoals';
 import { buildNavGrid, nearestNode } from './navGrid';
 import { NavSearch } from './navPath';
-import { pitBeside, pitLooks } from './hideBots';
+import { hideLevelOn, pitBeside, pitLooks } from './hideBots';
 import { hiddenInPit } from '../world/ballPit';
 import { chooseSpot, HideSpotFinder, spotScore, type HideSpot } from './hideSpots';
 import { freshHider, freshSeeker, hearNoise, lookingAway, noticeTime, noticing, SearchBoard, searchGoal, thinkHider, type HiderInput } from './hideBots';
@@ -245,5 +245,16 @@ describe('ball pits', () => {
     expect(pitBeside(pits, { x: x0 + 1, y: pits[0].floor, z: z0 + 3 })).toBe(0);
     expect(pitBeside(pits, { x: x0 - 5, y: 0, z: z0 + 3 })).toBe(-1);
     expect(pitBeside(undefined, { x: 0, y: 0, z: 0 })).toBe(-1);
+  });
+});
+
+describe('seeker bots on a small map', () => {
+  it('take longer to notice anyone and follow fewer noises; a big map changes little', () => {
+    const small = hideLevelOn('buddy', 40);
+    const big = hideLevelOn('buddy', 110);
+    expect(small.notice).toBeGreaterThan(big.notice * 3);
+    expect(small.follow).toBeLessThan(big.follow / 2);
+    expect(big.follow).toBe(HIDE.bots.buddy.follow);
+    expect(big.view).toBe(small.view);
   });
 });

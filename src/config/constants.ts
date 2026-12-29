@@ -355,6 +355,7 @@ export const ROUND_OPTIONS = {
   hideTimes: [15, 30, 45, 60] as readonly number[],
   seekers: [1, 2, 3] as readonly number[],
   minTime: 20,
+  /** The longest a round can be set to; online also what "No limit" comes to. */
   maxTime: 1800,
   minHide: 5,
   maxHide: 120,
@@ -390,6 +391,8 @@ export const HIDE = {
   belowTime: 45,
   belowWarn: 15,
   belowGrace: 4,
+  /** The only seeker's device is gone: a paint-bot takes over after this long (s) instead of `NET.awayTimeout`. */
+  loneSeekerAway: 8,
   /** A close call: a seeker came within `closeIn` m of a hider and went `closeOut` m away without finding them. */
   closeIn: 4,
   closeOut: 8,
@@ -420,10 +423,14 @@ export const HIDE = {
    * spent looking round at each place. Hiders: the share of the best spots they pick among (smaller is choosier),
    * seconds to react when spotted, chance a second to slip away while a seeker nearby looks elsewhere.
    */
+  /** The levels below are for a map `botsSize` m across; on a smaller one everyone is close by, so seeker bots take longer to
+   *  notice (by the ratio to the power of `smallMap`) and follow fewer noises. */
+  botsSize: 100,
+  smallMap: 1.3,
   bots: {
-    rookie: { view: 14, notice: 1.5, hear: 22, follow: 0.4, hearError: 8, lookTime: 3.4, spotShare: 1, react: 1.4, slip: 0.02 },
-    buddy: { view: 17, notice: 1.2, hear: 28, follow: 0.55, hearError: 6, lookTime: 2.6, spotShare: 0.6, react: 0.8, slip: 0.08 },
-    tricky: { view: 23, notice: 0.55, hear: 42, follow: 0.85, hearError: 3, lookTime: 2, spotShare: 0.35, react: 0.4, slip: 0.2 },
+    rookie: { view: 14, notice: 1.1, hear: 28, follow: 0.6, hearError: 7, lookTime: 3, spotShare: 1, react: 1.4, slip: 0.02 },
+    buddy: { view: 17, notice: 1.08, hear: 28, follow: 0.6, hearError: 6, lookTime: 2.6, spotShare: 0.6, react: 0.8, slip: 0.08 },
+    tricky: { view: 19, notice: 1.06, hear: 32, follow: 0.62, hearError: 5, lookTime: 2.3, spotShare: 0.35, react: 0.4, slip: 0.2 },
   },
 } as const;
 

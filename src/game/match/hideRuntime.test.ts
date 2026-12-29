@@ -90,6 +90,31 @@ describe('a Hide-and-Seek round', () => {
     expect(useGameStore.getState().hide).toMatchObject({ role: 'seeker', phase: 'seek' });
   });
 
+  it('another device\'s seeker starts seeking exactly where they waited, with a new spawn epoch', () => {
+    const host = make({ me: 0, roster: make().roster.map((e) => ({ ...e, isPlayer: e.index < 3 })) });
+    const told: { index: number; at: number[] }[] = [];
+    host.netHooks = { hit() {}, score() {}, finished() {}, skill() {}, respawned: (index, sp) => told.push({ index, at: [...sp.position] }) } as MatchRuntime['netHooks'];
+    const start = host.participants[1].feet.toArray();
+    const epoch = host.participants[1].epoch;
+    run(host, 9.5);
+    expect([host.held(1), told]).toEqual([true, []]);
+    run(host, 0.6);
+    expect(told).toEqual([{ index: 1, at: start }]);
+    expect(host.participants[1].epoch).toBe(epoch + 1);
+  });
+
+  it('the host can end it early: whoever is still hidden wins', () => {
+    const m = make();
+    run(m, 12);
+    m.endNow();
+    m.endNow();
+    expect(m.match).toMatchObject({ over: true, winner: 'teal', endReason: 'host' });
+    expect(useGameStore.getState()).toMatchObject({ phase: 'over', result: { endReason: 'host' } });
+    const guest = make({ authority: false });
+    guest.endNow();
+    expect(guest.match.over).toBe(false);
+  });
+
   it('keeps other modes out of it', () => {
     const m = make({ mode: 'splat', settings: cleanSettings('splat', { time: 120, score: 5 }) });
     expect([m.hide, m.held(0), m.mayFire(0), m.showsTag(3), m.match.timeLeft, m.rules.scoreToWin]).toEqual([null, false, true, true, 120, 5]);

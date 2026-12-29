@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { FFA, HIDE, MATCH, PAINT, type BotLevelId, type QualityTier } from '../config/constants';
 import { DEFAULT_CHARACTER, getCharacter, isCharacterId, playerHitsToOut, type CharacterId } from '../game/characters/characters';
 import type { MatchWinner } from '../game/match/matchState';
-import { changeSettings, cleanSettings, defaultSettings, settingsLimits, type RoundSettings } from '../game/match/roundSettings';
+import { changeSettings, cleanSettings, defaultSettings, playedSettings, settingsLimits, type RoundSettings } from '../game/match/roundSettings';
 import { freshTurns, pickSeekers } from '../game/match/hideTurns';
 import type { TeamId } from '../game/world/mapTypes';
 import { DEFAULT_MAP_ID, getMap } from '../game/world/maps';
@@ -172,7 +172,7 @@ export interface BoardRow {
 
 export interface MatchResult {
   winner: MatchWinner;
-  endReason: 'score' | 'time';
+  endReason: 'score' | 'time' | 'host';
   scores: Record<TeamId, number>;
   awards: AwardLine[];
   /** The player's own numbers. */
@@ -506,7 +506,7 @@ export const useGameStore = create<GameState>()((set) => ({
       // The round's mode: given (a home Wi-Fi round's, from the host), this device's pick on one device, else the
       // round's mode so far (never this device's own pick on a guest).
       const mode = round ?? (s.net.role === 'solo' ? s.matchMode : s.roundMode);
-      const settings = cleanSettings(mode, given ?? (s.net.role === 'solo' ? s.settings[mode] : s.roundSettings));
+      const settings = cleanSettings(mode, given ?? (s.net.role === 'solo' ? playedSettings(mode, s.settings[mode], s.ffaSize) : s.roundSettings));
       return {
       mode: 'team',
       phase: 'playing',

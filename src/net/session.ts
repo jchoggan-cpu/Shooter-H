@@ -1,9 +1,10 @@
 import { create } from 'zustand';
-import { NET, PHYSICS, type BotLevelId } from '../config/constants';
+import { HIDE, NET, PHYSICS, type BotLevelId } from '../config/constants';
 import { isCharacterId, type CharacterId } from '../game/characters/characters';
 import { getMap } from '../game/world/maps';
 import { releaseCapture } from '../hooks/usePointerLock';
-import { cleanSettings, type RoundSettings } from '../game/match/roundSettings';
+import { loneSeeker } from '../game/match/hideState';
+import { cleanSettings, playedSettings, type RoundSettings } from '../game/match/roundSettings';
 import { isMatchMode, useGameStore, type GameMode, type MatchResult } from '../state/gameStore';
 import { net } from './link';
 import {
@@ -589,7 +590,7 @@ class Session {
     const roster = startRound(lobby);
     // -1 when the host only runs the game: it watches (net/Spectator.tsx) and plays no place.
     const me = lobby.players.find((p) => p.host)!.slot;
-    const msg: StartMsg = { round: ++this.round, mapId: lobby.options.mapId, teamSize: lobby.options.teamSize, level: lobby.options.level, roster, started: false, mode: lobby.options.mode, settings: lobby.options.settings };
+    const msg: StartMsg = { round: ++this.round, mapId: lobby.options.mapId, teamSize: lobby.options.teamSize, level: lobby.options.level, roster, started: false, mode: lobby.options.mode, settings: playedSettings(lobby.options.mode, lobby.options.settings, roster.length, ui().online) };
     setUi({ watching: me < 0, watch: -1 });
     this.setupRound(msg, me);
     const map = getMap(msg.mapId);
@@ -1206,7 +1207,7 @@ class Session {
       for (const p of [...this.lobby.players]) {
         if (p.host || !p.connected || this.lobby.phase === 'lobby' || p.slot < 0) continue;
         const since = this.awaySince.get(p.id);
-        if (p.away && since !== undefined && t - since > this.awayTimeout) {
+        if (p.away && since !== undefined && t - since > this.awayLimit(p.slot)) {
           this.guestGone(p.id);
           continue;
         }
@@ -1235,6 +1236,17 @@ class Session {
         this.tryReconnect();
       }
     }
+  }
+
+  /** How long the guest in place `slot` may be away before a paint-bot plays it: nobody waits a minute for
+   *  Hide-and-Seek's only seeker (their device still gets the place back later). */
+  private awayLimit(slot: number): number {
+    const h = net.setup?.mode === 'hide' && !game().net.pausedBy ? game().hide : null;
+    const here = (i: number) => {
+      const d = net.drives.get(i);
+      return !d || !d.connected || !d.away;
+    };
+    return h && loneSeeker(h.mask, slot, here) ? Math.min(HIDE.loneSeekerAway, this.awayTimeout) : this.awayTimeout;
   }
 
   /** Leaves the game (Leave / Stop hosting / Back to the start screen). */
@@ -1326,6 +1338,9 @@ if (__SPLAT_TESTHOOKS__ && typeof window !== 'undefined' && new URLSearchParams(
     again: () => session.playAgain(),
     leave: () => session.leave(),
     away: (on: boolean) => session.setAway(on),
+    /** A fire message sent as it is (guest), past this page's own rules: straight ahead of `from`. */
+    rawFire: (from: [number, number, number], dir: [number, number, number]) =>
+      net.fire?.({ gear: 'splatShot', lucky: false, charge: 0, seed: 1, ox: from[0], oy: from[1], oz: from[2], dx: dir[0], dy: dir[1], dz: dir[2] }),
     options: (o: Parameters<typeof session.setOptions>[0]) => session.setOptions(o),
     hostPlays: (on: boolean) => session.setHostPlays(on),
     drop: () => session.dropConnection(),

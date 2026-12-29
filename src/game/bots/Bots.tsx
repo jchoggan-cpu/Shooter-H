@@ -6,7 +6,7 @@ import { ANIM, BALL_PIT, BOT_LEVELS, BOTS, BRAIN, CHARACTER, GEAR, HIDE, NET, PA
 import { rivalSides } from '../match/teams';
 import { useGameStore } from '../../state/gameStore';
 import { hideSpotFinder } from './hideSpots';
-import { freshHider, freshSeeker, hearNoise, lookRoundYaw, noticeTime, noticing, pitBeside, pitLooks, SearchBoard, searchGoal, thinkHider, type HiderInput, type HiderMind, type SeekerMind, type Threat } from './hideBots';
+import { freshHider, freshSeeker, hearNoise, hideLevelOn, lookRoundYaw, noticeTime, noticing, pitBeside, pitLooks, SearchBoard, searchGoal, thinkHider, type HiderInput, type HiderMind, type HideBotLevel, type SeekerMind, type Threat } from './hideBots';
 import { balloonDef, blasterDef, mineDef } from '../gear/gearDefs';
 import { activeGear } from '../gear/inventory';
 import { choosePickup, extraUse, preferredSlot, steerAroundMines, wantsItem, type ExtraContext, type ItemSeen } from './botGear';
@@ -55,6 +55,7 @@ import { BotBody } from './BotBody';
 import { chooseFlagGoal, flagRoles, freshFlagGoal, type FlagView } from './botFlag';
 import { net, type RemoteDrive } from '../../net/link';
 import { freshSample } from '../../net/interpolation';
+import { guestMoves } from '../../net/hostRules';
 import { sanePitch } from '../../net/poseGuard';
 import { sightOrder } from './sightTurns';
 
@@ -146,6 +147,7 @@ interface BotSim {
   lookStart: number;
   /** Its level with a seeker's shorter sight, and no flanking. */
   seekLevel: BotLevel;
+  hideLevel: HideBotLevel;
 }
 
 /**
@@ -266,7 +268,8 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
             threats: [],
             lookStartFor: -1,
             lookStart: 0,
-            seekLevel: { ...level, viewRange: HIDE.bots[p.entry.level].view, flankChance: 0 } as unknown as BotLevel,
+            hideLevel: hideLevelOn(p.entry.level, match.map.size),
+            seekLevel: { ...level, viewRange: hideLevelOn(p.entry.level, match.map.size).view, flankChance: 0 } as unknown as BotLevel,
           };
           resetBrain(sim.mem, match.goals[p.entry.team], level, 0, rand);
           return sim;
@@ -290,7 +293,7 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
     match.onHideNoise = (_place, x, y, z) => {
       for (const sim of sims) {
         if (sim.driven || !match.mayFire(sim.index) || isOut(sim.p.state)) continue;
-        hearNoise(sim.seeker, board, sim.index, sim.feet, { x, y, z }, HIDE.bots[sim.p.entry.level], match.match.elapsed, sim.rand);
+        hearNoise(sim.seeker, board, sim.index, sim.feet, { x, y, z }, sim.hideLevel, match.match.elapsed, sim.rand);
       }
     };
     return () => {
@@ -617,7 +620,7 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
       spots: hideSpotFinder(match.nav).spots,
       taken: sims.flatMap((s) => (s !== sim && !s.driven && s.hider.spot && match.hidden(s.index) ? [s.hider.spot] : [])),
     };
-    thinkHider(sim.hider, sim.mem, inp, match.goals[sim.p.entry.team], HIDE.bots[sim.p.entry.level], sim.rand);
+    thinkHider(sim.hider, sim.mem, inp, match.goals[sim.p.entry.team], sim.hideLevel, sim.rand);
   };
 
   /** Rescue: on to the nearest walkable spot, or back to its base when there is none. */
@@ -640,7 +643,7 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
 
   /** Looks around (view cone, range, sight rays) and decides what to do. */
   const perceiveAndThink = (sim: BotSim) => {
-    const hideLevel = match.hide ? HIDE.bots[sim.p.entry.level] : null;
+    const hideLevel = match.hide ? sim.hideLevel : null;
     const hideDt = Math.min(0.5, Math.max(0, match.match.elapsed - sim.hideThought));
     sim.hideThought = match.match.elapsed;
     if (match.hidden(sim.index)) {
@@ -930,7 +933,8 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
     if (!driven || !drive) return false;
     const parts = sim.parts!;
     const s = sim.sample;
-    if (!isOut(p.state) && drive.buffer.sample(performance.now() / 1000 - net.hostDelay, s) !== 'empty') {
+    // (Hide-and-Seek: a seeker with their eyes covered stays put, whatever their page sends.)
+    if (guestMoves(match.held(sim.index), drive.buffer, performance.now() / 1000 - net.hostDelay, s) && !isOut(p.state)) {
       sim.feet.set(s.x, s.y, s.z);
       sim.vel.x = Number.isFinite(s.vx) ? Math.max(-NET.maxSpeed, Math.min(NET.maxSpeed, s.vx)) : 0;
       sim.vel.z = Number.isFinite(s.vz) ? Math.max(-NET.maxSpeed, Math.min(NET.maxSpeed, s.vz)) : 0;
@@ -938,7 +942,7 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
       sim.yaw = Number.isFinite(s.yaw) ? s.yaw : sim.yaw;
       sim.pitch = sanePitch(s.pitch);
       parts.body.setNextKinematicTranslation(sim.feet);
-    } else if (isOut(p.state)) sim.vel.x = sim.vel.z = 0;
+    } else if (isOut(p.state) || match.held(sim.index)) sim.vel.x = sim.vel.z = 0;
     sim.grounded = drive.grounded;
     p.feet.copy(sim.feet);
     p.vel.x = sim.vel.x;
@@ -1280,7 +1284,7 @@ export function Bots({ match, runtime, movers = null }: { match: MatchRuntime; r
         inp.face = botFace({ out, stunned: inp.stunned, sinceSplat: match.match.elapsed - sim.splatAt, aiming: look.aiming });
       }
       inp.groundAt = groundAt;
-      sim.rig.holdGear(activeGear(gear.people[sim.index].inv), match.paintColor(sim.index));
+      sim.rig.holdGear(match.hidden(sim.index) ? 'none' : activeGear(gear.people[sim.index].inv), match.paintColor(sim.index));
       sim.rig.update(inp);
       sim.rig.root.visible = match.showsBody(sim.index);
       if (sim.tag) {

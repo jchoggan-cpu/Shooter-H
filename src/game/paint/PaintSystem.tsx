@@ -798,7 +798,11 @@ export function PaintSystem({ map, eye, match = null, movers = null }: { map: Ga
       }
     }
     const q = match.participants[index];
-    if (!q || isOut(q.state) || !match.mayFire(index)) return;
+    if (!q || isOut(q.state)) return;
+    if (!match.mayFire(index)) {
+      stats.role++;
+      return;
+    }
     const d = net.drives.get(index);
     // Near where it is believed to be (its newest pose) or where it is drawn here.
     const g = d?.guard.position;
@@ -1235,7 +1239,7 @@ export function PaintSystem({ map, eye, match = null, movers = null }: { map: Ga
 
     // The player's character holds the blaster in hand (third person); the Long Drip's charge zooms the view in.
     const held = spectator ? 'splatShot' : activeGear(gear.people[me].inv);
-    if (!spectator) eye.rig?.holdGear(held, colorOf(me));
+    if (!spectator) eye.rig?.holdGear(match?.hidden(me) ? 'none' : held, colorOf(me));
     const cam = camera as PerspectiveCamera;
     if (cam.isPerspectiveCamera) {
       const base = (cam.userData.baseFov as number | undefined) ?? (cam.userData.baseFov = cam.fov);

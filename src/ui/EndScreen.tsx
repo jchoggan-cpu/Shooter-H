@@ -47,7 +47,7 @@ export function EndScreen({ onStart }: { onStart: () => void }) {
         </div>
       )}
       <p className="end-reason">
-        {endReason === 'time' ? "Time's up!" : hide ? 'Every hiding spot searched!' : reachedLine(result.mode ?? 'splat', settings)}
+        {endReason === 'time' ? "Time's up!" : endReason === 'host' ? (netGame ? 'The host ended the round' : 'Round ended early') : hide ? 'Every hiding spot searched!' : reachedLine(result.mode ?? 'splat', settings)}
       </p>
       <ul className="awards">
         {awards.map((a) => (

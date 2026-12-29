@@ -136,6 +136,7 @@ export function TouchControls() {
   // too until its readings come).
   const controls = useGameStore((s) => s.controls);
   const autoSplat = useGameStore((s) => s.autoSplat);
+  const out = useGameStore((s) => s.me.out !== null);
   const tiltStatus = useTiltUi((s) => s.status);
   const tiltNoteText = useTiltUi((s) => s.note);
   const features = controlsFeatures(controls, autoSplat, tiltReadiness(tiltStatus));
@@ -392,7 +393,7 @@ export function TouchControls() {
   const shownIds = MODE_BUTTONS[mode].filter((id) => !part || (part === 'covered' ? id === 'pause' : !['extra', 'switch', 'swap'].includes(id) && (part === 'seeker' || (id !== 'fire' && id !== 'refill'))));
 
   return (
-    <div ref={layerRef} className={`touch-layer mode-${mode}${part === 'covered' ? ' covered' : ''}`} data-testid="touch-layer" data-controls={mode} data-tilt={tiltStatus} data-stick={withStick ? 'on' : 'off'} data-auto={features.autoSplat ? 'on' : 'off'}>
+    <div ref={layerRef} className={`touch-layer mode-${mode}${part === 'covered' ? ' covered' : ''}${out ? ' out' : ''}`} data-testid="touch-layer" data-controls={mode} data-tilt={tiltStatus} data-stick={withStick ? 'on' : 'off'} data-auto={features.autoSplat ? 'on' : 'off'}>
       {withStick && (
         <div ref={homeRef} className="touch-stick-home" style={{ left: layout.stickHome.x - layout.stickRadius, top: layout.stickHome.y - layout.stickRadius, width: stickSize, height: stickSize }} aria-hidden>
           <span>Move</span>

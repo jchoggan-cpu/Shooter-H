@@ -1,5 +1,6 @@
 import { CTF, FFA, HIDE, MATCH, ROUND_OPTIONS } from '../../config/constants';
 import type { MatchMode } from '../../state/gameStore';
+import { seekersFor } from './hideTurns';
 
 /**
  * A round's settings (pure): how long it lasts and the score that wins it, picked per game mode by the host (or on the
@@ -54,6 +55,14 @@ export function changeSettings(mode: MatchMode, now: RoundSettings, change: Part
     else next.time = d.time;
   }
   return cleanSettings(mode, next);
+}
+
+/**
+ * The settings as a round of `players` really plays them: at most half of them seek, and online a round never lasts
+ * longer than `ROUND_OPTIONS.maxTime` (a game nobody ends must not run on for ever on the server).
+ */
+export function playedSettings(mode: MatchMode, s: RoundSettings, players: number, online = false): RoundSettings {
+  return { ...s, time: online && !s.time ? ROUND_OPTIONS.maxTime : s.time, seekers: mode === 'hide' ? seekersFor(s.seekers, players) : s.seekers };
 }
 
 /** The match rules' numbers: "no limit" and "no target" are Infinity there. */

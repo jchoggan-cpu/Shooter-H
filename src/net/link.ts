@@ -86,7 +86,7 @@ export class NetLink {
   /** While the host launches paint for a guest's own fire event (that guest already drew it). */
   forGuest = false;
   /** Host: guests' fire events taken, and refused by kind (for the test hooks and the smoke's report). */
-  readonly fireStats = { ok: 0, rate: 0, tank: 0, reach: 0, gear: 0, pause: 0, lastWantMs: 0, lastRewindMs: 0, pads: 0, padsRefused: 0, skillsRefused: 0 };
+  readonly fireStats = { ok: 0, rate: 0, tank: 0, reach: 0, gear: 0, role: 0, pause: 0, lastWantMs: 0, lastRewindMs: 0, pads: 0, padsRefused: 0, skillsRefused: 0 };
   /** While the host launches a guest's shot: how far back (s) its hits are judged (lag compensation). */
   rewind = 0;
   /** The most it rewinds (s): `NET.maxRewind`; the smoke test raises it, as SwiftShader pages answer seconds late. */

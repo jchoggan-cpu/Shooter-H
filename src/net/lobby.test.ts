@@ -25,11 +25,11 @@ import {
   updateProfile,
 } from './lobby';
 
-const fresh = () => createLobby({ name: 'Jason', character: 'bigBonk' }, { mapId: 'village', teamSize: 2, level: 'rookie', mode: 'splat' });
+const fresh = () => createLobby({ name: 'Casey', character: 'bigBonk' }, { mapId: 'village', teamSize: 2, level: 'rookie', mode: 'splat' });
 
 describe('names', () => {
   it('are tidied, kept short, and never empty', () => {
-    expect(cleanName('  Piper  ')).toBe('Piper');
+    expect(cleanName('  Sunny  ')).toBe('Sunny');
     expect(cleanName('Cam\u0007 \n ryn')).toBe('Cam ryn');
     expect(cleanName('')).toBe('Player');
     expect(cleanName(42)).toBe('Player');
@@ -37,9 +37,9 @@ describe('names', () => {
   });
   it('a second person with a taken name (or a bot name) gets a number', () => {
     const l = fresh();
-    joinLobby(l, 1, 'Piper', 'pip');
-    const r = joinLobby(l, 2, 'piper', 'glub');
-    expect(r.ok && r.player.name).toBe('piper 2');
+    joinLobby(l, 1, 'Sunny', 'pip');
+    const r = joinLobby(l, 2, 'sunny', 'glub');
+    expect(r.ok && r.player.name).toBe('sunny 2');
     const b = joinLobby(l, 3, BOT_NAMES[0], 'glub');
     expect(b.ok && b.player.name).toBe(`${BOT_NAMES[0]} 2`.slice(0, NET.maxName));
   });
@@ -48,10 +48,10 @@ describe('names', () => {
 describe('joining and leaving', () => {
   it('the host is first, on Pink; newcomers even the teams and the team size grows to fit', () => {
     const l = fresh();
-    expect(l.players[0]).toMatchObject({ id: 0, host: true, team: 'pink', name: 'Jason' });
-    joinLobby(l, 1, 'Piper', 'pip');
-    joinLobby(l, 2, 'Camryn', 'zappy');
-    joinLobby(l, 3, 'Jason phone', 'whiskers');
+    expect(l.players[0]).toMatchObject({ id: 0, host: true, team: 'pink', name: 'Casey' });
+    joinLobby(l, 1, 'Sunny', 'pip');
+    joinLobby(l, 2, 'Robin', 'zappy');
+    joinLobby(l, 3, 'Casey phone', 'whiskers');
     expect([teamCount(l, 'pink'), teamCount(l, 'teal')]).toEqual([2, 2]);
     joinLobby(l, 4, 'Guest', 'glub');
     expect(l.options.teamSize).toBe(3);
@@ -63,91 +63,91 @@ describe('joining and leaving', () => {
   });
   it('a bad character falls back to the default', () => {
     const l = fresh();
-    const r = joinLobby(l, 1, 'Piper', 'dragon' as never);
+    const r = joinLobby(l, 1, 'Sunny', 'dragon' as never);
     expect(r.ok && r.player.character).toBe('whiskers');
   });
   it('leaving the lobby frees the place; leaving mid-round keeps it for that device to come back to', () => {
     const l = fresh();
-    joinLobby(l, 1, 'Piper', 'pip', 'piper-ipad-token');
-    joinLobby(l, 2, 'Camryn', 'zappy', 'camryn-phone-token');
+    joinLobby(l, 1, 'Sunny', 'pip', 'sunny-ipad-token');
+    joinLobby(l, 2, 'Robin', 'zappy', 'robin-phone-token');
     leaveLobby(l, 2);
-    expect(l.players.map((p) => p.name)).toEqual(['Jason', 'Piper']);
+    expect(l.players.map((p) => p.name)).toEqual(['Casey', 'Sunny']);
     startRound(l);
     const gone = leaveLobby(l, 1)!;
     expect(gone.connected).toBe(false);
     expect(l.players.length).toBe(2);
     // The same device (its token) on a new connection: its own place, whatever name it types.
-    const back = joinLobby(l, 7, 'Pip', 'glub', 'piper-ipad-token');
+    const back = joinLobby(l, 7, 'Pip', 'glub', 'sunny-ipad-token');
     expect(back).toMatchObject({ ok: true, rejoined: true });
-    expect(back.ok && back.player).toMatchObject({ id: 7, connected: true, name: 'Piper', character: 'pip', slot: gone.slot });
+    expect(back.ok && back.player).toMatchObject({ id: 7, connected: true, name: 'Sunny', character: 'pip', slot: gone.slot });
     expect(leaveLobby(l, 0)).toBeNull(); // the host never "leaves" its own lobby
   });
   it('a new person never inherits a dropped place by typing the same name', () => {
     const l = fresh();
-    joinLobby(l, 1, 'Piper', 'pip', 'piper-ipad-token');
+    joinLobby(l, 1, 'Sunny', 'pip', 'sunny-ipad-token');
     startRound(l);
     leaveLobby(l, 1);
-    const other = joinLobby(l, 2, 'Piper', 'glub', 'someone-else-token');
+    const other = joinLobby(l, 2, 'Sunny', 'glub', 'someone-else-token');
     expect(other).toMatchObject({ ok: true, rejoined: false });
-    expect(other.ok && other.player).toMatchObject({ name: 'Piper 2', slot: -1 });
+    expect(other.ok && other.player).toMatchObject({ name: 'Sunny 2', slot: -1 });
     // Without a token only the same connection counts.
-    const noToken = joinLobby(l, 3, 'Piper', 'glub');
-    expect(noToken.ok && noToken.player.name).toBe('Piper 3');
-    expect(joinLobby(l, 3, 'Piper', 'glub')).toMatchObject({ ok: true, rejoined: true });
+    const noToken = joinLobby(l, 3, 'Sunny', 'glub');
+    expect(noToken.ok && noToken.player.name).toBe('Sunny 3');
+    expect(joinLobby(l, 3, 'Sunny', 'glub')).toMatchObject({ ok: true, rejoined: true });
     // A made-up token that isn't one is ignored.
     expect(cleanToken('x')).toBe('');
     expect(cleanToken('abc-DEF_123456')).toBe('abc-DEF_123456');
   });
   it('tokens never go out in the lobby message', () => {
     const l = fresh();
-    joinLobby(l, 1, 'Piper', 'pip', 'piper-ipad-token');
-    expect(JSON.stringify(lobbyMessage(l))).not.toContain('piper-ipad-token');
+    joinLobby(l, 1, 'Sunny', 'pip', 'sunny-ipad-token');
+    expect(JSON.stringify(lobbyMessage(l))).not.toContain('sunny-ipad-token');
   });
-  it('a host that only runs the game takes no place, and its name is free (Jason on his iPhone)', () => {
+  it('a host that only runs the game takes no place, and its name is free (Casey on his iPhone)', () => {
     const l = fresh();
     setHostPlays(l, false);
-    const phone = joinLobby(l, 1, 'Jason', 'pip', 'jason-iphone-token');
-    expect(phone.ok && phone.player.name).toBe('Jason');
-    joinLobby(l, 2, 'Piper', 'zappy', 'piper-ipad-token');
+    const phone = joinLobby(l, 1, 'Casey', 'pip', 'casey-iphone-token');
+    expect(phone.ok && phone.player.name).toBe('Casey');
+    joinLobby(l, 2, 'Sunny', 'zappy', 'sunny-ipad-token');
     expect([teamCount(l, 'pink'), teamCount(l, 'teal')]).toEqual([1, 1]);
     const roster = startRound(l);
-    expect(roster.filter((r) => r.human).map((r) => r.name).sort()).toEqual(['Jason', 'Piper']);
+    expect(roster.filter((r) => r.human).map((r) => r.name).sort()).toEqual(['Casey', 'Sunny']);
     expect(l.players.find((p) => p.host)!.slot).toBe(-1);
     // Playing again: back on a team, with a number if its name was taken meanwhile.
     backToLobby(l);
     setHostPlays(l, true);
-    expect(l.players[0]).toMatchObject({ plays: true, name: 'Jason 2' });
+    expect(l.players[0]).toMatchObject({ plays: true, name: 'Casey 2' });
     expect(teamCount(l, 'pink') + teamCount(l, 'teal')).toBe(3);
   });
   it('unticking "Play on this computer too" gives a guest numbered because of the host its own name back', () => {
     const l = fresh();
-    const phone = joinLobby(l, 1, 'Jason', 'pip', 'jason-iphone-token');
-    expect(phone.ok && phone.player.name).toBe('Jason 2');
-    joinLobby(l, 2, 'Piper', 'zappy', 'piper-ipad-token');
+    const phone = joinLobby(l, 1, 'Casey', 'pip', 'casey-iphone-token');
+    expect(phone.ok && phone.player.name).toBe('Casey 2');
+    joinLobby(l, 2, 'Sunny', 'zappy', 'sunny-ipad-token');
     setHostPlays(l, false);
-    expect(l.players.map((p) => p.name)).toEqual(['Jason', 'Jason', 'Piper']);
-    expect(lobbyMessage(l).players.find((p) => p.id === 1)!.name).toBe('Jason');
+    expect(l.players.map((p) => p.name)).toEqual(['Casey', 'Casey', 'Sunny']);
+    expect(lobbyMessage(l).players.find((p) => p.id === 1)!.name).toBe('Casey');
     expect(JSON.stringify(lobbyMessage(l))).not.toContain('asked');
     // On again: the host gets the number now.
     setHostPlays(l, true);
-    expect(l.players.map((p) => p.name)).toEqual(['Jason 2', 'Jason', 'Piper']);
+    expect(l.players.map((p) => p.name)).toEqual(['Casey 2', 'Casey', 'Sunny']);
   });
   it('a guest whose asked-for name is still taken by another guest keeps its number', () => {
     const l = fresh();
-    joinLobby(l, 1, 'Piper', 'pip', 'piper-ipad-token');
-    joinLobby(l, 2, 'Piper', 'zappy', 'other-piper-token');
+    joinLobby(l, 1, 'Sunny', 'pip', 'sunny-ipad-token');
+    joinLobby(l, 2, 'Sunny', 'zappy', 'other-sunny-token');
     setHostPlays(l, false);
-    expect(l.players.map((p) => p.name)).toEqual(['Jason', 'Piper', 'Piper 2']);
+    expect(l.players.map((p) => p.name)).toEqual(['Casey', 'Sunny', 'Sunny 2']);
     // A name picked in the guest lobby is the one asked for from then on.
-    updateProfile(l, 2, 'Camryn', 'zappy');
+    updateProfile(l, 2, 'Robin', 'zappy');
     setHostPlays(l, true);
     setHostPlays(l, false);
-    expect(l.players.map((p) => p.name)).toEqual(['Jason', 'Piper', 'Camryn']);
+    expect(l.players.map((p) => p.name)).toEqual(['Casey', 'Sunny', 'Robin']);
   });
   it('a late joiner waits for the next round; backToLobby drops places nobody came back to', () => {
     const l = fresh();
-    joinLobby(l, 1, 'Piper', 'pip');
-    joinLobby(l, 2, 'Camryn', 'zappy');
+    joinLobby(l, 1, 'Sunny', 'pip');
+    joinLobby(l, 2, 'Robin', 'zappy');
     startRound(l);
     const late = joinLobby(l, 3, 'Late', 'glub');
     expect(late.ok && late.player.slot).toBe(-1);
@@ -155,7 +155,7 @@ describe('joining and leaving', () => {
     setAway(l, 1, true);
     backToLobby(l);
     expect(l.phase).toBe('lobby');
-    expect(l.players.map((p) => p.name)).toEqual(['Jason', 'Piper', 'Late']);
+    expect(l.players.map((p) => p.name)).toEqual(['Casey', 'Sunny', 'Late']);
     expect(l.players.every((p) => p.slot === -1 && !p.away)).toBe(true);
   });
 });
@@ -163,7 +163,7 @@ describe('joining and leaving', () => {
 describe('teams and options', () => {
   it('tap to move, only while there is room and only in the lobby', () => {
     const l = fresh();
-    joinLobby(l, 1, 'Piper', 'pip');
+    joinLobby(l, 1, 'Sunny', 'pip');
     expect(moveTeam(l, 1)).toBe(true);
     expect(l.players[1].team).toBe('pink');
     expect(moveTeam(l, 1, 'pink')).toBe(false);
@@ -185,7 +185,7 @@ describe('teams and options', () => {
   });
   it('handicaps take only offered values; the team size never drops below the people', () => {
     const l = fresh();
-    joinLobby(l, 1, 'Piper', 'pip');
+    joinLobby(l, 1, 'Sunny', 'pip');
     setHandicap(l, 1, 4);
     setHandicap(l, 1, 9);
     expect(l.players[1].handicap).toBe(4);
@@ -212,12 +212,12 @@ describe('teams and options', () => {
     expect(l.options.mode).toBe('splat');
   });
   it('a lobby made with an unknown mode starts as Team Splat', () => {
-    const l = createLobby({ name: 'Jason', character: 'bigBonk' }, { mapId: 'village', teamSize: 2, level: 'rookie', mode: 'tag' as never });
+    const l = createLobby({ name: 'Casey', character: 'bigBonk' }, { mapId: 'village', teamSize: 2, level: 'rookie', mode: 'tag' as never });
     expect(l.options.mode).toBe('splat');
   });
   it('profile changes in the lobby, not for someone playing a round', () => {
     const l = fresh();
-    joinLobby(l, 1, 'Piper', 'pip');
+    joinLobby(l, 1, 'Sunny', 'pip');
     updateProfile(l, 1, 'Pip Pip', 'glub');
     expect(l.players[1]).toMatchObject({ name: 'Pip Pip', character: 'glub' });
     startRound(l);
@@ -229,8 +229,8 @@ describe('teams and options', () => {
 describe('starting a round', () => {
   it('people first on each team, paint-bots fill to the team size, slots point into the roster', () => {
     const l = fresh();
-    joinLobby(l, 1, 'Piper', 'pip');
-    joinLobby(l, 2, 'Camryn', 'zappy');
+    joinLobby(l, 1, 'Sunny', 'pip');
+    joinLobby(l, 2, 'Robin', 'zappy');
     setHandicap(l, 1, 4);
     const roster = startRound(l, () => 0.5);
     expect(roster.length).toBe(4);
@@ -248,7 +248,7 @@ describe('starting a round', () => {
   });
   it('a bot never takes a person\'s name; someone gone is left out', () => {
     const l = fresh();
-    joinLobby(l, 1, 'Piper', 'pip');
+    joinLobby(l, 1, 'Sunny', 'pip');
     l.players[1].name = BOT_NAMES[0];
     l.players[1].connected = false;
     const roster = startRound(l, () => 0);
@@ -258,7 +258,7 @@ describe('starting a round', () => {
   });
   it('rosterEntries marks people as players and carries characters and clients', () => {
     const l = fresh();
-    joinLobby(l, 1, 'Piper', 'pip');
+    joinLobby(l, 1, 'Sunny', 'pip');
     const e = rosterEntries(startRound(l));
     expect(e[0]).toMatchObject({ index: 0, isPlayer: true, character: 'bigBonk', client: 0 });
     expect(e.find((x) => !x.isPlayer)?.character).toBeUndefined();
@@ -268,23 +268,23 @@ describe('starting a round', () => {
     const l = fresh();
     const m = lobbyMessage(l);
     m.players[0].name = 'changed';
-    expect(l.players[0].name).toBe('Jason');
+    expect(l.players[0].name).toBe('Casey');
   });
 });
 
 describe('pause by anyone', () => {
   it('anyone pauses, anyone resumes, the first name stays', () => {
-    let s = pauseRule({ by: null }, { kind: 'pause', who: 'Piper', playing: true });
-    expect(s.by).toBe('Piper');
-    s = pauseRule(s, { kind: 'pause', who: 'Camryn', playing: true });
-    expect(s.by).toBe('Piper');
-    s = pauseRule(s, { kind: 'resume', who: 'Camryn', playing: true });
+    let s = pauseRule({ by: null }, { kind: 'pause', who: 'Sunny', playing: true });
+    expect(s.by).toBe('Sunny');
+    s = pauseRule(s, { kind: 'pause', who: 'Robin', playing: true });
+    expect(s.by).toBe('Sunny');
+    s = pauseRule(s, { kind: 'resume', who: 'Robin', playing: true });
     expect(s.by).toBeNull();
-    expect(pauseRule(s, { kind: 'resume', who: 'Jason', playing: true })).toBe(s);
+    expect(pauseRule(s, { kind: 'resume', who: 'Casey', playing: true })).toBe(s);
   });
   it('outside play nothing pauses (and a stale pause clears)', () => {
-    expect(pauseRule({ by: null }, { kind: 'pause', who: 'Piper', playing: false }).by).toBeNull();
-    expect(pauseRule({ by: 'Piper' }, { kind: 'pause', who: 'Jason', playing: false }).by).toBeNull();
+    expect(pauseRule({ by: null }, { kind: 'pause', who: 'Sunny', playing: false }).by).toBeNull();
+    expect(pauseRule({ by: 'Sunny' }, { kind: 'pause', who: 'Casey', playing: false }).by).toBeNull();
   });
 });
 
@@ -315,7 +315,7 @@ describe('lobby: Free-for-All', () => {
     const roster = startRound(l, () => 0.5);
     expect(roster).toHaveLength(6);
     expect(roster.slice(0, 3).map((r) => [r.name, r.human])).toEqual([
-      ['Jason', true],
+      ['Casey', true],
       ['Ana', true],
       ['Pip', true],
     ]);
@@ -333,7 +333,7 @@ describe('lobby: Free-for-All', () => {
     const roster = startRound(l, () => 0.5);
     expect(roster).toHaveLength(8);
     expect(roster.every((r) => r.human)).toBe(true);
-    expect(roster.some((r) => r.name === 'Jason')).toBe(false);
+    expect(roster.some((r) => r.name === 'Casey')).toBe(false);
   });
 
   it('a late joiner or a paint-bot taking over keeps the place, and so its score and colour (same index)', () => {
@@ -372,7 +372,7 @@ describe('round settings and Hide-and-Seek', () => {
 
   it('puts everyone in joining order with paint-bots, and takes turns seeking, by device', () => {
     const l = fresh();
-    joinLobby(l, 1, 'Piper', 'pip', 'token-piper');
+    joinLobby(l, 1, 'Sunny', 'pip', 'token-sunny');
     setOptions(l, { mode: 'hide', ffaSize: 4, settings: { seekers: 1 } });
     const seekersOf = () => {
       const r = startRound(l, () => 0);
@@ -384,9 +384,9 @@ describe('round settings and Hide-and-Seek', () => {
     expect(seekersOf()).toEqual([1]);
     expect(seekersOf()).toEqual([2]);
     expect(seekersOf()).toEqual([0]);
-    // Piper on a new connection (and with another name) is still Piper.
+    // Sunny on a new connection (and with another name) is still Sunny.
     leaveLobby(l, 1);
-    joinLobby(l, 5, 'P', 'pip', 'token-piper');
+    joinLobby(l, 5, 'P', 'pip', 'token-sunny');
     expect(seekersOf()).toEqual([1]);
     expect(JSON.stringify(lobbyMessage(l))).not.toContain('token');
   });

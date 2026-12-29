@@ -3,6 +3,7 @@ import { useAfterPhysicsStep, useBeforePhysicsStep } from '@react-three/rapier';
 import { PAINT, PHYSICS } from '../../config/constants';
 import { freshFlagHud, useGameStore } from '../../state/gameStore';
 import type { MatchRuntime } from './matchRuntime';
+import { roundControl } from './roundControl';
 
 /**
  * Runs a Team Splat match inside the physics world: every physics step while the match runs (playing, and the
@@ -26,8 +27,10 @@ export function MatchDirector({ match }: { match: MatchRuntime }) {
     // Forced: the flag HUD was just reset above, so it is written again even if the match showed it before
     // (StrictMode runs this effect twice with the same match).
     match.syncFlagHud(true);
+    roundControl.end = () => match.endNow();
     // Back to the plain paint colour when the match goes (Practice's tank).
     return () => {
+      roundControl.end = null;
       useGameStore.getState().setMyPaint(PAINT.color);
       useGameStore.getState().setHide(null);
     };

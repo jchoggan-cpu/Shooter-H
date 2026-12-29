@@ -1269,7 +1269,8 @@ body {
     transform: translateX(-50%) scale(0.76);
   }
   .touch-mode .scoreboard .score span,
-  .touch-mode .scoreboard .clock span {
+  .touch-mode .hide-board .clock .clock-mode,
+  .touch-mode .scoreboard .clock .clock-mode-name {
     display: none;
   }
   .touch-mode .hud-card.me .me-label {
@@ -2617,7 +2618,8 @@ ul.flag-help {
 /* A seeker with their eyes covered has only Pause to press. */
 .touch-layer.covered .touch-stick-home,
 .touch-layer.covered .touch-stick,
-.touch-layer.covered .touch-look-hint {
+.touch-layer.covered .touch-look-hint,
+.touch-layer.out .touch-look-hint {
   display: none;
 }
 

@@ -200,7 +200,7 @@ export function Puppets({ match, runtime }: { match: MatchRuntime; runtime: Pain
       inp.detail = dist < ANIM.detailDistance ? 0 : dist < ANIM.halfRateDistance ? 1 : dist < ANIM.quarterRateDistance ? 2 : 3;
       inp.lookAt = null;
       inp.groundAt = groundAt;
-      pp.rig.holdGear(e?.held ?? 'splatShot', match.paintColor(p.entry.index));
+      pp.rig.holdGear(match.hidden(p.entry.index) ? 'none' : (e?.held ?? 'splatShot'), match.paintColor(p.entry.index));
       pp.rig.update(inp);
       if (pp.tag) {
         pp.tag.position.set(inp.feet.x, inp.feet.y + pp.variant.height + 0.35, inp.feet.z);

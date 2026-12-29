@@ -33,9 +33,11 @@ describe('whose turn it is to seek', () => {
     expect(rounds(['a', 'b'], 1, 4)).toEqual([[0], [1], [0], [1]]);
   });
 
-  it('always leaves someone to hide', () => {
+  it('never has more than half the players seek', () => {
     expect(rounds(['a', 'b'], 3, 1)[0]).toHaveLength(1);
-    expect(rounds(['a', null, null], 3, 1)[0]).toHaveLength(2);
+    expect(rounds(['a', null, null], 3, 1)[0]).toHaveLength(1);
+    expect(rounds(['a', null, null, null], 3, 1)[0]).toHaveLength(2);
+    expect(rounds(['a', 'b', null, null, null, null], 3, 1)[0]).toHaveLength(3);
   });
 
   it('starts a newcomer level with the others, and knows people by who they are', () => {

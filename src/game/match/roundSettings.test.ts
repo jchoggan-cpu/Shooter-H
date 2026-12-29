@@ -1,3 +1,4 @@
+import { playedSettings } from './roundSettings';
 import { describe, expect, it } from 'vitest';
 import { CTF, FFA, MATCH, ROUND_OPTIONS } from '../../config/constants';
 import { MATCH_MODES, modeRules } from '../../state/gameStore';
@@ -62,5 +63,18 @@ describe('round settings', () => {
     expect(settingsLine('ffa', { ...defaultSettings('ffa'), score: 0, time: 120 })).toBe('Most paint-outs after 2 min wins');
     expect(settingsLine('hide', defaultSettings('hide'))).toBe('30 s to hide · 3 min to seek · 1 seeker');
     expect(targetLine({ ...defaultSettings('ffa'), score: 0 })).toBe('most wins');
+  });
+});
+
+describe('the settings as they are played', () => {
+  it('online there is always an end; at home "No limit" stays', () => {
+    const s = cleanSettings('splat', { time: 0, score: 25 });
+    expect(playedSettings('splat', s, 8, true)).toMatchObject({ time: 1800, score: 25 });
+    expect(playedSettings('splat', s, 8)).toMatchObject({ time: 0 });
+    expect(playedSettings('flag', cleanSettings('flag', { time: 300 }), 8, true).time).toBe(300);
+  });
+  it('at most half the players seek', () => {
+    const s = cleanSettings('hide', { seekers: 3 });
+    expect([2, 4, 6, 8].map((n) => playedSettings('hide', s, n).seekers)).toEqual([1, 2, 3, 3]);
   });
 });

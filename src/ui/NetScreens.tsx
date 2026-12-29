@@ -4,12 +4,12 @@ import { net } from '../net/link';
 import { session, useNetUi } from '../net/session';
 import { modeRules, useGameStore } from '../state/gameStore';
 import { ModeHelp, PauseScore } from './StartScreen';
-import { RoundLine } from './RoundChoices';
+import { EndRoundButton, RoundLine } from './RoundChoices';
 import { TeamHud } from './TeamHud';
 import { ControlsChoice, SoundChoice } from './StartScreen';
 
 /**
- * Step 3b, the cards of a home Wi-Fi round: the synced get-ready countdown, "Paused by Piper" (anyone can resume),
+ * Step 3b, the cards of a home Wi-Fi round: the synced get-ready countdown, "Paused by Sunny" (anyone can resume),
  * "Waiting for the host's screen" (its window was hidden), "Jump back in" when this device let go of the controls
  * while the round goes on, "The host left", and the watch bar of a host that only runs the game.
  */
@@ -70,6 +70,7 @@ export function NetPlaying({ onStart, hud }: { onStart: () => void; hud: ReactEl
         >
           Resume for everyone
         </button>
+        <EndRoundButton />
         <button type="button" className="secondary" onClick={() => session.leave()}>
           {leaveLabel}
         </button>

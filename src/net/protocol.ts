@@ -177,7 +177,7 @@ export interface PauseMsg {
 
 export interface OverMsg {
   winner: 'pink' | 'teal' | 'tie';
-  endReason: 'score' | 'time';
+  endReason: 'score' | 'time' | 'host';
   scores: Record<TeamId, number>;
   awards: { title: string; detail: string; name: string | null; team: TeamId | null; color: string | null; value: number }[];
   /** Per roster index: paint-outs, times painted out, splats placed. */

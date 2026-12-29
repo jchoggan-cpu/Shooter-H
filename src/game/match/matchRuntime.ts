@@ -12,7 +12,7 @@ import { RagdollBudget } from '../characters/ragdollState';
 import type { GameMap, SpawnPoint } from '../world/mapTypes';
 import type { Special } from '../characters/CharacterRig';
 import type { MatchResult } from '../../state/gameStore';
-import { addSkillShow, awards, createMatch, ffaAwards, ffaRanking, recordHit, recordPaintOut, recordSplat, tickMatch, type FeedEntry, type MatchRules, type MatchState } from './matchState';
+import { addSkillShow, awards, createMatch, endByHost, ffaAwards, ffaRanking, recordHit, recordPaintOut, recordSplat, tickMatch, type FeedEntry, type MatchRules, type MatchState } from './matchState';
 import { carriedBy, createFlags, dropFlag, flagAwards, flagEventToMatch, stepFlags, type FlagEventKind, type FlagLander, type FlagListener, type FlagMatchState, type FlagPerson, type FlagRules } from './flagState';
 import { createHide, giveAway, hiddenFor, hiddenLeft, hideAwards, isHeld, markFound, maySplat, mirrorHide, seekerCount, seekerMask, stepCloseCalls, stepHide, stepNoises, type HidePhase, type HideState } from './hideState';
 import { playFound, playHideNoise, playSeekStart } from './hideSounds';
@@ -760,11 +760,25 @@ export class MatchRuntime {
   }
   private readonly isBelow = (i: number): boolean => !!this.map.underground && this.participants[i].feet.y < this.map.underground.below;
 
+  /**
+   * The seeking begins: other devices' seekers start exactly where they waited, whatever their pages said meanwhile (a new
+   * spawn epoch, so none of their earlier poses count; Bots.tsx kept them there).
+   */
+  private reseatSeekers(): void {
+    for (const p of this.participants) {
+      const i = p.entry.index;
+      if (!p.entry.isPlayer || i === this.me || !this.hide!.seeker[i]) continue;
+      p.epoch = (p.epoch + 1) & 0xff;
+      this.netHooks?.respawned(i, { id: 'seek', position: [p.feet.x, p.feet.y, p.feet.z], yaw: p.yaw });
+    }
+  }
+
   private stepHideRules(dt: number): void {
     const h = this.hide!;
     const m = this.match;
     const what = stepHide(h, m, dt);
     if (what === 'seek') {
+      this.reseatSeekers();
       playSeekStart();
       this.syncHideHud();
     } else if (what) {
@@ -1000,6 +1014,16 @@ export class MatchRuntime {
       this.shown.shielded = shielded;
       store.setMe({ shielded });
     }
+  }
+
+  /** Ends the round now (the host's "End round"): whoever leads wins; in Hide-and-Seek whoever is still hidden. */
+  endNow(): void {
+    const m = this.match;
+    if (!this.authority || m.over) return;
+    endByHost(m);
+    if (this.hide) m.winner = hiddenLeft(this.hide) ? 'teal' : 'pink';
+    this.syncHud();
+    this.finish();
   }
 
   private finish(): void {

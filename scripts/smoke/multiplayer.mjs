@@ -26,7 +26,7 @@
  * over; guest A's connection drops: the host keeps the place away (still and shielded), A reconnects by itself into
  * the same place without reloading and carries on; pause by a guest, resume by the other; the host's window hidden
  * ("Waiting for the host's screen", nobody may resume) and back; results on all three; Play again from a guest.
- * Round 2 (host only: "Play on this computer too" off): guest B renamed "Jason" (the host's name) keeps it; the host
+ * Round 2 (host only: "Play on this computer too" off): guest B renamed "Casey" (the host's name) keeps it; the host
  * takes no place and watches; guest A closes its page and a paint-bot takes its place after the (shortened) away
  * timeout; A opens the page again and its device token puts it back in the same place; results, back to the lobby.
  * Round 3, Capture the Flag (still host only, the paint-bots held still): the host picks the mode in the lobby, both guests see it there and on
@@ -169,9 +169,9 @@ async function device(label, name, ctxOpts, query, character = null) {
 }
 
 const desktop = { viewport: { width: 800, height: 450 }, deviceScaleFactor: scale };
-const host = await device('host', 'Jason', desktop, '');
-const guestA = await device('guest A', 'Camryn', desktop, '', 'bloop');
-const guestB = await device('guest B (iPhone)', 'Piper', { ...devices['iPhone 13'], deviceScaleFactor: scale }, `&quality=${guestQuality}&controls=classic`);
+const host = await device('host', 'Casey', desktop, '');
+const guestA = await device('guest A', 'Robin', desktop, '', 'bloop');
+const guestB = await device('guest B (iPhone)', 'Sunny', { ...devices['iPhone 13'], deviceScaleFactor: scale }, `&quality=${guestQuality}&controls=classic`);
 const all = [host, guestA, guestB];
 const guests = [guestA, guestB];
 
@@ -714,7 +714,7 @@ async function hideRound() {
   await ev(guestA, () => window.__match.resume());
 
   await ev(host, () => window.__match.setTimeLeft(1));
-  for (const d of all) check(await until(d, () => document.querySelector('.overlay.end .round-mode')?.textContent === 'Hide-and-Seek' && /The hiders win!/.test(document.querySelector('.overlay.end').textContent) && /Still hidden: .*Piper/.test(document.querySelector('[data-testid=still-hidden]')?.textContent ?? ''), null, 60000), `${d.label}: the hiders win, Piper still hidden`);
+  for (const d of all) check(await until(d, () => document.querySelector('.overlay.end .round-mode')?.textContent === 'Hide-and-Seek' && /The hiders win!/.test(document.querySelector('.overlay.end').textContent) && /Still hidden: .*Sunny/.test(document.querySelector('[data-testid=still-hidden]')?.textContent ?? ''), null, 60000), `${d.label}: the hiders win, Sunny still hidden`);
   check(await until(guestB, () => /You: hidden for \d+:\d\d/.test(document.querySelector('.overlay.end').textContent), null, 10000), "guest B's results say how long it stayed hidden");
   await shot(host, '55-hide-results-host');
   await shot(guestB, '56-hide-results-iphone');
@@ -755,15 +755,15 @@ try {
   check(await until(host, () => window.__net.inspect().lobby?.players.length === 3), 'host lobby lists the three people');
   const lobby = (await netOf(host)).lobby;
   const names = lobby.players.map((p) => `${p.name} (${p.team})`).join(', ');
-  check(['Jason', 'Camryn', 'Piper'].every((n) => lobby.players.some((p) => p.name === n)), `names remembered and shown: ${names}`);
+  check(['Casey', 'Robin', 'Sunny'].every((n) => lobby.players.some((p) => p.name === n)), `names remembered and shown: ${names}`);
   const teamOf = (n) => lobby.players.find((p) => p.name === n)?.team;
-  check(teamOf('Jason') === 'pink' && teamOf('Camryn') === 'teal' && teamOf('Piper') === 'pink', 'teams picked automatically (Jason and Piper Pink, Camryn Teal)');
+  check(teamOf('Casey') === 'pink' && teamOf('Robin') === 'teal' && teamOf('Sunny') === 'pink', 'teams picked automatically (Casey and Sunny Pink, Robin Teal)');
   check(await until(guestA, () => document.querySelectorAll('.lobby-player').length === 3), 'guest lobby shows everyone too');
   const tokenA = await ev(guestA, () => window.__net.token());
   check(/^[A-Za-z0-9_-]{8,64}$/.test(tokenA) && tokenA !== (await ev(guestB, () => window.__net.token())), 'each device has its own reconnect token');
-  // Piper (guest B) trades paint with a bot for a while below: Kid mode (4 splats to paint her out).
-  await host.page.locator('[aria-label="Splats to paint Piper out"] button', { hasText: '4' }).click();
-  check(await until(host, () => window.__net.inspect().lobby.players.find((p) => p.name === 'Piper')?.handicap === 4, null, 10000), 'the host sets a handicap per person (Piper: 4 splats)');
+  // Sunny (guest B) trades paint with a bot for a while below: Kid mode (4 splats to paint her out).
+  await host.page.locator('[aria-label="Splats to paint Sunny out"] button', { hasText: '4' }).click();
+  check(await until(host, () => window.__net.inspect().lobby.players.find((p) => p.name === 'Sunny')?.handicap === 4, null, 10000), 'the host sets a handicap per person (Sunny: 4 splats)');
   await shot(host, '01-host-lobby');
   await shot(guestB, '02-guest-lobby-iphone');
 
@@ -786,7 +786,7 @@ try {
   const botIndex = s0.people.findIndex((p) => !p.human);
   const meA = (await netOf(guestA)).me;
   const meB = (await netOf(guestB)).me;
-  check(meA === slot.Camryn && meB === slot.Piper, `each guest plays its own place (Camryn ${meA}, Piper ${meB})`);
+  check(meA === slot.Robin && meB === slot.Sunny, `each guest plays its own place (Robin ${meA}, Sunny ${meB})`);
   const sA = await stateOf(guestA);
   check(sA.roster.map((r) => r.name).join() === s0.roster.map((r) => r.name).join() && sA.authority === false, 'guests have the same roster (and do not decide)');
 
@@ -810,7 +810,7 @@ try {
   const hostFeet1 = (await stateOf(host)).player.feet;
   const moved = flat(hostFeet1, hostFeet0);
   for (const g of guests) {
-    const seen = (await stateOf(g)).people[slot.Jason].feet;
+    const seen = (await stateOf(g)).people[slot.Casey].feet;
     const off = flat(seen, hostFeet1);
     check(moved > 1 && off < 1, `${g.label} sees the host where it walked (host moved ${moved.toFixed(1)} m, seen ${off.toFixed(2)} m off)`);
   }
@@ -825,7 +825,7 @@ try {
   // Guest poses keep arriving while the host's match is held still (it applies them even then).
   {
     const walked = await walk(guestA);
-    const off = await hostSeesGuest(guestA, slot.Camryn, 1, 15000);
+    const off = await hostSeesGuest(guestA, slot.Robin, 1, 15000);
     check(walked > 1 && off < 1, `the host, held still, still follows guest A walking (walked ${walked.toFixed(1)} m, ${off.toFixed(2)} m off)`);
   }
   await ev(host, () => window.__match.freeze(false));
@@ -834,7 +834,7 @@ try {
   await sleep(3000);
   const aFeet1 = (await stateOf(guestA)).player.feet;
   for (const d of [host, guestB]) {
-    const off = flat((await stateOf(d)).people[slot.Camryn].feet, aFeet1);
+    const off = flat((await stateOf(d)).people[slot.Robin].feet, aFeet1);
     check(aMoved > 1 && off < 1, `${d.label} sees guest A where it walked (moved ${aMoved.toFixed(1)} m, ${off.toFixed(2)} m off)`);
   }
   // The bot moves on every screen.
@@ -853,9 +853,9 @@ try {
   // Guest B's paint splats the bot while it walks; the host judges the hit where guest B saw the bot (lag
   // compensation), and counts it.
   {
-    const statsBefore = (await stateOf(host)).stats[slot.Piper];
+    const statsBefore = (await stateOf(host)).stats[slot.Sunny];
     const fireBefore = (await netOf(host)).fire;
-    const landedNow = async () => (await stateOf(host)).stats[slot.Piper].splatsLanded - statsBefore.splatsLanded;
+    const landedNow = async () => (await stateOf(host)).stats[slot.Sunny].splatsLanded - statsBefore.splatsLanded;
     let movingHits = 0;
     let fastest = 0;
     // 1. While it walks: guest B follows the bot as it draws it, 2.5 m behind (the bot walks roughly away from the
@@ -902,7 +902,7 @@ try {
           const l = Math.hypot(dx, dz) || 1;
           const [x, z] = clampSpot(bot.feet[0] + (dx / l) * 7, bot.feet[2] + (dz / l) * 7);
           await ev(guestB, ([x, z]) => window.__player.teleport(x, 0.1, z), [x, z]);
-          await hostSeesGuest(guestB, slot.Piper, 1.5, 15000);
+          await hostSeesGuest(guestB, slot.Sunny, 1.5, 15000);
         }
         // Aim where this device draws the bot now (others are drawn a little in the past: what is judged).
         await refill(guestB, 4);
@@ -910,14 +910,14 @@ try {
         await aimAndFire(guestB, [now.feet[0], now.feet[1] + 1.0, now.feet[2]], 3);
       }
       await sleep(500);
-      outs = (await stateOf(host)).stats[slot.Piper].paintOuts - statsBefore.paintOuts;
+      outs = (await stateOf(host)).stats[slot.Sunny].paintOuts - statsBefore.paintOuts;
       if (outs >= 1) break;
     }
     const landed = await landedNow();
     await ev(host, () => window.__net.maxRewind(0.25));
     const fire = (await netOf(host)).fire;
     note(`host shot checks for this stretch: ${Object.entries(fire).filter(([key]) => !key.startsWith('last')).map(([key, v]) => `${key} ${v - (fireBefore[key] ?? 0)}`).join(', ')}`);
-    if (!check(landed > 0, `guest B's paint splats the bot on the host (${landed} splats landed)`)) await diag(guestB, slot.Piper);
+    if (!check(landed > 0, `guest B's paint splats the bot on the host (${landed} splats landed)`)) await diag(guestB, slot.Sunny);
     check(movingHits > 0, `a guest's paint splats the bot while it walks, judged where the guest saw it (${movingHits} hits, the bot drawn moving at up to ${fastest.toFixed(1)} m/s)`);
     check(fire.ok > fireBefore.ok && fire.reach - fireBefore.reach <= Math.max(2, (fire.ok - fireBefore.ok) / 4), 'the host takes the guest\'s shots (few or no refusals for reach)');
     const hs = await stateOf(host);
@@ -960,7 +960,7 @@ try {
     let out = false;
     const t0 = Date.now();
     while (Date.now() - t0 < 60000) {
-      const target = (await stateOf(host)).people[slot.Camryn];
+      const target = (await stateOf(host)).people[slot.Robin];
       if (target.status === 'out') {
         out = true;
         break;
@@ -975,8 +975,8 @@ try {
     check(sawOut, 'guest A sees itself painted out');
     await shot(guestA, '08-guest-painted-out');
     check(await until(guestA, () => window.__match.state().player.status === 'ready', null, 30000), 'guest A comes back into play');
-    const offBack = await hostSeesGuest(guestA, slot.Camryn, 1.5, 15000);
-    if (!check(offBack < 1.5, `the host sees guest A back where it came in (${offBack.toFixed(2)} m off)`)) await diag(guestA, slot.Camryn);
+    const offBack = await hostSeesGuest(guestA, slot.Robin, 1.5, 15000);
+    if (!check(offBack < 1.5, `the host sees guest A back where it came in (${offBack.toFixed(2)} m off)`)) await diag(guestA, slot.Robin);
   }
 
   // Gear: guest A walks onto an item; the host's gear says A has it, and A's own HUD too.
@@ -985,8 +985,8 @@ try {
     const it = items.find((i) => i.status === 'resting' && ['bloopPump', 'rapidSplatter', 'hoseSprayer', 'longDrip'].includes(i.gear));
     if (check(!!it, `an item is resting on a spot (${it?.gear})`)) {
       await ev(guestA, ([x, y, z]) => window.__player.teleport(x, y + 0.1, z), it.at);
-      const got = await until(host, ([i, g]) => window.__gear.state().people[i].main?.id === g, [slot.Camryn, it.gear], 20000);
-      if (!check(got, `the host sees guest A pick up the ${it.gear}`)) await diag(guestA, slot.Camryn);
+      const got = await until(host, ([i, g]) => window.__gear.state().people[i].main?.id === g, [slot.Robin, it.gear], 20000);
+      if (!check(got, `the host sees guest A pick up the ${it.gear}`)) await diag(guestA, slot.Robin);
       check(await until(guestA, ([i, g]) => window.__gear.state().people[i].main?.id === g, [meA, it.gear], 10000), "guest A's own inventory shows it");
       check(await until(guestB, ([n]) => window.__gear.state().items[n]?.status === 'held', [items.indexOf(it)], 10000), 'guest B sees the item gone from its spot');
       await shot(guestA, '09-guest-gear');
@@ -1039,7 +1039,7 @@ try {
     await ev(guestB, () => window.__match.pause());
     check(await until(host, () => window.__match.state().running === false && !!document.querySelector('[data-net=paused]'), null, 10000), 'guest B pausing pauses the host');
     const card = await host.page.locator('.paused-by').textContent().catch(() => '');
-    check(/Paused by Piper/.test(card ?? ''), `host shows "${card}"`);
+    check(/Paused by Sunny/.test(card ?? ''), `host shows "${card}"`);
     check(await until(guestA, () => window.__match.state().running === false, null, 10000), 'guest A is paused too');
     const t1 = (await stateOf(host)).timeLeft;
     const botA = (await stateOf(host)).people[botIndex].feet.join();
@@ -1097,18 +1097,18 @@ try {
     await host.page.locator('[data-net=host-plays]').click();
     check(await until(host, () => window.__net.inspect().lobby.players.find((p) => p.host)?.plays === false), 'unticking "Play on this computer too" takes the host off the teams');
     const input = guestB.page.locator('.overlay.lobby .name-field input');
-    await input.fill('Jason');
+    await input.fill('Casey');
     await input.blur();
     check(
-      await until(host, () => window.__net.inspect().lobby.players.some((p) => !p.host && p.name === 'Jason'), null, 20000),
-      `guest B renamed "Jason" keeps the name while the host doesn't play (${(await netOf(host)).lobby.players.map((p) => p.name).join(', ')})`,
+      await until(host, () => window.__net.inspect().lobby.players.some((p) => !p.host && p.name === 'Casey'), null, 20000),
+      `guest B renamed "Casey" keeps the name while the host doesn't play (${(await netOf(host)).lobby.players.map((p) => p.name).join(', ')})`,
     );
     await shot(host, '13-host-only-lobby');
     await startRound('round 2 (host only)', all);
     const s2 = await stateOf(host);
     note(`roster: ${s2.roster.map((r) => `${r.index} ${r.name} ${r.team}`).join(' · ')}`);
     check(s2.spectator === true && s2.me === -1 && s2.people.filter((p) => p.human).length === 2, `the host takes no place (${s2.people.filter((p) => p.human).length} people and ${s2.people.filter((p) => !p.human).length} paint-bots)`);
-    check(s2.roster.some((r) => r.name === 'Jason') && (await netOf(guestB)).me === s2.roster.find((r) => r.name === 'Jason').index, 'guest B plays as "Jason"');
+    check(s2.roster.some((r) => r.name === 'Casey') && (await netOf(guestB)).me === s2.roster.find((r) => r.name === 'Casey').index, 'guest B plays as "Casey"');
     check(await until(host, () => !!document.querySelector('[data-net=watching]'), null, 15000), 'the host shows the watching bar');
     await host.page.locator('[data-net=watching] button').nth(1).click().catch(() => {});
     await sleep(2500);

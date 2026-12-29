@@ -99,10 +99,10 @@ describe('relay room', () => {
     room.text(host, hello('host'));
     room.text(a, hello('guest'));
     room.text(b, hello('guest'));
-    const pause = encodeJson(MSG.pause, { by: 'Piper' });
+    const pause = encodeJson(MSG.pause, { by: 'Sunny' });
     expect(room.binary(host, routed(0, pause))).toBe(2);
-    expect(decodeJson(a.frames()[0])).toEqual({ by: 'Piper' });
-    expect(decodeJson(b.frames()[0])).toEqual({ by: 'Piper' });
+    expect(decodeJson(a.frames()[0])).toEqual({ by: 'Sunny' });
+    expect(decodeJson(b.frames()[0])).toEqual({ by: 'Sunny' });
     expect(room.binary(host, routed(2, pause))).toBe(1);
     expect([a.frames().length, b.frames().length]).toEqual([1, 2]);
     expect(room.binary(host, routed(9, pause))).toBe(0);

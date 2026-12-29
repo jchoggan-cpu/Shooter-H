@@ -56,6 +56,13 @@ export const isHeld = (s: HideState, i: number): boolean => s.phase === 'hide' &
 /** Only seekers shoot paint, and only once the seeking has begun. */
 export const maySplat = (s: HideState, i: number): boolean => s.phase === 'seek' && s.seeker[i] === true;
 
+/** Whether place `i` is the only seeker around (`here`: played by someone who isn't away). */
+export function loneSeeker(mask: number, i: number, here: (place: number) => boolean): boolean {
+  if (!(mask & (1 << i))) return false;
+  for (let k = 0; k < 32; k++) if (k !== i && mask & (1 << k) && here(k)) return false;
+  return true;
+}
+
 /** `by` splatted `victim`: found, and a seeker from now on. False when it doesn't count. */
 export function markFound(s: HideState, victim: number, by: number): boolean {
   if (s.seeker[victim] !== false || !maySplat(s, by)) return false;

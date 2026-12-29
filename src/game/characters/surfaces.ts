@@ -210,8 +210,10 @@ sGap = false;
     float twill = sin( ( uv.x + uv.y ) * 330.0 ) * mid + sin( ( uv.x + uv.y ) * 900.0 ) * 0.6 * fine;
     float fade = smoothstep( 0.46, 0.74, blotch * 0.75 + d.b * 0.25 );
     float grey = dot( col, vec3( 0.3, 0.5, 0.2 ) );
-    col *= ( 1.0 + twill * 0.16 ) * mix( 0.7, 1.1, big.r );
-    col = mix( col, mix( vec3( grey ), diffuseColor.rgb, 0.45 ) * 1.5 + 0.09, fade * 0.4 );
+    // Broad washed patches that still show across a playground.
+    float wash = detailAt( p * 0.8 + 0.19, w ).b;
+    col *= ( 1.0 + twill * 0.16 ) * mix( 0.8, 1.1, big.r ) * mix( 0.55, 1.4, smoothstep( 0.2, 0.8, wash ) );
+    col = mix( col, mix( vec3( grey ), diffuseColor.rgb, 0.45 ) * 1.5 + 0.09, fade * 0.5 );
     float side = smoothstep( 0.62, 0.8, w.x );
     float seam = lineAt( p.z, 0.004, px ) * side;
     float thread = ( lineAt( abs( p.z ) - 0.014, 0.0022, px ) * side ) * step( 0.35, fract( p.y / 0.018 ) );
@@ -310,7 +312,7 @@ sGap = false;
     // Freckles and blushes are for warm skin only (not a blue face or paw pads).
     float warm = step( col.b * 1.6, col.r );
     freckle *= warm;
-    col *= mix( mix( vec3( 0.86 ), vec3( 1.1, 0.8, 0.72 ), warm ), vec3( 1.1, 1.06, 1.02 ), smoothstep( 0.2, 0.75, blotch ) ) * mix( 0.95, 1.04, d.a );
+    col *= mix( mix( vec3( 0.86 ), vec3( 1.08, 0.72, 0.6 ), warm ), vec3( 1.1, 1.06, 1.02 ), smoothstep( 0.2, 0.75, blotch ) ) * mix( 0.95, 1.04, d.a );
     col = mix( col, col * vec3( 0.68, 0.5, 0.4 ), freckle * 0.6 );
     sHeight = d.a * 0.0005;
     sRough = 0.56 + 0.1 * d.a;

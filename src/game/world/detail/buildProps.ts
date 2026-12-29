@@ -166,7 +166,7 @@ const wallDress: PropBuilder = (k, p) => {
     }
     case 'boards': {
       k.look({ c: '#1c1612', r: 0.95 });
-      strips(Math.round(w / 0.34), 0.016, 0.17, h - 0.17, -0.014);
+      strips(Math.round(w / 0.42), 0.03, 0.17, h - 0.17, -0.014);
       rail(1.5, { c: c2, r: 0.5 });
       rail(h - 0.75, { c: c2, r: 0.5 });
       break;

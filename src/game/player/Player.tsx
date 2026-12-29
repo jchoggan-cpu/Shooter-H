@@ -558,6 +558,8 @@ export function Player({ spawn, eye, match = null, map, movers = null }: { spawn
 
     p.controller.computeColliderMovement(p.collider, desired, rapier.QueryFilterFlags.EXCLUDE_SENSORS, PLAYER_MOVE_GROUPS);
     const moved = p.controller.computedMovement();
+    // Hide-and-Seek: a hider brushing past must not shove a waiting seeker along either.
+    if (held) moved.x = moved.z = 0;
     const wasGrounded = s.grounded;
     s.grounded = riding || p.controller.computedGrounded();
     s.hitCeiling = desired.y > 0 && moved.y < desired.y - 1e-4;

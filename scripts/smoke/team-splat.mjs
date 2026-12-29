@@ -737,7 +737,9 @@ async function hideJourney() {
   });
   await waitGame((await state()).elapsed + 2);
   const p1 = await g(() => window.__player.state());
-  check(Math.hypot(p1.feet[0] - p0.feet[0], p1.feet[2] - p0.feet[2]) < 0.05 && Math.abs(p1.yaw - 1.2) > 0.01 && (await g(() => window.__paint.state())).shotsFired === 0, 'a covered seeker cannot walk, look or fire');
+  const heldGap = Math.hypot(p1.feet[0] - p0.feet[0], p1.feet[2] - p0.feet[2]);
+  const heldShots = (await g(() => window.__paint.state())).shotsFired;
+  check(heldGap < 0.05 && Math.abs(p1.yaw - 1.2) > 0.01 && heldShots === 0, `a covered seeker cannot walk, look or fire (moved ${heldGap.toFixed(3)} m from ${p0.feet.map((x) => x.toFixed(2))}, yaw ${p0.yaw.toFixed(2)} -> ${p1.yaw.toFixed(2)}, ${heldShots} shots)`);
   await g(() => window.__player.keys({}));
   await g(() => window.__match.pause());
   await page.waitForSelector('.overlay.pause', { timeout: 30000 });

@@ -670,7 +670,6 @@ async function hideRound() {
   await startRound('the Hide-and-Seek round', all);
   const meH = (await netOf(host)).me;
   const meA = (await netOf(guestA)).me;
-  const meB = (await netOf(guestB)).me;
   const h0 = await hideOf(host);
   check(h0.phase === 'hide' && h0.starters.join() === String(meH) && h0.timeLeft <= 45, `the host seeks first, everyone else hides (${h0.timeLeft} s left)`);
   check(await until(host, () => !!document.querySelector('[data-testid=seeker-cover]'), null, 20000), "the seeker's screen is covered");

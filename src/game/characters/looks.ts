@@ -165,6 +165,8 @@ export interface BuiltLook {
    *  and how many indices at the end of `body` are the starter blaster (hidden while holding pickup gear). */
   blasterLocal: Matrix4;
   blasterIndexCount: number;
+  /** How many indices at the start of `body` are the solid figure, before the hair layers and the blaster. */
+  solidIndexCount: number;
 }
 
 /** Where paint leaves the blaster in its own frame (barrel along +z). */
@@ -589,6 +591,7 @@ export function buildLook(kit: CharacterKit, spec: LookSpec, blaster?: { paint: 
   // Merge: the body plus its toy statics in one geometry; one geometry per other material.
   const toyParts = statics.get('toy') ?? [];
   const bodyLists = [bodyBase, ...toyParts.map((g) => matchAttributes(g))];
+  const solidIndexCount = bodyLists.reduce((sum, g) => sum + g.index!.count, 0) - blasterIndexCount;
   // Fur layers go before the blaster, which must stay at the end (it is hidden by drawing fewer triangles).
   if (shells > 0) {
     const furry = bodyLists.slice(0, blasterIndexCount ? -1 : undefined).flatMap((g) => furLayers(g, shells, bald) ?? []);
@@ -629,6 +632,7 @@ export function buildLook(kit: CharacterKit, spec: LookSpec, blaster?: { paint: 
     muzzleAim: new Vector3().setFromMatrixPosition(new Matrix4().copy(hand).multiply(muzzleLocal)),
     blasterLocal,
     blasterIndexCount,
+    solidIndexCount,
   };
   cache.set(key, look);
   return look;

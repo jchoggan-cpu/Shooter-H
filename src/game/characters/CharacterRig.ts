@@ -504,7 +504,12 @@ export class CharacterRig {
     this.body.traverse((o) => {
       if ((o as Mesh).isMesh && o !== this.mesh && o !== this.bubble && !this.blobs.includes(o as Mesh) && o.parent !== this.stars) targets.push(o);
     });
+    // Against the solid figure only: the hair layers would cost several times as much for the same answer.
+    const body = this.mesh.geometry;
+    const { start, count } = body.drawRange;
+    body.setDrawRange(0, this.look.solidIndexCount);
     const hits = this.raycaster.intersectObjects(targets, false);
+    body.setDrawRange(start, count);
     const hitPoint = hits.length ? hits[0].point : point;
     const normal = hits.length && hits[0].face ? hits[0].face.normal.clone().transformDirection(hits[0].object.matrixWorld) : dir.clone().negate();
     // Nearest bone to stick to.

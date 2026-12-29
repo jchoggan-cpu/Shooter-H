@@ -74,6 +74,7 @@ describe('surfaces', () => {
         for (let k = idx.count - look.blasterIndexCount; k < idx.count; k++) {
           if (isFurry(surf.getX(idx.getX(k))) || surf.getY(idx.getX(k)) > 0) bad++;
         }
+        for (let k = 0; k < look.solidIndexCount; k++) if (surf.getY(idx.getX(k)) > 0) bad++;
         expect(bad).toBe(0);
         return idx.count / 3;
       };

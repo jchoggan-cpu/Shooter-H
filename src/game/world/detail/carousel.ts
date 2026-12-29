@@ -1,6 +1,6 @@
 import { Matrix4 } from 'three';
 import { tile } from './atlas';
-import { blobPool, chain, limb, lump, type Blob } from './blobs';
+import { blobPool, chain, eyes, limb, lump, nose, type Blob } from './blobs';
 import { FX_BOB } from './detailMaterial';
 import { arc, FX, Kit, type DetailLevel, type P2, type P3, type Pool } from './geoKit';
 import { BRASS, INK, STEEL } from './propTypes';
@@ -64,8 +64,6 @@ const HORSE = [
     lump([0, 0.47, -0.64], 0.078, 0, { k: 0.05 }),
     lump([0, 0.35, -0.885], 0.056, 0, { k: 0.03 }),
     limb([0.045, 0.6, -0.56], [0.06, 0.71, -0.55], 0.027, 0.01, 0, { pair: true, k: 0.02 }),
-    lump([0.078, 0.525, -0.68], 0.017, 2, { pair: true, k: 0.002 }),
-    lump([0.035, 0.355, -0.93], 0.012, 2, { pair: true, k: 0.002 }),
     // Front legs flung forward, one higher than the other.
     limb([0.1, -0.06, -0.36], [0.115, -0.16, -0.66], 0.088, 0.05, 0, { k: 0.06 }),
     limb([0.115, -0.16, -0.66], [0.115, -0.4, -0.6], 0.048, 0.033, 0, { k: 0.02 }),
@@ -101,8 +99,6 @@ const RABBIT: Blob = {
     lump([0, 0.38, -0.5], 0.14, 0, { k: 0.06 }),
     lump([0, 0.33, -0.6], 0.085, 1, { k: 0.04 }),
     lump([0.05, 0.31, -0.6], 0.058, 1, { pair: true, k: 0.02 }),
-    lump([0, 0.36, -0.685], 0.02, 3, { k: 0.004 }),
-    lump([0.1, 0.42, -0.58], 0.024, 2, { pair: true, k: 0.002 }),
     limb([0.05, 0.48, -0.44], [0.09, 0.88, -0.24], 0.046, 0.042, 0, { pair: true, k: 0.02 }),
     limb([0.06, 0.55, -0.445], [0.092, 0.84, -0.3], 0.02, 0.018, 3, { pair: true, k: 0.004 }),
     lump([0.14, -0.05, 0.27], 0.175, 0, { pair: true, k: 0.06 }),
@@ -124,8 +120,6 @@ const FOX: Blob = {
     lump([0, 0.4, -0.55], 0.125, 0, { k: 0.05 }),
     limb([0, 0.37, -0.62], [0, 0.32, -0.84], 0.075, 0.03, 0, { k: 0.05 }),
     limb([0.035, 0.335, -0.6], [0.012, 0.3, -0.8], 0.06, 0.025, 1, { pair: true, k: 0.02 }),
-    lump([0, 0.335, -0.87], 0.026, 2, { k: 0.004 }),
-    lump([0.07, 0.43, -0.655], 0.018, 2, { pair: true, k: 0.002 }),
     limb([0.075, 0.49, -0.52], [0.105, 0.66, -0.5], 0.058, 0.01, 0, { pair: true, k: 0.02 }),
     limb([0.078, 0.52, -0.55], [0.1, 0.62, -0.53], 0.026, 0.006, 2, { pair: true, k: 0.003 }),
     limb([0.09, -0.06, -0.3], [0.1, -0.2, -0.56], 0.075, 0.044, 0, { pair: true, k: 0.05 }),
@@ -145,7 +139,6 @@ const SEAHORSE: Blob = {
     limb([0, 0.12, -0.32], [0, 0.5, -0.5], 0.15, 0.088, 0, { k: 0.1 }),
     limb([0, 0.54, -0.52], [0, 0.4, -0.76], 0.088, 0.05, 0, { k: 0.05 }),
     lump([0, 0.385, -0.8], 0.052, 0, { k: 0.03 }),
-    lump([0.075, 0.53, -0.6], 0.018, 2, { pair: true, k: 0.002 }),
     limb([0.05, 0.6, -0.48], [0.11, 0.72, -0.42], 0.035, 0.01, 1, { pair: true, k: 0.015 }),
     ...[0, 1, 2, 3, 4].map((i) => limb([0, 0.66 - i * 0.1, -0.46 + i * 0.05], [0, 0.68 - i * 0.12, -0.32 + i * 0.055], 0.04, 0.016, 1, { k: 0.012 })),
     limb([0.1, -0.05, -0.28], [0.12, -0.14, -0.56], 0.08, 0.05, 0, { pair: true, k: 0.06 }),
@@ -175,16 +168,33 @@ const CLOTHS: [string, string][] = [
   ['#b8622a', '#4f9a98'],
 ];
 
+/** Where each animal's eyes and nose go: a point to look from and one inside the head (see eyes in blobs.ts). */
+const FACES: Record<Rider, { eye: P3; head: P3; r: number; nose?: [P3, P3]; noseColor?: string }> = {
+  horse: { eye: [0.4, 0.56, -0.78], head: [0, 0.505, -0.66], r: 0.021 },
+  seahorse: { eye: [0.4, 0.58, -0.7], head: [0, 0.52, -0.58], r: 0.023 },
+  rabbit: { eye: [0.4, 0.47, -0.85], head: [0, 0.4, -0.52], r: 0.027, nose: [[0, 0.4, -1], [0, 0.35, -0.6]], noseColor: '#b8646e' },
+  fox: { eye: [0.3, 0.52, -1.05], head: [0.01, 0.4, -0.58], r: 0.021, nose: [[0, 0.33, -1.2], [0, 0.32, -0.8]] },
+};
+
 /** One painted animal with its saddle and harness; the pole runs up through the origin. */
 export function rider(k: Kit, kind: Rider, v: number) {
   const [coat, mane] = HORSES[v % HORSES.length];
-  const cell = [0.09, 0.074, 0.045][k.level];
-  k.stamp(blobPool(kind === 'horse' ? horse(coat, mane) : kind === 'rabbit' ? RABBIT : kind === 'fox' ? FOX : SEAHORSE, cell));
+  const cell = k.by(0.135, 0.1, 0.074, 0.045);
+  const blob = kind === 'horse' ? horse(coat, mane) : kind === 'rabbit' ? RABBIT : kind === 'fox' ? FOX : SEAHORSE;
+  k.stamp(blobPool(blob, cell));
+  const face = FACES[kind];
+  if (k.level >= 0) eyes(k, blob.limbs, face.eye, face.head, face.r);
+  if (face.nose && k.level >= 0) nose(k, blob.limbs, face.nose[0], face.nose[1], 0.022, face.noseColor);
   const [cloth, trim] = CLOTHS[v % CLOTHS.length];
   const r = { horse: 0.2, rabbit: 0.215, fox: 0.172, seahorse: 0.193 }[kind];
   const cy = 0.02;
+  if (k.level < 0) {
+    k.look({ c: cloth, r: 0.55 }).at(0, cy, 0, () => k.lathe([[r + 0.025, -0.22], [r + 0.025, 0.2]], 20, 0, 0, 0, PI + 0.8, -0.4), PI / 2, 0, 0);
+    k.look({ c: '#5a2f22', r: 0.4 }).box(0.2, 0.12, 0.3, 0, cy + r + 0.05, 0.01, 0);
+    return;
+  }
   // Saddle cloth hugging the back, scalloped at the sides, with a gilt hem.
-  const [ni, nj] = k.level === 2 ? [10, 6] : [8, 3];
+  const [ni, nj] = k.by([4, 2], [6, 2], [8, 3], [10, 6]);
   const wrap = (z0: number, z1: number, rad: number, a0: number, wave: number) =>
     Array.from({ length: nj + 1 }, (_, j) =>
       Array.from({ length: ni + 1 }, (_, i): P3 => {
@@ -247,7 +257,7 @@ function twist(k: Kit, x: number, z: number, y0: number, y1: number) {
   k.ball(0.05, 0.05, 0.05, x, y0 + 0.05, z, 8).ball(0.045, 0.045, 0.045, x, y1 - 0.12, z, 8);
 }
 
-const bulb = (k: Kit, x: number, y: number, z: number, i: number, r = 0.034) => k.look({ c: '#ffb866', e: 5, fx: i % 13 === 5 ? 0 : FX.chase + (((i % 4) + 4) % 4) }).gem(r * 1.15, x, y, z);
+const bulb = (k: Kit, x: number, y: number, z: number, i: number, r = 0.034) => (k.level < 0 && i % 2) || k.look({ c: '#ffb866', e: 5, fx: i % 13 === 5 ? 0 : FX.chase + (((i % 4) + 4) % 4) }).gem(r * 1.15, x, y, z);
 
 /** The turning platform without its riders. */
 export function carouselTurning(level: DetailLevel): Kit {
@@ -257,7 +267,7 @@ export function carouselTurning(level: DetailLevel): Kit {
   // Deck: boards in rings, a gilded lip.
   k.look({ c: '#7a5634', r: 0.5 }).lathe([[R, T], [2.45, T]], 48).look({ c: '#5f4028', r: 0.5 }).lathe([[2.45, T], [1.3, T]], 40).look({ c: '#7a5634', r: 0.5 }).lathe([[1.3, T], [0.9, T]], 30);
   k.look({ c: '#4a3020', r: 0.7 });
-  for (let i = 0; i < 36; i++) k.at(0, T + 0.002, 0, () => k.flat(0.018, R - 1.0, 0, 0, -(R + 1.0) / 2), 0, (i / 36) * PI * 2);
+  if (level >= 0) for (let i = 0; i < 36; i++) k.at(0, T + 0.002, 0, () => k.flat(0.018, R - 1.0, 0, 0, -(R + 1.0) / 2), 0, (i / 36) * PI * 2);
   k.look({ c: BRASS, m: 0.7, r: 0.35 }).ring(R, 0.03, 0, T - 0.02, 0, 54, 5);
   k.look({ c: '#6e1f30', r: 0.45 }).lathe([[R - 0.04, 0.05], [R - 0.04, T - 0.04]], 48);
   // Skirt swags of gold.
@@ -294,7 +304,7 @@ export function carouselTurning(level: DetailLevel): Kit {
   // Rounding boards: twelve scalloped cartouches with a painting each.
   const w = 2 * 4.14 * Math.tan(PI / N);
   const lobe: P2[] = [];
-  const m = level === 2 ? 14 : 8;
+  const m = k.by(4, 6, 8, 14);
   for (let i = 0; i <= m; i++) {
     const t = i / m - 0.5;
     lobe.push([t * w, 3.2 - 0.3 * Math.cos(t * PI) ** 0.7 - 0.05 * Math.cos(t * PI * 6)]);
@@ -308,9 +318,9 @@ export function carouselTurning(level: DetailLevel): Kit {
       const z = -4.14;
       k.look({ c: i % 2 ? '#b8c8c4' : '#dccfb2', r: 0.55 }).extrude(lobe, z, z + 0.05, true, [0, 3.36]);
       k.look({ c: '#c79a48', m: 0.65, r: 0.35 }).tube(lobe.map(([x, y]): P3 => [x, y, z]), 0.026, 5, true);
-      k.look({ c: '#fff', r: 0.5, e: 0.22, uv: tile(`scene${i % 4}`) }).extrude(arc(0, 3.33, 0.52, 0, PI * 2, level === 2 ? 20 : 12, 0.25).slice(0, -1), z - 0.012, z);
+      k.look({ c: '#fff', r: 0.5, e: 0.22, uv: tile(`scene${i % 4}`) }).extrude(arc(0, 3.33, 0.52, 0, PI * 2, k.by(6, 8, 12, 20), 0.25).slice(0, -1), z - 0.012, z);
       k.panel(0.72, 0.36, 0, 3.33, z - 0.014);
-      k.look({ c: '#c79a48', m: 0.65, r: 0.35 }).tube(arc(0, 3.33, 0.52, 0, PI * 2, level === 2 ? 20 : 12, 0.25).slice(0, -1).map(([x, y]): P3 => [x, y, z - 0.014]), 0.02, 4, true);
+      k.look({ c: '#c79a48', m: 0.65, r: 0.35 }).tube(arc(0, 3.33, 0.52, 0, PI * 2, k.by(6, 8, 12, 20), 0.25).slice(0, -1).map(([x, y]): P3 => [x, y, z - 0.014]), 0.02, 4, true);
       k.fine(() => {
         // Scrolls either side of the painting.
         for (const s of [-1, 1]) for (const q of [-1, 1]) k.tube(Array.from({ length: 10 }, (_, j): P3 => [s * (0.8 + Math.cos(j * 0.62) * (0.13 - j * 0.011)), 3.33 + q * (0.09 + Math.sin(j * 0.62) * (0.1 - j * 0.009)), z - 0.012]), 0.012, 4);
@@ -324,6 +334,7 @@ export function carouselTurning(level: DetailLevel): Kit {
   for (let i = 0; i < N; i++)
     k.at(0, 0, 0, () => {
       const z = -4.3;
+      if (level < 0) return;
       k.look({ c: '#7a2438', r: 0.4 }).extrude([[-0.13, 3.55], [-0.13, 3.28], [0, 3.06], [0.13, 3.28], [0.13, 3.55], [0, 3.68]], z, z + 0.07, true);
       k.look({ c: '#c79a48', m: 0.7, r: 0.32 }).tube(([[-0.13, 3.55], [-0.13, 3.28], [0, 3.06], [0.13, 3.28], [0.13, 3.55], [0, 3.68]] as P2[]).map(([x, y]): P3 => [x, y, z]), 0.018, 4, true).ball(0.06, 0.075, 0.03, 0, 3.42, z - 0.01, 9, 5);
     }, 0, (i + 0.5) * step);
@@ -359,9 +370,13 @@ export function carouselFence(level: DetailLevel): Kit {
   const R = CAROUSEL.radius - 0.06;
   k.look({ c: '#3a302a', r: 0.7 }).lathe([[R + 0.06, 0], [R + 0.06, 0.06], [R - 0.08, 0.06], [R - 0.08, 0]], 60);
   k.look({ c: '#b08a44', m: 0.75, r: 0.33 }).ring(R, 0.032, 0, 0.92, 0, 54, 6).ring(R, 0.018, 0, 0.2, 0, 54, 4);
-  const posts = level === 2 ? 20 : 16;
+  const posts = k.by(12, 16, 16, 20);
   for (let i = 0; i < posts; i++) {
     const a = (i / posts) * PI * 2;
+    if (level < 0) {
+      k.look({ c: '#b08a44', m: 0.75, r: 0.33 }).at(Math.cos(a) * R, 0.55, Math.sin(a) * R, () => k.box(0.06, 1.0, 0.06, 0, 0, 0, 0));
+      continue;
+    }
     k.look({ c: '#b08a44', m: 0.75, r: 0.33 }).lathe([[0.055, 0.04], [0.055, 0.09], [0.028, 0.13], [0.028, 0.8], [0.042, 0.86], [0.03, 0.94], [0.055, 1.0], [0.04, 1.05], [0, 1.07]], 8, Math.cos(a) * R, 0, Math.sin(a) * R);
     // Between the posts: hoops and a ball.
     const mid = a + PI / posts;
@@ -378,10 +393,10 @@ export function carouselFence(level: DetailLevel): Kit {
   k.at(0, 0, 0, () => {
     k.look({ c: '#d8ccb0', r: 0.6 }).box(0.7, 0.34, 0.03, 0, 0.62, R + 0.03, 0.015);
     k.look({ c: INK, r: 0.7 });
-    ['PLEASE', 'WAIT HERE'].forEach((line, i) => {
+    k.part(() => ['PLEASE', 'WAIT HERE'].forEach((line, i) => {
       const l = letter(line, 0.085);
       for (const s of l.strokes) k.tube(s.map(([x, y]): P3 => [x - l.width / 2, 0.65 - i * 0.13 + y, R + 0.047]), 0.007, 4);
-    });
+    }));
   });
   return k;
 }

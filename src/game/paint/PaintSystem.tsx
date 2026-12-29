@@ -47,6 +47,7 @@ import { autoAim } from '../../input/autoAim';
 import { controlsFeatures } from '../../input/controlsMode';
 import { triggerDown } from '../../input/inputState';
 import { paintSurfaces, type SurfaceMotion } from './paintSurfaces';
+import { nearTriangles } from './rayParts';
 import { carryDecals, rideAlong } from './movingDecals';
 import { PaintRuntime } from './paintRuntime';
 import { RingSlots } from './ringBuffer';
@@ -413,7 +414,8 @@ export function PaintSystem({ map, eye, match = null, movers = null }: { map: Ga
   /** Fits a splat to a drawn mesh (geometry with world `matrix`) at `point`; falls back to a flat splat. */
   const placeDecal = (point: Vector3, normal: Vector3, geometry: BufferGeometry, matrix: Matrix4, team: string, scale = 1) => {
     const size = (SPLATS.minSize + Math.random() * (SPLATS.maxSize - SPLATS.minSize)) * scale;
-    tmp.probe.geometry = geometry;
+    // Only the triangles round the splat (its box's half diagonal, and a little more).
+    tmp.probe.geometry = nearTriangles(geometry, matrix, point, Math.hypot(size, size, size * SPLATS.decalDepth) / 2 + 0.01);
     tmp.probe.matrixWorld.copy(matrix);
     // Projector looking down the normal (its +z along the normal), turned randomly about it.
     tmp.up.set(0, 1, 0);

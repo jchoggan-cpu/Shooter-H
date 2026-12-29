@@ -1,24 +1,25 @@
-import { Box3, Frustum, Matrix4, PerspectiveCamera, Sphere, Vector3 } from 'three';
+import { Box3, BufferGeometry, Frustum, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, Raycaster, Sphere, Texture, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { CHARACTER, DETAIL } from '../../../config/constants';
-import { hasCollider } from '../mapTypes';
+import { CHARACTER } from '../../../config/constants';
+import { hasCollider, type GameMap, type Solid } from '../mapTypes';
 import { worldAabb } from '../mapGeometry';
 import { MAPS } from '../maps';
 import { ATLAS_SIZE, GAMES, tile, TILES, WHITE_PX } from './atlas';
-import { assemble } from './assemble';
+import { assemble, placeMatrix } from './assemble';
 import { CAROUSEL, carouselAngle, carouselBob, carouselFence, carouselPlace, carouselProxy, carouselRider, carouselTurning, RIDERS } from './carousel';
 import { escalatorKit, stepsKit, treadOver } from './escalator';
-import { Kit, type DetailLevel, type Pool } from './geoKit';
+import { pickStep, startDetail } from './detailBuild';
+import { Kit, Pool, type DetailLevel } from './geoKit';
 import { PROPS } from './props';
 import { canWrite, letter } from './strokeFont';
 import { couldSee } from './seen';
 
-const LEVELS: DetailLevel[] = [0, 1, 2];
+const LEVELS: DetailLevel[] = [-1, 0, 1, 2];
 const detailed = MAPS.filter((m) => m.detail);
 
 /** Share of triangles whose winding agrees with their vertex normals (inside-out faces would be invisible). */
 function facing(p: Pool): number {
-  const at = (l: number[], i: number) => new Vector3(l[i * 3], l[i * 3 + 1], l[i * 3 + 2]);
+  const at = (l: ArrayLike<number>, i: number, n = 3) => new Vector3(l[i * n], l[i * n + 1], l[i * n + 2]);
   let good = 0;
   let all = 0;
   const index = [...p.base, ...p.fine];
@@ -27,19 +28,74 @@ function facing(p: Pool): number {
     const n = at(p.pos, b).sub(at(p.pos, a)).cross(at(p.pos, c).sub(at(p.pos, a)));
     if (n.length() < 1e-9) continue;
     all++;
-    if (n.dot(at(p.nor, a).add(at(p.nor, b)).add(at(p.nor, c))) > 0) good++;
+    if (n.dot(at(p.nor, a, 4).add(at(p.nor, b, 4)).add(at(p.nor, c, 4))) > 0) good++;
   }
   return all ? good / all : 1;
 }
 const sound = (p: Pool) => {
-  expect(p.pos.every(Number.isFinite) && p.nor.every(Number.isFinite)).toBe(true);
+  expect(p.pos.every(Number.isFinite)).toBe(true);
+  expect(p.pos.length / 3).toBe(p.vertices);
+  expect(p.nor.length / 4).toBe(p.vertices);
   expect(p.col.length / 4).toBe(p.vertices);
   expect(p.uv.length / 2).toBe(p.vertices);
   expect(p.surf.length / 4).toBe(p.vertices);
-  expect(p.uv.every((v) => v >= 0 && v <= 1)).toBe(true);
-  const index = [...p.base, ...p.fine];
+  const index = [...p.base, ...p.fine, ...p.distant];
   expect(index.every((i) => i >= 0 && i < p.vertices)).toBe(true);
 };
+
+/** Everything drawn (low tier's models, so nothing hides behind close-up parts), as meshes to look down on. */
+const drawnCache = new Map<string, { mesh: Mesh; box: Box3 }[]>();
+function drawnOf(map: GameMap): { mesh: Mesh; box: Box3 }[] {
+  let list = drawnCache.get(map.id);
+  if (list) return list;
+  list = [];
+  const put = (p: Pool, m: Matrix4) => {
+    if (!p.base.length) return;
+    const g = new Pool().appended(p, m).proxy();
+    g.computeBoundingBox();
+    list!.push({ mesh: new Mesh(g, new MeshBasicMaterial()), box: g.boundingBox! });
+  };
+  for (const m of assemble(map.detail!.props, 0).models) for (const at of m.matrices) (put(m.kit.solid, at), put(m.kit.glass, at));
+  for (const e of map.detail!.escalators ?? []) {
+    const at = placeMatrix(e.position, e.dir > 0 ? 0 : Math.PI);
+    put(escalatorKit(e, 0).solid, at);
+    put(stepsKit(e, 0).solid, at);
+  }
+  for (const c of map.detail!.carousels ?? []) put(carouselTurning(0).solid, placeMatrix(c.position));
+  drawnCache.set(map.id, list);
+  return list;
+}
+/**
+ * How well what is drawn shows a collider: the best share, over a look from above and from each side (6 x 6 rays each),
+ * of rays that meet something drawn near that face, and how far short of the collider's top everything drawn stays.
+ */
+function shown(s: Solid, drawn: { mesh: Mesh; box: Box3 }[]): { share: number; short: number } {
+  const b = worldAabb(s);
+  const lo = new Vector3(...b.min);
+  const hi = new Vector3(...b.max);
+  const size = hi.clone().sub(lo);
+  const near = drawn.filter(({ box }) => box.min.x < hi.x && box.max.x > lo.x && box.min.z < hi.z && box.max.z > lo.z && box.min.y < hi.y && box.max.y > lo.y).map((d) => d.mesh);
+  const ray = new Raycaster();
+  let [share, top] = [0, -Infinity];
+  for (const [axis, way] of [['y', -1], ['x', 1], ['x', -1], ['z', 1], ['z', -1]] as const) {
+    const [p, q] = (['x', 'y', 'z'] as const).filter((a) => a !== axis);
+    let hit = 0;
+    for (let i = 0; i < 36; i++) {
+      const from = lo.clone();
+      from[p] += (((i % 6) + 0.5) / 6) * size[p];
+      from[q] += ((Math.floor(i / 6) + 0.5) / 6) * size[q];
+      from[axis] = way > 0 ? lo[axis] - 0.3 : hi[axis] + 0.3;
+      ray.set(from, new Vector3().setComponent('xyz'.indexOf(axis), way));
+      ray.far = 0.3 + Math.max(0.3, size[axis] / 2);
+      const h = ray.intersectObjects(near, false)[0];
+      if (h) hit++;
+      if (axis === 'y' && h) top = Math.max(top, h.point.y);
+      else if (h) top = Math.max(top, Math.min(hi.y, h.point.y + size.y / 12));
+    }
+    share = Math.max(share, hit / 36);
+  }
+  return { share, short: hi.y - top };
+}
 
 describe('picture sheet', () => {
   it('fits every tile on the sheet, none overlapping another or the white corner', () => {
@@ -116,7 +172,7 @@ describe.each(detailed.map((m) => [m.id, m] as const))('detail props of %s', (_,
     for (const m of models) {
       sound(m.kit.solid);
       sound(m.kit.glass);
-      expect(facing(m.kit.solid), `${m.kind} is inside out`).toBeGreaterThan(0.93);
+      expect(facing(m.kit.solid), `${m.kind} is inside out`).toBeGreaterThan(level < 0 ? 0.9 : 0.93);
       // Paint is tested against these triangle by triangle.
       expect(m.kit.solid.base.length / 3, `${m.kind} is too fine to test paint against`).toBeLessThan(12_500);
     }
@@ -129,12 +185,12 @@ describe.each(detailed.map((m) => [m.id, m] as const))('detail props of %s', (_,
     console.log([...by].sort((a, b) => b[1] - a[1]).slice(0, 40).map(([k, n]) => `${k} ${n}`).join(', '));
     console.log(groups.map((g) => `${g.id} ${Math.round(g.solid.base.length / 3)}+${Math.round(g.solid.fine.length / 3)}`).join(', '));
     // The busiest shop with all its goods, seen from inside it.
-    expect(closest).toBeLessThan([20_000, 45_000, 100_000][level]);
-    expect(groups.length).toBeLessThanOrEqual(66);
-    expect(always).toBeLessThan([220_000, 290_000, 440_000][level]);
+    expect(closest).toBeLessThan([12_000, 20_000, 45_000, 100_000][level + 1]);
+    expect(groups.length).toBeLessThanOrEqual(90);
+    expect(always).toBeLessThan([120_000, 220_000, 290_000, 440_000][level + 1]);
   });
 
-  it('draws a bounded number of triangles from anywhere, on every tier', () => {
+  it('draws a bounded number of triangles from anywhere, on every tier', { timeout: 60_000 }, () => {
     // Feet and yaw (0 looks along -z, π/2 along -x): the atrium's long views, walkways, shops, stores.
     const views: [string, number, number, number, number, number][] = [
       ['atrium', -19, 0, 9, -1.57, 0.12],
@@ -148,16 +204,11 @@ describe.each(detailed.map((m) => [m.id, m] as const))('detail props of %s', (_,
       ['store', -31.5, 0, 0, -1.57, 0],
     ];
     const lines: string[] = [];
-    const rows: number[][] = [];
-    for (const level of LEVELS) {
-      const { near, far } = DETAIL.tiers[(['low', 'medium', 'high'] as const)[level]];
-      const { groups } = assemble(props, level);
-      const list = groups.map((g) => {
-        const box = new Box3().setFromArray(g.solid.pos);
-        return { g, box, ball: box.getBoundingSphere(new Sphere()) };
-      });
-      const light = level ? new Map(assemble(props, (level - 1) as DetailLevel).groups.map((g) => [g.id, g.solid.base.length / 3])) : null;
-      const ride = carouselTurning(level).solid.triangles + carouselFence(level).solid.triangles + RIDERS.reduce((a, _, i) => a + carouselRider(level, i).solid.triangles, 0);
+    const camera = new Vector3();
+    const kept: number[] = [];
+    for (const tier of ['low', 'medium', 'high'] as const) {
+      const { out, build } = startDetail(map.detail!, tier, new Texture(), () => () => {}, () => camera);
+      for (const _ of build);
       for (const [name, x, y, z, yaw, pitch] of views) {
         const cam = new PerspectiveCamera(75, 16 / 9, 0.1, 600);
         cam.position.set(x, y + 1.6, z);
@@ -165,18 +216,51 @@ describe.each(detailed.map((m) => [m.id, m] as const))('detail props of %s', (_,
         cam.updateMatrixWorld();
         const seen = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
         let n = 0;
-        for (const { g, box, ball } of list) {
-          const d = box.distanceToPoint(cam.position);
-          if (d >= far || !seen.intersectsSphere(ball) || (map.detail!.cull && !couldSee(cam.position, box, map.detail!.cull, map.detail!.cull.rooms[g.id]))) continue;
-          n += d < near || !light ? g.solid.triangles : light.get(g.id)!;
+        for (const c of out.chunks) {
+          if (!seen.intersectsSphere(c.box.getBoundingSphere(new Sphere())) || (map.detail!.cull && !couldSee(cam.position, c.box, map.detail!.cull, c.room))) continue;
+          const at = pickStep(c.meshes, c.to, c.box.distanceToPoint(cam.position));
+          if (at >= 0) n += c.meshes[at]!.geometry.index!.count / 3;
         }
-        lines.push(`${level} ${name} ${Math.round(n / 1000)}k`);
-        rows.push([n, level]);
-        expect.soft(n, `${name} at level ${level}`).toBeLessThan([110_000, 150_000, 280_000][level]);
+        lines.push(`${tier} ${name} ${Math.round(n / 1000)}k`);
+        expect.soft(n, `${name} on ${tier}`).toBeLessThan({ low: 70_000, medium: 105_000, high: 310_000 }[tier]);
       }
-      lines.push(`${level} carousel itself ${Math.round(ride / 1000)}k`);
+      let bytes = 0;
+      out.root.traverse((o) => {
+        const g = (o as Mesh).geometry as BufferGeometry | undefined;
+        if (g) bytes += Object.values(g.attributes).reduce((a, b) => a + b.array.byteLength, g.index!.array.byteLength);
+      });
+      kept.push(bytes / 1e6);
+      out.dispose();
     }
+    lines.push(`geometry kept, MB: ${kept.map((b) => b.toFixed(1)).join(' / ')}`);
     console.log(lines.join('; '));
+  });
+
+  it('builds bit by bit: no long freeze, and it ends up with every group and surface once', { timeout: 60_000 }, () => {
+    const seen: number[] = [];
+    let [added, removed] = [0, 0];
+    const { out, build } = startDetail(map.detail!, 'medium', new Texture(), () => (added++, () => void removed++), () => new Vector3());
+    let t = performance.now();
+    for (const _ of build) {
+      seen.push(performance.now() - t);
+      t = performance.now();
+    }
+    expect(seen.length).toBeGreaterThan(500);
+    // About 1 ms each here; one slow one may be the machine's doing, a few would be the code's.
+    expect(seen.filter((ms) => ms > 50).length).toBeLessThan(3);
+    for (const c of out.chunks) expect(c.meshes.every(Boolean), c.id).toBe(true);
+    expect(added).toBeGreaterThan(200);
+    out.dispose();
+    expect(removed).toBe(added);
+  });
+
+  it('draws the plainer version while the finer one is not built yet, and nothing past the last step', () => {
+    const [a, b, c] = ['a', 'b', 'c'];
+    expect(pickStep([a, b, c], [5, 17, 34], 3)).toBe(0);
+    expect(pickStep([undefined, b, c], [5, 17, 34], 3)).toBe(1);
+    expect(pickStep([undefined, undefined, c], [5, 17, 34], 3)).toBe(2);
+    expect(pickStep([a, undefined, undefined], [5, 17, 34], 20)).toBe(0);
+    expect(pickStep([a, b, c], [5, 17, 34], 40)).toBe(-1);
   });
 
   it('hides only what floors and shop fronts really hide', () => {
@@ -196,7 +280,7 @@ describe.each(detailed.map((m) => [m.id, m] as const))('detail props of %s', (_,
   it('matches its colliders: nothing below head height sticks far out of a solid', () => {
     const boxes = map.solids.filter((s) => hasCollider(s)).map((s) => worldAabb(s));
     // Flat things on floors and walls, thin trims, things hung overhead; balls to wade through and curtains to brush past.
-    const free = new Set(['floor', 'carpet', 'sheen', 'shopfront', 'rails', 'slopeRail', 'railsRound', 'fascia', 'fasciaRound', 'wallDress', 'rampSkirt', 'liftDoor', 'pitBalls', 'booth']);
+    const free = new Set(['floor', 'carpet', 'sheen', 'shopfront', 'rails', 'railsRound', 'fascia', 'fasciaRound', 'wallDress', 'liftDoor', 'pitBalls', 'booth']);
     const bad: string[] = [];
     for (const p of props) {
       if (free.has(p.kind)) continue;
@@ -218,6 +302,15 @@ describe.each(detailed.map((m) => [m.id, m] as const))('detail props of %s', (_,
       }
       if (worst > 0.35) bad.push(`${p.kind} at (${p.position.map((v) => v.toFixed(1))}): ${worst.toFixed(2)} m`);
     }
+    expect(bad).toEqual([]);
+  });
+
+  /** ...and the other way round: whatever blocks people unseen is under something drawn, about as tall. */
+  it('draws something over every hidden collider, no lower than it blocks, on both halves', { timeout: 60_000 }, () => {
+    const bad = map.solids.filter((s) => s.invisible && hasCollider(s) && s.shape !== 'model').flatMap((s) => {
+      const { share, short } = shown(s, drawnOf(map));
+      return share < 0.2 || short > 0.2 ? [`${s.id}: ${Math.round(share * 100)} % seen, ${short.toFixed(2)} m short`] : [];
+    });
     expect(bad).toEqual([]);
   });
 

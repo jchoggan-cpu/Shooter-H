@@ -1,5 +1,6 @@
 import { Matrix3, Matrix4, Mesh, Raycaster, Sphere, Vector3, type BufferGeometry, type InstancedMesh, type Intersection, type Material } from 'three';
 import { segmentNearSphere, type Vec3Like } from './ballistics';
+import { rayPartsOf } from './rayParts';
 
 /** Where a paint ray met a drawn surface. */
 export interface SurfaceHit {
@@ -55,6 +56,7 @@ class PaintSurfaces {
   private readonly normalMatrix = new Matrix3();
   private readonly instance = new Matrix4();
   private readonly origin = new Vector3();
+  private readonly partAt = new Vector3();
   private readonly direction = new Vector3();
   private readonly result: SurfaceHit = { distance: 0, point: new Vector3(), normal: new Vector3(), geometry: null, matrix: new Matrix4(), motion: null };
 
@@ -122,7 +124,23 @@ class PaintSurfaces {
       this.raycaster.near = 0;
       this.raycaster.far = best ? best.distance : length;
       this.hits.length = 0;
-      probe.raycast(this.raycaster, this.hits);
+      const parts = rayPartsOf(probe.geometry);
+      if (parts) {
+        // Big models come in bunches of nearby triangles: only those the ray passes are tested.
+        const range = probe.geometry.drawRange;
+        const [start, count] = [range.start, range.count];
+        const stretch = e.matrix.getMaxScaleOnAxis();
+        for (const p of parts) {
+          const at = this.partAt.copy(p.sphere.center).applyMatrix4(e.matrix);
+          if (!segmentNearSphere(from, dir, this.raycaster.far, at.x, at.y, at.z, p.sphere.radius * stretch + 1e-4)) continue;
+          range.start = p.start;
+          range.count = p.count;
+          probe.raycast(this.raycaster, this.hits);
+          if (any && this.hits.length) break;
+        }
+        range.start = start;
+        range.count = count;
+      } else probe.raycast(this.raycaster, this.hits);
       for (const h of this.hits)
         if (h.distance <= this.raycaster.far && (!best || h.distance < best.distance)) {
           best = h;

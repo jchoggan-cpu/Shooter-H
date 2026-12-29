@@ -41,35 +41,35 @@ const SIZE = 84;
  */
 const SHOPS = {
   f1North: [
-    { name: 'Paws & Gills', theme: 'pets', sign: 'neon', glow: ['#4aa8d0', '#e0a040'], icon: 'paw' },
-    { name: 'Scoop Loop', theme: 'icecream', sign: 'script', glow: ['#e8508c', '#58c8e0'], icon: 'cone' },
-    { name: 'Sole Mates', theme: 'shoes', sign: 'channel', glow: ['#e0783a', '#8a3a1c'], icon: 'shoe' },
+    { name: 'Gills & Grumbles', theme: 'pets', sign: 'neon', glow: ['#4aa8d0', '#e0a040'], icon: 'paw' },
+    { name: 'Drippity Scoop', theme: 'icecream', sign: 'script', glow: ['#e8508c', '#58c8e0'], icon: 'cone' },
+    { name: 'Wobbly Boot', theme: 'shoes', sign: 'channel', glow: ['#e0783a', '#8a3a1c'], icon: 'shoe' },
   ],
   f1South: [
-    { name: 'Gumdrop Alley', theme: 'candy', sign: 'bulbs', glow: ['#ff70a8', '#58c8e0'], icon: 'candy' },
-    { name: 'Dog-Ear Books', theme: 'books', sign: 'lightbox', glow: ['#b8d0a0', '#20301e'], icon: 'book' },
-    { name: 'Twisty Knot', theme: 'pretzels', sign: 'script', glow: ['#e8a83a', '#e0603a'], icon: 'pretzel' },
+    { name: 'Gumbleberry', theme: 'candy', sign: 'bulbs', glow: ['#ff70a8', '#58c8e0'], icon: 'candy' },
+    { name: 'Mossy Page', theme: 'books', sign: 'lightbox', glow: ['#b8d0a0', '#20301e'], icon: 'book' },
+    { name: 'Knotty Nell', theme: 'pretzels', sign: 'script', glow: ['#e8a83a', '#e0603a'], icon: 'pretzel' },
   ],
   f2North: [
-    { name: 'Wobble Toys', theme: 'toys', sign: 'bulbs', glow: ['#ffcf3a', '#e8508c'], icon: 'block' },
-    { name: 'Second Wind', theme: 'sports', sign: 'channel', glow: ['#68b878', '#1f5a34'], icon: 'ball' },
-    { name: 'Flip Side', theme: 'music', sign: 'neon', glow: ['#9a70e0', '#e8508c'], icon: 'record' },
+    { name: 'Bimbledon Toys', theme: 'toys', sign: 'bulbs', glow: ['#ffcf3a', '#e8508c'], icon: 'block' },
+    { name: 'Big Stretch', theme: 'sports', sign: 'channel', glow: ['#68b878', '#1f5a34'], icon: 'ball' },
+    { name: 'Wonky Vinyl', theme: 'music', sign: 'neon', glow: ['#9a70e0', '#e8508c'], icon: 'record' },
   ],
   f2South: [
-    { name: 'Loose Threads', theme: 'clothes', sign: 'script', glow: ['#ff6fa8', '#b080f0'], icon: 'shirt' },
-    { name: 'Gizmo Shed', theme: 'gadgets', sign: 'lightbox', glow: ['#9ac8d8', '#182a34'], icon: 'gadget' },
-    { name: 'Crumb Corner', theme: 'bakery', sign: 'channel', glow: ['#e0a060', '#7a3a1c'], icon: 'cake' },
+    { name: 'Odd Buttons', theme: 'clothes', sign: 'script', glow: ['#ff6fa8', '#b080f0'], icon: 'shirt' },
+    { name: 'Whatsit Shed', theme: 'gadgets', sign: 'lightbox', glow: ['#9ac8d8', '#182a34'], icon: 'gadget' },
+    { name: 'Crumb & Dollop', theme: 'bakery', sign: 'channel', glow: ['#e0a060', '#7a3a1c'], icon: 'cake' },
   ],
   f3North: [
-    { name: 'Blip Arcade', theme: 'arcade', sign: 'neon', glow: ['#58e0d0', '#e058c0'], icon: 'joystick' },
-    { name: 'Moonbeam Cinema', theme: 'cinema', sign: 'bulbs', glow: ['#ffd060', '#e8508c'], icon: 'film' },
-    { name: 'Splosh Pit', theme: 'ballpit', sign: 'script', glow: ['#58c0f0', '#ffcf3a'], icon: 'balls' },
+    { name: 'Zonkadoo Arcade', theme: 'arcade', sign: 'neon', glow: ['#58e0d0', '#e058c0'], icon: 'joystick' },
+    { name: 'Velvet Owl Cinema', theme: 'cinema', sign: 'bulbs', glow: ['#ffd060', '#e8508c'], icon: 'film' },
+    { name: 'Ploppity Pit', theme: 'ballpit', sign: 'script', glow: ['#58c0f0', '#ffcf3a'], icon: 'balls' },
   ],
   /** Floor 3's south side is one open food court with stalls along the back. */
   f3South: [
-    { name: 'Slurp House', theme: 'stall', sign: 'neon', glow: ['#e8783a', '#e0b040'], icon: 'noodles' },
-    { name: 'Big Wedge', theme: 'stall', sign: 'bulbs', glow: ['#ff6a5a', '#e0b040'], icon: 'pizza' },
-    { name: 'Taco Comet', theme: 'stall', sign: 'script', glow: ['#68c878', '#e8c040'], icon: 'tacos' },
+    { name: 'Slurpity', theme: 'stall', sign: 'neon', glow: ['#e8783a', '#e0b040'], icon: 'noodles' },
+    { name: 'Oodles of Cheese', theme: 'stall', sign: 'bulbs', glow: ['#ff6a5a', '#e0b040'], icon: 'pizza' },
+    { name: 'Crunchaboo', theme: 'stall', sign: 'script', glow: ['#68c878', '#e8c040'], icon: 'tacos' },
   ],
 } as const;
 type Shop = (typeof SHOPS)[keyof typeof SHOPS][number];
@@ -138,7 +138,7 @@ const hidden = (s: Solid): Solid => ({ ...s, invisible: true });
 /** The teal store's own colours for the pink store's props. */
 const TEAL_PROPS: Record<string, string> = { '#7d3a58': '#2a6a68', '#e8508c': '#22b8b0', '#ff8ab8': '#8af0e8', '#5a1f3a': '#0f4a48', '#8a3034': '#2a6470', '#8a4a66': '#33706e', '#6a3548': '#2a5654' };
 /** Props whose front is local +x are turned, not reflected, to face the other way. */
-const FACES_X = new Set(['sofa']);
+const FACES_X = new Set(['sofa', 'rampSkirt', 'slopeRail']);
 /** Builds the pink half's solids and props, and their mirror images for the teal half. */
 function halves(build: () => Solid[]): Solid[] {
   const mine: PropDef[] = [];
@@ -163,7 +163,7 @@ function halves(build: () => Solid[]): Solid[] {
   }
   return bothSides(solids);
 }
-const STORE_NAMES = { pink: 'Blush & Co', teal: 'Tide & Co' };
+const STORE_NAMES = { pink: 'Pinkwhistle', teal: 'Tealbottom' };
 
 /** Mirror solids across x = 0 (pink half to teal half). */
 function mirrorX(prefix: string, solids: Solid[]): Solid[] {
@@ -541,7 +541,27 @@ function mannequin(id: string, group: string, x: number, z: number, y: number, y
 }
 
 /** Which stroke of a sign no longer lights (the next one flickers): a run-down mall never has every tube working. */
-const SIGN_FAULTS: Record<string, number> = { 'Paws & Gills': 3, 'Second Wind': 4, 'Loose Threads': 3, 'Blip Arcade': 5, 'Crumb Corner': 8 };
+const SIGN_FAULTS: Record<string, number> = { 'Gills & Grumbles': 3, 'Big Stretch': 4, 'Odd Buttons': 3, 'Zonkadoo Arcade': 5, 'Crumb & Dollop': 8 };
+
+/** Each shop's hung ceiling: finish, field and battens. */
+const CEILINGS: Record<Theme, [string, string, string]> = {
+  pets: ['tiles', '#7e8c86', '#3a4a48'],
+  icecream: ['tiles', '#b09c98', '#6a4652'],
+  shoes: ['planks', '#7a6248', '#33241a'],
+  candy: ['tiles', '#a88a98', '#6a3a58'],
+  books: ['planks', '#6a5844', '#2a2018'],
+  pretzels: ['planks', '#8a6e4c', '#4a3422'],
+  toys: ['tiles', '#7f8f9c', '#3a5570'],
+  sports: ['planks', '#7c8478', '#38463c'],
+  music: ['dark', '#2a2434', '#4a3a60'],
+  clothes: ['planks', '#94867a', '#5a4238'],
+  gadgets: ['tiles', '#6e7a80', '#2a343a'],
+  bakery: ['planks', '#a08c70', '#5a4028'],
+  arcade: ['dark', '#171226', '#2e2450'],
+  cinema: ['dark', '#3a2024', '#7a5a2a'],
+  ballpit: ['tiles', '#7a98a0', '#2f5a70'],
+  stall: ['tiles', '#8a7a68', '#4a3a2e'],
+};
 
 /** One shop: front wall with door and windows, sign, ceiling light and the themed interior. */
 function shop(slot: ShopSlot, openFront = false): Solid[] {
@@ -559,7 +579,7 @@ function shop(slot: ShopSlot, openFront = false): Solid[] {
     );
     const wallZ = slot.front - slot.dir * 0.15;
     const yaw = slot.dir > 0 ? 0 : Math.PI;
-    const row = `front-${slot.id.split('-')[0]}`;
+    const row = `front-${slot.id}`;
     const { shop } = slot;
     put('shopfront', row, slot.cx, slot.y, slot.front, yaw, { size: [slot.width, top - slot.y, 0], color: ['#4e4238', '#3f4a48', '#54403c'][Math.round(slot.cx / 20) + 1], color2: shop.sign === 'neon' ? '#8a8d92' : '#a8803c' });
     put('sign', row, slot.cx, slot.y + 3.34, wallZ, yaw, { size: [Math.min(6.8, 2.4 + shop.name.length * 0.38), 0, 0], text: shop.name, style: shop.sign, color: shop.glow[0], color2: shop.glow[1], variant: SIGN_FAULTS[shop.name] });
@@ -572,6 +592,8 @@ function shop(slot: ShopSlot, openFront = false): Solid[] {
   // A ceiling light panel inside (out in DARK_SHOPS).
   const { box } = frame(slot);
   out.push(box('ceilLight', 'decor', DARK_SHOPS.has(slot.theme) ? 'ceilLightDead' : 'ceilLight', 0, slot.depth / 2, [slot.width - 6, 0.05, 1.1], top - slot.y - 0.06));
+  const [style, color, color2] = CEILINGS[slot.theme];
+  put('ceiling', slot.id, slot.cx, top, slot.front + slot.dir * (slot.depth / 2 + 0.15), slot.dir > 0 ? 0 : Math.PI, { size: [slot.width - 0.36, 0, slot.depth - 0.02], style, color, color2 });
   out.push(...interior(slot));
   return out;
 }
@@ -614,17 +636,17 @@ function interior(slot: ShopSlot): Solid[] {
   /** The whole room's floor. */
   const floor = (kind: 'floor' | 'carpet', o: Partial<PropDef> = {}) => prop(kind, 0, D / 2 + 0.15, { size: [slot.width - 0.36, 0, D - 0.02], ...o });
   /** Panelled walls in the shop's own colours: the back and both sides (`back` false where a door is). */
-  const walls = (color: string, color2: string, back = true) => {
+  const walls = (style: string, color: string, color2: string, back = true) => {
     const h = top - 0.02;
-    if (back) prop('wallDress', 0, D + 0.15, { size: [slot.width - 0.32, h, 0], color, color2 });
-    for (const s of [-1, 1]) prop('wallDress', s * (slot.width / 2 - 0.17), D / 2 + 0.15, { size: [D - 0.04, h, 0], color, color2 }, 0, (-s * slot.dir * Math.PI) / -2);
+    if (back) prop('wallDress', 0, D + 0.15, { size: [slot.width - 0.32, h, 0], color, color2, style });
+    for (const s of [-1, 1]) prop('wallDress', s * (slot.width / 2 - 0.17), D / 2 + 0.15, { size: [D - 0.04, h, 0], color, color2, style }, 0, (-s * slot.dir * Math.PI) / -2);
   };
   const lamps = (us: number[], v: number, drop: number, color: string, out_ = -1) => us.forEach((u, i) => prop('pendant', u, v, { size: [0, drop, 0], color, variant: i === out_ ? 1 : 0 }, top));
 
   switch (slot.theme) {
     case 'pets':
       floor('floor', { color: '#2f3a3c', color2: '#7c8a84' });
-      walls('#33504e', '#7a8a5a');
+      walls('tiles', '#33504e', '#7a8a5a');
       // Fish tanks on stands: head-high, glowing water.
       for (const [i, u] of [-6.5, -0.5].entries()) {
         solidBox(`tank${i}`, u, 3.6, [3, 1.64, 0.9]);
@@ -639,7 +661,7 @@ function interior(slot: ShopSlot): Solid[] {
       break;
     case 'icecream':
       floor('floor', { color: '#6a3a48', color2: '#b0a490' });
-      walls('#8a5a68', '#c0a890');
+      walls('diamonds', '#8a5a68', '#c0a890');
       counter('counter', 0, D - 2, 9, { color: '#8a4a62' });
       prop('tubs', -0.7, D - 2.02, { size: [6.8, 0, 0] }, 1.15);
       prop('menuBoard', 0, onWall(0.1), { size: [4.4, 1.7, 0], text: 'icecream' }, 2.7);
@@ -653,7 +675,7 @@ function interior(slot: ShopSlot): Solid[] {
       break;
     case 'shoes':
       floor('floor', { style: 'planks', color: '#33241a' });
-      walls('#5a4a3a', '#9a6a3a');
+      walls('panels', '#5a4a3a', '#9a6a3a');
       shelf('rack1', -3.5, 3, 7, 1.3, 0.6, 'shoes');
       shelf('rack2', 3.5, 6, 7, 1.3, 0.6, 'shoes');
       for (let i = 0; i < 3; i++) {
@@ -662,12 +684,12 @@ function interior(slot: ShopSlot): Solid[] {
       }
       shelf('wallShelf', 0, D - 0.06, 16, 2.2, 0.4, 'shoes', 'wall');
       counter('till', 7.6, 3.2, 2, { color: '#5a4636' });
-      mq('mq1', 5.4, 1.9, '#3a8f8a', 1);
+      mq('mq1', 5.4, 1.9, '#7d7466', 1);
       lamps([-5, 0, 5], 4.6, 1.0, '#8a4a2a', 1);
       break;
     case 'candy':
       floor('floor', { color: '#8a4a62', color2: '#c0b098' });
-      walls('#6a3a58', '#c08aa0');
+      walls('stripes', '#6a3a58', '#c08aa0');
       for (const [i, u] of [-7, 0, 7].entries()) {
         solidCyl(`pop${i}`, u, 2.2, 0.1, 1.85);
         out.push(hidden({ ...cyl(`pop${i}-disc`, 'prop', 'plain', u, 2.2, 0.55, 0.18, 2.26), rotation: [Math.PI / 2, 0, 0] }));
@@ -686,7 +708,7 @@ function interior(slot: ShopSlot): Solid[] {
       break;
     case 'books':
       floor('floor', { style: 'planks', color: '#2c2018' });
-      walls('#3a4a38', '#8a6a3a', false);
+      walls('panels', '#3a4a38', '#8a6a3a', false);
       for (const [i, u] of [-6, 6].entries()) {
         shelf(`case${i}`, u, 2.3, 5, 2.0, 0.6, 'books');
         shelf(`caseB${i}`, u, 4.8, 5, 2.0, 0.6, 'books');
@@ -703,7 +725,7 @@ function interior(slot: ShopSlot): Solid[] {
       break;
     case 'pretzels':
       floor('floor', { color: '#4a3628', color2: '#a08c6c' });
-      walls('#6a4a30', '#b08a50');
+      walls('slats', '#6a4a30', '#b08a50');
       counter('counter', 0, D - 1.6, 8, { style: 'glass', color: '#6b4428', color2: 'bread' });
       prop('menuBoard', 2.6, onWall(0.1), { size: [3.4, 1.5, 0], text: 'pretzels' }, 2.6);
       prop('pretzel', -2.4, onWall(0.24), { size: [1.7, 0, 0] }, 1.75);
@@ -713,7 +735,7 @@ function interior(slot: ShopSlot): Solid[] {
       break;
     case 'toys':
       floor('floor', { color: '#34506a', color2: '#a08a52' });
-      walls('#3a5570', '#c0923a');
+      walls('diamonds', '#3a5570', '#c0923a');
       // The giant teddy bear, sitting in the middle.
       out.push(hidden(ball('teddy-body', 'prop', 'plain', 0, 5.5, 1.2, 1.2)));
       out.push(hidden(ball('teddy-head', 'prop', 'plain', 0, 5.5, 0.85, 3.0)));
@@ -739,23 +761,24 @@ function interior(slot: ShopSlot): Solid[] {
       break;
     case 'sports':
       floor('floor', { style: 'planks', color: '#3a2818' });
-      walls('#3a5a44', '#a0a08a');
+      walls('boards', '#3a5a44', '#a0a08a');
       shelf('balls', -5, 3, 6, 1.4, 0.6, 'balls');
       out.push(hidden(ball('bigball', 'prop', 'plain', 5, 3, 1.0, 1.0)));
       prop('bigBall', 5, 3, { size: [1, 0, 0], style: 'hoop' });
       for (let i = 0; i < 2; i++) {
-        solidBox(`tread${i}`, -4 + i * 8, 6.3, [0.9, 1.3, 1.9]);
+        solidBox(`tread${i}`, -4 + i * 8, 6.3, [0.84, 0.26, 1.9]);
+        solidBox(`tread${i}-post`, -4 + i * 8, 7.05, [0.88, 1.3, 0.4]);
         prop('treadmill', -4 + i * 8, 6.3);
       }
-      mq('mq1', 0, 5, '#4a8a54', 1);
-      mq('mq2', 8, 6.5, '#b04a78', 0, 0.4);
+      mq('mq1', 0, 5, '#6f7468', 1);
+      mq('mq2', 8, 6.5, '#9a8a68', 0, 0.4);
       prop('wallHoop', 0, onWall(0.06), {}, 3.1);
       shelf('kit', -6.6, D - 0.1, 5.4, 2.0, 0.45, 'shoes', 'wall');
       shelf('kit2', 6.6, D - 0.1, 5.4, 2.0, 0.45, 'folded', 'wall');
       break;
     case 'music':
       floor('floor', { color: '#241c2c', color2: '#5a4a66' });
-      walls('#3a2c48', '#8a5aa8');
+      walls('slats', '#3a2c48', '#8a5aa8');
       // Drum kit on a little stage, a piano, speakers, guitars and crates of records.
       out.push(box('stage', 'prop', 'stage', 4, D - 2.2, [7, 0.35, 3.4]));
       solidCyl('drums', 4, D - 2.1, 0.95, 0.95, 0.35);
@@ -774,7 +797,7 @@ function interior(slot: ShopSlot): Solid[] {
       break;
     case 'clothes':
       floor('floor', { style: 'planks', color: '#33241a' });
-      walls('#6a4252', '#b08a6a');
+      walls('stripes', '#6a4252', '#b08a6a');
       for (const [i, v] of [2.6, 5.4].entries()) {
         solidBox(`rack${i}`, -4, v, [5, 1.58, 0.5]);
         prop('rail', -4, v, { size: [5, 1.58, 0], variant: i });
@@ -788,9 +811,9 @@ function interior(slot: ShopSlot): Solid[] {
         prop('booth', u, D - 1.1, { color: i % 2 ? '#33706e' : '#8a3a5c', variant: i === 2 ? 1 : 0 });
       }
       solidBox('fit-wallEnd', 3 + 3 * 2.2 - 1.1, D - 1.1, [0.12, 2.3, 2.2]);
-      mq('mq1', -8, 2.5, '#b04a78', 1, -0.3);
-      mq('mq2', -8, 5, '#3a8f8a', 0);
-      mq('mq3', 0, 2, '#5a8a4a', 2, 0.25);
+      mq('mq1', -8, 2.5, '#a08c70', 1, -0.3);
+      mq('mq2', -8, 5, '#6a6f60', 0);
+      mq('mq3', 0, 2, '#857a6c', 2, 0.25);
       shelf('folded', -5.5, D - 0.1, 6, 2.0, 0.45, 'folded', 'wall');
       solidCyl('hats', 0.2, 6.2, 0.3, 1.7);
       prop('hatTree', 0.2, 6.2);
@@ -798,7 +821,7 @@ function interior(slot: ShopSlot): Solid[] {
       break;
     case 'gadgets':
       floor('floor', { color: '#25292e', color2: '#4a5056' });
-      walls('#34424c', '#5a98b0');
+      walls('panels', '#34424c', '#5a98b0');
       for (const [i, [u, v]] of [[-5, 3], [5, 3], [0, 6]].entries()) {
         solidBox(`table${i}`, u, v, [3, 0.95, 1.4]);
         prop('gadgetTable', u, v, { size: [3, 0.95, 1.4], variant: i });
@@ -809,7 +832,7 @@ function interior(slot: ShopSlot): Solid[] {
       break;
     case 'bakery':
       floor('floor', { color: '#5a3a2a', color2: '#b8a88a' });
-      walls('#7a5a40', '#c0a070');
+      walls('tiles', '#7a5a40', '#c0a070');
       counter('counter', 0, D - 1.8, 10, { style: 'glass', color: '#7a5030', color2: 'bread' });
       prop('cakes', -0.7, D - 1.8, { size: [8.4, 0, 0] }, 1.15);
       prop('menuBoard', 0, onWall(0.1), { size: [4.4, 1.7, 0], text: 'bakery' }, 2.7);
@@ -823,7 +846,7 @@ function interior(slot: ShopSlot): Solid[] {
       break;
     case 'arcade': {
       floor('carpet');
-      walls('#1f1a3a', '#e058c0');
+      walls('neon', '#1f1a3a', '#e058c0');
       const cabinet = (id: string, kind: string, u: number, v: number, size: Vec3, o: Partial<PropDef> = {}, turn = 0) => {
         const across = Math.abs(Math.sin(turn)) > 0.5;
         solidBox(id, u, v, across ? [size[2], size[1], size[0]] : size);
@@ -834,13 +857,27 @@ function interior(slot: ShopSlot): Solid[] {
         cabinet(`cab0${i}`, 'upright', -7.5 + i * 2.2, 6.2, [0.9, 1.9, 0.8], { variant: i });
         if (i > 0) cabinet(`cab1${i}`, 'upright', -7.5 + i * 2.2, 7.02, [0.9, 1.9, 0.8], { variant: (i + 4) % GAMES.length }, Math.PI);
       }
-      for (const [i, u] of [0.5, 1.75].entries()) cabinet(`racer${i}`, 'racer', u, 3, [0.9, 1.78, 1.9], { color: ['#a82a24', '#2a5a9a'][i] });
-      for (const [i, u] of [4.6, 5.9].entries()) cabinet(`pin${i}`, 'pinball', u, 2.9, [0.76, 1.85, 1.4], { color: ['#45206a', '#7a2a20'][i] });
+      for (const [i, u] of [0.5, 1.75, 3.0].entries()) {
+        solidBox(`racer${i}`, u, 2.55, [0.9, 1.12, 1.0]);
+        solidBox(`racer${i}-screen`, u, 3.49, [0.9, 1.78, 0.9]);
+        prop('racer', u, 3, { color: ['#a82a24', '#2a5a9a', '#b8801c'][i] });
+      }
+      for (const [i, u] of [4.6, 5.9].entries()) {
+        solidBox(`pin${i}`, u, 2.8, [0.74, 1.05, 1.3]);
+        solidBox(`pin${i}-back`, u, 3.46, [0.76, 1.85, 0.28]);
+        prop('pinball', u, 2.9, { color: ['#45206a', '#7a2a20'][i] });
+      }
+      // Four more against the back wall, facing the room.
+      for (let i = 0; i < 4; i++) cabinet(`cab2${i}`, 'upright', -5.6 + i * 1.08, D - 0.28, [0.9, 1.9, 0.8], { variant: (i * 2 + 3) % GAMES.length });
       cabinet('whack', 'whack', -2.4, 2.8, [1.1, 1.9, 1.0]);
       cabinet('claw0', 'claw', 8, 6.5, [1.4, 2.1, 1.4]);
       cabinet('claw1', 'claw', 8.9, 3.2, [1.4, 2.1, 1.4], { color: '#1f6a74' }, -Math.PI / 2);
       cabinet('puck', 'puck', 3.6, 5.9, [1.3, 0.85, 2.4], {}, Math.PI / 2);
-      for (const [i, v] of [7.9, 8.98].entries()) cabinet(`hoops${i}`, 'hoops', -8.72, v, [1.0, 2.4, 2.2], { color: ['#b8501c', '#2f5a8a'][i] }, Math.PI / 2);
+      for (const [i, v] of [7.9, 8.98].entries()) {
+        solidBox(`hoops${i}`, -8.35, v, [1.46, 1.0, 1.0]);
+        solidBox(`hoops${i}-back`, -9.44, v, [0.72, 2.36, 1.0]);
+        prop('hoops', -8.72, v, { color: ['#b8501c', '#2f5a8a'][i] }, 0, Math.PI / 2);
+      }
       cabinet('changer', 'changer', -0.4, D - 0.1, [0.6, 1.5, 0.4]);
       // A dance machine: a lit stage and its tall screen.
       solidBox('dance', -6, 2.6, [2.2, 0.25, 1.8]);
@@ -849,11 +886,18 @@ function interior(slot: ShopSlot): Solid[] {
       // The prize counter at the back, soft toys behind.
       counter('prizes', 3, D - 1.2, 4, { style: 'glass', color: '#4a2a6a', color2: 'toys' });
       shelf('prizeShelf', 7.4, D - 0.1, 4, 2.2, 0.45, 'toys', 'wall');
+      // Neon loops, bars and ducts overhead, hanging signs, and the coloured light they throw (drawn, no lamps).
+      prop('arcadeLights', 0, D / 2 + 0.15, { size: [slot.width - 0.6, 0, D - 0.6] }, top - 0.04);
+      prop('hangSign', -4.6, 4.4, { size: [2.0, 0.85, 0], text: 'PLAY', color: '#ffd23a', color2: '#ff5ac0' }, top - 0.04);
+      prop('hangSign', 4.4, 4.4, { size: [2.0, 0.85, 0], text: 'WIN', color: '#58e0f0', color2: '#ffb03a' }, top - 0.04);
+      for (const [i, u] of [-7, -2.4, 2.4, 7].entries()) prop('wash', u, D + 0.15, { size: [5, 3.6, 0], color: ['#ff5ac0', '#58c0f0', '#a060ff', '#ff8a3a'][i], variant: 20 }, 2.5);
+      for (const s of [-1, 1]) for (const [i, v] of [2.6, 7].entries()) prop('wash', s * (slot.width / 2 - 0.17), v, { size: [4.6, 3.6, 0], color: ['#58c0f0', '#ff5ac0', '#ffb03a', '#a060ff'][i + (s > 0 ? 2 : 0)], variant: 20 }, 2.5, (-s * slot.dir * Math.PI) / -2);
+      for (const [i, [u, v]] of [[-6, 4.4], [0, 4.6], [6, 4.6], [-3.4, 8], [3, 7]].entries()) prop('sheen', u, v, { size: [5, 0, 3.4], color: ['#ff5ac0', '#58c0f0', '#ffb03a', '#a060ff', '#58e0d0'][i] });
       break;
     }
     case 'cinema':
       floor('carpet');
-      walls('#5a1f2c', '#b08a3e');
+      walls('panels', '#5a1f2c', '#b08a3e');
       // Ticket counter, the giant popcorn machine, queue ropes and posters.
       counter('tickets', 0, D - 1.8, 7, { color: '#6a2434' });
       prop('register', -2.9, D - 1.8, {}, 1.15);
@@ -870,7 +914,7 @@ function interior(slot: ShopSlot): Solid[] {
       break;
     case 'ballpit': {
       floor('floor', { color: '#2f4a5a', color2: '#7a8a7a' });
-      walls('#2f5a70', '#c0a040');
+      walls('boards', '#2f5a70', '#c0a040');
       // Low padded walls round a pit full of balls (you wade through them: no colliders inside).
       const [u0, u1, v0, v1] = [-5.5, 5.5, 2, D - 1.5];
       const mid = (v0 + v1) / 2;
@@ -898,7 +942,7 @@ function interior(slot: ShopSlot): Solid[] {
       const { glow, icon, sign } = slot.shop;
       const n = SHOPS.f3South.findIndex((s) => s.name === slot.name);
       counter('counter', 0, D - 1.6, 8.6, { color: ['#7a3a22', '#7a2a2a', '#33603a'][n] });
-      prop('wallDress', 0, D + 0.15, { size: [slot.width, top - 0.02, 0], color: '#4f3c30', color2: '#8a6a44' });
+      prop('wallDress', 0, D + 0.15, { size: [slot.width, top - 0.02, 0], color: '#4f3c30', color2: ['#8a5a3a', '#7a4a40', '#4f6a50'][n], style: 'tiles' });
       prop('stallArch', 0, D - 1.6, { size: [8.3, 0, 0], color: glow[0] });
       prop('giantFood', 0, D - 1.6, { variant: n }, 3.36);
       prop('menuBoard', 0, onWall(0.1), { size: [4.2, 1.6, 0], text: icon }, 2.3);
@@ -974,7 +1018,7 @@ function shops(): Solid[] {
   out.push(...wall('hall-wall', 'x', HALL_WALL_Z, -STORE_X + 0.2, STORE_X - 0.2, 0, 5 - SLAB_T, [{ at: 0, width: 1.4, kind: 'door', height: 2.5 }], 'shopWall', 0.4));
   out.push(span('hall-floor', 'decor', 'hallFloor', -STORE_X, STORE_X, HALL_WALL_Z + 0.2, BZ, 0.004, 0.012, { castShadow: false }));
   for (let i = 0; i < 6; i++) out.push(span(`hall-light${i}`, 'decor', i % 3 === 1 ? 'ceilLightDead' : 'ceilLight', -25 + i * 10 - 1.5, -25 + i * 10 + 1.5, 20.3, 20.9, 4.5, 4.55));
-  put('exitSign', 'f1South-dog-ear-books', 0, 2.82, HALL_WALL_Z - 0.2);
+  put('exitSign', shopId('f1South', SHOPS.f1South[1].name), 0, 2.82, HALL_WALL_Z - 0.2);
   return out;
 }
 
@@ -1040,7 +1084,7 @@ function storeHalf(): Solid[] {
     put('counter', 'store0', -35, y1, z, z > 0 ? 0 : Math.PI, { size: [4, 1.1, 1], style: 'glass', color: PINK, color2: 'hats', variant: z > 0 ? 1 : 6 });
     put('register', 'store0', -33.6, y1 + 1.15, z, z > 0 ? 0 : Math.PI);
   }
-  for (const [i, z] of [-15, 14, 17].entries()) furn.push(...mannequin(`f1-mq${i}`, 'store0', -33, z, y1, -Math.PI / 2 + i * 0.3, i % 2 ? '#b04a78' : '#3a8f8a', i));
+  for (const [i, z] of [-15, 14, 17].entries()) furn.push(...mannequin(`f1-mq${i}`, 'store0', -33, z, y1, -Math.PI / 2 + i * 0.3, i % 2 ? '#8a7a62' : '#6f7468', i));
   shelving('f1-display', 0, -38.8, 6, 6, 2.2, 1, 'hats', 2);
   shelving('f1-display2', 0, -38.8, 15, 6, 2.2, 1, 'shoes', 5);
   // Floor 2: the flag floor. Racks and mannequins either side of the flag, which stands at (-35.5, 0).
@@ -1051,7 +1095,7 @@ function storeHalf(): Solid[] {
   };
   for (const [i, z] of [-8, 8].entries()) {
     rail(`f2-rack${i}`, -35.5, z, 4, 'x', i + 1);
-    furn.push(...mannequin(`f2-mq${i}`, 'store1', -32.5, z * 0.6, y2, -Math.PI / 2, i ? '#b04a78' : '#5a8a4a', i + 1));
+    furn.push(...mannequin(`f2-mq${i}`, 'store1', -32.5, z * 0.6, y2, -Math.PI / 2, i ? '#77705f' : '#a08c70', i + 1));
   }
   rail('f2-rack3', -36, 15, 4, 'z', 5);
   rail('f2-rack4', -33, 18.5, 3, 'x', 7);
@@ -1073,8 +1117,10 @@ function storeHalf(): Solid[] {
     const top = f === 2 ? ROOF_Y : y + 5 - SLAB_T;
     for (const z of [-5, 5]) put('banner', `store${f}`, -39.45, y + 3.35, z * 0.62, -Math.PI / 2, { size: [1.5, 2.2, 0], variant: 0, text: 'ad0' });
     // The back wall, clear of the ramps in the north corner.
-    put('wallDress', `store${f}`, -BX, y, (STORE_RAMP_LOW_Z + 0.3 + BZ) / 2, -Math.PI / 2, { size: [BZ - STORE_RAMP_LOW_Z - 0.4, top - y - 0.02, 0], color: '#6a3548', color2: '#b08a5a' });
-    for (const z of [-10, 0, 10, 18]) put('downlight', `store${f}`, -32.3, top, z, 0, { variant: z === 10 && f === 1 ? 1 : 0 });
+    put('wallDress', `store${f}`, -BX, y, (STORE_RAMP_LOW_Z + 0.3 + BZ) / 2, -Math.PI / 2, { size: [BZ - STORE_RAMP_LOW_Z - 0.4, top - y - 0.02, 0], color: '#6a3548', color2: '#b08a5a', style: ['panels', 'stripes', 'boards'][f] });
+    // A hung ceiling over the shop floor (not over the ramps' openings).
+    put('ceiling', `store${f}`, -(BX + STORE_X + 0.2) / 2, top, (STORE_RAMP_LOW_Z + 0.3 + BZ) / 2, 0, { size: [BX - STORE_X - 0.3, 0, BZ - STORE_RAMP_LOW_Z - 0.4], color: '#8f8576', color2: '#54483c' });
+    for (const z of [-10, 0, 10, 18]) put('downlight', `store${f}`, -32.3, top - 0.035, z, 0, { variant: z === 10 && f === 1 ? 1 : 0 });
   }
   out.push(...furn);
   return out;
@@ -1085,7 +1131,10 @@ const ESCALATOR_LEGS = [
   { n: 'a', x: ESC_LOW_X, z: ESC_A_Z, dir: '+x', base: FLOORS[0] },
   { n: 'b', x: ESC_HIGH_X, z: ESC_B_Z, dir: '-x', base: FLOORS[1] },
 ] as const;
-/** Their drawn steps, rails and cladding: the pink end's run up, the teal end's down (for looks: nobody is carried). */
+/**
+ * Their drawn steps, rails and cladding, the same for both teams: at each end the lane from floor 1 runs up and the one
+ * between floors 2 and 3 runs down (for looks: nobody is carried).
+ */
 const escalators: EscalatorDef[] = ESCALATOR_LEGS.flatMap((l) =>
   ([1, -1] as const).map((m): EscalatorDef => ({
     id: `${m > 0 ? 'p' : 't'}-esc-${l.n}`,
@@ -1094,7 +1143,7 @@ const escalators: EscalatorDef[] = ESCALATOR_LEGS.flatMap((l) =>
     run: ESC_RUN,
     rise: 5,
     width: 2,
-    travel: m > 0 ? 'up' : 'down',
+    travel: l.n === 'a' ? 'up' : 'down',
   })),
 );
 function escalatorsHalf(): Solid[] {
@@ -1123,7 +1172,7 @@ function walkwayHalf(): Solid[] {
   [-9.5, 9.5].forEach((z, j) =>
     [-8.6, -16].forEach((x, i) => {
       out.push(hidden(boxAt(`kiosk${x}${z}`, 'prop', 'plain', x, z, [2.4, 1.14, 1.2])));
-      put('kiosk', `walk0${z < 0 ? 'n' : 's'}`, x, 0, z, z < 0 ? Math.PI : 0, { color: i ? '#33566e' : '#7c3434', variant: i + j * 2 });
+      put('kiosk', `kiosk${i}${z < 0 ? 'n' : 's'}`, x, 0, z, z < 0 ? Math.PI : 0, { color: i ? '#33566e' : '#7c3434', variant: i + j * 2 });
     }),
   );
   out.push(hidden(boxAt('directory', 'prop', 'plain', -12.3, 9.5, [1, 2.1, 0.3])));

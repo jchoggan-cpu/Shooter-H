@@ -1,6 +1,6 @@
 import { GAMES, part, tile } from './atlas';
-import { arc, FX, roundRect, type Kit, type P2, type P3 } from './geoKit';
-import { blobPool, lump, type Blob } from './blobs';
+import { arc, FX, Kit, roundRect, type P2, type P3, type Pool } from './geoKit';
+import { blobPool, eyes, lump, nose, type Blob } from './blobs';
 import { INK, oneOf, pick, STEEL, type PropBuilder } from './propTypes';
 
 /** Cabinet colours: body, moulding glow. */
@@ -50,15 +50,12 @@ const upright: PropBuilder = (k, p) => {
   const outline: P2[] = [[-0.39, 0], [0.33, 0], [0.3, 0.1], [0.3, 0.74], [0.39, 0.86], [0.38, 0.97], [0.12, 1.04], [0.02, 1.5], ...top, [-0.3, 1.9], [-0.39, 1.8]];
   side(k, () => {
     for (const s of [-1, 1]) {
+      // Painted side art over the lower half, inside the moulding.
+      k.at(0, 0, s * 0.447, () => k.look({ c: '#ffffff', r: 0.45, uv: part(`side${g % 4}`, 0, 0.3, 1, 1) }).panel(0.6, 0.84, s * 0.05, 0.53, 0), 0, s > 0 ? PI : 0);
       k.look({ c: body, r: 0.42 }).extrude(outline, s > 0 ? 0.405 : -0.445, s > 0 ? 0.445 : -0.405, false, [-0.12, 1.0]);
       // The moulding strip round the front edge glows.
       const edge = outline.slice(1, -1).map(([x, y]): P3 => [x + 0.004, y, s * 0.425]);
       k.look({ c: glow, r: 0.4, e: 1.0 }).tube(edge, 0.013, 4);
-      // Side art: a comet of stripes.
-      k.fine(() => {
-        for (let i = 0; i < 3; i++)
-          k.look({ c: [glow, '#e8dcc0', '#d8483a'][i], r: 0.5 }).extrude([[-0.36, 0.35 + i * 0.12], [0.26, 0.78 + i * 0.06], [0.26, 0.82 + i * 0.06], [-0.36, 0.43 + i * 0.12]], s > 0 ? 0.445 : -0.447, s > 0 ? 0.447 : -0.445);
-      });
     }
   });
   k.look({ c: body, r: 0.5 }).block(0.82, 0.76, 0.62, 0, 0.06, 0.06, 0);
@@ -169,26 +166,38 @@ export const plushBlob = (v: number): Blob => {
       lump([0, 0.1, -0.03], 0.085, 1, { k: 0.02 }),
       lump([0, 0.27, -0.01], 0.09),
       lump([0, 0.25, -0.085], 0.034, 1, { k: 0.02 }),
-      lump([0, 0.262, -0.118], 0.011, 2, { k: 0.004 }),
-      lump([0.036, 0.297, -0.088], 0.012, 2, { pair: true, k: 0.003 }),
       ...ears,
       { a: [0.08, 0.17, -0.02], b: [0.13, 0.08, -0.07], ra: 0.034, rb: 0.036, c: 0, pair: true, k: 0.02 },
       { a: [0.06, 0.05, -0.04], b: [0.085, 0.045, -0.14], ra: 0.042, rb: 0.044, c: 0, pair: true, k: 0.02 },
     ],
-    palette: [{ c: body, r: 0.95 }, { c: '#e0cda8', r: 0.95 }, { c: '#141216', r: 0.3 }],
+    palette: [{ c: body, r: 0.95 }, { c: '#e0cda8', r: 0.95 }],
   };
 };
-const plushes = new Map<string, ReturnType<typeof blobPool>>();
+const plushes = new Map<string, Pool>();
 export function plush(k: Kit, v: number, x: number, y: number, z: number, s = 1, yaw = 0, coarse = false) {
-  const cell = coarse ? 0.046 : k.level === 2 ? 0.02 : 0.026;
-  const key = `${v % 15}|${cell}`;
-  if (!plushes.has(key)) plushes.set(key, blobPool(plushBlob(v % 15), cell));
+  const cell = coarse ? 0.046 : k.by(0.05, 0.04, 0.026, 0.02);
+  const key = `${v % 15}|${k.level}|${cell}`;
+  if (!plushes.has(key)) {
+    // Skin and face made once, then copied.
+    const blob = plushBlob(v % 15);
+    const own = new Kit(k.level);
+    own.stamp(blobPool(blob, cell));
+    eyes(own, blob.limbs, [0.05, 0.305, -0.4], [0.034, 0.295, 0], 0.0135);
+    nose(own, blob.limbs, [0, 0.262, -0.4], [0, 0.258, 0], 0.012);
+    plushes.set(key, own.solid);
+  }
   k.at(x, y, z, () => k.stamp(plushes.get(key)!), 0, yaw, 0, s);
 }
 
 /** A grabber machine, 1.4 x 2.1 x 1.4: a lit glass case heaped with soft toys under a claw. */
 const claw: PropBuilder = (k, p) => {
   const c = p.color ?? '#8a2a78';
+  if (k.level < 0) {
+    k.look({ c, r: 0.4 }).block(1.38, 0.78, 1.38, 0, 0, 0, 0).block(1.4, 0.26, 1.4, 0, 1.84, 0, 0);
+    for (const y of [0, PI / 2, PI, PI * 1.5]) k.at(0, 0, 0, () => k.look({ c: '#ffffff', r: 0.5, uv: tile('row-toys') }).panel(1.3, 0.5, 0, 1.04, -0.6).look({ c: '#fff', e: 1.2, uv: tile('marquee-claw') }).panel(1.2, 0.2, 0, 1.97, -0.705), 0, y);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.look({ c, r: 0.35 }).block(0.08, 1.06, 0.08, sx * 0.65, 0.78, sz * 0.65, 0);
+    return;
+  }
   k.look({ c, r: 0.4 }).block(1.38, 0.78, 1.38, 0, 0, 0, 0.05);
   k.look({ c: INK, r: 0.6 }).block(1.4, 0.08, 1.4, 0, 0, 0, 0.01);
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.look({ c, r: 0.35 }).block(0.09, 1.06, 0.09, sx * 0.64, 0.78, sz * 0.64, 0.02);
@@ -200,7 +209,7 @@ const claw: PropBuilder = (k, p) => {
   k.look({ c: '#c8e0f0', r: 0.05, a: 0.13 }).box(1.26, 1.04, 1.26, 0, 1.31, 0, 0);
   // The heap of prizes and the claw.
   k.look({ c: '#3a2a50', r: 0.9 }).lathe([[0.6, 0], [0.5, 0.1], [0, 0.16]], 10, 0, 0.79, 0);
-  for (let i = 0; i < [5, 8, 11][k.level]; i++) {
+  for (let i = 0; i < k.by(0, 5, 8, 11); i++) {
     const a = i * 2.4;
     const r = 0.16 + 0.32 * pick(i, 3);
     plush(k, i, Math.cos(a) * r, 0.83 + (0.48 - r) * 0.3, Math.sin(a) * r, 0.75, a, true);

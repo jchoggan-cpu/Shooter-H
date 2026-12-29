@@ -17,20 +17,20 @@ export const GAMES = ['comet', 'bricks', 'snail', 'worm', 'race', 'jelly', 'land
 export type GameId = (typeof GAMES)[number];
 /** The invented games' names, as lettered on their marquees. */
 export const GAME_NAMES: Record<GameId, string> = {
-  comet: 'COMET DODGE',
-  bricks: 'BRICK BAKERY',
-  snail: 'SNAIL DERBY',
-  worm: 'NOODLE WORM',
-  race: 'TURBO TROLLEY',
-  jelly: 'JELLY HOP',
-  lander: 'SOFT LANDING',
-  fish: 'POND PATROL',
+  comet: 'MIND THAT COMET',
+  bricks: 'BUNS & BRICKS',
+  snail: 'SNAIL SATURDAY',
+  worm: 'OODLE NOODLE',
+  race: 'WONKY TROLLEY',
+  jelly: 'WIBBLE UP',
+  lander: 'PLOP ON THE MOON',
+  fish: 'OI! FISH!',
 };
 
 const SIZES: Record<string, [number, number]> = {
   ...Object.fromEntries(GAMES.map((g) => [`game-${g}`, [FRAME_W * 4, FRAME_H]])),
-  ...Object.fromEntries(GAMES.map((g) => [`marquee-${g}`, [320, 80]])),
-  ...Object.fromEntries(['whack', 'claw', 'hoops', 'dance', 'puck', 'pinball'].map((g) => [`marquee-${g}`, [320, 80]])),
+  ...Object.fromEntries(GAMES.map((g) => [`marquee-${g}`, [256, 64]])),
+  ...Object.fromEntries(['whack', 'claw', 'hoops', 'dance', 'puck', 'pinball'].map((g) => [`marquee-${g}`, [256, 64]])),
   ...Object.fromEntries([0, 1, 2, 3].map((i) => [`film${i}`, [192, 288]])),
   ...Object.fromEntries([0, 1, 2, 3].map((i) => [`ad${i}`, [192, 288]])),
   ...Object.fromEntries(['noodles', 'pizza', 'tacos', 'icecream', 'pretzels', 'bakery', 'cinema'].map((i) => [`menu-${i}`, [320, 160]])),
@@ -38,6 +38,10 @@ const SIZES: Record<string, [number, number]> = {
   ...Object.fromEntries([0, 1, 2, 3].map((i) => [`scene${i}`, [160, 200]])),
   ...Object.fromEntries([0, 1, 2, 3, 4, 5, 6, 7].map((i) => [`cover${i}`, [96, 96]])),
   ...Object.fromEntries([0, 1, 2].map((i) => [`tv${i}`, [240, 136]])),
+  ...Object.fromEntries(['shoes', 'books', 'records', 'toys', 'balls', 'jars', 'gadgets', 'hats', 'bread', 'folded', 'mixed'].map((i) => [`row-${i}`, [504, 104]])),
+  'row-clothes': [504, 200],
+  ...Object.fromEntries([0, 1, 2, 3].map((i) => [`side${i}`, [128, 256]])),
+  pit: [256, 128],
   carpet: [256, 256],
   dancefloor: [192, 192],
   puckTable: [320, 160],
@@ -48,11 +52,8 @@ const SIZES: Record<string, [number, number]> = {
   comb: [256, 64],
   keys: [320, 64],
   register: [96, 64],
-  sale: [256, 96],
-  ribbon: [256, 64],
   directory: [192, 288],
   popcorn: [128, 128],
-  weave: [128, 128],
 };
 
 export type TileId = string;

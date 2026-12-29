@@ -194,7 +194,7 @@ const MARQUEE: Record<string, [string, string, string]> = {
   puck: ['#123a7a', '#ffffff', '#ff5a5a'],
   pinball: ['#3a1050', '#ffcf3a', '#ff5a8a'],
 };
-const TITLE: Record<string, string> = { ...GAME_NAMES, whack: 'DAISY BONK', claw: 'GRABBY CRAB', hoops: 'HOOP LOOP', dance: 'WIGGLE FLOOR', puck: 'GLIDE PUCK', pinball: 'MOON MARBLE' };
+const TITLE: Record<string, string> = { ...GAME_NAMES, whack: 'BOP THAT DAISY', claw: 'PINCHY PETE', hoops: 'NEARLY IN!', dance: 'WIGGLY KNEES', puck: 'SLIDY DISC', pinball: 'MARBLE MAYHAP' };
 
 function marquee(c: C, id: string, w: number, h: number) {
   const [bg, fg, hi] = MARQUEE[id];
@@ -337,8 +337,8 @@ const FILMS: ((c: C, w: number, h: number) => void)[] = [
     dot(c, '#f4ecd0', w * 0.62, 92, 44);
     poly(c, '#0a0f20', 0, h, 0, 200, 50, 168, 96, 204, 140, 176, w, 210, w, h);
     dot(c, '#0a0f20', 66, 168, 12, 18);
-    outlined(c, 'THE LAST', w / 2, 26, 24, '#ffe8b0', '#0d1a40', w - 16);
-    outlined(c, 'LIGHTHOUSE', w / 2, 250, 26, '#ffe8b0', '#0d1a40', w - 16);
+    outlined(c, 'WHO LEFT THE', w / 2, 26, 24, '#ffe8b0', '#0d1a40', w - 16);
+    outlined(c, 'MOON ON?', w / 2, 250, 30, '#ffe8b0', '#0d1a40', w - 16);
   },
   (c, w, h) => {
     grad(c, w, h, '#f0b03a', '#d8502a');
@@ -348,8 +348,8 @@ const FILMS: ((c: C, w: number, h: number) => void)[] = [
     dot(c, '#111', w / 2 - 16, 142, 6);
     dot(c, '#111', w / 2 + 16, 142, 6);
     dot(c, '#111', w / 2, 160, 9, 6);
-    outlined(c, 'SERGEANT', w / 2, 34, 28, '#fff', '#7a1a10', w - 16);
-    outlined(c, 'BISCUIT', w / 2, 252, 38, '#fff', '#7a1a10', w - 16);
+    outlined(c, 'SIR CRUMBLY', w / 2, 34, 28, '#fff', '#7a1a10', w - 16);
+    outlined(c, 'BEAR', w / 2, 252, 38, '#fff', '#7a1a10', w - 16);
   },
   (c, w, h) => {
     grad(c, w, h, '#0a3a3a', '#0f6a5a', '#0a2020');
@@ -361,8 +361,8 @@ const FILMS: ((c: C, w: number, h: number) => void)[] = [
       c.stroke();
     }
     dot(c, '#d8fff0', w / 2, 150, 12);
-    outlined(c, 'SPIRAL', w / 2, 32, 38, '#c8ffe8', '#06201c', w - 16);
-    text(c, 'mind the middle', w / 2, 262, 17, '#c8ffe8', w - 16, PLAIN_F);
+    outlined(c, 'ROUND & ROUND', w / 2, 32, 30, '#c8ffe8', '#06201c', w - 16);
+    text(c, 'and round again', w / 2, 262, 17, '#c8ffe8', w - 16, PLAIN_F);
   },
   (c, w, h) => {
     grad(c, w, h, '#f4d8e0', '#e88aa8');
@@ -372,7 +372,7 @@ const FILMS: ((c: C, w: number, h: number) => void)[] = [
       dot(c, '#2a1420', x - 7, y - 4, 3);
       dot(c, '#2a1420', x + 7, y - 4, 3);
     }
-    outlined(c, 'SIX SILLY', w / 2, 30, 28, '#8a1a4a', '#fff', w - 16);
+    outlined(c, 'MY SIX DAFT', w / 2, 30, 28, '#8a1a4a', '#fff', w - 16);
     outlined(c, 'COUSINS', w / 2, 252, 32, '#8a1a4a', '#fff', w - 16);
   },
 ];
@@ -421,13 +421,13 @@ const ADS: ((c: C, w: number, h: number) => void)[] = [
 ];
 
 const MENUS: Record<string, [string, string, string[]]> = {
-  noodles: ['SLURP HOUSE', '#d9682a', ['Curly bowl', 'Extra curly bowl', 'Broth & bits', 'Tiny dumplings']],
-  pizza: ['BIG WEDGE', '#c83a4a', ['Plain wedge', 'Mushroom wedge', 'Very big wedge', 'Garlic knots']],
-  tacos: ['TACO COMET', '#3f9a5a', ['Crunchy one', 'Soft one', 'Bean blast', 'Lime fizz']],
-  icecream: ['SCOOP LOOP', '#d8517f', ['One scoop', 'Two scoops', 'Too many scoops', 'Sprinkles']],
-  pretzels: ['TWISTY KNOT', '#d99a2b', ['Salty twist', 'Cinnamon twist', 'Cheese dip', 'Lemonade']],
-  bakery: ['CRUMB CORNER', '#c87a3a', ['Sticky bun', 'Jam tart', 'Cake of the day', 'Hot cocoa']],
-  cinema: ['TONIGHT', '#d99a2b', ['The Last Lighthouse', 'Sergeant Biscuit', 'Spiral', 'Six Silly Cousins']],
+  noodles: ['SLURPITY', '#d9682a', ['Curly bowl', 'Extra curly bowl', 'Broth & bits', 'Tiny dumplings']],
+  pizza: ['OODLES OF CHEESE', '#c83a4a', ['Plain wedge', 'Mushroom wedge', 'Very big wedge', 'Garlic knots']],
+  tacos: ['CRUNCHABOO', '#3f9a5a', ['Crunchy one', 'Soft one', 'Bean blast', 'Lime fizz']],
+  icecream: ['DRIPPITY SCOOP', '#d8517f', ['One scoop', 'Two scoops', 'Too many scoops', 'Sprinkles']],
+  pretzels: ['KNOTTY NELL', '#d99a2b', ['Salty twist', 'Cinnamon twist', 'Cheese dip', 'Lemonade']],
+  bakery: ['CRUMB & DOLLOP', '#c87a3a', ['Sticky bun', 'Jam tart', 'Cake of the day', 'Hot cocoa']],
+  cinema: ['TONIGHT', '#d99a2b', ['Who Left the Moon On?', 'Sir Crumbly Bear', 'Round & Round', 'My Six Daft Cousins']],
 };
 function menu(c: C, id: string, w: number, h: number) {
   const [name, col, lines] = MENUS[id];
@@ -481,7 +481,229 @@ function cover(c: C, i: number, w: number, h: number) {
   fill(c, b, 10, 9, 50, 6);
 }
 
+const SHOP_COLOURS = ['#b8453c', '#c98a2e', '#3f7f58', '#3c6a9c', '#8a4f86', '#c9b68a', '#4f9a98', '#c4668a'];
+const hue = (i: number, s: number) => SHOP_COLOURS[Math.floor(hash(i * 3.1 + s) * 8) % 8];
+const shine = (c: C, x: number, y: number, r: number) => dot(c, 'rgba(255,255,255,.35)', x - r * 0.35, y - r * 0.35, r * 0.28);
+/**
+ * A stretch of shelf as seen from across the shop: goods standing in the shade with a price strip below. Stands in for
+ * the modelled goods from afar and on the low tier.
+ */
+function row(c: C, theme: string, w: number, h: number) {
+  grad(c, w, h, '#0f0a07', '#2a1c12');
+  const y = h - 9;
+  const each = (step: number, f: (x: number, i: number) => void) => {
+    for (let i = 0; i < Math.floor(w / step); i++) if (hash(i * 7.3 + step) > 0.08) f((i + 0.5) * (w / Math.floor(w / step)), i);
+  };
+  const shoeAt = (x: number, k: string) => {
+    poly(c, k, x - 17, y - 5, x - 17, y - 27, x - 4, y - 27, x + 3, y - 17, x + 16, y - 13, x + 18, y - 5);
+    fill(c, '#d8d0c0', x - 18, y - 6, 37, 6);
+    c.strokeStyle = 'rgba(255,255,255,.7)';
+    c.lineWidth = 2;
+    c.beginPath();
+    c.moveTo(x - 2, y - 21);
+    c.lineTo(x - 8, y - 17);
+    c.moveTo(x + 4, y - 17);
+    c.lineTo(x - 2, y - 13);
+    c.stroke();
+  };
+  const jarAt = (x: number, i: number, top: number) => {
+    fill(c, hue(i, 2), x - 14, y - top + 14, 28, top - 14);
+    for (let q = 0; q < 9; q++) dot(c, 'rgba(255,255,255,.22)', x - 10 + hash(i + q) * 20, y - 6 - hash(q + i * 2) * (top - 26), 3);
+    fill(c, 'rgba(220,240,245,.28)', x - 14, y - top + 8, 5, top - 8);
+    fill(c, '#a8803c', x - 13, y - top, 26, 9);
+  };
+  switch (theme) {
+    case 'shoes':
+      each(46, (x, i) => shoeAt(x, hue(Math.floor(i / 2), 1)));
+      break;
+    case 'books':
+      for (let x = 2, i = 0; x < w - 8; i++) {
+        const bw = 8 + hash(i) * 9;
+        const bh = 62 + hash(i + 40) * 26;
+        if (hash(i + 90) > 0.07) {
+          fill(c, hue(i, 5), x, y - bh, bw - 1, bh);
+          fill(c, 'rgba(255,235,190,.55)', x + 1, y - bh + 10, bw - 3, 3);
+          fill(c, 'rgba(0,0,0,.3)', x + bw - 3, y - bh, 2, bh);
+        }
+        x += bw;
+      }
+      break;
+    case 'toys':
+      each(52, (x, i) => {
+        const k = ['#a8703f', '#c890a8', '#8098b8', '#b8a060', '#80a07c'][i % 5];
+        if (i % 4 === 3) {
+          fill(c, hue(i, 3), x - 19, y - 50, 38, 50);
+          star(c, '#ffe08a', x, y - 25, 14);
+          return;
+        }
+        for (const s of [-1, 1]) {
+          dot(c, k, x + s * 10, y - 56, i % 2 ? 5 : 7, i % 2 ? 16 : 7);
+          dot(c, k, x + s * 13, y - 7, 9, 7);
+          dot(c, k, x + s * 16, y - 24, 6, 9);
+        }
+        dot(c, k, x, y - 20, 17, 19);
+        dot(c, '#e0cda8', x, y - 18, 10, 12);
+        dot(c, k, x, y - 46, 15, 14);
+        dot(c, '#e0cda8', x, y - 42, 7, 5);
+        dot(c, '#18110f', x, y - 44, 2.4);
+        for (const s of [-1, 1]) dot(c, '#18110f', x + s * 6, y - 50, 2.4);
+      });
+      break;
+    case 'balls':
+      each(62, (x, i) => {
+        const k = ['#c8662a', '#d8d4ca', '#b83a34', '#c8b83a', '#3a6ab0'][i % 5];
+        dot(c, k, x, y - 28, 28);
+        c.strokeStyle = 'rgba(20,10,8,.6)';
+        c.lineWidth = 2.5;
+        c.beginPath();
+        c.arc(x - 20, y - 28, 26, -0.8, 0.8);
+        c.moveTo(x - 27, y - 32);
+        c.lineTo(x + 27, y - 24);
+        c.stroke();
+        shine(c, x, y - 28, 26);
+      });
+      break;
+    case 'records':
+      each(74, (x, i) => {
+        c.save();
+        c.translate(x - 33, y - 68);
+        c.scale(66 / 96, 66 / 96);
+        cover(c, (i * 3) % 8, 96, 96);
+        c.restore();
+      });
+      break;
+    case 'gadgets':
+      each(54, (x, i) => {
+        if (i % 3 === 0) {
+          fill(c, '#33373e', x - 21, y - 38, 42, 34);
+          fill(c, '#58b8d0', x - 17, y - 34, 34, 24);
+          fill(c, '#d0f0f8', x - 13, y - 28, 16, 4);
+        } else if (i % 3 === 1) {
+          fill(c, '#c8c8c4', x - 11, y - 46, 22, 46);
+          fill(c, '#58e098', x - 11, y - 38, 22, 4);
+        } else {
+          c.strokeStyle = hue(i, 4);
+          c.lineWidth = 6;
+          c.beginPath();
+          c.arc(x, y - 24, 17, Math.PI, 0);
+          c.stroke();
+          dot(c, hue(i, 4), x - 17, y - 18, 7, 11);
+          dot(c, hue(i, 4), x + 17, y - 18, 7, 11);
+        }
+      });
+      break;
+    case 'hats':
+      each(66, (x, i) => {
+        const k = hue(i, 6);
+        if (i % 2) {
+          dot(c, k, x, y - 5, 29, 6);
+          poly(c, k, x - 17, y - 6, x - 14, y - 27, x + 14, y - 27, x + 17, y - 6);
+          fill(c, 'rgba(0,0,0,.4)', x - 17, y - 13, 34, 6);
+        } else {
+          c.strokeStyle = k;
+          c.lineWidth = 4;
+          c.beginPath();
+          c.arc(x, y - 34, 13, Math.PI, 0);
+          c.stroke();
+          poly(c, k, x - 20, y - 36, x + 20, y - 36, x + 25, y - 2, x - 25, y - 2);
+          fill(c, '#d8b050', x - 4, y - 32, 8, 6);
+        }
+      });
+      break;
+    case 'bread':
+      each(50, (x, i) => {
+        const k = ['#c08a4a', '#a86a34', '#d8a868'][i % 3];
+        dot(c, k, x, y - 13, 22, 14);
+        c.strokeStyle = 'rgba(255,235,190,.6)';
+        c.lineWidth = 3;
+        c.beginPath();
+        for (const d of [-9, 0, 9]) {
+          c.moveTo(x + d - 3, y - 20);
+          c.lineTo(x + d + 4, y - 10);
+        }
+        c.stroke();
+      });
+      break;
+    case 'folded':
+      each(66, (x, i) => {
+        for (let j = 0; j < 5; j++) {
+          fill(c, hue(i + j, 7), x - 27, y - 13 - j * 13, 54, 12);
+          fill(c, 'rgba(0,0,0,.35)', x - 27, y - 3 - j * 13, 54, 2);
+        }
+      });
+      break;
+    case 'clothes':
+      for (let i = 0; i < 26; i++) {
+        const x = 10 + i * 19;
+        const k = hue(Math.floor(i / 2), 8);
+        const l = 120 + hash(Math.floor(i / 3)) * 60;
+        poly(c, k, x + 2, 8, x + 16, 16, x + 21, 40, x + 18, l, x - 2, l + 5, x - 4, 40, x - 2, 14);
+        fill(c, 'rgba(0,0,0,.35)', x + 14, 18, 4, l - 18);
+        fill(c, 'rgba(255,255,255,.14)', x, 18, 3, l - 18);
+      }
+      return;
+    case 'jars':
+      each(40, (x, i) => jarAt(x, i, 56 + (i % 3) * 8));
+      break;
+    default:
+      each(42, (x, i) => {
+        if (i % 3 === 0) jarAt(x, i, 58);
+        else if (i % 3 === 1) {
+          fill(c, hue(i, 1), x - 16, y - 58, 32, 58);
+          fill(c, 'rgba(255,245,220,.8)', x - 12, y - 46, 24, 16);
+        } else {
+          fill(c, hue(i, 9), x - 9, y - 44, 18, 44);
+          fill(c, hue(i, 9), x - 4, y - 66, 8, 24);
+          fill(c, 'rgba(255,245,220,.8)', x - 9, y - 32, 18, 14);
+        }
+      });
+  }
+  fill(c, 'rgba(0,0,0,.35)', 0, 0, w, 8);
+  fill(c, '#6b4a30', 0, h - 9, w, 9);
+  for (let i = 0; i < 9; i++) fill(c, '#d8c890', 16 + i * 58, h - 8, 26, 7);
+}
+
+/** Cabinet side art: a planet, a racing stripe, a wave of noodles, a burst. */
+function sideArt(c: C, i: number, w: number, h: number) {
+  const [a, b, d] = [['#1c1650', '#59d8f0', '#ff9a3c'], ['#7a2030', '#ffd27a', '#ff6fa0'], ['#14482a', '#ffe08a', '#59f0c0'], ['#3a1a66', '#ff6fd0', '#ffe14a']][i];
+  grad(c, w, h, a, '#0c0a16');
+  if (i === 0) {
+    for (let k = 0; k < 22; k++) dot(c, '#fff', hash(k) * w, hash(k + 30) * h, 1.4);
+    dot(c, d, w * 0.6, h * 0.36, 32);
+    dot(c, 'rgba(0,0,0,.25)', w * 0.72, h * 0.4, 24);
+    c.strokeStyle = b;
+    c.lineWidth = 6;
+    c.beginPath();
+    c.ellipse(w * 0.6, h * 0.36, 54, 13, -0.35, 0, TAU);
+    c.stroke();
+    poly(c, b, 22, h * 0.86, 44, h * 0.66, 58, h * 0.9);
+  } else if (i === 1) for (let k = 0; k < 4; k++) poly(c, k % 2 ? b : d, 0, h * (0.5 + k * 0.13), w, h * (0.2 + k * 0.13), w, h * (0.27 + k * 0.13), 0, h * (0.57 + k * 0.13));
+  else if (i === 2) {
+    c.lineWidth = 11;
+    for (let k = 0; k < 5; k++) {
+      c.strokeStyle = k % 2 ? b : d;
+      c.beginPath();
+      for (let x = -8; x <= w + 8; x += 6) c.lineTo(x, h * (0.25 + k * 0.13) + Math.sin(x * 0.07 + k) * 17);
+      c.stroke();
+    }
+  } else {
+    star(c, b, w / 2, h * 0.42, 58, 11, 0.55);
+    star(c, d, w / 2, h * 0.42, 34, 11, 0.55);
+    for (let k = 0; k < 6; k++) dot(c, k % 2 ? b : d, 16 + k * 19, h * (0.76 + 0.1 * hash(k)), 7);
+  }
+}
+
 const OTHER: Record<string, (c: C, w: number, h: number) => void> = {
+  pit(c, w, h) {
+    fill(c, '#2a3f58', 0, 0, w, h);
+    const k = ['#b8453c', '#3c78ac', '#d0a434', '#4f9a5a', '#c4668a'];
+    for (let j = 0; j < 5; j++)
+      for (let i = 0; i < 10; i++) {
+        const [x, y] = [((i + (j % 2) * 0.5) * w) / 9.5, 14 + j * 26];
+        dot(c, k[Math.floor(hash(i + j * 11) * 5)], x, y, 16);
+        shine(c, x, y, 15);
+      }
+  },
   carpet(c, w, h) {
     fill(c, '#1a1430', 0, 0, w, h);
     const k = ['#c83a8a', '#2f9ab0', '#d8a02a', '#6a4ac0'];
@@ -662,7 +884,9 @@ function paintTile(c: C, id: string, w: number, h: number) {
       for (let y = 0; y < FRAME_H; y += 3) c.fillRect(0, y, FRAME_W, 1);
       c.restore();
     }
-  } else if (id.startsWith('marquee-')) marquee(c, arg, w, h);
+  } else if (id.startsWith('row-')) row(c, arg, w, h);
+  else if (kind === 'side') sideArt(c, +arg, w, h);
+  else if (id.startsWith('marquee-')) marquee(c, arg, w, h);
   else if (id.startsWith('menu-')) menu(c, arg, w, h);
   else if (id.startsWith('icon-')) {
     fill(c, '#1c1618', 0, 0, w, h);
@@ -675,14 +899,22 @@ function paintTile(c: C, id: string, w: number, h: number) {
   else OTHER[id](c, w, h);
 }
 
-/** The sheet as a texture, `size` pixels square (halved on phones). */
-export function paintAtlas(size: number): CanvasTexture {
+/** The picture sheet: plain grey at once, painted a tile per `next()` (a few milliseconds each), shown when done. */
+export function paintAtlas(size: number): { texture: CanvasTexture; paint: Generator<void> } {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const c = canvas.getContext('2d')!;
   const k = size / ATLAS_SIZE;
   c.scale(k, k);
   fill(c, '#808080', 0, 0, ATLAS_SIZE, ATLAS_SIZE);
+  fill(c, '#ffffff', 0, ATLAS_SIZE - WHITE_PX, WHITE_PX, WHITE_PX);
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  texture.anisotropy = 4;
+  return { texture, paint: paintTiles(c, texture) };
+}
+
+function* paintTiles(c: CanvasRenderingContext2D, texture: CanvasTexture): Generator<void> {
   for (const [id, [x, y, w, h]] of Object.entries(TILES)) {
     c.save();
     c.translate(x, y);
@@ -691,10 +923,7 @@ export function paintAtlas(size: number): CanvasTexture {
     c.clip();
     paintTile(c, id, w, h);
     c.restore();
+    yield;
   }
-  fill(c, '#ffffff', 0, ATLAS_SIZE - WHITE_PX, WHITE_PX, WHITE_PX);
-  const t = new CanvasTexture(canvas);
-  t.colorSpace = SRGBColorSpace;
-  t.anisotropy = 4;
-  return t;
+  texture.needsUpdate = true;
 }

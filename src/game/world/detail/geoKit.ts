@@ -36,103 +36,250 @@ export const FX = { none: 0, strip: 1, flicker: 2, chase: 10, chaseSteps: 32 } a
 
 export const PLAIN: Look = { c: '#ffffff', r: 0.7, m: 0, e: 0, a: 1, fx: 0 };
 
-/** Growable vertex pool with two index lists: always drawn (and met by paint), and close-up only. */
+type Numbers = Float32Array | Int8Array | Uint8Array | Uint16Array | Uint32Array;
+
+/** A typed array that grows by doubling, so building thousands of props leaves little rubbish behind. */
+class Grow<A extends Numbers> {
+  n = 0;
+  constructor(private a: A) {}
+  /** Makes room for `k` more and returns the array to write into, from index `n` on. */
+  room(k: number): A {
+    if (this.n + k > this.a.length) {
+      const bigger = new (this.a.constructor as new (n: number) => A)(Math.max(this.a.length * 2, this.n + k));
+      bigger.set(this.a.subarray(0, this.n) as never);
+      this.a = bigger;
+    }
+    return this.a;
+  }
+  get view(): A {
+    return this.a.subarray(0, this.n) as A;
+  }
+  /** Its own copy, exactly as long as needed. */
+  copy(): A {
+    return this.a.slice(0, this.n) as A;
+  }
+}
+
+const byte = (v: number) => (v <= 0 ? 0 : v >= 1 ? 255 : Math.round(v * 255));
+const signed = (v: number) => Math.round(Math.max(-1, Math.min(1, v)) * 127);
+
+/**
+ * Growable vertex pool with three index lists: always drawn (and met by paint); close-up only; and seen from afar only
+ * (a picture standing in for the close-up goods). 28 bytes a vertex, in the form the graphics card takes.
+ */
 export class Pool {
-  pos: number[] = [];
-  nor: number[] = [];
-  col: number[] = [];
-  uv: number[] = [];
-  surf: number[] = [];
-  base: number[] = [];
-  fine: number[] = [];
+  private readonly p = new Grow(new Float32Array(96));
+  private readonly n = new Grow(new Int8Array(128));
+  private readonly c = new Grow(new Uint8Array(128));
+  private readonly t = new Grow(new Uint16Array(64));
+  private readonly s = new Grow(new Uint8Array(128));
+  private readonly b = new Grow(new Uint32Array(96));
+  private readonly f = new Grow(new Uint32Array(8));
+  private readonly d = new Grow(new Uint32Array(8));
   /** Vertices of mere light (halos, pools on the floor): seen, never hit. */
   readonly airy = new Set<number>();
 
-  get vertices() {
-    return this.pos.length / 3;
+  /** Positions, 3 a vertex. */
+  get pos() {
+    return this.p.view;
   }
+  /** Normals, 4 a vertex (the last unused), -127..127. */
+  get nor() {
+    return this.n.view;
+  }
+  /** Square roots of the linear colour, and opacity: 4 a vertex, 0..255. */
+  get col() {
+    return this.c.view;
+  }
+  /** Picture place, 2 a vertex, 0..65535. */
+  get uv() {
+    return this.t.view;
+  }
+  /** Roughness, metalness, glow, animation: 4 a vertex. */
+  get surf() {
+    return this.s.view;
+  }
+  get base() {
+    return this.b.view;
+  }
+  get fine() {
+    return this.f.view;
+  }
+  get distant() {
+    return this.d.view;
+  }
+  get vertices() {
+    return this.p.n / 3;
+  }
+  /** Triangles of the full close-up model. */
   get triangles() {
-    return (this.base.length + this.fine.length) / 3;
+    return (this.b.n + this.f.n) / 3;
+  }
+  /** Triangles of the model seen from afar. */
+  get farTriangles() {
+    return (this.b.n + this.d.n) / 3;
+  }
+
+  /** Adds a vertex; returns its index. Colours are square roots (0..1); `rough`, `metal` 0..1; `glow` 0..8. */
+  vertex(x: number, y: number, z: number, nx: number, ny: number, nz: number, r: number, g: number, b: number, a: number, u: number, v: number, rough: number, metal: number, glow: number, fx: number): number {
+    const p = this.p.room(3);
+    const i = this.p.n;
+    p[i] = x;
+    p[i + 1] = y;
+    p[i + 2] = z;
+    this.p.n += 3;
+    const n = this.n.room(4);
+    const j = this.n.n;
+    n[j] = signed(nx);
+    n[j + 1] = signed(ny);
+    n[j + 2] = signed(nz);
+    n[j + 3] = 0;
+    this.n.n += 4;
+    const c = this.c.room(4);
+    c[j] = byte(r);
+    c[j + 1] = byte(g);
+    c[j + 2] = byte(b);
+    c[j + 3] = byte(a);
+    this.c.n += 4;
+    const s = this.s.room(4);
+    s[j] = byte(rough);
+    s[j + 1] = byte(metal);
+    s[j + 2] = byte(glow / 8);
+    s[j + 3] = fx;
+    this.s.n += 4;
+    const t = this.t.room(2);
+    t[this.t.n] = Math.round(u * 65535);
+    t[this.t.n + 1] = Math.round(v * 65535);
+    this.t.n += 2;
+    return i / 3;
+  }
+
+  /** Adds a triangle to a list: always drawn, close-up only, or from afar only. */
+  face(a: number, b: number, c: number, when: 'base' | 'fine' | 'distant' = 'base'): void {
+    const g = when === 'base' ? this.b : when === 'fine' ? this.f : this.d;
+    const t = g.room(3);
+    t[g.n] = a;
+    t[g.n + 1] = b;
+    t[g.n + 2] = c;
+    g.n += 3;
   }
 
   /** Appends another pool moved by `m` (rotation, translation and uniform scale); `close`: all of it close-up only. */
-  append(o: Pool, m: Matrix4, close = false): void {
+  append(o: Pool, m?: Matrix4, close = false): void {
     const at = this.vertices;
-    const e = m.elements;
-    const s = Math.hypot(e[0], e[1], e[2]) || 1;
-    for (let i = 0; i < o.pos.length; i += 3) {
-      const x = o.pos[i];
-      const y = o.pos[i + 1];
-      const z = o.pos[i + 2];
-      this.pos.push(e[0] * x + e[4] * y + e[8] * z + e[12], e[1] * x + e[5] * y + e[9] * z + e[13], e[2] * x + e[6] * y + e[10] * z + e[14]);
-      const a = o.nor[i];
-      const b = o.nor[i + 1];
-      const c = o.nor[i + 2];
-      this.nor.push((e[0] * a + e[4] * b + e[8] * c) / s, (e[1] * a + e[5] * b + e[9] * c) / s, (e[2] * a + e[6] * b + e[10] * c) / s);
+    const count = o.vertices;
+    const src = o.pos;
+    const p = this.p.room(src.length);
+    const n = this.n.room(count * 4);
+    if (m) {
+      const e = m.elements;
+      const s = Math.hypot(e[0], e[1], e[2]) || 1;
+      const nor = o.nor;
+      for (let i = 0, q = this.p.n, k = this.n.n; i < src.length; i += 3, q += 3, k += 4) {
+        const x = src[i];
+        const y = src[i + 1];
+        const z = src[i + 2];
+        p[q] = e[0] * x + e[4] * y + e[8] * z + e[12];
+        p[q + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
+        p[q + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+        const j = (i / 3) * 4;
+        n[k] = Math.round((e[0] * nor[j] + e[4] * nor[j + 1] + e[8] * nor[j + 2]) / s);
+        n[k + 1] = Math.round((e[1] * nor[j] + e[5] * nor[j + 1] + e[9] * nor[j + 2]) / s);
+        n[k + 2] = Math.round((e[2] * nor[j] + e[6] * nor[j + 1] + e[10] * nor[j + 2]) / s);
+        n[k + 3] = 0;
+      }
+    } else {
+      p.set(src, this.p.n);
+      n.set(o.nor, this.n.n);
     }
-    for (const v of o.col) this.col.push(v);
-    for (const v of o.uv) this.uv.push(v);
-    for (const v of o.surf) this.surf.push(v);
-    for (const v of o.base) (close ? this.fine : this.base).push(v + at);
-    for (const v of o.fine) this.fine.push(v + at);
+    this.p.n += src.length;
+    this.n.n += count * 4;
+    this.c.room(count * 4).set(o.col, this.c.n);
+    this.c.n += count * 4;
+    this.s.room(count * 4).set(o.surf, this.s.n);
+    this.s.n += count * 4;
+    this.t.room(count * 2).set(o.uv, this.t.n);
+    this.t.n += count * 2;
+    const index = (from: Uint32Array, to: Grow<Uint32Array>) => {
+      const t = to.room(from.length);
+      for (let i = 0; i < from.length; i++) t[to.n + i] = from[i] + at;
+      to.n += from.length;
+    };
+    index(o.base, close ? this.f : this.b);
+    index(o.fine, this.f);
+    index(o.distant, this.d);
+    for (const v of o.airy) this.airy.add(v + at);
   }
 
-  /** Only the always-drawn triangles, without the vertices nothing else needs: the version seen from afar. */
+  /** append, returning the pool. */
+  appended(o: Pool, m?: Matrix4): this {
+    this.append(o, m);
+    return this;
+  }
+
+  /** The model seen from afar: without the close-up parts (nor their vertices), with their stand-in pictures. */
   afar(): Pool {
     const out = new Pool();
-    const to = new Map<number, number>();
-    for (const v of this.base) {
-      let at = to.get(v);
-      if (at === undefined) {
-        to.set(v, (at = out.vertices));
-        for (let k = 0; k < 3; k++) {
-          out.pos.push(this.pos[v * 3 + k]);
-          out.nor.push(this.nor[v * 3 + k]);
-        }
-        out.uv.push(this.uv[v * 2], this.uv[v * 2 + 1]);
-        for (let k = 0; k < 4; k++) {
-          out.col.push(this.col[v * 4 + k]);
-          out.surf.push(this.surf[v * 4 + k]);
-        }
+    const to = new Int32Array(this.vertices).fill(-1);
+    const [pos, nor, col, uv, surf] = [this.pos, this.nor, this.col, this.uv, this.surf];
+    const at = (v: number) => {
+      if (to[v] < 0) {
+        const [i, j, k] = [v * 3, v * 4, v * 2];
+        to[v] = out.vertex(pos[i], pos[i + 1], pos[i + 2], nor[j] / 127, nor[j + 1] / 127, nor[j + 2] / 127, col[j] / 255, col[j + 1] / 255, col[j + 2] / 255, col[j + 3] / 255, uv[k] / 65535, uv[k + 1] / 65535, surf[j] / 255, surf[j + 1] / 255, (surf[j + 2] / 255) * 8, surf[j + 3]);
       }
-      out.base.push(at);
-    }
+      return to[v];
+    };
+    for (const list of [this.base, this.distant]) for (let i = 0; i < list.length; i += 3) out.face(at(list[i]), at(list[i + 1]), at(list[i + 2]));
     return out;
   }
 
-  /** The pool as a compact buffer geometry, close-up parts included. */
+  /** The close-up model as a buffer geometry. */
   geometry(): BufferGeometry {
     const g = new BufferGeometry();
-    const n = this.vertices;
-    const nor = new Int8Array(n * 4);
-    const col = new Uint8Array(n * 4);
-    const surf = new Uint8Array(n * 4);
-    for (let i = 0; i < n; i++) {
-      for (let k = 0; k < 3; k++) nor[i * 4 + k] = Math.round(Math.max(-1, Math.min(1, this.nor[i * 3 + k])) * 127);
-      for (let k = 0; k < 4; k++) {
-        col[i * 4 + k] = Math.round(Math.max(0, Math.min(1, this.col[i * 4 + k])) * 255);
-        surf[i * 4 + k] = Math.round(Math.max(0, Math.min(255, this.surf[i * 4 + k])));
-      }
-    }
-    g.setAttribute('position', new BufferAttribute(new Float32Array(this.pos), 3));
-    g.setAttribute('normal', new BufferAttribute(nor, 4, true));
-    g.setAttribute('color', new BufferAttribute(col, 4, true));
-    g.setAttribute('uv', new BufferAttribute(new Float32Array(this.uv), 2));
-    g.setAttribute('aSurf', new BufferAttribute(surf, 4, false));
-    const index = this.base.concat(this.fine);
-    g.setIndex(new BufferAttribute(n > 65535 ? new Uint32Array(index) : new Uint16Array(index), 1));
+    g.setAttribute('position', new BufferAttribute(this.p.copy(), 3));
+    g.setAttribute('normal', new BufferAttribute(this.n.copy(), 4, true));
+    g.setAttribute('color', new BufferAttribute(this.c.copy(), 4, true));
+    g.setAttribute('uv', new BufferAttribute(this.t.copy(), 2, true));
+    g.setAttribute('aSurf', new BufferAttribute(this.s.copy(), 4, false));
+    const index = this.vertices > 65535 ? new Uint32Array(this.b.n + this.f.n) : new Uint16Array(this.b.n + this.f.n);
+    index.set(this.base);
+    index.set(this.fine, this.b.n);
+    g.setIndex(new BufferAttribute(index, 1));
     return g;
   }
 
   /** Only what paint and sight meet: the always-drawn triangles (not the glow drawn in the air), positions and normals. */
   proxy(): BufferGeometry {
+    const [base, pos, nor] = [this.base, this.pos, this.nor];
+    const to = new Int32Array(this.vertices).fill(-1);
+    let [v, n] = [0, 0];
+    for (let i = 0; i < base.length; i++) {
+      if (this.airy.has(base[i - (i % 3)])) continue;
+      n++;
+      if (to[base[i]] < 0) to[base[i]] = v++;
+    }
+    const p = new Float32Array(v * 3);
+    const q = new Int8Array(v * 4);
+    to.forEach((t, i) => {
+      if (t < 0) return;
+      p.set(pos.subarray(i * 3, i * 3 + 3), t * 3);
+      q.set(nor.subarray(i * 4, i * 4 + 4), t * 4);
+    });
+    const index = v > 65535 ? new Uint32Array(n) : new Uint16Array(n);
+    let k = 0;
+    for (let i = 0; i < base.length; i++) if (!this.airy.has(base[i - (i % 3)])) index[k++] = to[base[i]];
     const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(new Float32Array(this.pos), 3));
-    g.setAttribute('normal', new BufferAttribute(new Float32Array(this.nor), 3));
-    const solid: number[] = [];
-    for (let i = 0; i < this.base.length; i += 3) if (!this.airy.has(this.base[i])) solid.push(this.base[i], this.base[i + 1], this.base[i + 2]);
-    g.setIndex(solid);
+    g.setAttribute('position', new BufferAttribute(p, 3));
+    g.setAttribute('normal', new BufferAttribute(q, 4, true));
+    g.setIndex(new BufferAttribute(index, 1));
     return g;
+  }
+
+  /** Empties the pool, keeping its memory for the next model. */
+  clear(): this {
+    for (const g of [this.p, this.n, this.c, this.t, this.s, this.b, this.f, this.d]) g.n = 0;
+    this.airy.clear();
+    return this;
   }
 }
 
@@ -150,8 +297,8 @@ function linear(hex: string): [number, number, number] {
 export type P2 = readonly [number, number];
 export type P3 = readonly [number, number, number];
 
-/** How finely things are built: 0 low, 1 medium, 2 high quality tier. */
-export type DetailLevel = 0 | 1 | 2;
+/** How finely things are built: 2 the high quality tier's close-up model, 1 medium's, 0 low's, -1 a bare shell for afar. */
+export type DetailLevel = -1 | 0 | 1 | 2;
 
 /**
  * Draws shapes into a solid and a glass pool. Shapes stand where `at` moved the origin; `look` sets their surface;
@@ -163,7 +310,7 @@ export class Kit {
   private m = new Matrix4();
   private readonly stack: Matrix4[] = [];
   private look_: Look = { ...PLAIN };
-  private close = false;
+  private when: 'base' | 'fine' | 'distant' = 'base';
   private rgb: [number, number, number] = [1, 1, 1];
 
   constructor(readonly level: DetailLevel = 2) {}
@@ -186,11 +333,26 @@ export class Kit {
 
   /** Small goods and trims: drawn only when the camera is near; left out on the low tier. */
   fine(f: () => void): this {
-    if (this.level === 0) return this;
-    const was = this.close;
-    this.close = true;
+    if (this.level <= 0) return this;
+    const was = this.when;
+    this.when = 'fine';
     f();
-    this.close = was;
+    this.when = was;
+    return this;
+  }
+
+  /** What stands in for the close-up goods when they are not drawn: from afar, and always on the low tier. */
+  afar(f: () => void): this {
+    const was = this.when;
+    this.when = this.level <= 0 ? 'base' : 'distant';
+    f();
+    this.when = was;
+    return this;
+  }
+
+  /** Left out of the bare shell. */
+  part(f: () => void): this {
+    if (this.level >= 0) f();
     return this;
   }
 
@@ -199,9 +361,19 @@ export class Kit {
     return this.level < 2 ? this : this.fine(f);
   }
 
+  /** One of four values by how finely this is built: shell, low, medium, high. */
+  by<T>(shell: T, low: T, medium: T, high: T): T {
+    return [shell, low, medium, high][this.level + 1];
+  }
+
+  /** Whether a piece this size (m, its largest or thickest) is left off a shell: far off it would not cover a pixel. */
+  private lost(size: number, least: number): boolean {
+    return this.level < 0 && size < least && this.look_.e < 1.8;
+  }
+
   /** Round segments for this tier. */
   seg(n: number): number {
-    return Math.max(5, Math.round(n * [0.45, 0.62, 1][this.level]));
+    return this.level < 0 ? Math.max(4, Math.min(8, Math.round(n * 0.3))) : Math.max(5, Math.round(n * [0.45, 0.62, 1][this.level]));
   }
 
   private get pool() {
@@ -210,25 +382,35 @@ export class Kit {
 
   /** One vertex in local space; returns its index. */
   v(x: number, y: number, z: number, nx: number, ny: number, nz: number, u = 0.5, w = 0.5): number {
-    const p = this.pool;
     const e = this.m.elements;
-    p.pos.push(e[0] * x + e[4] * y + e[8] * z + e[12], e[1] * x + e[5] * y + e[9] * z + e[13], e[2] * x + e[6] * y + e[10] * z + e[14]);
     const a = e[0] * nx + e[4] * ny + e[8] * nz;
     const b = e[1] * nx + e[5] * ny + e[9] * nz;
     const c = e[2] * nx + e[6] * ny + e[10] * nz;
     const l = Math.hypot(a, b, c) || 1;
-    p.nor.push(a / l, b / l, c / l);
     const k = this.look_;
-    p.col.push(this.rgb[0], this.rgb[1], this.rgb[2], k.a);
     const t = k.uv;
-    if (t) p.uv.push(t[0] + (t[2] - t[0]) * u, t[1] + (t[3] - t[1]) * w);
-    else p.uv.push(WHITE_UV, WHITE_UV);
-    p.surf.push(k.r * 255, k.m * 255, Math.min(8, k.e) * 31.875, k.fx);
-    return p.vertices - 1;
+    return this.pool.vertex(
+      e[0] * x + e[4] * y + e[8] * z + e[12],
+      e[1] * x + e[5] * y + e[9] * z + e[13],
+      e[2] * x + e[6] * y + e[10] * z + e[14],
+      a / l,
+      b / l,
+      c / l,
+      this.rgb[0],
+      this.rgb[1],
+      this.rgb[2],
+      k.a,
+      t ? t[0] + (t[2] - t[0]) * u : WHITE_UV,
+      t ? t[1] + (t[3] - t[1]) * w : WHITE_UV,
+      k.r,
+      k.m,
+      Math.min(8, k.e),
+      k.fx,
+    );
   }
 
   tri(a: number, b: number, c: number): void {
-    (this.close ? this.pool.fine : this.pool.base).push(a, b, c);
+    this.pool.face(a, b, c, this.when);
   }
   quad(a: number, b: number, c: number, d: number): void {
     this.tri(a, b, c);
@@ -237,6 +419,7 @@ export class Kit {
 
   /** A box centred at (x, y, z) with softly rounded edges (a bevel shaded smooth). `bevel` 0 gives plain edges. */
   box(w: number, h: number, d: number, x = 0, y = 0, z = 0, bevel = 0.015): this {
+    if (this.lost(Math.max(w, h, d), 0.2)) return this;
     const hx = w / 2;
     const hy = h / 2;
     const hz = d / 2;
@@ -306,6 +489,7 @@ export class Kit {
    * edge there. `arc` (radians) and `from` draw only part of the turn.
    */
   lathe(points: readonly P2[], seg = 16, x = 0, y = 0, z = 0, arc = Math.PI * 2, from = 0): this {
+    if (this.level < 0 && this.lost(Math.max(...points.map(([r]) => r)) * 2 + Math.abs(points[points.length - 1][1] - points[0][1]), 0.3)) return this;
     const n = this.seg(seg);
     const row: number[][] = [];
     points.forEach(([r, h], i) => {
@@ -346,6 +530,7 @@ export class Kit {
 
   /** An ellipsoid centred at (x, y, z). */
   ball(rx: number, ry = rx, rz = rx, x = 0, y = 0, z = 0, seg = 12, rows = Math.max(4, Math.round(seg * 0.6))): this {
+    if (this.lost(Math.max(rx, ry, rz) * 2, 0.18)) return this;
     const n = this.seg(seg);
     const m = Math.max(4, Math.round((rows * this.seg(seg)) / seg));
     const ids: number[][] = [];
@@ -369,6 +554,12 @@ export class Kit {
 
   /** A tiny bulb or bead: eight faces shaded round. */
   gem(r: number, x: number, y: number, z: number): this {
+    if (this.level < 0) {
+      // From afar four faces will do.
+      const [p, q, s, t] = ([[1, 1, 1], [-1, -1, 1], [-1, 1, -1], [1, -1, -1]] as const).map((n) => this.v(x + n[0] * r * 0.8, y + n[1] * r * 0.8, z + n[2] * r * 0.8, n[0], n[1], n[2]));
+      for (const [a, b, c] of [[p, t, s], [p, q, t], [p, s, q], [q, s, t]]) this.tri(a, b, c);
+      return this;
+    }
     const [a, b, c, d, e, f] = ([[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const).map((n) => this.v(x + n[0] * r, y + n[1] * r, z + n[2] * r, n[0], n[1], n[2]));
     for (const [p, q, s] of [[a, c, e], [e, c, b], [b, c, f], [f, c, a], [e, d, a], [b, d, e], [f, d, b], [a, d, f]]) this.tri(p, q, s);
     return this;
@@ -376,7 +567,8 @@ export class Kit {
 
   /** A round tube along a path; `r` may change along it (function of 0..1). `closed` joins the ends. */
   tube(path: readonly P3[], r: number | ((t: number) => number), seg = 6, closed = false): this {
-    const n = Math.max(3, [Math.min(4, seg - 2), Math.min(5, seg - 1), seg][this.level]);
+    if (this.lost(typeof r === 'number' ? r : r(0.5), 0.03)) return this;
+    const n = this.level < 0 ? 3 : Math.max(3, [Math.min(4, seg - 2), Math.min(5, seg - 1), seg][this.level]);
     const pts = path.map((p) => new Vector3(...p));
     const count = pts.length;
     if (count < 2) return this;
@@ -507,7 +699,7 @@ export class Kit {
 
   /** Copies in a ready-made pool (an animal, say), tinted by nothing: it brings its own colours. */
   stamp(p: Pool): this {
-    (this.look_.a < 1 ? this.glass : this.solid).append(p, this.m, this.close);
+    (this.look_.a < 1 ? this.glass : this.solid).append(p, this.m, this.when === 'fine');
     return this;
   }
 }

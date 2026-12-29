@@ -1012,16 +1012,21 @@ export const QUALITY = {
 } as const;
 
 /**
- * Detailed map props (map.detail, src/game/world/detail/) by quality tier: how finely they are built (`level`, taken
- * when the map loads), how near the camera must be for its full model with all shelf goods to be drawn instead of the next tier down's (m) and for a group to be drawn at all (`far`), the picture
- * sheet's size (pixels), and whether the carousel casts a shadow.
+ * Detailed map props (map.detail, src/game/world/detail/) by quality tier: `steps`, nearest first, say how finely a
+ * group of props is built (2 finest, 0 plain, -1 a bare shell) while the camera is within that many metres of it; the
+ * last one is also how far props are drawn at all. Then the picture sheet's size (pixels) and whether the carousel
+ * casts a shadow. `closeUp` shortens the first step (m) for busy groups that stand in the long views, by a word in
+ * their name (not on high). `buildMs`: how long per frame the props
+ * may take to appear, before a round (nobody is playing yet) and during one.
  */
 export const DETAIL = {
   tiers: {
-    high: { level: 2, near: 14, far: 60, atlas: 2048, shadows: true },
-    medium: { level: 1, near: 9, far: 34, atlas: 1024, shadows: false },
-    low: { level: 0, near: 0, far: 28, atlas: 1024, shadows: false },
+    high: { steps: [{ level: 2, to: 14 }, { level: 1, to: 26 }, { level: 0, to: 60 }], atlas: 2048, shadows: true },
+    medium: { steps: [{ level: 1, to: 5.5 }, { level: 0, to: 17 }, { level: -1, to: 34 }], atlas: 1024, shadows: false },
+    low: { steps: [{ level: 0, to: 11 }, { level: -1, to: 28 }], atlas: 1024, shadows: false },
   },
+  closeUp: { kiosk: 5, carousel: 2 },
+  buildMs: { menu: 24, play: 7 },
 } as const;
 
 /**

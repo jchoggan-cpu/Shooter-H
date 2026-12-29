@@ -58,7 +58,7 @@ never "kill", "damage", "die").
   live in the `GEAR_DEFS` table (`gearDefs.ts`, balance-tested) and `GEAR` in constants; pickup spots are map data
   (`map.pickups`, checked by `validateMap`).
 - Game modes: a round is played in one match mode (`MatchMode` in `gameStore.ts`: `'splat'` Team Splat, the
-  default, `'flag'` Capture the Flag or `'ffa'` Free-for-All; every mode works on every map), picked on the start screen's mode cards and remembered on the device
+  default, `'flag'` Capture the Flag, `'ffa'` Free-for-All or `'hide'` Hide-and-Seek; every mode works on every map), picked on the start screen's mode cards and remembered on the device
   (`splat-squad:matchMode`, `?matchMode=` for one visit); `startMatch` copies it into `roundMode` (a home Wi-Fi
   round passes the host's mode instead, `startMatch(mode)`), which the HUD (it names the mode under the clock),
   get-ready, pause and results screens read, and `MatchRuntime` takes it as `opts.mode` (its score to win, round
@@ -123,6 +123,45 @@ never "kill", "damage", "die").
   the guest's store by `applyPoints`), a rejoin is sent the scores at hand-back, and `OverMsg.ranking` carries the
   results. Every pause card (one device, and the home Wi-Fi ones) shows the same `PauseScore` (StartScreen.tsx).
   `NET.version` is 5 (with `RELAY_VERSION`).
+- **Round settings** (`match/roundSettings.ts`, pure, tested; choices in `ROUND_OPTIONS`, constants): per mode the length
+  (`time`, s) and the score to win (`score`), 0 = no limit / no target, never both 0 (switching one off switches the other back
+  on); Hide-and-Seek has `hide` (time to hide), `time` (to seek, always on) and `seekers`. Defaults are the old numbers. Picked
+  with `RoundChoices` (start screen and host lobby), remembered per mode (`splat-squad:roundSettings`), sent in
+  `LobbyOptionsMsg.settings` and `StartMsg.settings`; every receiver runs `cleanSettings`. The round's own copy is the
+  store's `roundSettings` (HUD, get-ready, results read it, never the constants); `modeRules(mode, settings)` turns 0 into
+  Infinity. No time limit is `timeLeft` Infinity (65535 on the wire, `∞` on the clock).
+- **Hide-and-Seek** (`'hide'`; rules `match/hideState.ts`, numbers `HIDE`): hiding phase (seekers held, `MatchRuntime.held`,
+  screens covered by `SeekerCover`, also behind the pause card), then seeking. The role IS the roster `team` (Pink seeks, Teal
+  hides); `rolesChanged` moves a found hider over, so sides, colours, gear and paint follow; `mayFire`, `hidden`, `showsTag`,
+  `showsBody` answer the rest. One splat finds. Found players carry on from the nearest nav node after `HIDE.foundTime`.
+  The match clock is the phase's clock. Snapshots carry phase (spare bits of the running byte) and seekers (one byte).
+  Noises come from `stepNoises` (`firstNoise`, `noiseGap`) on every device by itself: no messages; more and more often as the
+  time runs down (every 22 s to every 10 s), and in the last third they show the seekers a ring (`HidePings`).
+  Down in a map's tunnels (`underground.below`) a hider is heard and ringed every `HIDE.belowEvery` s through the ground, is
+  told to come up, and after `HIDE.belowTime` s in one go is given away (`giveAway`: found by nobody). Seekers: 8 shots, 3 s refill (also in the
+  host's `ShotGate`). No gear in this mode, no auto-splat (it would give hiders away), no hider names.
+  Away hiders have no shield (else leaving would be a safe spot); a paint-bot taking over stays hidden there.
+- Whose turn it is (`match/hideTurns.ts`): fewest turns first, nobody two rounds running while someone else can; the
+  paint-bots count as one more in the queue. Kept in the host's lobby by device token; on one device while the page is open.
+- Bots (`bots/hideSpots.ts`, `bots/hideBots.ts`): spots scored from the nav grid only, a few hundred nodes a step, cached.
+  Seeker bots share a board of checked places, follow noises roughly, and notice people only after a moment in clear sight.
+- `CharacterRig.repaint` swaps in the same look built in another paint colour.
+- Sounds: `match/hideSounds.ts` (who, and where: a `Spot`) and `audio/hideSoundDefs.ts` (recipes): `hide.noise.<speaker>`, two takes for
+  each character and the paint-bots; keep the wide reach (`near` / `far`): it has to carry half a map with clear left and right. `hide.found` is
+  also played on a guest when only the snapshot tells it (given away by the tunnels). `audio/playgroundSounds.ts`: bell, creak, rope, spring,
+  ratchet (`SWINGER_SOUNDS` by swinger kind, at most one per thing every `SOUND.swingerGap` s) and the trapdoor; `Soundscape.tsx` listens to
+  `swingerEvents` (its own file now) and `pitDoors.onOpen` (lids opened by anybody). No network traffic. All sounds: 129, 321 takes, about 146 s
+  (the test's limit is 150 s).
+- A round on a map with detailed props starts its hiding countdown only when they stand (`matchRunning` / `localLoaded`, sceneGate.ts).
+- `NET.version` and `RELAY_VERSION` are 5.
+- Seekers: at most half the players (`seekersFor`); `playedSettings` is what a round really plays (lobby message, round start):
+  online "No limit" becomes 30 min, and the online lobby offers 30 min instead.
+- The host holds covered guest seekers itself (`guestMoves`), and `reseatSeekers` gives them a new spawn epoch where they waited
+  when the seeking starts. The only seeker being away hands the place to a paint-bot after `HIDE.loneSeekerAway` s (8).
+- "End round" (`EndRoundButton`, two taps; host and one-device pause cards, never a guest's) → `roundControl.end` →
+  `MatchRuntime.endNow`, `endReason: 'host'`. Every pause card shows the round's length and target (`PauseScore`).
+- Hiders are drawn with empty hands (`holdGear('none')`).
+- Seeker bots wade into ball pits (`pitLooks`) and glance into one they pass (`pitBeside`).
 - Map looks are data too: `theme.cover` / `particles` / `skyBody` / `fog.density`, `map.scatter`, `map.grass`,
   `map.effects` (fire, hologram, lightShaft, screen); all documented in `mapTypes.ts` and checked by
   `validateMap`, including budgets (fire lights count toward the 8 point lights). Check performance with `?stats`.
@@ -233,7 +272,7 @@ never "kill", "damage", "die").
 - Sounds live in `src/game/audio/`, all procedural (no files). `dsp.ts` is pure sample maths (`Mix`: noise, tones, struck
   resonances, drops, bubbles, a formant voice, saturation, early echoes); recipes are tables in `weaponSounds.ts`,
   `splatSounds.ts`, `voiceSounds.ts`, `skillSounds.ts`, `stepSounds.ts`, `eventSounds.ts`, joined in `catalog.ts`
-  (113 sounds, 291 takes, 125 s, about 16 MB of samples, about 1 s of work in Node). `renderTake` levels every take to the
+  (129 sounds, 321 takes, 146 s, about 19 MB of samples, about 1 s of work in Node). `renderTake` levels every take to the
   same perceived loudness, so `gain` in the tables is the whole mix. `engine.ts` has them made in a Web Worker (`renderWorker.ts`) after the
   first tap, common ones first (`RENDER_ORDER`), or a take at a time between frames where a worker can't start; nothing is
   made while the sound is Off. It plays them (distance, low-pass, pan, voice limit with priorities, never the same take twice running) through
@@ -640,6 +679,28 @@ never "kill", "damage", "die").
     ramp under the steps, so they mostly hide.
   - Arcade goods, chairs' backs, curtains and newel ends have no collider of their own (all within 35 cm of one, curtains and pit balls by design).
   - Walking against the steps costs nothing: looks only.
+- **Hide-and-Seek and round settings:**
+  - `team-splat.mjs --mode hide` (two rounds), `--mode settings`; `multiplayer.mjs --only hide`.
+  - Test hooks: `__match.hide()`, `__match.settings()`, `settings` in `__match.start`.
+  - Unit tests cover: settings (ranges, never endless, words), hide rules, noises, close calls, awards, seeker turns, hiding
+    spots on every map, both bot minds, `MatchRuntime` in this mode without a scene, lobby, snapshots, guest results.
+  - Not covered by unit tests: the cover, HUD and steppers, `Bots.tsx` / `Player.tsx` / `PaintSystem.tsx` / net glue of this
+    mode (the smoke scripts run the journey), `CharacterRig.repaint` as drawn, `HidePings` (seen in screenshots).
+  - Balance is judged from a rough offline model (6 players, 3 min, 200 rounds a map; `/home/claude/run/modes/balance.test.ts`, not in the repo)
+    and a few smoke rounds, not playtests: seekers win 31 % (Rookie), 45 % (Buddy), 72 % (Tricky) on average; Training Ground 35 / 42 / 60 %,
+    Starlight Mall 28 / 46 / 85 %, Rainbow Park 40 / 51 / 83 %. `hideLevelOn` makes seeker bots slower to notice on small maps; `HIDE.mapEase`
+    evens out two maps.
+  - Nobody has listened to the new sounds: measured (length, loudness, spectrum), and seen reaching the speakers with left / right in a browser.
+  - Never run: real phones, more than 3 devices, 2-3 starting seekers in a browser, a watching-only host, online play
+    (`online.mjs`) or `hostResumed` in this mode, `--secure`, touch.mjs, the full multiplayer script.
+  - Seeker bots never go down into the tunnels: only the giving-away rule ends a stay there. Hider bots use pits only where a
+    pit's floor scores as a nook (Rainbow Park: 3 places in each).
+  - Two players in the same room can hear each other's speakers; the seeker also hears footsteps while covered.
+  - After merging main (6227dff) and the new sounds: `npm run check` passed (1307 tests); `--mode hide` mall, 6 players 26 ok, 0 FAIL; `--mode settings`
+    16 ok, 0 FAIL; `multiplayer.mjs --only hide` 69 ok, `--only flag` 60 ok, 0 FAIL each. `--mode hide` park passed too, just before the last change
+    (`HIDE.mapEase`, which leaves the park alone).
+  - A sound probe on Rainbow Park (built-in hooks): hiders' noises played with the right loudness and side, found, trapdoor, bell and every playground
+    kind but the ship's wheel (the probe didn't bump it). Characters' own giveaway noises were only rendered and measured: the hiders were bots.
 - **Rendering not covered:** nothing proves the game renders, that maps look right or are fun to play, that the
   physics world runs, or that pointer lock works in a real browser.
   - Nor that any shader compiles and looks right: cover, sway, flames, holograms, grass, light shafts, screens,

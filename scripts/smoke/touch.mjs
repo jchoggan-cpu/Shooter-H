@@ -119,6 +119,20 @@ async function startScreenCheck(page, what) {
   check(r.covered.length === 0 && r.hidden.length === 0 && r.count > 10, `${what}: all ${r.count} start-screen controls scroll into view clear of Play${r.covered.length ? ` (covered: ${r.covered.join(', ')})` : ''}${r.hidden.length ? ` (cannot be scrolled into view: ${r.hidden.join(', ')})` : ''}`);
 }
 
+/** From the title: Play, pick a character on its page, and on to the setup page. */
+async function toSetup(page, character = 'pip', press = 'tap') {
+  await page.locator('[data-menu=play]')[press]();
+  await page.waitForSelector(`[data-character=${character}]`, { timeout: 60000 });
+  await page.locator(`[data-character=${character}]`)[press]();
+  await page.locator('[data-menu=pick]')[press]();
+  await page.waitForSelector('.overlay.select', { state: 'detached', timeout: 60000 });
+}
+/** Opens (or closes) one of the menu's cards. */
+const panel = async (page, name, press = 'tap') => {
+  await page.locator(`[data-menu=${name}]`).first()[press]();
+  await page.waitForTimeout(400);
+};
+
 /**
  * Step 3c, the tilt case (iPhone 13 emulation, portrait then landscape): pick Tilt on the start screen; Play asks for
  * the motion permission (mocked; "Allow" held back a moment) inside the tap; while the prompt is up the Tilt buttons
@@ -146,16 +160,18 @@ async function tiltJourney({ page, ctx, touch, ev, centre, tapButton, until, lay
   };
   const touchAt = (type, touchPoints, at) => (at === null ? touch(type, touchPoints) : touch(type, touchPoints, at));
 
-  // The Controls choice on the start screen.
+  // The Controls choice in Settings.
+  await panel(page, 'settings');
   const chips = await ev(() => [...document.querySelectorAll('.controls-choice .chip')].map((c) => c.textContent));
-  check(['Tilt', 'Thumbs', 'Classic'].every((n) => chips.includes(n)), `start screen offers Controls: ${chips.join(' / ')}`);
+  check(['Tilt', 'Thumbs', 'Classic'].every((n) => chips.includes(n)), `Settings offer Controls: ${chips.join(' / ')}`);
   await page.locator('.controls-choice .chip', { hasText: 'Thumbs' }).tap();
   await page.locator('.controls-choice .chip', { hasText: 'Tilt' }).tap();
   const saved = await ev(() => localStorage.getItem('splat-squad:controls'));
   const secureNote = await ev(() => document.querySelector('.controls-note')?.textContent ?? '');
   check(saved === 'tilt' && !/secure address/.test(secureNote), `Tilt picked and remembered (${saved}); no "secure address" note on a secure page (${await ev(() => window.isSecureContext)})`);
+  await panel(page, 'close');
+  await toSetup(page);
   await page.locator('.mode-card', { hasText: 'Team Splat' }).tap();
-  await page.locator('[data-character=pip]').tap();
   await page.locator('.choice-options .chip', { hasText: `${size} vs ${size}` }).tap();
   await page.locator('.choice-options .chip', { hasText: 'Rookie' }).first().tap();
   await page.waitForTimeout(800);
@@ -419,9 +435,12 @@ async function tiltJourney({ page, ctx, touch, ev, centre, tapButton, until, lay
   await page2.goto(`${lan}?testhooks&map=${tiltMap}&controls=tilt`, { waitUntil: 'load' });
   await page2.waitForFunction(() => window.__match && window.__player, null, { timeout: 120000 });
   await page2.waitForTimeout(1500);
+  await panel(page2, 'settings');
   const note = await page2.evaluate(() => ({ secure: window.isSecureContext, text: document.querySelector('.controls-note')?.textContent ?? '' }));
-  check(!note.secure && /secure address/.test(note.text) && /https:\/\//.test(note.text), `on ${lan} (not secure) the start screen says tilt needs the secure address: "${note.text.slice(0, 120)}"`);
+  check(!note.secure && /secure address/.test(note.text) && /https:\/\//.test(note.text), `on ${lan} (not secure) Settings say tilt needs the secure address: "${note.text.slice(0, 120)}"`);
   if (shots) await page2.screenshot({ path: join(shots, 'tilt-09-insecure-note.png'), timeout: 180000 });
+  await panel(page2, 'close');
+  await toSetup(page2);
   await page2.locator('.overlay.start .play').tap();
   const thumbs = await page2.waitForFunction(() => document.querySelector('.touch-layer')?.dataset.controls === 'thumbs', null, { timeout: 120000 }).then(() => true).catch(() => false);
   check(thumbs && (await page2.evaluate(() => document.querySelector('.touch-layer').dataset.tilt)) === 'insecure', 'and the round falls back to Thumbs');
@@ -554,6 +573,7 @@ async function run({ label, device, viewport: start, full, insets, tilt }) {
     await page.goto(`${base}/?testhooks&stats&map=${tilt ? tiltMap : map}${q}${ins}${tilt ? '' : '&controls=classic'}`, { waitUntil: 'load' });
     await page.waitForFunction(() => window.__match && window.__player && window.__paint && window.__gear, null, { timeout: 120000 });
     await page.waitForTimeout(2500);
+    await panel(page, 'help');
     const detect = await ev(() => ({
       coarse: matchMedia('(pointer: coarse)').matches,
       mode: document.documentElement.classList.contains('touch-mode'),
@@ -561,18 +581,19 @@ async function run({ label, device, viewport: start, full, insets, tilt }) {
       keyHelp: !!document.querySelector('.gear-hint'),
     }));
     check(detect.coarse && detect.mode, `touch mode from the coarse pointer (coarse ${detect.coarse}, touch-mode ${detect.mode})`);
-    check(detect.touchHelp && !detect.keyHelp, 'start screen shows the touch help, not the keyboard help');
+    check(detect.touchHelp && !detect.keyHelp, 'How to play shows the touch help, not the keyboard help');
+    await panel(page, 'close');
     await shot('01-start');
     if (tilt) {
       await tiltJourney({ page, ctx, touch, ev, centre, tapButton, until, layoutCheck, shot, start });
       throw new Error('short journey done');
     }
 
-    // Tap through the start screen.
+    // Tap through the title, the character page and the setup page.
+    await toSetup(page);
     await page.locator('.mode-card', { hasText: 'Team Splat' }).tap();
     await page.waitForTimeout(600);
     await startScreenCheck(page, `${label} start screen (Team Splat)`);
-    await page.locator('[data-character=pip]').tap();
     await page.locator('.map-card', { hasText: MAP_NAMES[map] ?? map }).tap();
     await page.locator('.choice-options .chip', { hasText: `${size} vs ${size}` }).tap();
     const levelName = { rookie: 'Rookie', buddy: 'Buddy', tricky: 'Tricky' }[level] ?? level;
@@ -864,11 +885,13 @@ async function runDesktop() {
       const ctx = await browser.newContext({ viewport: { width: 1280, height: 560 } });
       const page = await open(ctx);
       check(!(await touchOn(page)), 'desktop: no touch mode with a mouse');
+      await toSetup(page, 'pip', 'click');
       await page.locator('.mode-card', { hasText: 'Team Splat' }).click();
       await page.waitForTimeout(600);
       await startScreenCheck(page, 'desktop 1280x560 start screen (Team Splat)');
       if (shots) await page.screenshot({ path: join(shots, 'desktop-short-start.png') });
       // The Touch controls option: On, remembered across a reload, Off, then back to Auto.
+      await panel(page, 'settings', 'click');
       const pick = (name) => page.locator('.choice', { hasText: 'Touch controls' }).locator('.chip', { hasText: name }).click();
       await pick('On');
       await page.waitForTimeout(400);
@@ -877,6 +900,7 @@ async function runDesktop() {
       await page.waitForFunction(() => window.__player, null, { timeout: 120000 });
       await page.waitForTimeout(800);
       const kept = await touchOn(page);
+      await panel(page, 'settings', 'click');
       await pick('Off');
       await page.waitForTimeout(400);
       const off = !(await touchOn(page));
@@ -899,7 +923,7 @@ async function runDesktop() {
       const cdp = await ctx.newCDPSession(page);
       const before = await touchOn(page);
       const title = await page.evaluate(() => {
-        const b = document.querySelector('.overlay.start h1, .overlay.start .title, .overlay.start header')?.getBoundingClientRect();
+        const b = document.querySelector('.title-logo')?.getBoundingClientRect();
         return b ? { x: b.left + 8, y: b.top + b.height / 2 } : { x: 20, y: 20 };
       });
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...title, id: 1 }] });

@@ -1,0 +1,889 @@
+/* The title page, the character page and the cards between them (src/ui/title, src/ui/select, MenuPanels.tsx). Comic
+   paint: fat outlines, hard shadows, halftone dots. Sizes follow the smaller side of the screen, so phones held either
+   way and big monitors all get the same picture. */
+
+/* --- Title --------------------------------------------------------------------------------------------------- */
+.overlay.title-page {
+  display: block;
+  padding: 0;
+  overflow: hidden;
+  background: #ff2d95;
+  touch-action: manipulation;
+  --ink: #1d1440;
+}
+
+.title-page .title-canvas {
+  position: absolute !important;
+  inset: 0;
+  opacity: 0;
+}
+.title-page.drawn .title-canvas {
+  opacity: 1;
+}
+.title-page.calm.drawn .title-canvas {
+  transition: opacity 0.35s;
+}
+
+/* The comic-book backdrop the film freezes onto: two teams' halves, rays and dots. */
+.title-burst,
+.title-burst::before,
+.title-burst::after {
+  position: absolute;
+  inset: 0;
+}
+.title-burst {
+  background: linear-gradient(104deg, #ff2d95 0 50%, #12cdb8 50% 100%);
+}
+.title-burst::before {
+  content: '';
+  inset: -60%;
+  background: repeating-conic-gradient(from 0deg at 50% 50%, rgba(255, 255, 255, 0.17) 0deg 7deg, transparent 7deg 15deg);
+  animation: burst-turn 90s linear infinite;
+}
+.title-burst::after {
+  content: '';
+  background: radial-gradient(circle, rgba(29, 20, 64, 0.34) 0 27%, transparent 30%) 0 0 / 16px 16px;
+  -webkit-mask-image: radial-gradient(ellipse 62% 58% at 50% 50%, transparent 45%, #000 120%);
+  mask-image: radial-gradient(ellipse 62% 58% at 50% 50%, transparent 45%, #000 120%);
+}
+@keyframes burst-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* On wide screens the squad stands right of the middle (SIDE in introScript.ts), and so do the rays. */
+@media (min-aspect-ratio: 23/20) {
+  .title-burst::before {
+    left: -43%;
+    right: -77%;
+  }
+}
+
+/* Speed lines round the edge while the film runs. */
+.title-speed {
+  position: absolute;
+  inset: -20%;
+  pointer-events: none;
+  background: repeating-conic-gradient(from 0deg, rgba(255, 255, 255, 0.75) 0deg 0.5deg, transparent 0.5deg 5.3deg, rgba(255, 255, 255, 0.5) 5.3deg 5.9deg, transparent 5.9deg 13deg);
+  -webkit-mask-image: radial-gradient(ellipse at center, transparent 42%, #000 78%);
+  mask-image: radial-gradient(ellipse at center, transparent 42%, #000 78%);
+  animation: speed 0.24s steps(3) infinite;
+}
+@keyframes speed {
+  to {
+    transform: rotate(13deg);
+  }
+}
+
+.title-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: #1d1b2e;
+}
+.title-loading i {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #ff2d95;
+  animation: paint-hop 0.7s ease-in-out infinite alternate;
+}
+.title-loading i:nth-child(2) {
+  background: #ffe14d;
+  animation-delay: 0.14s;
+}
+.title-loading i:nth-child(3) {
+  background: #14e0c8;
+  animation-delay: 0.28s;
+}
+.title-loading span {
+  position: absolute;
+  margin-top: 84px;
+  font-weight: 700;
+  opacity: 0.8;
+}
+@keyframes paint-hop {
+  to {
+    transform: translateY(-18px);
+  }
+}
+
+.title-skip {
+  position: absolute;
+  right: max(16px, var(--sar));
+  bottom: max(14px, var(--sab));
+  font-size: 0.85rem;
+  font-weight: 700;
+  opacity: 0.75;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+
+.title-flash {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  pointer-events: none;
+  animation: title-flash 0.4s ease-out forwards;
+}
+@keyframes title-flash {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+/* The logo slams on, letter by letter, as time stops. Wide screens: top left, over the column of buttons. */
+.overlay .title-logo {
+  position: absolute;
+  left: max(3vw, calc(var(--sal) + 8px));
+  top: max(4vh, var(--sat));
+  width: min(40vw, 76vh);
+  margin: 0;
+  transform: rotate(-4deg);
+  pointer-events: none;
+  line-height: 0;
+  filter: drop-shadow(0 8px 0 rgba(29, 20, 64, 0.35));
+}
+.logo {
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.logo path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.logo-edge path {
+  stroke: #1d1440;
+  stroke-width: 54;
+}
+.logo-rim path {
+  stroke: #fff;
+  stroke-width: 41;
+}
+.logo-paint path {
+  stroke-width: 28;
+}
+.logo-shine path {
+  stroke: rgba(255, 255, 255, 0.72);
+  stroke-width: 4.5;
+  stroke-dasharray: 34 300;
+  stroke-dashoffset: -6;
+}
+.logo-edge .logo-drip {
+  stroke-width: 36;
+}
+.logo-rim .logo-drip {
+  stroke-width: 24;
+}
+.logo-paint .logo-drip {
+  stroke-width: 12;
+}
+.logo-letter {
+  transform-box: fill-box;
+  transform-origin: 50% 60%;
+  animation: letter-slam 0.34s cubic-bezier(0.2, 1.5, 0.45, 1) backwards;
+  animation-delay: calc(var(--i) * 16ms);
+}
+.logo-drip {
+  stroke-dasharray: 60;
+  animation: drip 1.6s ease-out 0.5s backwards;
+}
+@keyframes letter-slam {
+  from {
+    transform: scale(3.2) rotate(-18deg);
+    opacity: 0;
+  }
+}
+@keyframes drip {
+  from {
+    stroke-dashoffset: 60;
+  }
+}
+.title-page.calm .logo-letter,
+.title-page.calm .logo-drip {
+  animation: none;
+}
+
+.title-menu {
+  position: absolute;
+  left: max(5vw, calc(var(--sal) + 14px));
+  bottom: max(6vh, calc(var(--sab) + 8px));
+  width: min(34vw, 430px);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-areas: 'play play' 'host join' 'small small';
+  gap: clamp(0.7rem, 2.4vh, 1.2rem) 0.9rem;
+}
+.title-menu .sound-off {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  background: #1d1440;
+}
+.title-button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1rem;
+  padding: 0.65rem 0.8rem 0.7rem;
+  font: inherit;
+  color: #1d1440;
+  border: 4px solid #1d1440;
+  border-radius: 20px;
+  box-shadow: 0 7px 0 #1d1440;
+  cursor: pointer;
+  transition: transform 0.12s, box-shadow 0.12s, filter 0.12s;
+  animation: button-pop 0.38s cubic-bezier(0.3, 1.6, 0.5, 1) backwards;
+}
+.title-button strong {
+  font-size: clamp(1.05rem, 2.6vmin + 0.5rem, 1.5rem);
+  font-weight: 900;
+  letter-spacing: 0.02em;
+}
+.title-button small {
+  font-size: 0.8rem;
+  font-weight: 700;
+  opacity: 0.8;
+}
+.play-button {
+  grid-area: play;
+  background: #ffe14d;
+  transform: rotate(-1.5deg);
+}
+.play-button strong {
+  font-size: clamp(1.9rem, 6vmin + 0.4rem, 3rem);
+  line-height: 1;
+  text-transform: uppercase;
+}
+.host-button {
+  grid-area: host;
+  background: #ff9fd0;
+  transform: rotate(1deg);
+  animation-delay: 0.07s;
+}
+.join-button {
+  grid-area: join;
+  background: #8ff5e8;
+  transform: rotate(-1deg);
+  animation-delay: 0.14s;
+}
+.title-button:hover:not(:disabled) {
+  filter: brightness(1.08);
+  transform: translateY(-4px) rotate(0);
+  box-shadow: 0 11px 0 #1d1440;
+}
+.title-button:active:not(:disabled) {
+  transform: translateY(5px);
+  box-shadow: 0 2px 0 #1d1440;
+}
+.title-button:disabled {
+  filter: saturate(0.5) brightness(0.9);
+  cursor: default;
+}
+.title-button:focus-visible,
+.title-link:focus-visible,
+.face-button:focus-visible,
+.act:focus-visible,
+.round-button:focus-visible,
+.character-card:focus-visible,
+.select-pick:focus-visible {
+  outline: 4px solid #fff;
+  outline-offset: 3px;
+}
+@keyframes button-pop {
+  from {
+    transform: translateY(60px) scale(0.5);
+    opacity: 0;
+  }
+}
+.title-small {
+  grid-area: small;
+  display: flex;
+  justify-content: center;
+  gap: 0.7rem;
+  animation: button-pop 0.38s cubic-bezier(0.3, 1.6, 0.5, 1) 0.21s backwards;
+}
+.title-link {
+  min-height: 40px;
+  padding: 0.35rem 1.1rem;
+  font: inherit;
+  font-weight: 800;
+  color: #fff;
+  background: #1d1440;
+  border: 3px solid #1d1440;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.title-link:hover {
+  background: #3a2b78;
+}
+
+/* Upright screens: the logo across the top, the buttons below the squad. */
+@media (max-aspect-ratio: 23/20) {
+  .overlay .title-logo {
+    left: 50%;
+    top: max(4vh, calc(var(--sat) + 8px));
+    width: min(90vw, 48vh);
+    transform: translateX(-50%) rotate(-4deg);
+  }
+  .title-menu {
+    left: max(1.2rem, var(--sal));
+    right: max(1.2rem, var(--sar));
+    bottom: max(3.5vh, calc(var(--sab) + 8px));
+    width: auto;
+    max-width: 480px;
+    margin: 0 auto;
+  }
+}
+/* Phones held sideways. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .overlay .title-logo {
+    top: max(8px, var(--sat));
+    width: min(36vw, 82vh);
+  }
+  .title-menu {
+    bottom: max(10px, var(--sab));
+    width: min(42vw, 360px);
+    gap: 0.6rem;
+  }
+  .title-button {
+    padding: 0.25rem 0.5rem 0.35rem;
+    border-radius: 15px;
+    border-width: 3px;
+    box-shadow: 0 5px 0 #1d1440;
+  }
+  .title-button small {
+    font-size: 0.72rem;
+  }
+  .title-link {
+    min-height: 34px;
+    padding: 0.1rem 0.9rem;
+  }
+}
+
+/* --- How to play, Settings ------------------------------------------------------------------------------------- */
+.overlay.menu-panel {
+  background: #1d1440;
+  z-index: 3;
+  animation: panel-in 0.2s ease-out;
+}
+@keyframes panel-in {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+.how-head {
+  margin: 0.5rem 0 0;
+  font-size: 1.15rem;
+  color: #ffe14d;
+}
+.how-steps,
+.how-moves,
+.how-modes {
+  width: min(760px, 100%);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.6rem;
+  font-size: 0.95rem;
+  line-height: 1.35;
+}
+.how-steps {
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  counter-reset: how;
+}
+.how-steps li {
+  position: relative;
+  padding: 0.7rem 0.8rem 0.7rem 3rem;
+  background: rgba(255, 255, 255, 0.09);
+  border-radius: 14px;
+  counter-increment: how;
+}
+.how-steps li::before {
+  content: counter(how);
+  position: absolute;
+  left: 0.7rem;
+  top: 0.7rem;
+  width: 1.7rem;
+  height: 1.7rem;
+  display: grid;
+  place-items: center;
+  font-weight: 900;
+  color: #1d1440;
+  background: #ffe14d;
+  border-radius: 50%;
+}
+.how-moves {
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+}
+.how-moves li {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+.how-moves .face {
+  width: 58px;
+  flex: 0 0 58px;
+}
+.menu-panel .hint {
+  opacity: 0.9;
+  max-width: 760px;
+  text-align: center;
+  margin: 0;
+}
+
+/* The setup page's small buttons stay in one row on a phone. */
+@media (max-width: 480px) {
+  .overlay.start:not(.lobby) .lobby-buttons {
+    flex-wrap: nowrap;
+  }
+  .overlay.start:not(.lobby) .lobby-buttons .secondary {
+    padding-left: 0.9rem;
+    padding-right: 0.9rem;
+    white-space: nowrap;
+  }
+}
+
+/* --- Faces and the "playing as" card --------------------------------------------------------------------------- */
+.face {
+  position: relative;
+  display: block;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 24%;
+  background: radial-gradient(circle at 50% 35%, var(--main), var(--deep));
+}
+.face img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: scale(1.08);
+  transition: opacity 0.12s, transform 0.2s;
+  pointer-events: none;
+}
+.face img + img,
+.face.glad img:first-child {
+  opacity: 0;
+}
+.face.glad img + img {
+  opacity: 1;
+  transform: scale(1.16);
+}
+
+.character-card {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  width: min(460px, 100%);
+  padding: 0.55rem 0.9rem 0.55rem 0.55rem;
+  font: inherit;
+  color: #fff;
+  text-align: left;
+  background: linear-gradient(100deg, var(--deep), var(--main));
+  border: 3px solid rgba(255, 255, 255, 0.85);
+  border-radius: 20px;
+  cursor: pointer;
+}
+.character-card:hover {
+  filter: brightness(1.08);
+}
+.character-card .face {
+  flex: 0 0 74px;
+  background: rgba(255, 255, 255, 0.28);
+}
+.character-card-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+.character-card-text strong {
+  font-size: 1.35rem;
+  line-height: 1.15;
+}
+.character-card-change {
+  padding: 0.35rem 0.9rem;
+  font-weight: 800;
+  color: #1d1440;
+  background: #ffe14d;
+  border-radius: 999px;
+}
+
+/* --- Character page -------------------------------------------------------------------------------------------- */
+.overlay.select {
+  z-index: 4;
+  display: grid;
+  align-items: stretch;
+  justify-content: stretch;
+  grid-template-columns: minmax(0, 1.55fr) minmax(290px, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas: 'head head' 'stage info' 'faces pick';
+  gap: 0.6rem 1.4rem;
+  padding: max(0.8rem, var(--sat)) max(1.2rem, var(--sar)) max(1rem, var(--sab)) max(1.2rem, var(--sal));
+  overflow: hidden;
+  background: var(--deep);
+}
+.overlay.select::before,
+.overlay.select::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+.overlay.select::before {
+  background: radial-gradient(circle at 34% 44%, var(--main) 0 24%, transparent 72%);
+}
+.overlay.select::after {
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.2) 0 24%, transparent 27%) 0 0 / 20px 20px;
+  -webkit-mask-image: linear-gradient(115deg, transparent 52%, #000);
+  mask-image: linear-gradient(115deg, transparent 52%, #000);
+}
+/* (Above the stage, which reaches up behind it.) */
+.select-head {
+  grid-area: head;
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+}
+.overlay.select h1 {
+  font-size: clamp(1.3rem, 4.4vmin, 2.1rem);
+}
+.round-button {
+  width: 46px;
+  height: 46px;
+  font: inherit;
+  font-size: 1.9rem;
+  font-weight: 900;
+  line-height: 1;
+  padding: 0 0 5px;
+  color: #1d1440;
+  background: #fff;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.select-stage {
+  grid-area: stage;
+  position: relative;
+  min-height: 0;
+}
+.stage-canvas {
+  position: absolute !important;
+  /* Up behind the page's heading, for the high jumps. */
+  inset: -3.6rem auto 0 -1.2rem;
+  width: calc(100% + 2.4rem) !important;
+  height: calc(100% + 3.6rem) !important;
+}
+/* The name, huge, behind the stage. */
+.select-word {
+  position: absolute;
+  left: 50%;
+  top: 2%;
+  font-size: clamp(3rem, 13vmin, 8.5rem);
+  font-weight: 900;
+  line-height: 0.9;
+  white-space: nowrap;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.2);
+  transform: translateX(-50%) rotate(-4deg);
+  animation: word-in 0.35s ease-out;
+}
+@keyframes word-in {
+  from {
+    transform: translateX(-20%) rotate(-4deg);
+    opacity: 0;
+  }
+}
+.select-acts {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  justify-content: center;
+  gap: 0.5rem;
+}
+.act {
+  min-height: 42px;
+  padding: 0.35rem 1.1rem;
+  font: inherit;
+  font-weight: 800;
+  color: #fff;
+  background: rgba(29, 20, 64, 0.72);
+  border: 3px solid transparent;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.act.on {
+  color: #1d1440;
+  background: #fff;
+}
+.act:hover:not(.on) {
+  border-color: #fff;
+}
+.select-info {
+  grid-area: info;
+  align-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+  max-height: 100%;
+  padding: 1.1rem 1.3rem;
+  overflow-y: auto;
+  background: rgba(29, 20, 64, 0.78);
+  border-radius: 22px;
+  animation: panel-in 0.25s ease-out;
+}
+.select-info p {
+  margin: 0;
+}
+.select-info .character-name {
+  font-size: clamp(1.7rem, 5.5vmin, 2.9rem);
+  font-weight: 900;
+  line-height: 1;
+}
+.select-trait {
+  padding: 0.15rem 0.8rem;
+  font-weight: 900;
+  color: #1d1440;
+  background: var(--paint);
+  border-radius: 8px;
+  transform: rotate(-2deg);
+}
+.select-info .stat-bars {
+  width: 100%;
+  gap: 0.3rem 1rem;
+}
+.select-info .character-tagline {
+  font-size: 1rem;
+  opacity: 0.95;
+}
+.select-info .stat dd {
+  flex: 1;
+}
+.select-info .stat dd i {
+  flex: 1;
+  max-width: 22px;
+}
+.character-skill .star {
+  color: #ffd84d;
+}
+.select-faces {
+  grid-area: faces;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.55rem;
+  align-items: end;
+}
+.face-button {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.25rem;
+  min-width: 0;
+  padding: 0;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: #fff;
+  text-align: center;
+  background: none;
+  border: none;
+  cursor: pointer;
+  transition: transform 0.15s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.face-button .face {
+  width: min(100%, 13vh);
+  margin: 0 auto;
+  box-sizing: border-box;
+  border: 4px solid rgba(29, 20, 64, 0.85);
+}
+.face-button > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+.face-button:hover {
+  transform: translateY(-4px);
+}
+.face-button:hover .face img:first-child {
+  opacity: 0;
+}
+.face-button:hover .face img + img {
+  opacity: 1;
+}
+.face-button.selected {
+  transform: translateY(-6px) scale(1.06);
+}
+.face-button.selected .face {
+  border-color: #fff;
+  box-shadow: 0 0 0 4px var(--paint);
+}
+.select-pick {
+  grid-area: pick;
+  align-self: center;
+  width: 100%;
+  padding: 0.85rem 1rem;
+  font-size: clamp(1.15rem, 3.2vmin, 1.6rem);
+  letter-spacing: 0.02em;
+}
+.overlay.select.leaving .select-info,
+.overlay.select.leaving .select-faces,
+.overlay.select.leaving .select-acts,
+.overlay.select.leaving .select-head {
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+/* Phones held upright (and narrow windows): stage on top, the card under it, faces above the button. */
+@media (max-width: 760px) and (min-height: 501px), (max-width: 760px) and (orientation: portrait) {
+  .overlay.select {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto auto auto;
+    grid-template-areas: 'head' 'stage' 'info' 'faces' 'pick';
+    gap: 0.5rem;
+    padding-left: max(0.7rem, var(--sal));
+    padding-right: max(0.7rem, var(--sar));
+  }
+  .overlay.select::before {
+    background: radial-gradient(circle at 50% 30%, var(--main) 0 26%, transparent 75%);
+  }
+  .round-button {
+    width: 40px;
+    height: 40px;
+  }
+  .select-info {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    width: 100%;
+    box-sizing: border-box;
+    gap: 0.35rem 0.7rem;
+    padding: 0.7rem 0.9rem;
+  }
+  .select-info > p,
+  .select-info > dl {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+  .select-info .character-name {
+    font-size: 1.55rem;
+  }
+  .select-trait {
+    justify-self: start;
+    font-size: 0.85rem;
+  }
+  .select-info .character-tagline {
+    display: none;
+  }
+  .character-skill {
+    font-size: 0.86rem;
+  }
+  .select-faces {
+    gap: 0.35rem;
+  }
+  .face-button > span:last-child {
+    display: none;
+  }
+  .face-button .face {
+    border-width: 3px;
+  }
+  .select-pick {
+    padding: 0.7rem 1rem;
+  }
+}
+
+/* Phones held sideways. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .overlay.select {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-areas: 'stage info' 'faces pick';
+    gap: 0.4rem 0.9rem;
+    padding-top: max(0.5rem, var(--sat));
+    padding-bottom: max(0.5rem, var(--sab));
+  }
+  .select-head {
+    position: absolute;
+    z-index: 1;
+    top: max(0.5rem, var(--sat));
+    left: max(1.2rem, var(--sal));
+  }
+  .overlay.select h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .round-button {
+    width: 40px;
+    height: 40px;
+  }
+  .select-info {
+    gap: 0.3rem;
+    padding: 0.6rem 0.9rem;
+  }
+  .select-info .character-name {
+    font-size: 1.4rem;
+  }
+  .select-info .character-tagline {
+    display: none;
+  }
+  .character-skill {
+    font-size: 0.84rem;
+  }
+  .stage-canvas {
+    top: 0;
+    height: 100% !important;
+  }
+  .select-acts {
+    bottom: 2px;
+    gap: 0.35rem;
+  }
+  .act {
+    min-height: 36px;
+    padding: 0.1rem 0.8rem;
+    font-size: 0.85rem;
+  }
+  .face-button > span:last-child {
+    display: none;
+  }
+  .select-pick {
+    padding: 0.5rem 0.8rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .title-burst::before,
+  .logo-letter,
+  .logo-drip,
+  .title-flash,
+  .title-button,
+  .title-small,
+  .select-word,
+  .select-info,
+  .overlay.menu-panel {
+    animation: none;
+  }
+  .title-flash {
+    display: none;
+  }
+}

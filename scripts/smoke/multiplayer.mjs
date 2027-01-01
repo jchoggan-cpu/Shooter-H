@@ -1269,7 +1269,7 @@ try {
     for (const g of guests) check(await until(g, () => !!document.querySelector('[data-net=host-left]'), null, 30000), `${g.label} shows "The host left"`);
     await shot(guestB, '16-host-left-iphone');
     await guestB.page.locator('[data-net=host-left] .play').tap();
-    if (!check(await until(guestB, () => !!document.querySelector('.overlay.start .together'), null, 30000), 'its button goes back to the start screen'))
+    if (!check(await until(guestB, () => !!document.querySelector('.overlay.title-page [data-net=host]'), null, 30000), 'its button goes back to the start screen'))
       note(`guest B shows: ${await ev(guestB, () => JSON.stringify({ overlay: [...document.querySelectorAll('.overlay, .hud')].map((e) => e.className), state: window.__match?.state?.(), net: window.__net.inspect().status, left: window.__net.inspect().left }))}`);
   }
 } catch (e) {

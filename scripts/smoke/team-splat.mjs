@@ -985,7 +985,7 @@ try {
     const stage = await page.$('.lineup-stage');
     if (stage) await stage.screenshot({ path: join(shots, '00-gear-lineup.png'), timeout: 180000 });
   }
-  await page.goto(`${base}/?testhooks&map=${map}`, { waitUntil: 'load' });
+  await page.goto(`${base}/?testhooks&setup&map=${map}`, { waitUntil: 'load' });
   await page.waitForFunction(() => window.__match && window.__player && window.__paint, null, { timeout: 60000 });
   await page.waitForTimeout(3000);
   await shot('01-start-screen');
@@ -995,8 +995,11 @@ try {
     throw { journeyDone: true };
   }
 
-  // Pick the character on the start screen (its card), then check the store and the player agree.
-  await page.evaluate((id) => document.querySelector(`[data-character=${id}]`)?.click(), character);
+  // Pick the character on the character page, then check the store and the player agree.
+  await page.evaluate(() => document.querySelector('[data-menu=character]').click());
+  await page.waitForSelector(`[data-character=${character}]`, { timeout: 60000 });
+  await page.evaluate((id) => document.querySelector(`[data-character=${id}]`).click(), character);
+  await page.evaluate(() => document.querySelector('[data-menu=pick]').click());
   await page.waitForFunction((id) => window.__player?.character?.().id === id, character, { timeout: 60000 });
   check(true, `picked ${character} on the start screen`);
   await page.waitForTimeout(2500);

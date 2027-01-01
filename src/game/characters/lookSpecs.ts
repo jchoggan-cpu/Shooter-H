@@ -5,6 +5,7 @@ import type { Shapes } from './shapes';
 import type { Spot } from './bodySurface';
 import type { Region } from './characterKit';
 import type { Surface } from './surfaces';
+import { MOODS } from './personalities';
 import { HELD_OFFSET, worldGearGeometry } from '../gear/gearModels';
 
 /**
@@ -179,7 +180,7 @@ export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {
           for (const k of [-1, 0, 1])
             s.cone(0.006, 0.26, '#ffffff', { at: [side * R * 0.92, H[1] - R * 0.18 + k * 0.03, H[2] + R * 0.72], rot: [0, side * 0.35, -side * (PI / 2 - k * 0.16)] }, 5);
       });
-      c.face('head', H, R, { eyes: 'cat', iris: '#6fdc5a', brow: '#b4541a', lid: '#ffa94d', mouth: 'cat', mouthY: 0.68, mouthW: 0.3, muzzle: '#fff4e6', blush: '#ff8fab', size: 0.14, gap: 0.21, y: 0.42 }, { scale: [1.1, 0.95, 1] });
+      c.face('head', H, R, { eyes: 'cat', iris: '#6fdc5a', brow: '#7a2f08', moods: MOODS.whiskers, lid: '#ffa94d', mouthY: 0.68, mouthW: 0.3, muzzle: '#fff4e6', blush: '#ff8fab', size: 0.14, gap: 0.21, y: 0.42 }, { scale: [1.1, 0.95, 1] });
       // Pointy ears (springy), pink inside.
       for (const side of SIDES)
         c.spring(
@@ -304,7 +305,7 @@ export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {
         s.as('fur', 0.03);
         for (const side of SIDES) s.cone(0.08, 0.16, '#e3f2ff', { at: add(H, side * R * 1.05, -R * 0.35, 0.05), rot: [0, 0, -side * 1.9] });
       });
-      c.face('head', add(H, 0, -R * 0.1, R * 0.42), R * 0.82, { eyes: 'round', iris: '#2f6fe0', brow: '#ffffff', lid: '#7cb8ff', mouth: 'grin', mouthW: 0.5, mouthY: 0.7, size: 0.12, gap: 0.2, y: 0.38, blush: null }, { scale: [1.12, 0.86, 0.75], span: [1.05, 0.9] });
+      c.face('head', add(H, 0, -R * 0.1, R * 0.42), R * 0.82, { eyes: 'round', iris: '#2f6fe0', brow: '#1f4f9e', moods: MOODS.bigBonk, browThick: 1.35, lid: '#7cb8ff', mouthW: 0.5, mouthY: 0.72, size: 0.12, gap: 0.2, y: 0.43, blush: null }, { scale: [1.12, 0.86, 0.75], span: [1.05, 0.9] });
       // Fur crest, springy.
       c.spring('head', add(H, 0, R * 0.9, -0.02), (s) => {
         s.as('fur', 0.03).cone(0.09, 0.2, '#e3f2ff', { at: [0, 0.08, 0.03], rot: [0.3, 0, 0] });
@@ -423,7 +424,7 @@ export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {
         s.cylinder(0.27, 0.27, 0.03, '#ff3b3b', { at: add(H, 0, R * 0.55, R * 0.72), rot: [0.3, 0, 0], scale: [1, 1, 0.72] });
         s.sphere(0.045, '#ffd23f', { at: add(H, 0, R * 1.07, 0) });
       });
-      c.face('head', H, R, { eyes: 'round', iris: '#7a4a26', brow: '#8a4f2a', lid: '#ffcf9e', mouth: 'grin', blush: '#ff8f8f', freckles: '#d9895b', size: 0.135, gap: 0.2, y: 0.47, mouthY: 0.75, mouthW: 0.34 }, { scale: [1.04, 0.97, 1] });
+      c.face('head', H, R, { eyes: 'round', iris: '#7a4a26', brow: '#8a4f2a', moods: MOODS.pip, lid: '#ffcf9e', blush: '#ff8f8f', freckles: '#d9895b', size: 0.135, gap: 0.2, y: 0.47, mouthY: 0.75, mouthW: 0.34 }, { scale: [1.04, 0.97, 1] });
       const prop = c.spring('head', add(H, 0, R * 1.08, 0), (s) => s.as('bare').cylinder(0.014, 0.014, 0.08, '#8a94a6', { at: [0, 0.035, 0] }), { stiffness: 200, damping: 8, gain: 0.015, limit: 0.4 });
       c.spring(
         'head',
@@ -549,8 +550,8 @@ export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {
       const beltY = c.bone('hips')[1] + 0.085;
       for (const side of SIDES) c.worn((s) => s.as('leather').strap(overShoulder(c, side * 0.14, beltY), 0.06, 0.016, '#22314f'));
       // The goldfish captain inside the dome: body, fins and a little captain's hat.
-      const F = add(H, 0, -0.02, 0.02);
-      const FR = 0.2;
+      const F = add(H, 0, -0.035, 0.025);
+      const FR = 0.235;
       c.part('head', (s) => {
         s.as('feather').sphere(FR, '#ff8c1a', { at: F, scale: [0.95, 0.95, 1] }, [26, 18]);
         s.sphere(FR * 0.55, '#ffc266', { at: add(F, 0, -FR * 0.45, FR * 0.45), scale: [1, 0.7, 0.9] });
@@ -559,7 +560,7 @@ export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {
         s.star(0.025, '#ffd23f', { at: add(F, 0, FR * 0.95, 0.09), scale: [1, 1, 0.4] });
         for (const side of SIDES) s.cone(0.07, 0.12, '#ff6a00', { at: add(F, side * FR * 0.95, -0.04, 0), rot: [0, 0, -side * 2.2], scale: [0.35, 1, 1.4] });
       });
-      c.face('head', F, FR, { eyes: 'round', iris: '#1d3557', brow: '#c24a00', lid: '#ff8c1a', mouth: 'grin', mouthW: 0.3, size: 0.15, gap: 0.2, y: 0.44, mouthY: 0.74, blush: '#ff5d73' }, { scale: [0.95, 0.95, 1] });
+      c.face('head', F, FR, { eyes: 'round', iris: '#1d3557', brow: '#c24a00', moods: MOODS.glub, lid: '#ff8c1a', mouthW: 0.3, size: 0.15, gap: 0.2, y: 0.44, mouthY: 0.74, blush: '#ff5d73' }, { scale: [0.95, 0.95, 1] });
       c.spring('head', add(F, 0, 0, -FR * 0.9), (s) => s.cone(0.11, 0.18, '#ff6a00', { at: [0, 0, -0.07], rot: [-PI / 2, 0, 0], scale: [0.35, 1, 1.4] }), { stiffness: 40, damping: 3, gain: 0.04, limit: 0.5 });
       // Glass dome (see-through) with a few bubbles and a brass top valve.
       c.part(
@@ -627,7 +628,8 @@ export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {
         }
         s.as('metal').box(0.3, 0.05, 0.2, 0.02, '#2ec4b6', { at: add(H, 0, 0.26, -0.02) });
       });
-      c.screen('head', add(H, 0, 0, 0.262), 0.5, 0.34, 1.6);
+      // (Curved: its edges lie 2 cm behind its middle, and must still clear the bezel.)
+      c.screen('head', add(H, 0, 0, 0.283), 0.5, 0.34, 1.6);
       const stalk = c.spring('head', add(H, 0.1, 0.28, -0.02), (s) => {
         s.as('bare').cylinder(0.014, 0.018, 0.2, '#8a94a6', { at: [0, 0.1, 0] });
         for (const k of [0, 1, 2, 3]) s.torus(0.024, 0.006, '#c9d2de', { at: [0, 0.03 + k * 0.022, 0], rot: [PI / 2, 0, 0] }, PI * 2, [5, 12]);
@@ -712,7 +714,7 @@ export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {
           s.sphere(r * 1.22, '#3fa7ff', { at: add(H, Math.sin(t) * k, y * R - len * 0.85, Math.cos(t) * k) }, [12, 9]);
         }
       });
-      c.face('head', H, R, { eyes: 'round', iris: '#1d3557', brow: '#1d3557', lid: '#3fa7ff', mouth: 'grin', blush: '#ff8fb1', size: 0.15, gap: 0.2, y: 0.42, mouthY: 0.72, mouthW: 0.44 });
+      c.face('head', H, R, { eyes: 'round', iris: '#1d3557', brow: '#1d3557', moods: MOODS.bloop, lid: '#3fa7ff', blush: '#ff8fb1', size: 0.15, gap: 0.2, y: 0.42, mouthY: 0.72, mouthW: 0.44 });
       // The wobbly golden crown with gems.
       c.spring(
         'head',
@@ -806,7 +808,7 @@ export const CHARACTER_LOOKS: Record<CharacterId, LookSpec> = {
         s.cone(0.07, 0.15, '#ff9f1c', { at: add(H, 0, -R * 0.2, R * 1.02), rot: [PI / 2, 0, 0], scale: [1.4, 1, 0.75] });
         s.sphere(0.06, '#ff9f1c', { at: add(H, 0, -R * 0.2, R * 0.92), scale: [1.5, 0.75, 0.9] });
       });
-      c.face('head', add(H, 0, -R * 0.08, R * 0.38), R * 0.85, { eyes: 'bead', iris: '#2b2d52', brow: '#272c45', lid: '#f7f9fc', mouth: 'none', blush: '#ff8fab', size: 0.15, gap: 0.21, y: 0.4 }, { scale: [1.05, 0.95, 0.8] });
+      c.face('head', add(H, 0, -R * 0.08, R * 0.38), R * 0.85, { eyes: 'bead', iris: '#2b2d52', brow: '#272c45', moods: MOODS.waddles, mouthY: 0.74, browThick: 1.1, lid: '#f7f9fc', blush: '#ff8fab', size: 0.15, gap: 0.21, y: 0.4 }, { scale: [1.05, 0.95, 0.8] });
       // Striped red beanie with a springy pom-pom.
       c.part('head', (s) => {
         s.as('knit').shell(R * 1.06, '#e63946', [0, PI * 2], [0, 1.02], { at: add(H, 0, 0.03, -0.01) });

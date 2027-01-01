@@ -157,9 +157,10 @@ src/
       useRigDisposal.ts   disposes rigs on real unmount (StrictMode-safe)
     weapons/     (P3)     superseded by paint/ (no guns in Splat Squad)
     props/       (P4)     destructible props
-  ui/                     DOM overlay drawn over the canvas: Overlay.tsx picks the screen; StartScreen.tsx (mode,
-                          character, map, Team Splat options; also the pause screen), CharacterPicker.tsx and
-                          CharacterPreview.tsx (names, 3D turntable in its own small canvas, stat bars, skill;
+  ui/                     DOM overlay drawn over the canvas: Overlay.tsx picks the screen; menu.ts (which page), title/
+                          (the 3D intro and title), select/ and show/ (the character page and its stage),
+                          MenuPanels.tsx (How to play, Settings); StartScreen.tsx (setting up: mode, map, Team
+                          Splat options; also the pause screen), CharacterPreview.tsx (the studio light;
                           `?lineup` shows everyone side by side, `?lineup=bots` the bots), TeamHud.tsx (scores, clock, splat feed,
                           your splats, edge splotch, painted-out splash), EndScreen.tsx (winner, awards), HudParts.tsx
                           (crosshair with hit marker, paint tank meter, skill badge, gear card and pickup toast); GearLineup.tsx
@@ -270,7 +271,7 @@ teams or multiplayer yet.
 - **Sound** (`paint/paintAudio.ts`): WebAudio oscillators and filtered noise, created on the first click or key
   press (browsers block sound before that).
 - **HUD** (`ui/Overlay.tsx`): crosshair with a hit marker on target hits, a paint tank meter (shots left or
-  "Refilling…") and a balloons-popped counter. The start screen says Splat Squad; Mountain Pass is the default map.
+  "Refilling…") and a balloons-popped counter. The title says Splat Squad; Mountain Pass is the default map.
 - **Painterly look** (`world/PainterlyEffect.ts`): one `postprocessing` Effect, wrapped for R3F with `wrapEffect`:
   a generalized Kuwahara filter (5×5 samples spanning about 2 px at 1080p, strength 0.6, kept light so near objects stay crisp, four overlapping quadrants weighted
   by flatness, the grid stretched along a smooth stroke-direction field), a faint canvas and brush-stroke texture,
@@ -544,7 +545,7 @@ so none dominates.
   balloon throw and splash, mine beeps and pop, shield open / hit / pop, pickup chime).
 - **HUD**: a gear card at the bottom (1 / 2 slots and the G slot with icons, paint and uses left), the paint meter
   shows the pickup blaster's paint while it is in hand, an "F swap" hint over an item you could swap for, and a toast
-  on each pickup ("Got the Bloop Pump!"). The start screen lists the gear keys; `?lineup=gear` shows every toy.
+  on each pickup ("Got the Bloop Pump!"). How to play lists the gear keys; `?lineup=gear` shows every toy.
 - **Test hooks**: `__gear` (`give`, `select`, `use`, `swap`, `useFor` (a bot), `drop`, `spots`, `state`);
   `__paint.fire(n)` fires the blaster in hand (a pulse is a full charge for the Long Drip); `__match.bots()` adds each
   bot's gear.
@@ -569,7 +570,7 @@ adapting live to rotation, and light enough for a phone. Step 3b (home Wi-Fi mul
   start the counters afresh when the player or paint system mounts. `mergedMoveKeys` adds the stick's run and the
   crouch toggle to the keys; the stick's direction reaches `wishDirection` as an analog axis (its length scales the
   speed, so a gentle push walks slowly).
-- **Touch mode** (`touchMode.ts`, the store's `touchMode` / `touchPref`): the start screen's **Touch controls**
+- **Touch mode** (`touchMode.ts`, the store's `touchMode` / `touchPref`): **Touch controls** in Settings
   choice is Auto / On / Off (remembered in localStorage, read and written in try/catch; `?touch` / `?touch=0` win for
   one visit). Auto starts in touch mode when `(pointer: coarse)` matches or the device is an iPad, including an iPad
   with a trackpad that reports a fine pointer and a Mac user agent (`maxTouchPoints > 1`). Under Auto it also
@@ -795,7 +796,7 @@ constants holds every rate, delay and timeout).
   over `maxGap` holds instead of sliding. Events (splats with direction, the score and feed, respawns, knocks,
   each guest's inventory, the gear world, gear sounds and ground paint) go in order as JSON every second step.
   Measured on localhost with 4 participants: see the Step 3b notes in CLAUDE.md.
-- **Lobby (lobby.ts, pure).** The start screen offers Play on this device, Host a game, Join a game. The host's
+- **Lobby (lobby.ts, pure).** The title offers Play (on this device), Host a game, Join a game. The host's
   lobby shows the address big with a QR code, who joined (names remembered on each device), teams (newcomers go
   to the smaller team, tap a name to move them, Balance), a handicap per person (2 Dad mode to 4 Kid mode), map,
   team size (never fewer places than people) and bot level. Play gives everyone a roster place (people first, then
@@ -830,7 +831,7 @@ Goal: a phone needs at most two fingers, and fingers cover less of the screen. T
 looking and firing at once (three touches) too hard on an iPhone.
 
 - **Controls choice** (`input/controlsMode.ts`, the store's `controls` / `autoSplat`): Tilt (the default), Thumbs,
-  Classic, on the start screen and every pause card in touch mode (`ControlsChoice` in StartScreen.tsx), remembered in
+  Classic, in Settings and on every pause card in touch mode (`ControlsChoice` in StartScreen.tsx), remembered in
   localStorage (try/catch), `?controls=` for one visit. `controlsFeatures(mode, autoSplat, tiltReadiness)` says what
   is on: Tilt with readings coming ('on') = no stick (the tracker's move zone is 0, so every touch off a button looks),
   tilt, auto-splat, the `tilt` layout; Tilt still starting (needs permission, asking, waiting for the first reading)

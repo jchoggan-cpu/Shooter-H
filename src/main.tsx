@@ -2,6 +2,7 @@ import { Component, StrictMode, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import './styles.css';
+import './ui/menus.css';
 
 // Dev only: `?insets=top,right,bottom,left` (px) fakes a notched phone's safe-area insets by overriding the
 // --sat / --sar / --sab / --sal variables styles.css reads from env(safe-area-inset-*). Used by the touch smoke.

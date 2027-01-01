@@ -30,7 +30,7 @@ it is ready) and V to switch between first and third person. Press Esc to releas
 Ctrl because Ctrl+W closes the browser tab and the game cannot stop it.)
 Add `?debug` to the URL to see physics collider outlines, or `?map=station` (also `downtown`, `village`,
 `training`) to jump straight to a map, `?character=pip` (also `whiskers`, `bigBonk`, `glub`, `zappy`, `bloop`,
-`waddles`) to pick a character, or `?lineup` to see the whole roster side by side on the start screen (`?lineup=bots` for the bots, `?lineup=gear`
+`waddles`) to pick a character, or `?lineup` to see the whole roster side by side on the setup page (`?lineup=bots` for the bots, `?lineup=gear`
 for the gear).
 
 `npm run check` runs the asset checks, typecheck, tests and production build (the same thing CI runs).

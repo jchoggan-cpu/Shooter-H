@@ -12,7 +12,7 @@ export function makeCharacterRig(kit: CharacterKit, id: CharacterId, paint: stri
   const def = getCharacter(id);
   const { quality } = useGameStore.getState();
   const look = buildLook(kit, CHARACTER_LOOKS[def.id], { paint, shapes: blasterShapes }, CHARACTER_DETAIL[quality].shells);
-  return new CharacterRig(kit, look, { quality, scale: def.scale, paint, screenColor: '#7df9ff', shadows: opts.shadows });
+  return new CharacterRig(kit, look, { quality, scale: def.scale, paint, screenColor: '#7df9ff', screenFaces: def.id === 'zappy' ? 'zappy' : 'bot', shadows: opts.shadows });
 }
 
 /** The look of a playable character, or of a paint-bot, in another paint colour (for `CharacterRig.repaint`). */

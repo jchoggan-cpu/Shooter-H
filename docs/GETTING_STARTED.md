@@ -158,7 +158,7 @@ your own, open the game that runs on your PC:
 5. Tip: tap the **Share** button, then **Add to Home Screen**, to get a Splat Squad icon. You can play in
    portrait or landscape and turn the device at any time.
 
-The touch controls come in three kinds: pick one under **Controls** on the start screen (or on the pause screen
+The touch controls come in three kinds: pick one under **Controls** in **Settings** (or on the pause screen
 during a round). The phone remembers it.
 
 - **Tilt** (the default): tilt the phone to move, drag anywhere to look, and in every round with paint-bots (Team
@@ -197,7 +197,7 @@ Good to know:
 - Phones get a lighter graphics setting automatically, and it gets lighter still if the game runs slowly. You can
   choose one yourself by adding `?quality=high`, `?quality=medium` or `?quality=low` to the address (for example
   `http://192.168.1.23:5173/?quality=low`).
-- The start screen has a **Touch controls** choice: **Auto** (the default), **On** or **Off**. The game remembers it
+- **Settings** (on the title) has a **Touch controls** choice: **Auto** (the default), **On** or **Off**. The game remembers it
   on that device. On **Auto**, a touch-screen laptop switches to touch controls the moment you touch the screen and
   back to mouse controls when you click with the mouse; a phone or iPad starts with touch controls. For a one-off
   try you can also add `?touch` (on) or `?touch=0` (off) to the address.

@@ -11,10 +11,13 @@ import { TeamHud } from './TeamHud';
 import { TouchControls } from './TouchControls';
 import { HostLeftCard, NetPlaying } from './NetScreens';
 import { Lobby } from './Lobby';
+import { useMenu } from './menu';
+import { MenuPanels } from './MenuPanels';
+import { TitleScreen } from './title/TitleScreen';
 import { useNetUi } from '../net/session';
 
 /**
- * The DOM over the canvas: the start screen while the mouse is free; in a match round a "get ready" card until the
+ * The DOM over the canvas: the title and setup pages while the mouse is free; in a match round a "get ready" card until the
  * mouse is first captured, then the pause screen (Esc) and the results screen; the HUD while playing (the round's scoreboard or Practice's balloon counter),
  * with the touch controls over it on phones and tablets.
  */
@@ -47,6 +50,7 @@ function Screens({ onStart }: { onStart: () => void }) {
       hud
     );
 
+  const page = useMenu((s) => s.page);
   const netMode = useNetUi((s) => s.mode);
   const left = useNetUi((s) => s.left);
   const netRole = useGameStore((s) => s.net.role);
@@ -66,7 +70,12 @@ function Screens({ onStart }: { onStart: () => void }) {
     return begun ? <PauseScreen onResume={onStart} /> : <ReadyScreen onStart={onStart} />;
   }
   if (locked) return withTouch(<PracticeHud />);
-  return <StartScreen onStart={onStart} />;
+  return (
+    <>
+      {page === 'title' ? <TitleScreen /> : <StartScreen onStart={onStart} />}
+      <MenuPanels />
+    </>
+  );
 }
 
 /** A round waits for the map's detailed props: the controls are captured, the clock starts when they stand. */

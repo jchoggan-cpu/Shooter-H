@@ -9,7 +9,7 @@ export type BotSize = keyof typeof BOT_SIZES;
 export type BotHat = 'none' | 'propeller' | 'bucket' | 'beanie' | 'party' | 'crown';
 export type BotAntenna = 'none' | 'single' | 'double';
 export type BotBackpack = 'none' | 'tank' | 'jetpack';
-export type BotFace = 'happy' | 'determined' | 'dizzy' | 'surprised';
+export type BotFace = 'happy' | 'quirk' | 'determined' | 'cheer' | 'surprised' | 'dizzy';
 
 export interface BotVariant {
   seed: number;

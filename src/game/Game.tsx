@@ -25,6 +25,7 @@ import { exposeMatchTestHooks, exposeQualityTestHooks } from './player/testHooks
 import { getCharacter, playerHitsToOut } from './characters/characters';
 import { FrameWatch, tierBelow, tierSettings } from '../input/quality';
 import { net } from '../net/link';
+import { useMenu } from '../ui/menu';
 import { Spectator } from '../net/Spectator';
 import { rosterEntries } from '../net/lobby';
 
@@ -55,6 +56,7 @@ export function Game() {
   const quality = tierSettings(tier, lowFx);
   const adaptive = useGameStore((s) => s.qualityAuto) && !lowFx;
   const matchId = useGameStore((s) => s.matchId);
+  const covered = useMenu((s) => s.covered > 0) && phase !== 'playing';
   // Every match mode builds a fresh match (roster, bots, paint, player) for every round; its start screen shows the bare
   // map. Practice is Step 1's yard of balloons and buddies.
   const teamScene = mode === 'team' && phase !== 'setup';
@@ -97,6 +99,8 @@ export function Game() {
 
   return (
     <Canvas
+      // Behind a full page (title, character page) the map only ticks over: enough to finish building itself.
+      frameloop={covered ? 'demand' : 'always'}
       shadows="percentage"
       camera={{ fov: 75, near: 0.1, far: 600 }}
       // The tier caps the pixel ratio (a phone's 3x screen at 1.5x draws a quarter of the pixels).
@@ -104,6 +108,7 @@ export function Game() {
       // With effects on, tone mapping happens in the effect chain; the renderer must output linear colour.
       gl={{ antialias: lowFxStart, toneMapping: lowFxStart ? ACESFilmicToneMapping : NoToneMapping }}
     >
+      {covered && <SlowTicks />}
       {__SPLAT_TESTHOOKS__ && <QualityHooks />}
       {adaptive && <QualityWatch mapId={map.id} sceneKey={sceneKey} />}
       {/* Keyed by map so switching maps builds a fresh scene and physics world. */}
@@ -163,6 +168,16 @@ function QualityWatch({ mapId, sceneKey }: { mapId: string; sceneKey: string }) 
     if (next) setQuality(next, tierBelow(next) !== null);
     else setQuality(quality, false);
   });
+  return null;
+}
+
+/** About eight frames a second, while nobody can see them. */
+function SlowTicks() {
+  const invalidate = useThree((s) => s.invalidate);
+  useEffect(() => {
+    const t = setInterval(() => invalidate(), 125);
+    return () => clearInterval(t);
+  }, [invalidate]);
   return null;
 }
 

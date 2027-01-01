@@ -47,14 +47,17 @@ const heard = async (pattern, ms = 25000) => {
 };
 const clear = () => run(() => window.__sound.clear());
 try {
-  await page.goto(`${base}/?testhooks&quality=low&map=park&character=whiskers&touch=0`, { waitUntil: 'load' });
+  await page.goto(`${base}/?testhooks&setup&quality=low&map=park&character=whiskers&touch=0`, { waitUntil: 'load' });
   await page.waitForFunction(() => window.__sound && window.__player && window.__paint, null, { timeout: 120000 });
   check((await run(() => window.__sound.state().state)) === 'none', 'no audio before the first click');
+  // (Opening Settings is the first click: it starts the audio.)
+  await page.locator('[data-menu=settings]').click();
   if (args.shots) {
     await page.locator('[aria-label="Sound"]').scrollIntoViewIfNeeded();
     await page.screenshot({ path: `${args.shots}/sound-choice.png` });
   }
   await page.locator('[aria-label="Sound"] button', { hasText: 'Full' }).click();
+  await page.locator('[data-menu=close]').click();
   await page.waitForFunction(() => window.__sound.state().ready, null, { timeout: 60000 });
   const s = await run(() => window.__sound.state());
   check(s.state === 'running' && s.by === 'worker', `audio runs after a click; ${s.renderMs} ms to render everything, by: ${s.by}`);
@@ -136,7 +139,9 @@ try {
   // (Drawing stopped with the stubbed frames: start over.)
   await page.reload({ waitUntil: 'load' });
   await page.waitForFunction(() => window.__sound && window.__player, null, { timeout: 120000 });
+  await page.locator('[data-menu=settings]').click();
   await page.locator('[aria-label="Sound"] button', { hasText: 'Full' }).click();
+  await page.locator('[data-menu=close]').click();
   await page.waitForFunction(() => window.__sound.state().ready, null, { timeout: 60000 });
   await page.locator('[data-mode="practice"]').click();
   await page.waitForTimeout(1500);

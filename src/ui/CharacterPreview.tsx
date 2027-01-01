@@ -12,25 +12,27 @@ import { useDeferredDispose } from '../game/characters/useRigDisposal';
 import { TEAM_COLORS } from '../config/constants';
 
 /** Soft studio reflections for the glossy toy plastic (the game's maps bring their own). */
-export function StudioLight() {
+export function StudioLight({ soft = false }: { soft?: boolean }) {
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
   useEffect(() => {
     const pmrem = new PMREMGenerator(gl);
     const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environment = env;
+    // `soft`: deeper colours, for the title and the character page.
+    scene.environmentIntensity = soft ? 0.42 : 1;
     return () => {
       scene.environment = null;
       env.dispose();
       pmrem.dispose();
     };
-  }, [gl, scene]);
+  }, [gl, scene, soft]);
   // A warm soft key from the front left, a cool fill, and two coloured rim lights from behind that outline the
   // silhouette against the bright backdrop (the stage's CSS gradient).
   return (
     <>
-      <hemisphereLight args={['#fff4e0', '#8a5a3a', 1.0]} />
-      <directionalLight position={[-2.5, 3.5, 4]} intensity={2.4} color="#fff1dc" />
+      <hemisphereLight args={['#fff4e0', soft ? '#7a6a9a' : '#8a5a3a', soft ? 0.75 : 1]} />
+      <directionalLight position={[-2.5, 3.5, 4]} intensity={soft ? 1.9 : 2.4} color="#fff1dc" />
       <directionalLight position={[3, 1.5, 3]} intensity={0.7} color="#cfe8ff" />
       <directionalLight position={[-3, 2.5, -3]} intensity={1.6} color="#ffd1f0" />
       <directionalLight position={[3, 2.5, -3]} intensity={1.6} color="#a8f0ff" />
@@ -97,30 +99,6 @@ function Turntable({ id, x = 0, spin = true, bot }: { id: CharacterId; x?: numbe
   );
 }
 const lookTarget = new Vector3(0, 1.3, 4);
-
-/** Frames the camera on the picked character (small ones get a closer camera). */
-function Framing({ id }: { id: CharacterId }) {
-  const camera = useThree((s) => s.camera);
-  useEffect(() => {
-    const h = getCharacter(id).height;
-    camera.position.set(0, h * 0.62, 0.35 + h * 2.05);
-    camera.lookAt(0, h * 0.5, 0);
-  }, [camera, id]);
-  return null;
-}
-
-/** The start screen's 3D preview of the picked character. */
-export function CharacterPreview({ id }: { id: CharacterId }) {
-  return (
-    <Canvas className="character-preview" camera={{ fov: 30, position: [0, 1.2, 4] }} gl={{ toneMapping: ACESFilmicToneMapping, alpha: true }} dpr={[1, 2]}>
-      <StudioLight />
-      <Framing id={id} />
-      <Suspense fallback={null}>
-        <Turntable key={id} id={id} />
-      </Suspense>
-    </Canvas>
-  );
-}
 
 /** Everyone side by side (`?lineup` on the start screen, for screenshots and comparing sizes). */
 export function CharacterLineup({ bots = false }: { bots?: boolean }) {

@@ -260,7 +260,7 @@ never "kill", "damage", "die").
 - Step 3a input: every input source (keyboard / mouse hooks, `TouchControls.tsx`, test hooks; later the network)
   writes the one control-state shape in `src/input/inputState.ts` (`localControls`); game code reads that, never
   DOM events. Press counts are counters, held things booleans released together by `releaseHeld`. Touch mode
-  (the start screen's Touch controls Auto / On / Off, remembered; Auto = `(pointer: coarse)` or an iPad, switching
+  (Settings' Touch controls Auto / On / Off, remembered; Auto = `(pointer: coarse)` or an iPad, switching
   live on the first touch or a mouse click; `?touch` / `?touch=0` for one visit) has no pointer lock: the store's `pointerLocked` means "the game has
   the controls" and `releaseCapture()` gives them back. Touch tuning and button sizes are `TOUCH` in constants;
   button spots come from `touchLayout.ts` (tested on phone and tablet screens in both orientations).
@@ -395,7 +395,28 @@ never "kill", "damage", "die").
   three 0.186, and Rapier's WASM init parameters from @react-three/rapier 2.2.0). They go away when those
   libraries catch up; don't "fix" them by unpinning versions.
 
+- **Menu pages** (`src/ui/menu.ts`): title → (character page) → setup page (`StartScreen.tsx`), or Host / Join → the lobby. Cards over them:
+  How to play and Settings (`MenuPanels.tsx`; sound, touch and tilt choices live there and on the pause cards). `?intro=0` skips the
+  intro, `?setup` opens the setup page, `?testhooks` opens a plain title without its 3D scene (`&intro` brings it back). Styles: `ui/menus.css`.
+- The game itself (`game/Game`: physics, drawing the maps, rounds) is a separate download, fetched once the title stands and mounted when someone goes past it
+  (`wantsMap`): keep `game/Game` and Rapier out of what the title imports, or the first page gets heavy again (the maps' data is in it:
+  the setup page and lobbies list them). Behind a full page the map draws about 8 frames a second (`useCoversMap`).
+- **Title intro** (`src/ui/title/`): live 3D, not a video file. `introScript.ts` is the whole film as pure data (four shots, `FREEZE` 3.15 s,
+  buttons at 3.6 s, one line-up for wide and one for upright screens; tested: everyone in frame). `TALL_BELOW` and `SIDE` are also in
+  `menus.css`. Tap or key skips it; once per visit; never for people who ask for less motion. Step it frame by frame with `__intro.stepper`.
+- **Character page** (`src/ui/select/`, stage in `src/ui/show/`): `acts.ts` (pure, tested) is what the figure does when; nothing changes in the
+  game or lobby until Pick. Face pictures come from the real 3D figures at run time (`characters/portraits.ts`), only the ones a page needs.
+- **Faces** (`faceStyle.ts` cells, `faceDecals.ts` drawing, `personalities.ts` data): seven expressions, each played each character's own way;
+  nobody rests wide-eyed (tested). The game still says only happy / determined / surprised / dizzy; `shownFace` adds cheer (special moves)
+  and quirk (a habit now and then). Zappy's and the bots' screens have the same cells (`characterMaterials.ts`).
+- **Stances** (`stances.ts`): how each stands with its blaster (`STANCES`) and poses in action (`ACTION`), as hand targets in arm lengths;
+  `CharacterRig.strike` bends the arms. Menus only: in a round the blaster is always held in the real aiming pose.
+- No 2D canvas `roundRect` and the like: iOS 15 must still work.
+
 ## Known test gaps
+
+- **Menus:** the pure parts are tested (film and show timing, who is in frame, faces and stances complete). The look, the intro's real speed on
+  a phone, and the sounds of the buttons are only checked by eye in a software-drawn browser, never on a real phone or graphics card.
 
 - **What unit tests cover:** pure logic only.
   - Maps: structure and validation, kit pieces, surface heights, scatter and grass placement and budgets, target placement.
@@ -857,7 +878,7 @@ never "kill", "damage", "die").
   - Auto-splat runs in every match round (Team Splat, Capture the Flag, Free-for-All), not in Practice (its targets
     are not candidates); its sight ray ignores people, so it can fire at a rival standing behind someone else (a
     team-mate, or in Free-for-All another player); it was checked only against Rookie bots on Training Ground in SwiftShader.
-  - The insecure-page note on the start screen sits below the character picker (scroll), and also shows in the round.
+  - The insecure-page note shows in Settings (not on the title or setup page), and in the round.
 - **How these are checked:** by hand in a browser each phase.
   - `?testhooks` exposes `window.__player`, `window.__paint`, `window.__match`, `window.__gear` and (Step 3b)
     `window.__net` (host, join, play, pause / resume, play again, leave, away, lobby options, host plays, drop the

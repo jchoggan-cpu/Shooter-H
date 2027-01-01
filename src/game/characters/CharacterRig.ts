@@ -4,6 +4,7 @@ import {
   CylinderGeometry,
   Group,
   IcosahedronGeometry,
+  Matrix4,
   Mesh,
   Object3D,
   OctahedronGeometry,
@@ -24,13 +25,15 @@ import { ANIM, CHARACTER_DETAIL, SPRING, type QualityTier } from '../../config/c
 import { useGameStore } from '../../state/gameStore';
 import { raySolid } from './solidRay';
 import type { BotFace } from './botVariants';
-import { blobMaterial, bodyMaterial, bubbleMaterial, partMaterials, screenMaterial, showFace, type PartMaterials } from './characterMaterials';
+import { blobMaterial, bodyMaterial, bubbleMaterial, partMaterials, screenMaterial, type PartMaterials, type ScreenFaces } from './characterMaterials';
 import { BONES, type BoneKey, type CharacterKit } from './characterKit';
 import { applyTwoBone, newTwoBoneResult, solveTwoBone } from './ik';
 import { advancePhase, clipSpeeds, crouchPlayRate, ease, easeLimited, hipTwist, locomotionWeights, lookTurn, playRate, shortAngle, stepBodyYaw, waistTwist, type LocoWeights } from './locomotion';
 import { faceMaterial, showFaceCell } from './faceDecals';
+import { shownFace } from './faceStyle';
 import { applyLookPose, bodyView, lookClips, type BuiltLook, type BuiltPart } from './looks';
 import { gearParts, HELD_OFFSET, worldGearGeometry, type ModelId } from '../gear/gearModels';
+import type { StancePose } from './stances';
 import { idleTumble, tumblePoseWeight, type Tumble } from './ragdollState';
 import { kickSway, leanFromAcceleration, restSpring, stepSpring, stepSway, toCharacterFrame, type Spring2 } from './springs';
 
@@ -82,6 +85,8 @@ export interface RigInput {
   groundAt: ((x: number, z: number, ceiling: number) => number | undefined) | null;
   /** 0 = full detail, 1 = no foot planting / look-at / springs, 2 = also half-rate animation, 3 = quarter rate. */
   detail: number;
+  /** A signature stance instead of the aim pose (stances.ts); null or missing: none. Eases in and out. */
+  stance?: StancePose | null;
   /** Metres from the camera, when known (0: right here): fur stands up only near it. */
   distance?: number;
 }
@@ -119,7 +124,7 @@ const BLOB_BONES: readonly BoneKey[] = ['hips', 'spine2', 'spine3', 'head', 'upp
 const MAX_BLOBS = 6;
 
 /** Bones turned after the clips (procedural layers, ragdoll, foot planting): see `keepClipPose`. */
-const POSED_BONES: readonly BoneKey[] = ['hips', 'spine1', 'spine2', 'spine3', 'neck', 'head', 'upperArmL', 'forearmL', 'upperArmR', 'forearmR', 'thighL', 'shinL', 'footL', 'thighR', 'shinR', 'footR'];
+const POSED_BONES: readonly BoneKey[] = ['hips', 'spine1', 'spine2', 'spine3', 'neck', 'head', 'upperArmL', 'forearmL', 'handL', 'upperArmR', 'forearmR', 'handR', 'thighL', 'shinL', 'footL', 'thighR', 'shinR', 'footR'];
 
 const UP = new Vector3(0, 1, 0);
 const tmpQ = new Quaternion();
@@ -259,6 +264,10 @@ export class CharacterRig {
   private skipDt = 0;
   private springs: SpringPart[] = [];
   private eyes: Group[] = [];
+  private stanceW = 0;
+  private stancePose: StancePose | null = null;
+  private armBase = [0, 1, 2].map(() => new Quaternion());
+  private quirkOffset = Math.random() * 6;
   private blinkIn = 2;
   private blinkT = 1;
   private screens: { map: Texture; material: Material }[] = [];
@@ -293,6 +302,7 @@ export class CharacterRig {
     newThigh: new Quaternion(),
     newShin: new Quaternion(),
   };
+  private basis = new Matrix4();
   private raycaster = new Raycaster();
   private blobFrom = new Vector3();
   /** Step 2.6: pickup gear in the right hand (the starter blaster merged into the body is hidden meanwhile). */
@@ -302,7 +312,7 @@ export class CharacterRig {
     readonly kit: CharacterKit,
     /** The look as drawn (the same one in another colour after a `repaint`). */
     public look: BuiltLook,
-    opts: { quality?: QualityTier; scale: number; paint: string; tint?: string; screenColor?: string; shadows?: boolean },
+    opts: { quality?: QualityTier; scale: number; paint: string; tint?: string; screenColor?: string; screenFaces?: ScreenFaces; shadows?: boolean },
   ) {
     this.scale = opts.scale;
     this.speeds = clipSpeeds(opts.scale);
@@ -404,7 +414,7 @@ export class CharacterRig {
       if (part.kind === 'eyes') this.eyes.push(g);
       if (part.kind === 'screen' && part.size) {
         const [w, h, r] = part.size;
-        const { material, map } = screenMaterial(opts.screenColor ?? '#7df9ff');
+        const { material, map } = screenMaterial(opts.screenColor ?? '#7df9ff', opts.screenFaces);
         const theta = w / r;
         const geo = new CylinderGeometry(r, r, h, 16, 1, true, -theta / 2, theta);
         // A cylinder's UVs run the other way round; flip so faces read correctly from the front.
@@ -810,6 +820,8 @@ export class CharacterRig {
     // Upper body: aim pose with pitch, fire kick, flinch, cast.
     this.aimW = ease(this.aimW, inp.aiming ? 1 : 0.55, 8, dt);
     this.pitchW = ease(this.pitchW, Math.max(-1, Math.min(1, inp.pitch / 0.9)), 14, dt);
+    if (inp.stance) this.stancePose = inp.stance;
+    this.stanceW = ease(this.stanceW, inp.stance ? 1 : 0, 9, dt);
     if (this.seenShots < 0) this.seenShots = inp.shots;
     if (inp.shots !== this.seenShots) {
       this.seenShots = inp.shots;
@@ -844,12 +856,12 @@ export class CharacterRig {
       if (name === this.specialClip) wl += sp;
       this.lower[name].setEffectiveWeight(wl);
       // Upper body: the same mix under the aim layer (specials take it over completely, except hovering).
-      const aimShare = this.aimW * (1 - sp) * (1 - this.castW * 0.8);
+      const aimShare = this.aimW * (1 - sp) * (1 - this.castW * 0.8) * (1 - this.stanceW);
       let wu = base[name] * (1 - sp) * (1 - aimShare);
       if (name === this.specialClip) wu += sp;
       this.upper[name].setEffectiveWeight(wu * (1 - this.hitW * 0.7));
     }
-    const aimShare = this.aimW * (1 - sp) * (1 - this.castW * 0.8);
+    const aimShare = this.aimW * (1 - sp) * (1 - this.castW * 0.8) * (1 - this.stanceW);
     const pose = aimShare * (1 - this.fireW * 0.6) * (1 - this.hitW * 0.7);
     const up = Math.max(0, this.pitchW);
     const down = Math.max(0, -this.pitchW);
@@ -934,6 +946,9 @@ export class CharacterRig {
       rotateWorld(b.head, axisL, this.lookPitch * (1 - ANIM.lookNeckShare));
     }
 
+    const stance = this.stanceW * (1 - sp) * (1 - this.castW);
+    if (!tumbling && this.stancePose && stance > 0.01) this.strike(this.stancePose, stance);
+
     // Ragdoll pose and its blend back to the animation.
     const rw = this.tumble.physics || this.tumble.phase === 'getUp' ? tumblePoseWeight(this.tumble) : 0;
     if (rw === 0 || this.tumble.physics) this.getUpWay.clear();
@@ -968,11 +983,12 @@ export class CharacterRig {
     const lid = out ? 0.25 : this.blinkT < 0.14 ? 0.1 + Math.abs(this.blinkT / 0.07 - 1) * 0.9 : 1;
     for (const e of this.eyes) e.scale.y = e.scale.x * lid;
     const blinking = !out && this.blinkT < 0.14;
-    if (inp.face !== this.face || blinking !== this.blinking) {
-      this.face = inp.face;
+    const face = shownFace(inp.face, inp.special !== 'none', this.clock, this.quirkOffset);
+    if (face !== this.face || blinking !== this.blinking) {
+      this.face = face;
       this.blinking = blinking;
-      for (const sc of this.screens) showFace(sc.map, inp.face);
-      for (const map of this.faces) showFaceCell(map, inp.face, blinking);
+      for (const sc of this.screens) showFaceCell(sc.map, face, blinking);
+      for (const map of this.faces) showFaceCell(map, face, blinking);
     }
     // Shadows only near the camera; culling off while a ragdoll may carry the body outside its bounds.
     // Hair only near the camera, by the graphics tier as it is now (a phone may step down in the middle of a round).
@@ -1002,6 +1018,100 @@ export class CharacterRig {
       const pulse = 1 + Math.sin(this.clock * 6) * 0.03;
       this.bubble.scale.set(0.62 * pulse, this.look.top * 0.6 * pulse, 0.62 * pulse);
     }
+  }
+
+  /** A signature stance on top of the standing loop, by `k` (0 to 1). */
+  private strike(p: StancePose, k: number): void {
+    const b = this.bones;
+    // Hips swing one way, the chest comes back over the feet.
+    const swing = (p.sway ?? 0) * 0.6 * k;
+    rotateWorld(b.hips, axisF, -swing);
+    refresh(b.hips);
+    for (const [thigh] of this.legs) {
+      rotateWorld(thigh, axisF, swing);
+      refresh(thigh);
+    }
+    refresh(b.spine1);
+    rotateWorld(b.spine1, axisL, (p.lean ?? 0) * k);
+    rotateWorld(b.spine1, axisF, (p.sway ?? 0) * 1.3 * k);
+    refresh(b.spine1);
+    refresh(b.spine2);
+    rotateWorld(b.spine2, UP, (p.twist ?? 0) * k);
+    refresh(b.spine2);
+    refresh(b.spine3);
+    refresh(b.neck);
+    rotateWorld(b.neck, axisF, -(p.tilt ?? 0) * 0.5 * k);
+    refresh(b.neck);
+    refresh(b.head);
+    rotateWorld(b.head, UP, (p.turn ?? 0) * k);
+    rotateWorld(b.head, axisL, (p.nod ?? 0) * k);
+    rotateWorld(b.head, axisF, -(p.tilt ?? 0) * 0.5 * k);
+    refresh(b.head);
+    this.poseArm('L', p, k);
+    this.poseArm('R', p, k);
+  }
+
+  private poseArm(side: 'L' | 'R', p: StancePose, k: number): void {
+    const b = this.bones;
+    const t = this.ikTmp;
+    const pose = side === 'L' ? p.left : p.right;
+    const [upper, fore, hand] = [b[`upperArm${side}`], b[`forearm${side}`], b[`hand${side}`]];
+    const base = this.armBase;
+    base[0].copy(upper.quaternion);
+    base[1].copy(fore.quaternion);
+    base[2].copy(hand.quaternion);
+    refresh(b[`shoulder${side}`]);
+    refresh(upper);
+    refresh(fore);
+    refresh(hand);
+    const own = (out: Vector3, v: readonly [number, number, number]) => out.set(0, v[1], 0).addScaledVector(axisL, v[0]).addScaledVector(axisF, v[2]);
+    t.a.setFromMatrixPosition(upper.matrixWorld);
+    t.knee.setFromMatrixPosition(fore.matrixWorld);
+    t.ankle.setFromMatrixPosition(hand.matrixWorld);
+    const reach = t.a.distanceTo(t.knee) + t.knee.distanceTo(t.ankle);
+    own(t.target, pose.hand).multiplyScalar(reach).add(t.a);
+    upper.getWorldQuaternion(t.thighQ);
+    fore.getWorldQuaternion(t.shinQ);
+    solveTwoBone(t.a, t.knee, t.ankle, t.target, axisF, this.ik);
+    applyTwoBone(this.ik, t.thighQ, t.shinQ, t.newThigh, t.newShin);
+    setWorldQuaternion(upper, t.newThigh);
+    refresh(upper);
+    setWorldQuaternion(fore, t.newShin);
+    refresh(fore);
+    refresh(hand);
+    // Swing the elbow round the line from shoulder to hand until it points the way it should.
+    t.knee.setFromMatrixPosition(fore.matrixWorld).sub(t.a);
+    const line = t.ankle.setFromMatrixPosition(hand.matrixWorld).sub(t.a).normalize();
+    t.knee.addScaledVector(line, -t.knee.dot(line));
+    own(t.target, pose.elbow);
+    t.target.addScaledVector(line, -t.target.dot(line));
+    if (t.knee.lengthSq() > 1e-8 && t.target.lengthSq() > 1e-8) {
+      const angle = Math.atan2(t.a.crossVectors(t.knee, t.target).dot(line), t.knee.dot(t.target));
+      rotateWorld(upper, t.a.copy(line), angle);
+      refresh(upper);
+      refresh(fore);
+    }
+    if (side === 'R') {
+      // The hand turns so the barrel points where it should.
+      const z = own(t.target, p.barrel).normalize();
+      const x = own(t.knee, p.top).cross(z).normalize();
+      const y = t.a.crossVectors(z, x);
+      t.footQ.setFromRotationMatrix(this.basis.makeBasis(x, y, z)).multiply(t.newShin.copy(this.look.muzzle.quaternion).invert());
+      setWorldQuaternion(hand, t.footQ);
+    }
+    upper.quaternion.copy(base[0].slerp(upper.quaternion, k));
+    fore.quaternion.copy(base[1].slerp(fore.quaternion, k));
+    hand.quaternion.copy(base[2].slerp(hand.quaternion, k));
+    refresh(upper);
+    refresh(fore);
+    refresh(hand);
+  }
+
+  /** Shows this face at once, whatever the last update said (portraits). */
+  showFace(face: BotFace): void {
+    this.face = face;
+    for (const sc of this.screens) showFaceCell(sc.map, face, false);
+    for (const map of this.faces) showFaceCell(map, face, false);
   }
 
   /** Sets a looping clip's time (both halves), wrapped. Arrow fields: made once, not per frame. */

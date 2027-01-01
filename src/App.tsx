@@ -1,12 +1,16 @@
-import { useEffect, useRef } from 'react';
-import { Game } from './game/Game';
+import { lazy, Suspense, useEffect, useRef } from 'react';
 import { sounds } from './game/audio/engine';
 import { unlockPaintAudio } from './game/audio/gameSounds';
 import { releaseCapture, releaseWasQuiet, usePointerLock } from './hooks/usePointerLock';
 import { session, useNetUi } from './net/session';
 import { switchedMode } from './input/touchMode';
 import { isTouchMode, useGameStore } from './state/gameStore';
+import { useMenu } from './ui/menu';
 import { Overlay } from './ui/Overlay';
+
+/** The maps, physics and rounds: fetched while the title shows, so the first page is up sooner. */
+const loadGame = () => import('./game/Game');
+const Game = lazy(() => loadGame().then((m) => ({ default: m.Game })));
 
 /** Events that count as a user gesture for starting sound: iOS Safari only lets audio start from touchend / click
  *  (not touchstart), so all of them are listened to until the sound is really running. */
@@ -16,6 +20,18 @@ export function App() {
   const containerRef = useRef<HTMLDivElement>(null);
   const { lock } = usePointerLock(containerRef);
   const touchMode = useGameStore((s) => s.touchMode);
+  // The map starts loading once someone goes past the title: the intro has the graphics card to itself, and the map
+  // gets ready behind the character page, as it used to behind the start screen.
+  const together = useNetUi((s) => s.mode !== 'none');
+  const wantsMap = useMenu((s) => s.wantsMap) || together;
+  const introDone = useMenu((s) => s.introDone);
+  useEffect(() => {
+    // (A failed early fetch is tried again when the map is wanted.)
+    if (introDone) loadGame().catch(() => undefined);
+  }, [introDone]);
+  useEffect(() => {
+    if (together) useMenu.setState({ wantsMap: true });
+  }, [together]);
 
   // Browsers only allow sound after the player interacts with the page: start the audio on a click, tap or key
   // (each one tries again until it runs; iOS can also suspend it when the app goes to the background).
@@ -106,7 +122,7 @@ export function App() {
 
   return (
     <div ref={containerRef} className="game-root">
-      <Game />
+      <Suspense fallback={null}>{wantsMap && <Game />}</Suspense>
       <Overlay onStart={lock} />
     </div>
   );

@@ -5,7 +5,8 @@ import { boardPills, placeLine } from '../game/match/ffaText';
 import { formatClock } from '../game/match/matchState';
 import { MAPS } from '../game/world/maps';
 import { modeRules, useGameStore, type GameMode, type MatchMode } from '../state/gameStore';
-import { CharacterPicker } from './CharacterPicker';
+import { useMenu } from './menu';
+import { CharacterCard } from './select/CharacterSelect';
 import { MiniMapChoices } from './MiniMap';
 import { EndRoundButton, HideHelp, RoundChoices, RoundLine } from './RoundChoices';
 import type { TouchPref } from '../input/touchMode';
@@ -13,7 +14,6 @@ import { CONTROLS_LABEL, CONTROLS_MODES, type ControlsMode } from '../input/cont
 import { findSecureUrl, readTiltEnv, setTiltFix, tiltChosen, useTiltUi } from '../input/tiltInput';
 import type { TiltFix } from '../input/tiltMath';
 import { tiltNote, tiltStart } from '../input/tiltStatus';
-import { session, useNetUi } from '../net/session';
 import { sounds } from '../game/audio/engine';
 import type { SoundReport } from '../game/audio/soundHealth';
 import { playSwitch } from '../game/audio/gameSounds';
@@ -113,10 +113,9 @@ export function Choice<T extends string | number>({ label, options, value, onPic
   );
 }
 
-/** Start screen: game mode, map, and for Team Splat the team size, bot level and the player's handicap. */
+/** Setting up a round on this device: who you play as, game mode, map, and for Team Splat the team size, bot level and the player's handicap. */
 export function StartScreen({ onStart }: { onStart: () => void }) {
-  const online = useNetUi((s) => s.online);
-  const known = useNetUi((s) => s.known);
+  const pickFirst = useMenu((s) => s.pickFirst);
   const refused = useGameStore((s) => s.lockRefused);
   const mapId = useGameStore((s) => s.mapId);
   const mode = useGameStore((s) => s.mode);
@@ -127,8 +126,6 @@ export function StartScreen({ onStart }: { onStart: () => void }) {
   const ffaSize = useGameStore((s) => s.ffaSize);
   const botLevel = useGameStore((s) => s.botLevel);
   const handicap = useGameStore((s) => s.handicap);
-  const touch = useGameStore((s) => s.touchMode);
-  const touchPref = useGameStore((s) => s.touchPref);
   const store = useGameStore.getState;
 
   const play = () => {
@@ -141,19 +138,9 @@ export function StartScreen({ onStart }: { onStart: () => void }) {
     <div className="overlay start">
       <div className="start-scroll">
         <h1 className="title">
-          Splat <span>Squad</span>
+          Set up <span>your game</span>
         </h1>
-        {/* Step 3b: everyone in one game: on the same Wi-Fi ("npm run host" on the computer), or online with a room code. */}
-        <div className="together" role="group" aria-label="Play together">
-          <button type="button" className="together-card" data-net="host" disabled={!known} onClick={() => session.host()}>
-            <strong>Host a game</strong>
-            <span>{online ? 'Play with friends anywhere: send them an invite link.' : 'Play together on home Wi-Fi: phones and tablets join this computer.'}</span>
-          </button>
-          <button type="button" className="together-card" data-net="join" disabled={!known} onClick={() => useNetUi.setState({ mode: 'joining', status: 'idle', error: null, left: null })}>
-            <strong>Join a game</strong>
-            <span>{online ? 'Got a code from a friend? Type it here.' : 'Someone is hosting? Type the address from their screen.'}</span>
-          </button>
-        </div>
+        <CharacterCard openFirst={pickFirst} onBack={() => useMenu.getState().show('title')} />
         <div className="mode-picker" role="radiogroup" aria-label="Game mode">
           {MODES.map((m) => {
             const picked = m.mode === mode && (m.mode !== 'team' || m.matchMode === matchMode);
@@ -185,7 +172,6 @@ export function StartScreen({ onStart }: { onStart: () => void }) {
             </Suspense>
           </div>
         )}
-        <CharacterPicker />
         <div className="map-picker" role="radiogroup" aria-label="Map">
           {MAPS.map((m) => (
             <button
@@ -222,35 +208,51 @@ export function StartScreen({ onStart }: { onStart: () => void }) {
             />}
           </div>
         )}
-        <Choice<TouchPref>
-          label="Touch controls"
-          options={[
-            { id: 'auto', name: 'Auto' },
-            { id: 'on', name: 'On' },
-            { id: 'off', name: 'Off' },
-          ]}
-          value={touchPref}
-          onPick={(p) => store().setTouchPref(p)}
-        />
-        <SoundChoice />
         {mode === 'team' && matchMode === 'flag' && <FlagHelp />}
         {mode === 'team' && matchMode === 'ffa' && <FfaHelp />}
         {mode === 'team' && matchMode === 'hide' && <HideHelp />}
-        {touch && <ControlsChoice />}
-        {touch ? <TouchHelp /> : <KeyboardHelp />}
       </div>
       <div className="start-footer">
         <SoundOffNote />
         <button type="button" className="play" onClick={play}>
-          Play on this device
+          Let's play!
         </button>
+        <div className="lobby-buttons">
+          <button type="button" className="secondary" data-menu="title" onClick={() => useMenu.getState().show('title')}>
+            Title
+          </button>
+          <button type="button" className="secondary" data-menu="help" onClick={() => useMenu.getState().open('help')}>
+            How to play
+          </button>
+          <button type="button" className="secondary" data-menu="settings" onClick={() => useMenu.getState().open('settings')}>
+            Settings
+          </button>
+        </div>
         {refused && <p className="warn">The browser didn't capture the mouse. Wait a second and click again.</p>}
       </div>
     </div>
   );
 }
 
-function KeyboardHelp() {
+/** Touch controls on, off, or following what is used. */
+export function TouchChoice() {
+  const touchPref = useGameStore((s) => s.touchPref);
+  const store = useGameStore.getState;
+  return (
+    <Choice<TouchPref>
+      label="Touch controls"
+      options={[
+        { id: 'auto', name: 'Auto' },
+        { id: 'on', name: 'On' },
+        { id: 'off', name: 'Off' },
+      ]}
+      value={touchPref}
+      onPick={(p) => store().setTouchPref(p)}
+    />
+  );
+}
+
+export function KeyboardHelp() {
   return (
     <>
       <p className="hint">
@@ -400,7 +402,7 @@ export function SoundOffNote() {
 }
 
 /** Step 3a: the touch controls explained in a few friendly lines (phones and tablets); Step 3c per Controls choice. */
-function TouchHelp() {
+export function TouchHelp() {
   const controls = useGameStore((s) => s.controls);
   const autoSplat = useGameStore((s) => s.autoSplat);
   if (controls === 'tilt')

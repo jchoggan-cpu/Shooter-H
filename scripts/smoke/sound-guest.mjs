@@ -25,7 +25,9 @@ const open = async (character) => {
   page.on('pageerror', (e) => errors.push(String(e)));
   await page.goto(`${base}/?testhooks&quality=low&map=${args.map}&touch=0&character=${character}`, { waitUntil: 'load' });
   await page.waitForFunction(() => window.__net && window.__sound, null, { timeout: 120000 });
+  await page.locator('[data-menu=settings]').click();
   await page.locator('[aria-label="Sound"] button', { hasText: 'Full' }).click();
+  await page.locator('[data-menu=close]').click();
   await page.waitForFunction(() => window.__sound.state().ready, null, { timeout: 60000 });
   return page;
 };

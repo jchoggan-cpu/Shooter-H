@@ -9,7 +9,7 @@ import type { LobbyPlayerMsg } from '../net/protocol';
 import { inviteLink, showRoomCode } from '../net/roomCode';
 import { session, useNetUi } from '../net/session';
 import { isTouchMode, modeRules, useGameStore, type MatchMode } from '../state/gameStore';
-import { CharacterPicker } from './CharacterPicker';
+import { CharacterCard } from './select/CharacterSelect';
 import { Choice, HANDICAP_LABEL, ModeHelp, MODES } from './StartScreen';
 import { RoundChoices } from './RoundChoices';
 import { MiniMapChoices } from './MiniMap';
@@ -215,7 +215,7 @@ function HostLobby() {
         {hostPlays && (
           <>
             <NameField onDone={() => session.hostProfile()} shown={lobby?.players.find((p) => p.host)?.name} />
-            <CharacterPicker />
+            <CharacterCard />
           </>
         )}
         {lobby && <Teams players={lobby.players} myId={0} host round={lobby.phase === 'round'} solo={soloMode(o?.mode)} />}
@@ -356,7 +356,7 @@ function JoinForm() {
           )}
         </label>
         <NameField />
-        <CharacterPicker />
+        <CharacterCard />
         {error && <p className="warn">{error}</p>}
         {busy && <p className="hint">Connecting…</p>}
       </div>
@@ -412,7 +412,7 @@ function GuestLobby() {
         <Teams players={lobby.players} myId={myId} host={false} round={lobby.phase === 'round'} solo={soloMode(lobby.options.mode)} />
         {!soloMode(lobby.options.mode) && <p className="hint">Tap your own name to switch team.</p>}
         <NameField onDone={() => session.guestProfile()} shown={mine?.name} />
-        <CharacterPicker />
+        <CharacterCard />
       </div>
       <div className="start-footer">
         <div className="lobby-buttons">
